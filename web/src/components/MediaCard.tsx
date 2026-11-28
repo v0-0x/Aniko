@@ -3,8 +3,6 @@ import { useRef, useState } from "react"
 import { Link } from "react-router-dom"
 import type { ListEntry, Media } from "@/lib/types"
 import { airedEpisodes, cn, cover, entryUrl, formatLabel, timeUntil, title, totalEpisodes } from "@/lib/utils"
-import { useClassic } from "@/lib/themes"
-import { tv } from "@/lib/tv"
 import { ListCardMenu } from "./ListCardMenu"
 import { Dropdown, DropdownContent, DropdownTrigger, IconButton, useContextMenu } from "./ui"
 
@@ -43,8 +41,7 @@ export function MediaCard({ media, listEntry, localCount, downloaded, className,
     const score = media.meanScore ?? media.averageScore
     // The Classic look (before 3.0.37): rounder, a shadow under the cover,
     // which lifts under the pointer; its labels see-through.
-    const classic = useClassic()
-    const label = classic ? "rounded-md bg-black/65 backdrop-blur-sm" : "rounded-sm bg-black/75"
+    const label = "rounded-sm bg-black/75"
 
     const card = (
         <Link to={to ?? entryUrl(media)} data-tv-card className="group/card focus-ring relative flex flex-col gap-2.5 rounded-[10px] outline-none">
@@ -53,8 +50,7 @@ export function MediaCard({ media, listEntry, localCount, downloaded, className,
                 className={cn(
                     "on-dark relative aspect-[2/3] overflow-hidden bg-surface-2",
                     // What's on a cover is white on dark in a light theme too (on-dark).
-                    classic ? "rounded-[10px] shadow-[0_6px_18px_-12px_rgb(0_0_0/0.8)] transition-[transform,box-shadow] duration-300 ease-out" : "rounded-sm",
-                    !tv && classic && "group-hover/card:-translate-y-0.5 group-hover/card:shadow-[0_12px_28px_-14px_rgb(0_0_0/0.9)]",
+                    "rounded-sm",
                 )}
                 // The cover's color, until it's there (and when it doesn't come).
                 style={{ backgroundColor: media.coverImage?.color || undefined }}
@@ -75,9 +71,9 @@ export function MediaCard({ media, listEntry, localCount, downloaded, className,
                 />
 
                 {/* A little further in, in this look. */}
-                <div className={cn("absolute flex flex-col items-start gap-1", classic ? "top-2 left-2" : "top-3.5 left-3.5")}>
+                <div className={cn("absolute flex flex-col items-start gap-1", "top-3.5 left-3.5")}>
                     {behind > 0 && (
-                        <span className={cn("bg-brand px-1.5 py-0.5 text-white", classic ? "rounded-md text-[11px] font-semibold" : "label rounded-sm text-[10px] font-semibold")}>{behind} new</span>
+                        <span className={cn("bg-brand px-1.5 py-0.5 text-white", "label rounded-sm text-[10px] font-semibold")}>{behind} new</span>
                     )}
                     {!!localCount && localCount > 0 && (
                         <span className={cn("flex items-center gap-1 px-1.5 py-0.5 text-[11px] font-medium text-white tabular-nums", label)}>
@@ -90,9 +86,9 @@ export function MediaCard({ media, listEntry, localCount, downloaded, className,
                     <span
                         className={cn(
                             "absolute flex items-center gap-1 px-1.5 py-0.5 text-[11px] font-medium text-white tabular-nums opacity-0 transition-opacity group-hover/card:opacity-100 group-focus-within/card:opacity-100 [@media(pointer:coarse)]:opacity-100",
-                            classic ? "top-2 right-2" : "top-3.5 right-3.5",
+                            "top-3.5 right-3.5",
                             label,
-                            classic ? "right-10" : "right-11", // next to the menu button
+                            "right-11", // next to the menu button
                         )}
                     >
                         <Star className="size-3 fill-amber-300 text-amber-300" />
@@ -100,7 +96,7 @@ export function MediaCard({ media, listEntry, localCount, downloaded, className,
                     </span>
                 ) : null}
                 {nextAir && (
-                    <span className={cn("absolute px-1.5 py-0.5 text-[11px] font-medium text-white", classic ? "bottom-2.5 left-2" : "bottom-3.5 left-3.5", label)}>
+                    <span className={cn("absolute px-1.5 py-0.5 text-[11px] font-medium text-white", "bottom-3.5 left-3.5", label)}>
                         Ep {nextAir.episode} in {timeUntil(nextAir.timeUntilAiring)}
                     </span>
                 )}
@@ -141,7 +137,6 @@ export function MediaCard({ media, listEntry, localCount, downloaded, className,
 // opens the anime.
 function CardMenu({ menu, className, children }: { menu: React.ReactNode; className?: string; children: React.ReactNode }) {
     const context = useContextMenu(menu)
-    const classic = useClassic()
     return (
         <div className={cn("group/card relative", className)} onContextMenu={context.onContextMenu}>
             {children}
@@ -153,7 +148,7 @@ function CardMenu({ menu, className, children }: { menu: React.ReactNode; classN
                         size="xs"
                         className={cn(
                             "absolute text-white opacity-0 group-hover/card:opacity-100 hover:bg-black/85 hover:text-white focus-visible:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100",
-                            classic ? "on-dark top-1.5 right-1.5 rounded-lg bg-black/65 backdrop-blur-sm" : "on-dark top-3 right-3 rounded-sm bg-black/75",
+                            "on-dark top-3 right-3 rounded-sm bg-black/75",
                         )}
                     >
                         <Ellipsis className="size-4" />

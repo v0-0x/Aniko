@@ -133,12 +133,12 @@ func (d *Downloader) Add(mediaID int, title, provider string, chapters []Chapter
 		if c.ID == "" || len(c.ID) > 2048 || !chapterNumber.MatchString(c.Chapter) {
 			continue
 		}
-		if target == "" && d.lib.Has(mediaID, c.Chapter) {
+		if target == "" && d.lib.hasChapter(mediaID, provider, c) {
 			continue
 		}
 		dup := false
 		for _, j := range d.jobs {
-			if j.MediaID == mediaID && j.Chapter == c.Chapter && j.Target == target && (j.State == Queued || j.State == Downloading || j.State == Sending) {
+			if j.MediaID == mediaID && j.Chapter == c.Chapter && (c.Chapter != "" || (j.Provider == provider && j.ChapterID == c.ID)) && j.Target == target && (j.State == Queued || j.State == Downloading || j.State == Sending) {
 				dup = true
 				break
 			}
@@ -237,7 +237,7 @@ func (d *Downloader) Retry(id string) bool {
 // Run downloads what's queued until ctx ends.
 func (d *Downloader) Run(ctx context.Context) {
 	for {
-		j := d.next()
+		j, jctx := d.next(ctx)
 		if j == nil {
 			select {
 			case <-ctx.Done():
@@ -246,18 +246,15 @@ func (d *Downloader) Run(ctx context.Context) {
 				continue
 			}
 		}
-		jctx, cancel := context.WithCancel(ctx)
-		d.mu.Lock()
-		j.cancel = cancel
-		d.mu.Unlock()
 		err := d.do(jctx, j)
-		cancel()
 		d.mu.Lock()
+		removed := jctx.Err() != nil && ctx.Err() == nil
+		j.cancel()
 		j.cancel = nil
 		switch {
 		case err == nil:
 			j.State = Done
-		case jctx.Err() != nil && ctx.Err() == nil:
+		case removed:
 			// Removed while it ran: gone from the list already.
 		default:
 			j.State, j.Error = Failed, err.Error()
@@ -271,16 +268,18 @@ func (d *Downloader) Run(ctx context.Context) {
 	}
 }
 
-func (d *Downloader) next() *Job {
+func (d *Downloader) next(ctx context.Context) (*Job, context.Context) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	for _, j := range d.jobs {
 		if j.State == Queued {
+			jobCtx, cancel := context.WithCancel(ctx)
+			j.cancel = cancel
 			j.State = Downloading
-			return j
+			return j, jobCtx
 		}
 	}
-	return nil
+	return nil, nil
 }
 
 func (d *Downloader) changed() {
@@ -338,7 +337,7 @@ func (d *Downloader) do(ctx context.Context, j *Job) error {
 	}
 	sort.SliceStable(pages, func(a, b int) bool { return pages[a].Index < pages[b].Index })
 	d.set(j, func(j *Job) { j.Pages = len(pages) })
-	name := chapterName(folder, j.Chapter)
+	name := archiveName(folder, j.Chapter, j.Provider, j.ChapterID)
 	final := filepath.Join(dir, name)
 	if err := d.writeCBZ(ctx, j, final, pages, info); err != nil {
 		return err
@@ -531,6 +530,9 @@ func comicInfo(info SeriesInfo, j *Job, pages int) ComicInfo {
 		Year: info.Year, Genre: strings.Join(info.Genres, ", "), Web: info.SiteURL, PageCount: pages,
 		LanguageISO: "en", Manga: "YesAndRightToLeft",
 		Notes: fmt.Sprintf("AniList %d; downloaded by Aniko from %s", info.AniListID, j.Provider),
+	}
+	if j.Chapter == "" {
+		ci.Provider, ci.ChapterID = j.Provider, j.ChapterID
 	}
 	if info.Country == "KR" || info.Country == "CN" {
 		ci.Manga = "Yes" // manhwa and manhua read left to right

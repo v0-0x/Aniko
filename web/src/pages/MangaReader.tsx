@@ -6,7 +6,7 @@ import { DarkScope, Dropdown, DropdownContent, DropdownItem, DropdownLabel, Drop
 import { api, qs } from "@/lib/api"
 import { usePersisted } from "@/lib/hooks"
 import { useMangaChapters, useStatus } from "@/lib/queries"
-import { useClassic } from "@/lib/themes"
+import { readMangaPosition, saveMangaPosition } from "@/lib/mangaPosition"
 import { toast } from "@/lib/toast"
 import type { MangaPosition, Settings, Status } from "@/lib/types"
 import { move, tv } from "@/lib/tv"
@@ -117,7 +117,6 @@ export function MangaReader({
     track?: boolean
 }) {
     const { data: status } = useStatus()
-    const classic = useClassic()
     const qc = useQueryClient()
     // A mode picked here shows at once and becomes the default (Settings).
     const [picked, setPicked] = useState<Mode>()
@@ -155,7 +154,8 @@ export function MangaReader({
     const positionKey = ["manga", "position", id]
     const { data: kept, isPending: keptPending } = useQuery({
         queryKey: positionKey,
-        queryFn: () => api.get<MangaPosition | null>(`/api/manga/${id}/position`),
+        queryFn: () => readMangaPosition(id),
+        networkMode: "always",
         enabled: id > 0 && track,
     })
     const [local, setLocal] = useState(() => (track ? null : localPosition(id)))
@@ -290,15 +290,18 @@ export function MangaReader({
     // the reader closes.
     const current = view === "long-strip" ? (stripPage ?? page) : (spread[0] ?? 0)
     const pending = useRef<(() => void) | null>(null)
-    const lastSaved = useRef("")
+    const lastQueued = useRef("")
     useEffect(() => {
         if (positionPending || !chapter || !total) return
-        const key = `${provider}:${chapterId}:${current}`
-        if (key === lastSaved.current) return
+        const key = JSON.stringify([id, track, provider, chapterId, current, total])
+        if (key === lastQueued.current) {
+            pending.current = null
+            return
+        }
         const body = { provider, chapterId, chapter: chapter.chapter, page: current, pages: total }
         const save = () => {
             pending.current = null
-            lastSaved.current = key
+            lastQueued.current = key
             const at = { ...body, updatedAt: Math.floor(Date.now() / 1000) }
             if (!track) {
                 setLocal(at)
@@ -310,14 +313,21 @@ export function MangaReader({
                 return
             }
             qc.setQueryData<MangaPosition>(positionKey, at)
-            api.put(`/api/manga/${id}/position`, body).catch(() => {})
+            saveMangaPosition(id, at)
         }
         pending.current = save
         const t = window.setTimeout(save, 600)
         return () => window.clearTimeout(t)
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [positionPending, chapter, total, provider, chapterId, current, id, track])
-    useEffect(() => () => pending.current?.(), [])
+    useEffect(() => {
+        const flush = () => pending.current?.()
+        window.addEventListener("pagehide", flush)
+        return () => {
+            window.removeEventListener("pagehide", flush)
+            flush()
+        }
+    }, [])
 
     // Bound again on every render: turning depends on the current spreads.
     useEffect(() => {
@@ -430,7 +440,7 @@ export function MangaReader({
                             />
                         ))}
                         {idx < list.length - 1 && (
-                            <button onClick={() => go(idx + 1)} className={cn("my-10 self-center bg-white px-6", classic ? "rounded-lg py-3 font-medium text-neutral-950" : "label focus-ring rounded-sm py-3.5 text-black transition-opacity hover:opacity-85")}>
+                            <button onClick={() => go(idx + 1)} className="my-10 self-center bg-white px-6 label focus-ring rounded-sm py-3.5 text-black transition-opacity hover:opacity-85">
                                 Next chapter
                             </button>
                         )}

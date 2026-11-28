@@ -8,7 +8,6 @@ import { Button, EmptyState, ErrorState, IconButton, Input, Select } from "@/com
 import { useSearch } from "@/lib/queries"
 import { searchKey, searchLabel, useSearches } from "@/lib/searches"
 import type { Media } from "@/lib/types"
-import { useClassic } from "@/lib/themes"
 import { cn, SEASONS } from "@/lib/utils"
 
 const SORTS = [
@@ -24,7 +23,6 @@ const SORTS = [
 const FILTERS = [...FILTER_KEYS, "season", "year"]
 
 export default function SearchPage() {
-    const classic = useClassic()
     const [params, setParams] = useSearchParams()
     const q = params.get("q") ?? ""
     const [text, setText] = useState(q)
@@ -128,7 +126,7 @@ export default function SearchPage() {
             <div className="mb-8 flex flex-col gap-5">
                 <div className="flex items-center justify-between gap-4">
                     <h1 className="text-[1.75rem] font-semibold tracking-tight">Search</h1>
-                    <div className={cn("flex", classic ? "rounded-xl border border-white/10 bg-white/[0.045] p-0.5" : "gap-1")}>
+                    <div className={cn("flex", "gap-1")}>
                         {(["ANIME", "MANGA"] as const).map(t => (
                             <button
                                 key={t}
@@ -145,8 +143,8 @@ export default function SearchPage() {
                                 }
                                 className={cn(
                                     "h-8 px-3.5 font-medium transition-colors",
-                                    classic ? "rounded-[10px] text-[13px]" : "word label focus-ring text-[10.5px]",
-                                    type === t ? (classic ? "bg-white/[0.1] text-fg" : "text-fg") : "text-muted hover:text-fg",
+                                    "word label focus-ring text-[10.5px]",
+                                    type === t ? ("text-fg") : "text-muted hover:text-fg",
                                 )}
                             >
                                 {t === "ANIME" ? "Anime" : "Manga"}
@@ -170,15 +168,15 @@ export default function SearchPage() {
                     <Select className="sm:w-52" value={sort} onChange={v => set("sort", v)} options={SORTS} />
                     <div className="flex min-w-0 items-center gap-1">
                         <Button
-                            variant={classic ? "ghost" : "outline"}
+                            variant={"outline"}
                             aria-expanded={open}
                             data-on={open || undefined}
                             onClick={() => setOpen(o => !o)}
-                            className={cn("min-w-0 flex-1 sm:flex-none", classic && "rounded-xl border border-white/10 bg-white/[0.045]")}
+                            className="min-w-0 flex-1 sm:flex-none"
                             icon={<SlidersHorizontal className="size-4" />}
                         >
                             Filters
-                            {tucked > 0 && <span className={cn("grid h-5 min-w-5 place-items-center px-1.5 text-xs font-semibold text-fg", classic ? "rounded-full bg-white/15" : "tabular-nums")}>{tucked}</span>}
+                            {tucked > 0 && <span className={cn("grid h-5 min-w-5 place-items-center px-1.5 text-xs font-semibold text-fg", "tabular-nums")}>{tucked}</span>}
                         </Button>
                         {active > 0 && (
                             <IconButton label="Clear filters" onClick={() => update(p => FILTERS.forEach(k => p.delete(k)))}>
@@ -206,7 +204,7 @@ export default function SearchPage() {
                             <KeptRow
                                 label="Recent"
                                 action={
-                                    <button onClick={kept.clearRecent} className={cn("h-8 shrink-0 px-2.5 text-muted transition-colors hover:text-fg", classic ? "rounded-lg text-xs" : "word label focus-ring text-[10.5px]")}>
+                                    <button onClick={kept.clearRecent} className={cn("h-8 shrink-0 px-2.5 text-muted transition-colors hover:text-fg", "word label focus-ring text-[10.5px]")}>
                                         Clear
                                     </button>
                                 }

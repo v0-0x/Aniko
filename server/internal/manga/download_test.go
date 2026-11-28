@@ -147,7 +147,7 @@ func TestDownloadChapters(t *testing.T) {
 	if n, _ := d.Add(42, "", "prov", []ChapterRef{{ID: "c1", Chapter: "1"}}, "", ""); n != 0 {
 		t.Errorf("a downloaded chapter was queued again")
 	}
-	if !lib.Has(42, "2.5") || lib.Has(42, "3") {
+	if !lib.hasChapter(42, "prov", ChapterRef{Chapter: "2.5"}) || lib.hasChapter(42, "prov", ChapterRef{Chapter: "3"}) {
 		t.Error("Has")
 	}
 
@@ -255,5 +255,52 @@ func TestChapterNumberIsANumber(t *testing.T) {
 	}
 	if n, err := d.Add(42, "", "prov", []ChapterRef{{ID: "c1", Chapter: "12.5"}, {ID: "c2", Chapter: ""}}, "", ""); err != nil || n != 2 {
 		t.Errorf("chapters 12.5 and none: %d, %v", n, err)
+	}
+}
+
+func TestSpecialsAndZero(t *testing.T) {
+	site := testSite(t)
+	defer site.Close()
+	d, lib := testDownloader(t, site, nil)
+	refs := []ChapterRef{{ID: "special/a"}, {ID: "special/b"}, {ID: "zero", Chapter: "0"}}
+	if n, err := d.Add(42, "", "p", refs, "", ""); err != nil || n != 3 {
+		t.Fatalf("added %d, %v", n, err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go d.Run(ctx)
+	waitDone(t, d, 3)
+	_, chapters, err := lib.Series(42)
+	if err != nil || len(chapters) != 3 {
+		t.Fatalf("chapters %v: %v", chapters, err)
+	}
+	for _, c := range chapters {
+		if c.Number == "" && (c.Provider != "p" || c.ChapterID == "") {
+			t.Fatalf("missing special identity: %+v", c)
+		}
+	}
+	if n, _ := d.Add(42, "", "p", refs, "", ""); n != 0 {
+		t.Fatal("duplicated saved chapters")
+	}
+}
+
+func TestFailedDownloadCanRetryAndClaimCanCancel(t *testing.T) {
+	site := testSite(t)
+	defer site.Close()
+	d, _ := testDownloader(t, site, nil)
+	d.pages = func(context.Context, string, string) ([]extensions.MangaPage, error) { return nil, io.ErrUnexpectedEOF }
+	d.Add(42, "", "p", []ChapterRef{{ID: "one", Chapter: "1"}}, "", "")
+	ctx, cancel := context.WithCancel(context.Background())
+	stopped := make(chan struct{})
+	go func() { defer close(stopped); d.Run(ctx) }()
+	job := waitDone(t, d, 1)[0]
+	cancel()
+	<-stopped
+	if job.State != Failed || job.Error == "" || !d.Retry(job.ID) {
+		t.Fatalf("retry failed: %+v", job)
+	}
+	claimed, jobCtx := d.next(context.Background())
+	if claimed == nil || !d.Remove(claimed.ID) || jobCtx.Err() != context.Canceled {
+		t.Fatal("claimed job was not canceled")
 	}
 }

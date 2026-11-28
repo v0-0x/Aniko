@@ -4,13 +4,13 @@ import { useEffect, useRef, useState } from "react"
 import { Link, useNavigate, useSearchParams } from "react-router-dom"
 import { toast } from "@/lib/toast"
 import { ListStatusButton, ProgressEditor, ScoreEditor } from "@/components/entry/ListEditor"
-import { ChapterDownload, DownloadDialog, DownloadsPanel, LocalChapters, mangaDownloadActive, useChapterDownload, useMangaDownloads, useMangaLocal, useSharedManga } from "@/components/MangaDownloads"
+import { mangaChapterKey, ChapterDownload, DownloadDialog, DownloadsPanel, LocalChapters, mangaDownloadActive, useChapterDownload, useMangaDownloads, useMangaLocal, useSharedManga } from "@/components/MangaDownloads"
 import { PluginSlot } from "@/components/plugins/PluginSlot"
 import { Badge, Button, ContextArea, Dialog, Dropdown, DropdownContent, DropdownItem, DropdownTrigger, EmptyState, ErrorState, IconButton, Input, Select, Skeleton, Spinner } from "@/components/ui"
+import { readMangaPosition } from "@/lib/mangaPosition"
 import { api, qs } from "@/lib/api"
 import { useMangaChapters, useStatus } from "@/lib/queries"
-import { useClassic } from "@/lib/themes"
-import type { LocalMangaChapter, MangaChapter, MangaPosition, Media } from "@/lib/types"
+import type { LocalMangaChapter, MangaChapter, Media } from "@/lib/types"
 import { tv } from "@/lib/tv"
 import { banner, cleanDescription, cn, cover, formatLabel, otherTitle, readLocal as readStored, scoreColor, statusLabel, title, writeLocal } from "@/lib/utils"
 
@@ -18,7 +18,6 @@ export default function MangaEntryPage() {
     const [params] = useSearchParams()
     const id = Number(params.get("id"))
     const { data: status } = useStatus()
-    const classic = useClassic()
     const { data: media, isLoading, error: mediaError, refetch: refetchMedia, isFetching: mediaFetching } = useQuery({ queryKey: ["manga", "media", id], queryFn: () => api.get<Media>(`/api/manga/${id}`), enabled: id > 0 })
     const { data: providers } = useQuery({ queryKey: ["manga-providers"], queryFn: () => api.get<{ id: string; name: string }[]>("/api/manga/providers") })
     const [provider, setProvider] = useState<string>(() => readStored(`aniko-manga-provider-${id}`) || status?.settings.manga.defaultProvider || "")
@@ -26,7 +25,8 @@ export default function MangaEntryPage() {
     const { data: ch, isLoading: chLoading, error, refetch, isFetching } = useMangaChapters(id, effective)
     const { data: position, isLoading: positionLoading } = useQuery({
         queryKey: ["manga", "position", id],
-        queryFn: () => api.get<MangaPosition | null>(`/api/manga/${id}/position`),
+        queryFn: () => readMangaPosition(id),
+        networkMode: "always",
         enabled: id > 0,
     })
     const [matchOpen, setMatchOpen] = useState(false)
@@ -77,21 +77,21 @@ export default function MangaEntryPage() {
         : position.provider === effective
           ? chapters.findIndex(c => c.id === position.chapterId)
           : position.provider === "local"
-            ? chapters.findIndex(c => c.chapter === position.chapter)
+            ? chapters.findIndex(c => position.chapter ? c.chapter === position.chapter : local?.chapters.some(l => l.file === position.chapterId && l.provider === effective && l.chapterId === c.id))
             : -1
     const finished = !!position && position.pages > 0 && position.page >= position.pages - 1
     const stopped = stoppedAt < 0 ? undefined : chapters[finished ? stoppedAt + 1 : stoppedAt]
-    const resume = stopped && parseFloat(stopped.chapter) > progress ? stopped : undefined
+    const resume = stopped && (!stopped.chapter || parseFloat(stopped.chapter) > progress) ? stopped : undefined
     const resumePage = resume && !finished ? position!.page : 0
     const next = resume ?? chapters.find(c => parseFloat(c.chapter) > progress) ?? chapters[0]
     const localChapters = local?.chapters ?? []
-    const localByNumber = new Map(localChapters.map(c => [c.chapter, c]))
-    const jobByNumber = new Map((downloads ?? []).filter(j => j.mediaId === id && j.state !== "done").map(j => [j.chapter, j]))
+    const localByKey = new Map(localChapters.map(c => [mangaChapterKey(c.chapter, c.provider, c.chapterId), c]))
+    const jobByKey = new Map((downloads ?? []).filter(j => j.mediaId === id && j.state !== "done").map(j => [mangaChapterKey(j.chapter, j.provider, j.chapterId), j]))
     const readLocal = (c: LocalMangaChapter, page?: number, replace?: boolean) =>
         navigate(`/manga/read${qs({ id, provider: "local", chapter: c.file, page: page ? String(page) : undefined })}`, { replace })
     // A downloaded chapter reads from here.
     const read = (c: MangaChapter, page?: number, replace?: boolean) => {
-        const l = localByNumber.get(c.chapter)
+        const l = localByKey.get(mangaChapterKey(c.chapter, effective, c.id))
         if (l) return readLocal(l, page, replace)
         navigate(`/manga/read${qs({ id, provider: effective, chapter: c.id, page: page ? String(page) : undefined })}`, { replace })
     }
@@ -242,7 +242,7 @@ export default function MangaEntryPage() {
                 {/* The provider lists nothing (offline, none installed): what's downloaded. */}
                 {chapters.length === 0 && !chLoading && localChapters.length > 0 && (
                     <>
-                        <p className={classic ? "text-sm text-muted" : "label text-muted"}>Downloaded chapters</p>
+                        <p className="label text-muted">Downloaded chapters</p>
                         <LocalChapters chapters={localChapters} progress={progress} read={c => readLocal(c)} onDelete={deleteLocal} />
                     </>
                 )}
@@ -265,14 +265,14 @@ export default function MangaEntryPage() {
                             const done = parseFloat(c.chapter) <= progress
                             // One line of facts; the number is in the title when the chapter has none.
                             const line = [c.title && `Ch ${c.chapter}`, c.scanlator, c.language?.toUpperCase(), c.updatedAt, done && "Read"].filter(Boolean)
-                            const job = jobByNumber.get(c.chapter)
+                            const job = jobByKey.get(mangaChapterKey(c.chapter, effective, c.id))
                             // A right-click on the row: what its buttons do.
                             const menu = (
                                 <>
                                     <DropdownItem icon={<BookOpen />} onSelect={() => read(c)}>
                                         Read
                                     </DropdownItem>
-                                    {!localByNumber.has(c.chapter) && !(job && mangaDownloadActive(job)) && (
+                                    {!localByKey.has(mangaChapterKey(c.chapter, effective, c.id)) && !(job && mangaDownloadActive(job)) && (
                                         <DropdownItem icon={<Download />} onSelect={() => download(c, title(media))}>
                                             Download
                                         </DropdownItem>
@@ -285,7 +285,7 @@ export default function MangaEntryPage() {
                                         <p className="truncate font-medium">{c.title || `Chapter ${c.chapter}`}</p>
                                         {line.length > 0 && <p className="mt-0.5 truncate text-xs text-subtle tabular-nums">{line.join(" · ")}</p>}
                                     </button>
-                                    <ChapterDownload mediaId={id} title={title(media)} provider={effective} chapter={c} local={localByNumber.get(c.chapter)} job={job} />
+                                    <ChapterDownload mediaId={id} title={title(media)} provider={effective} chapter={c} local={localByKey.get(mangaChapterKey(c.chapter, effective, c.id))} job={job} />
                                 </ContextArea>
                             )
                         })}

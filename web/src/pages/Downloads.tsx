@@ -5,39 +5,42 @@ import { toast } from "@/lib/toast"
 import { ContextArea, DropdownItem, DropdownSeparator, EmptyState, ErrorState, IconButton, Progress } from "@/components/ui"
 import { api } from "@/lib/api"
 import { useDownloads, useStatus } from "@/lib/queries"
-import { useClassic } from "@/lib/themes"
 import type { DownloadItem } from "@/lib/types"
 import { cn, img } from "@/lib/utils"
 
 const RUNNING = ["queued", "resolving", "downloading"]
 // A group's rows: in this look on hairlines, not a box each.
-const rows = (classic: boolean) => cn("flex flex-col", classic ? "gap-2" : "border-t border-line")
+const rows = "flex flex-col border-t border-line"
 
 // A group's name: in this look a small capital label (in a span: a heading
 // has its own face).
 function GroupName({ children }: { children: React.ReactNode }) {
-    const classic = useClassic()
     return (
-        <h2 className={cn("text-sm font-medium text-muted", classic ? "mb-3" : "mb-1")}>
-            <span className={classic ? undefined : "label"}>{children}</span>
+        <h2 className="mb-1 text-sm font-medium text-muted">
+            <span className="label">{children}</span>
         </h2>
     )
 }
 
 export default function DownloadsPage() {
-    const classic = useClassic()
     const { data, isLoading, error, refetch, isFetching } = useDownloads()
-    const { data: status } = useStatus()
+    const statusQuery = useStatus()
+    const status = statusQuery.data
     // This device's downloads go to another Aniko (a TV's to its computer):
     // that one's list is shown, as it's where they are.
-    const toHost = !!status?.settings.sharing.downloadTo
+    const destination = status?.settings.sharing.downloadTo
     const host = useQuery({
-        queryKey: ["downloads-host"],
+        queryKey: ["downloads-host", destination],
         queryFn: () => api.get<{ host: string; items: DownloadItem[] | null; error?: string }>("/api/downloads/host"),
-        enabled: toHost,
+        enabled: !!destination,
         refetchInterval: 3000,
     })
-    if (toHost && host.data?.host) return <HostDownloads host={host.data.host} items={host.data.items ?? []} error={host.data.error} refetch={() => host.refetch()} local={data ?? []} />
+    if (!status && statusQuery.error) return <ErrorState title="Couldn't load download settings" error={statusQuery.error} retrying={statusQuery.isFetching} onRetry={() => statusQuery.refetch()} />
+    if (!status || (destination && host.isPending && !host.isPaused)) return <p role="status" className="p-8 text-muted">Loading downloads…</p>
+    if (destination) {
+        const failure = host.error?.message || host.data?.error || (!host.data?.host ? "The selected download host is unavailable." : undefined)
+        return <HostDownloads host={host.data?.host || "the selected host"} items={failure ? [] : host.data?.items ?? []} failure={failure} retrying={host.isFetching} refetch={() => host.refetch()} local={data ?? []} />
+    }
     const items = data ?? []
     const active = items.filter(i => RUNNING.includes(i.status))
     const done = items.filter(i => !RUNNING.includes(i.status))
@@ -65,7 +68,7 @@ export default function DownloadsPage() {
             {active.length > 0 && (
                 <section className="mb-8">
                     <GroupName>In progress</GroupName>
-                    <div className={rows(classic)}>
+                    <div className={rows}>
                         {active.map(i => (
                             <Row key={i.id} item={i} onCancel={() => call(api.post(`/api/downloads/${i.id}/cancel`))} />
                         ))}
@@ -75,7 +78,7 @@ export default function DownloadsPage() {
             {done.length > 0 && (
                 <section>
                     <GroupName>History</GroupName>
-                    <div className={rows(classic)}>
+                    <div className={rows}>
                         {done.map(i => (
                             <Row key={i.id} item={i} onRetry={() => call(api.post(`/api/downloads/${i.id}/retry`))} onRemove={() => call(api.del(`/api/downloads/${i.id}`))} />
                         ))}
@@ -86,8 +89,7 @@ export default function DownloadsPage() {
     )
 }
 
-function HostDownloads({ host, items, error, refetch, local }: { host: string; items: DownloadItem[]; error?: string; refetch: () => void; local: DownloadItem[] }) {
-    const classic = useClassic()
+function HostDownloads({ host, items, failure, retrying, refetch, local }: { host: string; items: DownloadItem[]; failure?: string; retrying: boolean; refetch: () => void; local: DownloadItem[] }) {
     const call = (p: Promise<unknown>) => p.then(refetch, (e: Error) => toast.error(e.message))
     const active = items.filter(i => RUNNING.includes(i.status))
     const done = items.filter(i => !RUNNING.includes(i.status)).slice(0, 50)
@@ -97,8 +99,8 @@ function HostDownloads({ host, items, error, refetch, local }: { host: string; i
                 <h1 className="text-[1.75rem] font-semibold tracking-tight">Downloads</h1>
                 <p className="mt-1 truncate text-sm text-muted">Saved on {host}</p>
             </div>
-            {error && <p className={cn("mb-8 text-sm text-rose-200", classic ? "rounded-xl bg-rose-500/10 p-4" : "border-l border-rose-400 pl-3")}>{error}</p>}
-            {!error && items.length === 0 && (
+            {failure && <ErrorState title="Couldn't load the host's downloads" error={new Error(failure)} retrying={retrying} onRetry={refetch} />}
+            {!failure && items.length === 0 && (
                 <EmptyState icon={<Download className="size-6" />} title={`Nothing downloading on ${host}`}>
                     Download an episode from an anime's Watch online tab.
                 </EmptyState>
@@ -106,7 +108,7 @@ function HostDownloads({ host, items, error, refetch, local }: { host: string; i
             {active.length > 0 && (
                 <section className="mb-8">
                     <GroupName>In progress</GroupName>
-                    <div className={rows(classic)}>
+                    <div className={rows}>
                         {active.map(i => (
                             <Row key={i.id} item={i} onCancel={() => call(api.post(`/api/downloads/host/${encodeURIComponent(i.id)}/cancel`))} />
                         ))}
@@ -116,7 +118,7 @@ function HostDownloads({ host, items, error, refetch, local }: { host: string; i
             {done.length > 0 && (
                 <section className="mb-8">
                     <GroupName>History</GroupName>
-                    <div className={rows(classic)}>
+                    <div className={rows}>
                         {done.map(i => (
                             <Row key={i.id} item={i} onRetry={() => call(api.post(`/api/downloads/host/${encodeURIComponent(i.id)}/retry`))} />
                         ))}
@@ -126,7 +128,7 @@ function HostDownloads({ host, items, error, refetch, local }: { host: string; i
             {local.length > 0 && (
                 <section>
                     <GroupName>On this device</GroupName>
-                    <div className={rows(classic)}>
+                    <div className={rows}>
                         {local.map(i => (
                             <Row
                                 key={i.id}
@@ -156,7 +158,6 @@ function Row({ item, onCancel, onRetry, onRemove }: { item: DownloadItem; onCanc
         item.status === "downloading" && item.speed,
         item.status === "downloading" && item.eta && `ETA ${item.eta}`,
     ].filter(Boolean)
-    const classic = useClassic()
     const navigate = useNavigate()
     const canRetry = onRetry && (item.status === "failed" || item.status === "canceled")
     // A right-click on the row: what its buttons do.
@@ -184,7 +185,7 @@ function Row({ item, onCancel, onRetry, onRemove }: { item: DownloadItem; onCanc
         </>
     )
     return (
-        <ContextArea menu={menu} className={cn("flex items-center gap-4 fade-in", classic ? "card p-3" : "border-b border-line py-3")}>
+        <ContextArea menu={menu} className="flex items-center gap-4 fade-in border-b border-line py-3">
             <Link to={`/entry?id=${item.mediaId}`} className="focus-ring shrink-0 rounded-lg">
                 {item.image ? <img src={img(item.image)} alt="" className="h-16 w-11 rounded-lg object-cover" /> : <div className="h-16 w-11 rounded-lg bg-surface-3" />}
             </Link>

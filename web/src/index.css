@@ -2,9 +2,6 @@
 @import "@fontsource-variable/inter";
 @import "@fontsource-variable/space-grotesk";
 @import "@fontsource-variable/jetbrains-mono";
-/* The Classic look's titles and buttons. */
-@import "@fontsource/zen-maru-gothic/latin-700.css";
-@import "@fontsource/zen-maru-gothic/latin-900.css";
 
 /* Runtime tokens: the colors and the accent change with Settings ›
    Appearance (lib/themes.ts sets them); these are the Black theme's, drawn
@@ -32,17 +29,6 @@
     --mono-face: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     color-scheme: dark;
 }
-/* The Classic look (before 3.0.37): its own lines and text, its themes bring
-   only the rest. Titles, buttons and the sidebar in a rounded face, like
-   the logo (Latin only: other scripts fall to the next). */
-html[data-look="classic"] {
-    --line: rgb(255 255 255 / 0.06);
-    --line-strong: rgb(255 255 255 / 0.1);
-    --text: #ececee;
-    --display-face: "Zen Maru Gothic", "Inter Variable", ui-sans-serif, system-ui, sans-serif;
-    --mono-face: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
-}
-
 @theme inline {
     --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
     --font-display: var(--display-face);
@@ -118,16 +104,6 @@ html[data-look="classic"] {
     }
     *::-webkit-scrollbar-thumb:hover {
         background-color: color-mix(in oklab, var(--text) 26%, transparent);
-    }
-    /* The Classic look's, as they were. */
-    html[data-look="classic"] * {
-        scrollbar-color: rgb(255 255 255 / 0.14) transparent;
-    }
-    html[data-look="classic"] *::-webkit-scrollbar-thumb {
-        background-color: rgb(255 255 255 / 0.1);
-    }
-    html[data-look="classic"] *::-webkit-scrollbar-thumb:hover {
-        background-color: rgb(255 255 255 / 0.22);
     }
     button {
         cursor: pointer;
@@ -442,91 +418,6 @@ html.tv [class*="backdrop-blur"] {
     backdrop-filter: none !important;
 }
 html.tv .glass {
-    background: rgb(10 10 12 / 0.72);
-}
-
-/* ---------------------------------------------------------------------------
-   The Classic look (before 3.0.37; Settings › Appearance): plum and pink,
-   rounded. The window has a soft light in the theme's colours, and what
-   sits on it is see-through and blurred: the pages' panel, cards, menus,
-   dialogs. On a TV the same without the blur, which its WebView is too slow
-   for (the rules at its end). Outside the layers on purpose, so it wins over
-   the utilities those parts are built with. */
-html[data-look="classic"] .app-frame {
-    background:
-        radial-gradient(1000px 700px at 6% -10%, color-mix(in oklab, var(--brand) 34%, transparent), transparent 62%),
-        radial-gradient(900px 700px at 104% 108%, color-mix(in oklab, var(--glow-2, var(--brand)) 30%, transparent), transparent 60%),
-        radial-gradient(700px 520px at 62% 38%, color-mix(in oklab, var(--glow-3, var(--brand)) 12%, transparent), transparent 65%),
-        var(--frame);
-}
-html[data-look="classic"] .page-backdrop {
-    background: color-mix(in oklab, var(--bg) 54%, transparent);
-    -webkit-backdrop-filter: blur(40px) saturate(1.3);
-    backdrop-filter: blur(40px) saturate(1.3);
-    border-radius: 18px;
-}
-html[data-look="classic"] #main-scroll {
-    border-color: rgb(255 255 255 / 0.08);
-    border-radius: 18px;
-    box-shadow:
-        0 18px 50px -24px rgb(0 0 0 / 0.8),
-        inset 0 1px 0 rgb(255 255 255 / 0.05);
-}
-/* A card is a sticker: a thicker edge, rounder, a solid shadow under it. */
-html[data-look="classic"] .card {
-    background: rgb(255 255 255 / 0.05);
-    border: 1.5px solid rgb(255 255 255 / 0.1);
-    border-radius: 1.25rem;
-    box-shadow:
-        inset 0 1px 0 rgb(255 255 255 / 0.07),
-        0 3px 0 rgb(0 0 0 / 0.24);
-}
-/* Titles in the logo's rounded type. */
-html[data-look="classic"] :is(h1, h2, h3) {
-    font-family: "Zen Maru Gothic", "Inter Variable", ui-sans-serif, system-ui, sans-serif;
-    font-weight: 900;
-    letter-spacing: 0;
-}
-/* Text on the accent reads on a light one too (pink, amber, cyan). */
-html[data-look="classic"] .bg-brand {
-    color: var(--on-brand);
-}
-/* Menus, dialogs and popovers: the same glass, a little denser to read on. */
-html[data-look="classic"] [role="menu"],
-html[data-look="classic"] [role="dialog"],
-html[data-look="classic"] [data-radix-popper-content-wrapper] > [data-state] {
-    background: color-mix(in oklab, var(--surface-2) 74%, transparent);
-    -webkit-backdrop-filter: blur(28px) saturate(1.3);
-    backdrop-filter: blur(28px) saturate(1.3);
-    border-color: rgb(255 255 255 / 0.1);
-    border-radius: 16px;
-}
-html[data-look="classic"] .glass {
-    background: rgb(12 12 16 / 0.42);
-    -webkit-backdrop-filter: blur(20px) saturate(1.3);
-    backdrop-filter: blur(20px) saturate(1.3);
-    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08);
-}
-
-/* The TV: the same light and see-through panels, nothing blurred, and what
-   has text on it a little denser so it reads from the sofa. */
-html.tv[data-look="classic"] .page-backdrop,
-html.tv[data-look="classic"] .glass,
-html.tv[data-look="classic"] [role="menu"],
-html.tv[data-look="classic"] [role="dialog"],
-html.tv[data-look="classic"] [data-radix-popper-content-wrapper] > [data-state] {
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-}
-html.tv[data-look="classic"] .page-backdrop {
-    background: color-mix(in oklab, var(--bg) 78%, transparent);
-}
-html.tv[data-look="classic"] [role="menu"],
-html.tv[data-look="classic"] [role="dialog"],
-html.tv[data-look="classic"] [data-radix-popper-content-wrapper] > [data-state] {
-    background: color-mix(in oklab, var(--surface-2) 96%, transparent);
-}
-html.tv[data-look="classic"] .glass {
     background: rgb(10 10 12 / 0.72);
 }
 
@@ -874,43 +765,6 @@ html:not([data-look="classic"]):not(.tv) .fade-in[data-state="closed"] {
 .stagger > :nth-child(11) { --n: 10; }
 .stagger > :nth-child(12) { --n: 11; }
 
-/* ---------------------------------------------------------------------------
-   Cinema (experimental; Settings › Appearance): the Classic look's rounded,
-   filled parts on a near-black ground, in one plain face with heavy titles.
-   The sidebar is a rail of icons over the pages (App sets --rail to its
-   width; 0 elsewhere), and banners reach under it to the window's edge. */
-html[data-look="cinema"] {
-    --line: rgb(255 255 255 / 0.07);
-    --line-strong: rgb(255 255 255 / 0.13);
-    --text: #f1f1f3;
-    --display-face: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
-    --mono-face: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
-}
-html[data-look="cinema"] :is(h1, h2, h3) {
-    font-weight: 700;
-    letter-spacing: -0.02em;
-}
-html[data-look="cinema"] .bg-brand {
-    color: var(--on-brand);
-}
-html[data-look="cinema"] .card {
-    border-radius: 0.875rem;
-}
-html[data-look="cinema"] [role="menu"],
-html[data-look="cinema"] [role="dialog"],
-html[data-look="cinema"] [data-radix-popper-content-wrapper] > [data-state] {
-    border-color: var(--line-strong);
-    border-radius: 12px;
-}
-/* Its light themes: controls over artwork in the page's color. */
-html[data-look="cinema"][data-scheme="light"] .glass {
-    background: color-mix(in oklab, var(--bg) 72%, transparent);
-    color: var(--text);
-}
-/* The one filled white there is ink: what's written on it is the page's color. */
-html[data-look="cinema"][data-scheme="light"] :is(button, a).bg-white {
-    color: var(--color-black);
-}
 /* A banner at the top of a page: out under the rail. What's written on it
    stays clear of the rail. */
 .rail-bleed {

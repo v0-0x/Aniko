@@ -14,6 +14,7 @@ package manga
 
 import (
 	"archive/zip"
+	"crypto/sha256"
 	"encoding/json"
 	"encoding/xml"
 	"errors"
@@ -66,17 +67,21 @@ type Series struct {
 
 // LocalChapter is a downloaded chapter.
 type LocalChapter struct {
-	Number string `json:"chapter"`
-	Title  string `json:"title,omitempty"`
-	File   string `json:"file"` // <folder>/<name>.cbz, from the manga folder
-	Pages  int    `json:"pages"`
-	Size   int64  `json:"size"`
-	Added  int64  `json:"added"`
+	Provider  string `json:"provider,omitempty"`
+	ChapterID string `json:"chapterId,omitempty"`
+	Number    string `json:"chapter"`
+	Title     string `json:"title,omitempty"`
+	File      string `json:"file"` // <folder>/<name>.cbz, from the manga folder
+	Pages     int    `json:"pages"`
+	Size      int64  `json:"size"`
+	Added     int64  `json:"added"`
 }
 
 // ComicInfo is the metadata in a chapter's ComicInfo.xml (the
 // ComicRack schema the readers share).
 type ComicInfo struct {
+	Provider    string   `xml:"AnikoProvider,omitempty"`
+	ChapterID   string   `xml:"AnikoChapterID,omitempty"`
 	XMLName     xml.Name `xml:"ComicInfo"`
 	Title       string   `xml:"Title,omitempty"`
 	Series      string   `xml:"Series"`
@@ -216,9 +221,10 @@ func (l *Library) Series(mediaID int) (*Series, []LocalChapter, error) {
 		if ci, pages, err := readCBZ(filepath.Join(root, e.Name())); err == nil {
 			c.Pages = pages
 			if ci != nil {
-				if ci.Number != "" {
+				if ci.Number != "" || strings.Contains(ci.Notes, "; downloaded by Aniko from ") {
 					c.Number = ci.Number
 				}
+				c.Provider, c.ChapterID = ci.Provider, ci.ChapterID
 				c.Title = ci.Title
 			}
 		}
@@ -232,13 +238,25 @@ func (l *Library) Series(mediaID int) (*Series, []LocalChapter, error) {
 	return s, chapters, nil
 }
 
-// Has reports the chapter (its number) of the manga is downloaded.
+// Has reports whether a numbered chapter is available locally.
 func (l *Library) Has(mediaID int, number string) bool {
+	return number != "" && l.hasChapter(mediaID, "", ChapterRef{Chapter: number})
+}
+
+// hasChapter recognizes numbered archives and provider-specific specials.
+func (l *Library) hasChapter(mediaID int, provider string, c ChapterRef) bool {
 	folder, err := l.find(mediaID)
 	if err != nil {
 		return false
 	}
-	_, err = os.Stat(filepath.Join(l.Dir(), folder, chapterName(folder, number)))
+	// Older versions used the padded zero filename for both zero and specials.
+	if c.Chapter != "" && padNumber(c.Chapter) == "000" {
+		legacy := filepath.Join(l.Dir(), folder, chapterName(folder, c.Chapter))
+		if ci, _, err := readCBZ(legacy); err == nil && (ci == nil || ci.Number != "" || !strings.Contains(ci.Notes, "; downloaded by Aniko from ")) {
+			return true
+		}
+	}
+	_, err = os.Stat(filepath.Join(l.Dir(), folder, archiveName(folder, c.Chapter, provider, c.ID)))
 	return err == nil
 }
 
@@ -322,6 +340,20 @@ func (l *Library) chapterPath(file string) (string, error) {
 // SeriesFolder is the folder name of a manga: its title and AniList id.
 func SeriesFolder(title string, mediaID int) string {
 	return fmt.Sprintf("%s [anilist-%d]", safeName(title), mediaID)
+}
+
+// Specials have no chapter number. Use their provider identity for a stable,
+// filesystem-safe name distinct from chapter zero and other specials.
+func archiveName(folder, number, provider, id string) string {
+	if number != "" && padNumber(number) == "000" {
+		// Preserve any legacy special already stored as "Ch. 000".
+		return strings.TrimSuffix(chapterName(folder, number), "000.cbz") + "0.cbz"
+	}
+	if number != "" {
+		return chapterName(folder, number)
+	}
+	key := sha256.Sum256([]byte(provider + "\x00" + id))
+	return fmt.Sprintf("Special-%x.cbz", key[:16])
 }
 
 // chapterName is a chapter's file name in its manga's folder: the title

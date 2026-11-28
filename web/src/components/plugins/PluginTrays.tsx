@@ -1,7 +1,6 @@
 import { useEffect, useMemo } from "react"
 import { usePluginStates } from "@/lib/queries"
 import { pluginStore, trayOpenStore, useStore } from "@/lib/store"
-import { useClassic } from "@/lib/themes"
 import type { PluginState } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { Popover, Tooltip } from "../ui"
@@ -49,7 +48,6 @@ export function PluginTrays() {
 }
 
 function Trays({ plugins }: { plugins: Record<string, PluginState> }) {
-    const classic = useClassic()
     const open = useStore(trayOpenStore)
     const trays = useMemo(
         () => Object.values(plugins).flatMap(p => (p.state?.trays ?? []).map(t => ({ plugin: p, tray: t }))),
@@ -70,7 +68,7 @@ function Trays({ plugins }: { plugins: Record<string, PluginState> }) {
                     <NavLink
                         to={`/webview?plugin=${encodeURIComponent(plugin.id)}&id=${encodeURIComponent(view.id)}`}
                         // A plain string: the tooltip around it can't pass on a function, and the link then had no classes at all. The open page by aria-current.
-                        className={cn("grid size-9 place-items-center rounded-lg transition-colors hover:bg-white/[0.06]", classic ? "aria-[current=page]:bg-white/[0.08]" : "aria-[current=page]:shadow-[inset_0_-1.5px_0_0_var(--text)]")}
+                        className={cn("grid size-9 place-items-center rounded-lg transition-colors hover:bg-white/[0.06]", "aria-[current=page]:shadow-[inset_0_-1.5px_0_0_var(--text)]")}
                     >
                         {plugin.icon ? <img src={plugin.icon} alt="" className="size-5 rounded object-contain" /> : <Puzzle className="size-[18px] stroke-[1.75] text-muted" />}
                     </NavLink>
@@ -83,7 +81,7 @@ function Trays({ plugins }: { plugins: Record<string, PluginState> }) {
                     <button
                         className={cn(
                             "focus-ring relative grid size-9 place-items-center rounded-lg transition-colors hover:bg-white/[0.06]",
-                            isOpen && (classic ? "bg-white/[0.08]" : on),
+                            isOpen && (on),
                         )}
                         onClick={() => {
                             sendPluginEvent(plugin.id, { kind: "tray-click", trayId: tray.id })

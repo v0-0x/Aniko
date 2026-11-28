@@ -36,7 +36,6 @@ import { isItem, playlistNext, playlistStore } from "@/lib/playlist"
 import { useFiller, useSettings } from "@/lib/queries"
 import { playerStore, useStore, type PlayerRequest } from "@/lib/store"
 import { formatDelay, setSubDelay, subDelay, subLine, subStyleStore, subStyleVars } from "@/lib/subtitles"
-import { useCinema, useClassic } from "@/lib/themes"
 import type { EntryView, EpisodeView, Probe, StreamSource, TorrentStreamStatus, TrackPrefs } from "@/lib/types"
 import { android, androidApp, move, tv } from "@/lib/tv"
 import { cn, formatBytes, formatDuration, img, readLocal, title as animeTitle, writeLocal } from "@/lib/utils"
@@ -198,12 +197,6 @@ function Player({ req, onClose, mini, stage }: { req: PlayerRequest; onClose: ()
     const [skips, setSkips] = useState<Skip[]>([])
 
     const [paused, setPaused] = useState(true)
-    // This look's player (the classic one keeps 3.0's floating panel): a
-    // mark in the middle for a moment when Play or Pause is pressed.
-    // Cinema has this one too, rounded (old: the Classic look alone).
-    const classic = useClassic()
-    const cinema = useCinema()
-    const old = classic && !cinema
     const [mark, setMark] = useState<{ play: boolean; n: number } | null>(null)
     const [time, setTime] = useState(0) // absolute time
     const [duration, setDuration] = useState(0)
@@ -1709,9 +1702,9 @@ function Player({ req, onClose, mini, stage }: { req: PlayerRequest; onClose: ()
                     if (f) loadSubFile(f)
                 }}
             />
-            {mark && !old && started && !error && (
+            {mark && started && !error && (
                 <div key={mark.n} aria-hidden onAnimationEnd={() => setMark(null)} className="player-mark pointer-events-none absolute inset-0 grid place-items-center">
-                    <span className={cn("grid place-items-center bg-black/55 text-white", mini ? "size-11" : "size-16", cinema && "rounded-full")}>{mark.play ? <Play className={cn("fill-white", mini ? "size-5" : "size-7")} /> : <Pause className={cn("fill-white", mini ? "size-5" : "size-7")} />}</span>
+                    <span className={cn("grid place-items-center bg-black/55 text-white", mini ? "size-11" : "size-16")}>{mark.play ? <Play className={cn("fill-white", mini ? "size-5" : "size-7")} /> : <Pause className={cn("fill-white", mini ? "size-5" : "size-7")} />}</span>
                 </div>
             )}
             {(loading || buffering || !started) && !error && (
@@ -1775,19 +1768,19 @@ function Player({ req, onClose, mini, stage }: { req: PlayerRequest; onClose: ()
                 </div>
             )}
             <div data-tv-controls="top" hidden={mini} className={cn("absolute inset-x-0 top-0 flex items-center gap-4 bg-gradient-to-b from-black/80 to-transparent px-6 pt-5 pb-14 transition-opacity duration-300", controls || paused ? "opacity-100" : "pointer-events-none opacity-0")}>
-                <button onClick={close} className={cn("grid size-10 place-items-center text-white", old ? "rounded-full bg-white/10 backdrop-blur hover:bg-white/20" : "-ml-2 text-white/80 transition-colors hover:bg-white/10 hover:text-white", cinema && "rounded-full")} aria-label="Close player">
+                <button onClick={close} className={cn("grid size-10 place-items-center text-white", "-ml-2 text-white/80 transition-colors hover:bg-white/10 hover:text-white")} aria-label="Close player">
                     <ArrowLeft className="size-5" />
                 </button>
                 <div className="min-w-0">
-                    <p className={cn("truncate text-lg font-semibold text-white", !old && "font-display tracking-tight")}>{title}</p>
+                    <p className={cn("truncate text-lg font-semibold text-white", "font-display tracking-tight")}>{title}</p>
                     {req.kind === "local" && probe && (
-                        <p className={classic ? "text-xs text-white/60" : "label mt-0.5 text-[10px] text-white/55"}>
+                        <p className="label mt-0.5 text-[10px] text-white/55">
                             {method === "direct" ? "Direct play" : method === "remux" ? "Direct stream (remuxed)" : "Transcoding"} · {probe.video?.[0]?.codec?.toUpperCase()}{" "}
                             {probe.video?.[0]?.height ? `${probe.video[0].height}p` : ""}
                         </p>
                     )}
                     {req.kind === "stream" && sources[sourceIdx] && (
-                        <p className={classic ? "text-xs text-white/60" : "label mt-0.5 text-[10px] text-white/55"}>
+                        <p className="label mt-0.5 text-[10px] text-white/55">
                             {sources[sourceIdx].server} · {sources[sourceIdx].quality || "auto"}
                         </p>
                     )}
@@ -1805,18 +1798,15 @@ function Player({ req, onClose, mini, stage }: { req: PlayerRequest; onClose: ()
                     // edge).
                     mini
                         ? "inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/50 to-transparent px-3 pt-10 pb-1.5"
-                        : old
-                          ? "inset-x-3 bottom-3 mx-auto max-w-5xl rounded-2xl bg-black/60 px-4 pt-3 pb-2 shadow-[0_16px_48px_-12px_rgb(0_0_0/0.8)] ring-1 ring-white/10 backdrop-blur-xl sm:inset-x-6 sm:bottom-5 sm:px-5"
-                          : "inset-x-3 bottom-3 mx-auto max-w-5xl bg-black/65 px-4 pt-3 pb-2 backdrop-blur-xl sm:inset-x-6 sm:bottom-5 sm:px-5",
-                    cinema && !mini && "rounded-xl ring-1 ring-white/10",
+                        : "inset-x-3 bottom-3 mx-auto max-w-5xl bg-black/65 px-4 pt-3 pb-2 backdrop-blur-xl sm:inset-x-6 sm:bottom-5 sm:px-5",
                     controls || paused ? "opacity-100" : "pointer-events-none opacity-0",
                 )}
             >
                 {/* scrubber; in this look the time so far and the time left at its ends */}
-                <div className={cn(!old && !mini && "mb-1.5 flex items-center gap-3")}>
-                {!old && !mini && <span className="min-w-11 shrink-0 text-xs whitespace-nowrap text-white/90 tabular-nums">{formatDuration(time)}</span>}
+                <div className={cn(!mini && "mb-1.5 flex items-center gap-3")}>
+                {!mini && <span className="min-w-11 shrink-0 text-xs whitespace-nowrap text-white/90 tabular-nums">{formatDuration(time)}</span>}
                 <div
-                    className={cn("group/seek relative cursor-pointer", mini ? "mb-1 h-4" : old ? "mb-1.5 h-5" : "h-5 min-w-0 flex-1")}
+                    className={cn("group/seek relative cursor-pointer", mini ? "mb-1 h-4" : "h-5 min-w-0 flex-1")}
                     onMouseMove={e => {
                         const r = e.currentTarget.getBoundingClientRect()
                         setHoverTime({ x: e.clientX - r.left, t: ((e.clientX - r.left) / r.width) * total })
@@ -1861,7 +1851,7 @@ function Player({ req, onClose, mini, stage }: { req: PlayerRequest; onClose: ()
                         </div>
                     )}
                 </div>
-                {!old && !mini && <span className="min-w-11 shrink-0 text-right text-xs whitespace-nowrap text-white/55 tabular-nums">-{formatDuration(Math.max(0, total - time))}</span>}
+                {!mini && <span className="min-w-11 shrink-0 text-right text-xs whitespace-nowrap text-white/55 tabular-nums">-{formatDuration(Math.max(0, total - time))}</span>}
                 </div>
 
                 <div className={cn("flex items-center text-white", mini ? "gap-0.5" : "gap-0.5 sm:gap-2")}>
@@ -1909,7 +1899,7 @@ function Player({ req, onClose, mini, stage }: { req: PlayerRequest; onClose: ()
                             className="w-0 accent-white opacity-0 transition-all duration-200 group-hover/vol:w-24 group-hover/vol:opacity-100"
                         />
                     </div>
-                    <span hidden={!old && !mini} className={cn("font-medium whitespace-nowrap text-white/85 tabular-nums", mini ? "ml-1 text-xs" : "ml-1 text-sm sm:ml-2")}>
+                    <span hidden={!mini} className={cn("font-medium whitespace-nowrap text-white/85 tabular-nums", mini ? "ml-1 text-xs" : "ml-1 text-sm sm:ml-2")}>
                         {formatDuration(time)} <span className="text-white/45">/ {formatDuration(total)}</span>
                     </span>
 

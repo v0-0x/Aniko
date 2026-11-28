@@ -31,7 +31,7 @@ import { api, desktop } from "@/lib/api"
 import { useMediaQuery, usePersisted } from "@/lib/hooks"
 import { useCollection, useDownloads, useSharing, useStatus } from "@/lib/queries"
 import { notificationsMutedStore, torrentCountStore, useStore } from "@/lib/store"
-import { holidayStore, useCinema, useClassic } from "@/lib/themes"
+import { holidayStore } from "@/lib/themes"
 import { tv } from "@/lib/tv"
 import { cn, img } from "@/lib/utils"
 import { ThemesMenu } from "./ThemesMenu"
@@ -50,36 +50,19 @@ const TILE =
 // paws) with a spark, on a plum tile. The same as the app icon
 // (packaging/icons/aniko.svg) and the favicon (public/aniko.svg).
 export function AnikoLogo({ className }: { className?: string }) {
-    const classic = useClassic()
     // In this look, drawn in the theme's ink: the tile an outline, the cat
     // solid, its face the page's color.
-    if (!classic)
-        return (
-            <svg viewBox="0 0 64 64" className={cn("text-fg", className)} aria-hidden>
-                <path d={TILE} transform="translate(1.2 1.2) scale(0.9625)" fill="none" stroke="currentColor" strokeWidth="1.7" />
-                <g transform="translate(-1.6 0)">
-                    <path d="M45 46.5C54.5 49.5 59.4 44.6 57.4 38.8 55.8 34.2 57.2 31 60.2 29.6" fill="none" stroke="currentColor" strokeWidth="4.4" strokeLinecap="round" strokeLinejoin="round" />
-                    <path d="M23.5 10.5 29.6 18.4H34.4L40.5 10.5 50.5 49H41L32 39.5 23 49H13.5Z" fill="currentColor" stroke="currentColor" strokeWidth="5" strokeLinejoin="round" />
-                    <path d="M30.9 33.9h2.2l-1.1 1.3Z" fill="var(--bg)" stroke="var(--bg)" strokeWidth=".9" strokeLinejoin="round" />
-                    <path d="M24.4 31.4q2.4-3 4.8 0M34.8 31.4q2.4-3 4.8 0" fill="none" stroke="var(--bg)" strokeWidth="1.9" strokeLinecap="round" />
-                    <path d="M29.2 36.3q1.4 1.9 2.8 0 1.4 1.9 2.8 0" fill="none" stroke="var(--bg)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-                    <path d="M15.6 32.6 11.4 31.5M15.2 36 11 36.7M48.4 32.6 51.6 31.5M48.8 36 52 36.7" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-                </g>
-            </svg>
-        )
     return (
-        <svg viewBox="0 0 64 64" className={className} aria-hidden>
-            <path d={TILE} fill="#2A1D45" />
+        <svg viewBox="0 0 64 64" className={cn("text-fg", className)} aria-hidden>
+            <path d={TILE} transform="translate(1.2 1.2) scale(0.9625)" fill="none" stroke="currentColor" strokeWidth="1.7" />
             <g transform="translate(-1.6 0)">
-                <path d="M45 46.5C54.5 49.5 59.4 44.6 57.4 38.8 55.8 34.2 57.2 31 60.2 29.6" fill="none" stroke="#FFF1DC" strokeWidth="4.4" strokeLinecap="round" strokeLinejoin="round" />
-                <path d="M23.5 10.5 29.6 18.4H34.4L40.5 10.5 50.5 49H41L32 39.5 23 49H13.5Z" fill="#FFF1DC" stroke="#FFF1DC" strokeWidth="5" strokeLinejoin="round" />
-                <path d="M24.2 14.6 27.2 18.6 23.2 19.4ZM39.8 14.6 36.8 18.6 40.8 19.4ZM19.9 35.4a2.5 1.4 0 1 0 5 0 2.5 1.4 0 1 0-5 0ZM39.1 35.4a2.5 1.4 0 1 0 5 0 2.5 1.4 0 1 0-5 0Z" fill="#FF8FB1" />
-                <path d="M30.9 33.9h2.2l-1.1 1.3Z" fill="#FF8FB1" stroke="#FF8FB1" strokeWidth=".9" strokeLinejoin="round" />
-                <path d="M24.4 31.4q2.4-3 4.8 0M34.8 31.4q2.4-3 4.8 0" fill="none" stroke="#2A1D45" strokeWidth="1.7" strokeLinecap="round" />
-                <path d="M29.2 36.3q1.4 1.9 2.8 0 1.4 1.9 2.8 0" fill="none" stroke="#2A1D45" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-                <path d="M15.6 32.6 11.4 31.5M15.2 36 11 36.7M48.4 32.6 51.6 31.5M48.8 36 52 36.7" fill="none" stroke="#FFF1DC" strokeWidth="1.5" strokeLinecap="round" />
+                <path d="M45 46.5C54.5 49.5 59.4 44.6 57.4 38.8 55.8 34.2 57.2 31 60.2 29.6" fill="none" stroke="currentColor" strokeWidth="4.4" strokeLinecap="round" strokeLinejoin="round" />
+                <path d="M23.5 10.5 29.6 18.4H34.4L40.5 10.5 50.5 49H41L32 39.5 23 49H13.5Z" fill="currentColor" stroke="currentColor" strokeWidth="5" strokeLinejoin="round" />
+                <path d="M30.9 33.9h2.2l-1.1 1.3Z" fill="var(--bg)" stroke="var(--bg)" strokeWidth=".9" strokeLinejoin="round" />
+                <path d="M24.4 31.4q2.4-3 4.8 0M34.8 31.4q2.4-3 4.8 0" fill="none" stroke="var(--bg)" strokeWidth="1.9" strokeLinecap="round" />
+                <path d="M29.2 36.3q1.4 1.9 2.8 0 1.4 1.9 2.8 0" fill="none" stroke="var(--bg)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+                <path d="M15.6 32.6 11.4 31.5M15.2 36 11 36.7M48.4 32.6 51.6 31.5M48.8 36 52 36.7" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
             </g>
-            <path d="M54 5.82Q54.7 9.8 58.68 10.5 54.7 11.2 54 15.18 53.3 11.2 49.32 10.5 53.3 9.8 54 5.82Z" fill="#7CE0D6" />
         </svg>
     )
 }
@@ -205,11 +188,9 @@ export function Sidebar() {
     const qc = useQueryClient()
     // Cinema (experimental): a rail of icons over the pages' left edge,
     // whatever the window's width (a TV keeps the names).
-    const rail = useCinema() && !tv
-    const wide = useMediaQuery(WIDE) && !rail
+    const wide = useMediaQuery(WIDE)
     // The Classic look (before 3.0.37): rounded links, the open page a pill
     // in the accent. This look: words, the open page in brackets.
-    const classic = useClassic()
     // Links that don't fit scroll: they fade out at the bottom while there
     // are more below, so they aren't taken for all of them.
     const navRef = useRef<HTMLElement>(null)
@@ -279,23 +260,19 @@ export function Sidebar() {
                 aria-label={wide ? undefined : it.label}
                 className={cn(
                     "focus-ring relative flex h-9 shrink-0 items-center font-medium transition-colors duration-200 [&>svg]:size-[18px] [&>svg]:shrink-0 [&>svg]:transition-colors [&>svg]:duration-200",
-                    classic ? "rounded-full font-display text-[13.5px] [&>svg]:stroke-[1.75]" : "label rounded-sm [&>svg]:stroke-[1.5]",
-                    wide ? (classic ? "gap-3 px-3" : "gap-1.5 px-3") : "w-10 justify-center",
+                    "label rounded-sm [&>svg]:stroke-[1.5]",
+                    wide ? ("gap-1.5 px-3") : "w-10 justify-center",
                     // The page it's on: tinted with the accent.
-                    classic
-                        ? active
-                            ? "bg-[color-mix(in_oklab,var(--brand)_20%,transparent)] text-fg [&>svg]:text-brand-strong" // the open page: a pill in the accent
-                            : "text-muted hover:bg-white/[0.045] hover:text-fg"
-                        : active
+                    (active
                           ? cn("text-fg", !wide && "shadow-[inset_0_-1px_0_var(--text)]") // the open page: in brackets (index.css's nav-label); a line under the icon alone
-                          : "text-muted hover:text-fg",
+                          : "text-muted hover:text-fg"),
                 )}
             >
                 {it.icon}
-                {wide && <span className={cn("truncate", !classic && "nav-label")}>{it.label}</span>}
+                {wide && <span className={cn("truncate", "nav-label")}>{it.label}</span>}
                 {badge &&
                     (wide ? (
-                        <span className={cn("ml-auto px-1.5 text-fg/80 tabular-nums", classic ? "rounded-md bg-white/[0.08] text-[11px] leading-[18px]" : "border border-line-strong text-[10px] leading-4")}>{badge}</span>
+                        <span className={cn("ml-auto px-1.5 text-fg/80 tabular-nums", "border border-line-strong text-[10px] leading-4")}>{badge}</span>
                     ) : (
                         <span className="absolute top-0.5 right-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-brand px-1 text-[10px] font-semibold text-white tabular-nums">{badge}</span>
                     ))}
@@ -314,8 +291,8 @@ export function Sidebar() {
         <aside
             className={cn(
                 "z-40 flex shrink-0 flex-col py-3",
-                rail ? "absolute inset-y-0 left-0 w-[4.5rem] items-center bg-gradient-to-r from-bg/75 via-bg/40 to-transparent px-2" : "relative h-full",
-                !rail && (wide ? "w-52 px-2.5" : "w-16 items-center px-2"),
+                "relative h-full",
+                (wide ? "w-52 px-2.5" : "w-16 items-center px-2"),
             )}
         >
             <div className={cn("mb-4 flex", wide ? "items-center gap-1" : "flex-col items-center gap-1")}>
@@ -330,7 +307,7 @@ export function Sidebar() {
                         <AnikoLogo className="size-8" />
                         <HolidayOnLogo holiday={holiday} />
                     </span>
-                    {wide && (classic ? <AnikoWordmark className="h-[18px] w-auto text-fg" /> : <span className="font-display text-[19px] leading-none font-semibold tracking-tight">Aniko</span>)}
+                    {wide && (<span className="font-display text-[19px] leading-none font-semibold tracking-tight">Aniko</span>)}
                 </button>
                 {!tv && <BackButton wide={wide} />}
             </div>
@@ -343,20 +320,20 @@ export function Sidebar() {
                 <div className={cn("flex flex-col gap-0.5", !wide && "items-center")}>{main.map(link)}</div>
                 {/* The pages used less: under More, closed until asked for (open on one of them). */}
                 {rest.length > 0 && (
-                    <div className={cn("flex flex-col gap-0.5", !wide && "items-center", "border-t pt-3", classic ? "border-line/70" : "border-line")}>
+                    <div className={cn("flex flex-col gap-0.5", !wide && "items-center", "border-t pt-3", "border-line")}>
                         {folds && (
                             <button
                                 onClick={() => setMoreOpen(!moreOpen)}
                                 aria-expanded={showRest}
                                 className={cn(
                                     "focus-ring flex h-9 shrink-0 items-center text-muted transition-colors duration-200 hover:text-fg",
-                                    classic ? "gap-3 rounded-[10px] px-2.5 text-[13.5px] font-medium hover:bg-white/[0.045]" : "label gap-1.5 rounded-sm px-3",
+                                    "label gap-1.5 rounded-sm px-3",
                                 )}
                             >
-                                <ChevronDown className={cn("size-[18px] shrink-0 transition-transform duration-200", classic ? "stroke-[1.75]" : "stroke-[1.5]", !showRest && "-rotate-90")} />
-                                <span className={cn("truncate", !classic && "nav-label")}>More</span>
+                                <ChevronDown className={cn("size-[18px] shrink-0 transition-transform duration-200", "stroke-[1.5]", !showRest && "-rotate-90")} />
+                                <span className={cn("truncate", "nav-label")}>More</span>
                                 {!showRest && restBadge > 0 && (
-                                    <span className={cn("ml-auto px-1.5 text-fg/80 tabular-nums", classic ? "rounded-md bg-white/[0.08] text-[11px] leading-[18px]" : "border border-line-strong text-[10px] leading-4")}>
+                                    <span className={cn("ml-auto px-1.5 text-fg/80 tabular-nums", "border border-line-strong text-[10px] leading-4")}>
                                         {restBadge > 99 ? "99+" : restBadge}
                                     </span>
                                 )}
@@ -392,12 +369,10 @@ export function Sidebar() {
                                     aria-label="Settings"
                                     className={cn(
                                         "focus-ring grid size-9 shrink-0 place-items-center transition-colors duration-200 [&>svg]:size-[18px]",
-                                        classic ? "rounded-[10px] [&>svg]:stroke-[1.75]" : "rounded-sm [&>svg]:stroke-[1.5]",
+                                        "rounded-sm [&>svg]:stroke-[1.5]",
                                         location.pathname.startsWith("/settings")
-                                            ? classic
-                                                ? "bg-white/[0.08] text-brand-strong"
-                                                : "text-fg shadow-[inset_0_-1px_0_var(--text)]"
-                                            : cn("text-muted hover:text-fg", classic && "hover:bg-white/[0.045]"),
+                                            ? "text-fg shadow-[inset_0_-1px_0_var(--text)]"
+                                            : "text-muted hover:text-fg",
                                     )}
                                 >
                                     <SettingsIcon />
@@ -412,15 +387,15 @@ export function Sidebar() {
                             className={cn(
                                 "focus-ring flex items-center gap-2.5 text-left transition-colors",
                                 "mt-1.5 data-[state=open]:bg-white/[0.07]",
-                                classic ? "rounded-[10px]" : "rounded-sm",
-                                wide ? (classic ? "h-12 bg-white/[0.03] px-2 hover:bg-white/[0.055]" : "h-12 px-2 hover:bg-white/[0.05]") : "size-10 justify-center hover:bg-white/[0.05]",
+                                "rounded-sm",
+                                wide ? ("h-12 px-2 hover:bg-white/[0.05]") : "size-10 justify-center hover:bg-white/[0.05]",
                             )}
                             aria-label="Account"
                         >
                             {status?.user?.avatar?.large ? (
-                                <img src={img(status.user.avatar.large)} alt="" className={cn("size-8 shrink-0 rounded-full object-cover", classic && "ring-1 ring-white/10")} />
+                                <img src={img(status.user.avatar.large)} alt="" className="size-8 shrink-0 rounded-full object-cover" />
                             ) : (
-                                <span className={cn("grid size-8 shrink-0 place-items-center rounded-full text-muted", classic ? "bg-surface-3 ring-1 ring-white/10" : "border border-line-strong")}>
+                                <span className={cn("grid size-8 shrink-0 place-items-center rounded-full text-muted", "border border-line-strong")}>
                                     <UserRound className="size-4" />
                                 </span>
                             )}
@@ -480,7 +455,6 @@ export function Sidebar() {
 // Mutes notifications (toasts), all but errors (lib/toast.ts), or turns them
 // back on.
 function MuteButton({ side }: { side: "top" | "right" }) {
-    const classic = useClassic()
     const muted = useStore(notificationsMutedStore)
     const label = muted ? "Unmute notifications" : "Mute notifications"
     const toggle = () => {
@@ -497,7 +471,7 @@ function MuteButton({ side }: { side: "top" | "right" }) {
                 aria-pressed={muted}
                 className={cn(
                     "focus-ring grid size-9 shrink-0 place-items-center rounded-md transition-colors [&>svg]:size-[18px]",
-                    classic ? "hover:bg-white/[0.04] [&>svg]:stroke-[1.75]" : "[&>svg]:stroke-[1.5]",
+                    "[&>svg]:stroke-[1.5]",
                     muted ? "text-amber-300" : "text-muted hover:text-fg",
                 )}
             >

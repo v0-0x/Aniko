@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from "react"
 import { Link, useNavigate, useSearchParams } from "react-router-dom"
 import { Button, ContextArea, Dialog, DropdownItem, DropdownSeparator, ErrorState, IconButton, Input } from "@/components/ui"
 import { keepPlaylist, playlists, playPlaylist, usePlaylists, type Playlist } from "@/lib/playlist"
-import { useClassic } from "@/lib/themes"
 import { toast } from "@/lib/toast"
 import { cn, img } from "@/lib/utils"
 
@@ -13,7 +12,6 @@ const count = (n: number) => `${n} episode${n === 1 ? "" : "s"}`
 // Your playlists (lib/playlist), and one opened (?id=): its episodes in
 // order, each moved with buttons (a TV's remote), not dragged.
 export default function PlaylistsPage() {
-    const classic = useClassic()
     const [params] = useSearchParams()
     const navigate = useNavigate()
     const id = params.get("id")
@@ -29,7 +27,7 @@ export default function PlaylistsPage() {
             {error && !data && <ErrorState title="Couldn't load the playlists" error={error} retrying={isFetching} onRetry={() => refetch()} />}
             {!isLoading && !error && lists.length === 0 && <p className="text-sm text-muted">No playlists yet: add episodes from an episode's ⋯ menu.</p>}
             {/* This look: rows on hairlines, not a box each. */}
-            <div className={cn("flex flex-col", classic ? "gap-2" : lists.length > 0 && "border-t border-line")}>
+            <div className={cn("flex flex-col", (lists.length > 0 && "border-t border-line"))}>
                 {lists.map(p => (
                     <ContextArea
                         key={p.id}
@@ -46,7 +44,7 @@ export default function PlaylistsPage() {
                                 </DropdownItem>
                             </>
                         }
-                        className={cn("flex items-center gap-3 fade-in sm:gap-4", classic ? "card p-3" : "border-b border-line py-3")}
+                        className={cn("flex items-center gap-3 fade-in sm:gap-4", "border-b border-line py-3")}
                     >
                         <Link to={`/playlists?id=${p.id}`} className="focus-ring flex min-w-0 flex-1 items-center gap-3 rounded-lg sm:gap-4">
                             {p.items[0]?.image ? <img src={img(p.items[0].image)} alt="" className="h-16 w-11 shrink-0 rounded-lg object-cover" /> : <div className="grid h-16 w-11 shrink-0 place-items-center rounded-lg bg-surface-3 text-subtle"><ListVideo className="size-4" /></div>}
@@ -68,7 +66,6 @@ export default function PlaylistsPage() {
 }
 
 function PlaylistView({ p }: { p: Playlist }) {
-    const classic = useClassic()
     const qc = useQueryClient()
     const navigate = useNavigate()
     const [renaming, setRenaming] = useState(false)
@@ -107,7 +104,7 @@ function PlaylistView({ p }: { p: Playlist }) {
 
     return (
         <div className="min-h-full px-6 pt-8 pb-24 md:px-8 xl:px-10">
-            <Link to="/playlists" className={cn("focus-ring mb-3 inline-flex items-center gap-1.5 text-muted hover:text-fg", classic ? "rounded text-sm" : "word label -ml-2.5 h-7 px-2.5 transition-colors")}>
+            <Link to="/playlists" className={cn("focus-ring mb-3 inline-flex items-center gap-1.5 text-muted hover:text-fg", "word label -ml-2.5 h-7 px-2.5 transition-colors")}>
                 <ArrowLeft className="size-4" /> Playlists
             </Link>
             <div className="mb-6 min-w-0">
@@ -128,7 +125,7 @@ function PlaylistView({ p }: { p: Playlist }) {
                 </Button>
             </div>
             {p.items.length === 0 && <p className="text-sm text-muted">Empty: add episodes from an episode's ⋯ menu.</p>}
-            <div ref={list} className={cn("flex flex-col", classic ? "gap-2" : p.items.length > 0 && "border-t border-line")}>
+            <div ref={list} className={cn("flex flex-col", (p.items.length > 0 && "border-t border-line"))}>
                 {p.items.map((it, i) => {
                     const first = i === 0
                     const last = i === p.items.length - 1
@@ -158,7 +155,7 @@ function PlaylistView({ p }: { p: Playlist }) {
                         </>
                     )
                     return (
-                        <ContextArea key={`${i}:${it.mediaId}:${it.episode}`} menu={menu} data-row className={cn("flex items-center gap-3 sm:gap-4", classic ? "card p-3" : "border-b border-line py-3")}>
+                        <ContextArea key={`${i}:${it.mediaId}:${it.episode}`} menu={menu} data-row className={cn("flex items-center gap-3 sm:gap-4", "border-b border-line py-3")}>
                             <Link to={`/entry?id=${it.mediaId}`} className="focus-ring shrink-0 rounded-lg max-sm:hidden" tabIndex={-1}>
                                 {it.image ? <img src={img(it.image)} alt="" className="h-12 w-20 rounded-lg object-cover" /> : <div className="h-12 w-20 rounded-lg bg-surface-3" />}
                             </Link>

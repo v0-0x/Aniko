@@ -5,7 +5,7 @@
 // (config.ColorThemes, config.Holidays).
 
 import type { SearchParams } from "./queries"
-import { createStore, useStore } from "./store"
+import { createStore } from "./store"
 
 // The pages (bg; the window, frame, is the same color in this look), panels
 // on them (surface 1-4), the text and its greys, and the lines, as in
@@ -15,9 +15,7 @@ type Palette = { frame: string; bg: string; s1: string; s2: string; s3: string; 
 
 // light: dark text on a light page (index.css turns the whites and blacks
 // the pages are drawn with around: html[data-scheme="light"]).
-// glow: two more colors in the window's light, in the Classic look (the
-// accent alone without).
-export type ColorTheme = { id: string; name: string; accent: string; palette: Palette; light?: boolean; glow?: [string, string] }
+export type ColorTheme = { id: string; name: string; accent: string; palette: Palette; light?: boolean }
 
 const dark = (bg: string, s: [string, string, string, string], text: string, muted: string, subtle: string, ink = "255 255 255"): Palette => ({
     frame: bg,
@@ -58,54 +56,10 @@ export const COLOR_THEMES: ColorTheme[] = [
     { id: "rose", name: "Rose", accent: "#ff9ec0", palette: dark("#120a0d", ["#180d12", "#1f1218", "#27171f", "#301d27"], "#f7e4ea", "#b08f9b", "#8f757e", "255 158 192") },
 ]
 
-// The Classic look's (before 3.0.37), as they were.
-export const CLASSIC_THEMES: ColorTheme[] = [
-    // Aniko's own (3.0.32): plum, with the logo's pink, mint and butter.
-    { id: "aniko", name: "Aniko", accent: "#ff7eb6", glow: ["#7ce0d6", "#ffd86b"], palette: { frame: "#100b1a", bg: "#171024", s1: "#1e162e", s2: "#261c39", s3: "#2f2445", s4: "#392c52", muted: "#b5a8c6", subtle: "#80738f" } },
-    // Aniko's colors before that.
-    { id: "graphite", name: "Graphite", accent: "#7c6cf2", palette: { frame: "#0a0a0b", bg: "#111113", s1: "#161618", s2: "#1c1c1f", s3: "#232326", s4: "#2b2b2f", muted: "#a1a1a8", subtle: "#707077" } },
-    { id: "midnight", name: "Midnight", accent: "#5b8cff", palette: { frame: "#070a12", bg: "#0c111c", s1: "#111827", s2: "#172033", s3: "#1e2940", s4: "#26334d", muted: "#9aa4b8", subtle: "#6b7488" } },
-    { id: "forest", name: "Forest", accent: "#34d399", palette: { frame: "#070b09", bg: "#0c120f", s1: "#111a15", s2: "#16211b", s3: "#1c2a22", s4: "#23342a", muted: "#9fb0a6", subtle: "#6d7f74" } },
-    { id: "sakura", name: "Sakura", accent: "#f472b6", palette: { frame: "#0d0709", bg: "#140c10", s1: "#1b1116", s2: "#22161c", s3: "#2a1c23", s4: "#33222b", muted: "#b39aa6", subtle: "#7f6872" } },
-    { id: "ember", name: "Ember", accent: "#f59e0b", palette: { frame: "#0d0906", bg: "#14100b", s1: "#1b1610", s2: "#221c14", s3: "#2a2219", s4: "#332a1f", muted: "#b3a691", subtle: "#7f7461" } },
-    { id: "ocean", name: "Ocean", accent: "#22d3ee", palette: { frame: "#050c0e", bg: "#0a1416", s1: "#0f1c1f", s2: "#142428", s3: "#1a2d32", s4: "#21373d", muted: "#93aeb3", subtle: "#647d82" } },
-    { id: "dusk", name: "Dusk", accent: "#a78bfa", palette: { frame: "#0a0810", bg: "#100d18", s1: "#161220", s2: "#1c1728", s3: "#231d31", s4: "#2b243b", muted: "#a79fb8", subtle: "#766e88" } },
-    // True black: OLED screens (and TVs) switch those pixels off.
-    { id: "black", name: "Black", accent: "#7c6cf2", palette: { frame: "#000000", bg: "#000000", s1: "#0b0b0c", s2: "#121214", s3: "#19191c", s4: "#212124", muted: "#a1a1a8", subtle: "#6e6e75" } },
-]
-
-// The Cinema look's (experimental): near black with Aniko's violet, then
-// the Classic look's others.
-export const CINEMA_THEMES: ColorTheme[] = [
-    { id: "aniko", name: "Aniko", accent: "#7c6cf2", palette: { frame: "#0a0a0b", bg: "#0a0a0b", s1: "#131316", s2: "#19191d", s3: "#212126", s4: "#2a2a30", muted: "#a3a3ad", subtle: "#74747e" } },
-    ...CLASSIC_THEMES.slice(1),
-    // Two light ones: this look's White and Paper, with a violet that reads on them.
-    ...COLOR_THEMES.filter(t => t.light).map(t => ({ ...t, accent: "#5b4bd6" })),
-]
-
-// A theme saved in one look, drawn in the other: its nearest there (the
-// saved name stays, so going back brings the same one).
+// Map saved palette names from earlier releases to their current equivalents.
 const IN_FRAME: Record<string, string> = { aniko: "black", midnight: "ice", ocean: "ice", forest: "phosphor", sakura: "rose", ember: "amber", dusk: "graphite" }
-const IN_CLASSIC: Record<string, string> = { white: "aniko", paper: "aniko", phosphor: "forest", amber: "ember", ice: "midnight", rose: "sakura" }
-
-// The looks: this one (Frame), the Classic one (before 3.0.37), and Cinema
-// (experimental: a rail of icons, banners to the window's edge). The server
-// keeps "" for this one, and classicLook for devices from before ui.look.
-export type Look = "frame" | "classic" | "cinema"
-// One look since 3.0.51: the other two are gone (what a device from before
-// saved for them isn't read).
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-export const lookOf = (_ui?: { look?: string; classicLook?: boolean }): Look => "frame"
-// What a look is saved as.
-export const lookChoice = (look: Look) => ({ look: look === "frame" ? "" : look, classicLook: look === "classic" })
-
-// The themes of the look, and the one of them a saved name means.
-export const themesOf = (look: Look) => (look === "classic" ? CLASSIC_THEMES : look === "cinema" ? CINEMA_THEMES : COLOR_THEMES)
-export function colorTheme(id: string | undefined, look: Look = "frame") {
-    const list = themesOf(look)
-    const alias = look === "frame" ? IN_FRAME : IN_CLASSIC
-    // Nothing saved: this look's Black; the other two's Aniko.
-    return list.find(t => t.id === id) ?? list.find(t => t.id === alias[id ?? ""]) ?? list[0]
+export function colorTheme(id?: string) {
+    return COLOR_THEMES.find(t => t.id === id) ?? COLOR_THEMES.find(t => t.id === IN_FRAME[id ?? ""]) ?? COLOR_THEMES[0]
 }
 
 export type Effect = "snow" | "bats" | "hearts" | "petals" | "fireworks" | "fireflies"
@@ -183,12 +137,9 @@ export type ThemeChoice = { colorTheme?: string; accentColor?: string; seasonal?
 // holiday (the sidebar's decoration and its animation), and whether in the
 // Classic look (before 3.0.37).
 export function resolveTheme(ui: ThemeChoice | undefined, now = new Date()) {
-    const look = lookOf(ui)
-    // Cinema is built from the Classic look's parts (rounded, filled).
-    const classic = look !== "frame"
-    const theme = colorTheme(ui?.colorTheme, look)
+    const theme = colorTheme(ui?.colorTheme)
     const holiday = activeHoliday(ui?.seasonal ?? "auto", now)
-    return { theme, holiday, accent: holiday?.accent ?? (ownAccent(ui?.accentColor, look, theme.id) || theme.accent), effects: !!holiday && (ui?.seasonalEffects ?? true), classic, look }
+    return { theme, holiday, accent: holiday?.accent ?? (ownAccent(ui?.accentColor) || theme.accent), effects: !!holiday && (ui?.seasonalEffects ?? true) }
 }
 
 // The accent as a choice of the user's ("" when it isn't one): not what
@@ -197,12 +148,9 @@ export function resolveTheme(ui: ThemeChoice | undefined, now = new Date()) {
 // Aniko theme (theme: the id of the one drawn); nor is an ink of this look's
 // themes, which was never a choice there.
 const OLD_ACCENTS = ["#7c6cf2", "#ff7eb6"]
-export function ownAccent(accent: string | undefined, look: Look, theme?: string) {
+export function ownAccent(accent: string | undefined) {
     const a = (accent ?? "").toLowerCase()
     if (!a) return ""
-    if (look === "classic") return COLOR_THEMES.some(t => t.accent === a) || (theme === "aniko" && a === OLD_ACCENTS[0]) ? "" : a
-    // Cinema: neither the old defaults nor this look's inks.
-    if (look === "cinema") return COLOR_THEMES.some(t => t.accent === a) || OLD_ACCENTS.includes(a) ? "" : a
     return OLD_ACCENTS.includes(a) ? "" : a
 }
 
@@ -215,28 +163,24 @@ function luminance(hex: string) {
 
 // Text on the accent: dark on a light one (the Classic look's plum on its
 // pink, amber, cyan), white on the rest.
-const onAccent = (hex: string, classic: boolean) => (luminance(hex) > 0.36 ? (classic ? "#1b1426" : "#0a0a0a") : "#ffffff")
+const onAccent = (hex: string) => (luminance(hex) > 0.36 ? "#0a0a0a" : "#ffffff")
 
 const CACHE_KEY = "aniko-theme"
 
 // Sets the colors on the page, and remembers them for the next start (drawn
 // before the settings come from the server: no flash of the default ones).
 // cache: remembered for the next start (not colors only being tried).
-export function applyTheme(t: { theme: ColorTheme; holiday: Holiday | null; accent: string; classic: boolean; look: Look }, cache = true) {
+export function applyTheme(t: { theme: ColorTheme; holiday: Holiday | null; accent: string }, cache = true) {
     const p = t.theme.palette
     // A holiday leans the colors toward its own, a little (the window most).
     const lean = (color: string, pct: number) => (t.holiday ? `color-mix(in oklab, ${color} ${100 - pct}%, ${t.holiday.tint})` : color)
-    const light = !!t.theme.light && t.look !== "classic"
+    const light = !!t.theme.light
     const vars: Record<string, string> = {
         "--brand": t.accent,
-        "--on-brand": onAccent(t.accent, t.classic),
+        "--on-brand": onAccent(t.accent),
         // On what stays dark in a light theme (the player): an accent too
         // dark to see there is drawn light.
         "--brand-on-dark": luminance(t.accent) < 0.12 ? "#ededed" : t.accent,
-        // The Classic look's window has other lights: the theme's, not under
-        // a holiday's tint ("" takes them away: the accent alone).
-        "--glow-2": (t.look === "classic" && !t.holiday && t.theme.glow?.[0]) || "",
-        "--glow-3": (t.look === "classic" && !t.holiday && t.theme.glow?.[1]) || "",
         "--frame": lean(p.frame, 12),
         "--bg": lean(p.bg, 8),
         "--surface-1": lean(p.s1, 7),
@@ -250,34 +194,26 @@ export function applyTheme(t: { theme: ColorTheme; holiday: Holiday | null; acce
         "--line": p.line ?? "",
         "--line-strong": p.lineStrong ?? "",
     }
-    setVars(vars, t.holiday?.id ?? "", t.look, light)
+    setVars(vars, t.holiday?.id ?? "", light)
     // The browser's own bars (phones) in the window's color.
     document.querySelector('meta[name="theme-color"]')?.setAttribute("content", p.frame)
     if (!cache) return
     try {
-        localStorage.setItem(CACHE_KEY, JSON.stringify({ vars, holiday: t.holiday?.id ?? "", classic: t.look === "classic", look: t.look, light }))
+        localStorage.setItem(CACHE_KEY, JSON.stringify({ vars, holiday: t.holiday?.id ?? "", light }))
     } catch {
         /* drawn with the default colors at the next start */
     }
 }
 
-function setVars(vars: Record<string, string>, holiday: string, look: Look, light: boolean) {
-    const classic = look !== "frame"
+function setVars(vars: Record<string, string>, holiday: string, light: boolean) {
     const el = document.documentElement
     for (const [k, v] of Object.entries(vars)) el.style.setProperty(k, v)
     // For index.css (data-scheme="light"): dark text on a light page. Never
     // in the Classic look, which has no light themes.
-    if (light && look !== "classic") el.dataset.scheme = "light"
+    if (light) el.dataset.scheme = "light"
     else delete el.dataset.scheme
     if (holiday) el.dataset.holiday = holiday
     else delete el.dataset.holiday
-    // For index.css (data-look="classic", "cinema"); the components read
-    // classicStore (Cinema is drawn with the Classic look's parts) and
-    // cinemaStore.
-    if (classic) el.dataset.look = look
-    else delete el.dataset.look
-    classicStore.set(classic)
-    cinemaStore.set(look === "cinema")
 }
 
 // The colors used last time, at once (main.tsx, before the first render).
@@ -285,7 +221,7 @@ export function applyCachedTheme() {
     try {
         const c = JSON.parse(localStorage.getItem(CACHE_KEY) ?? "null") as { vars?: Record<string, string>; holiday?: string; classic?: boolean; look?: string; light?: boolean } | null
         // Not the colors of a look that's gone (Classic, Cinema: until 3.0.51).
-        if (c?.vars && c.look !== "cinema" && c.classic !== true) setVars(c.vars, HOLIDAYS.some(h => h.id === c.holiday) ? c.holiday! : "", "frame", c.light === true)
+        if (c?.vars && c.look !== "cinema" && c.classic !== true) setVars(c.vars, HOLIDAYS.some(h => h.id === c.holiday) ? c.holiday! : "", c.light === true)
     } catch {
         /* the default colors */
     }
@@ -296,19 +232,3 @@ export const themePreviewStore = createStore<ThemeChoice | null>(null)
 
 // The holiday theme drawn now (App sets it): the sidebar decorates for it.
 export const holidayStore = createStore<Holiday | null>(null)
-
-// The Classic look (before 3.0.37) is on: the components draw themselves as
-// they were then (ui.tsx, the sidebar, cards, the Themes menu).
-export const classicStore = createStore(false)
-export const useClassic = () => useStore(classicStore)
-
-// The Cinema look (experimental) is on: the Classic look's parts, with its
-// own window (a rail of icons over banners that reach the edge).
-export const cinemaStore = createStore(false)
-export const useCinema = () => useStore(cinemaStore)
-// The look drawn.
-export function useLook(): Look {
-    const cinema = useStore(cinemaStore)
-    const classic = useStore(classicStore)
-    return cinema ? "cinema" : classic ? "classic" : "frame"
-}

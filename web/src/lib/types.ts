@@ -907,7 +907,7 @@ export type MangaSeries = {
     latest?: string
     updated: number
 }
-export type LocalMangaChapter = { chapter: string; title?: string; file: string; pages: number; size: number; added: number }
+export type LocalMangaChapter = { provider?: string; chapterId?: string; chapter: string; title?: string; file: string; pages: number; size: number; added: number }
 export type MangaDownload = {
     id: string
     mediaId: number

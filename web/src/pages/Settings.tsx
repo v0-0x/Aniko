@@ -57,7 +57,7 @@ import { canInstallPrograms, useInstallPrograms, useWatchSetup } from "@/lib/pro
 import { useStore } from "@/lib/store"
 import { useFadeBelow } from "@/lib/hooks"
 import { HOME_ROWS, homeOrder } from "@/lib/home"
-import { activeHoliday, colorTheme, HOLIDAYS, lookOf, ownAccent, themePreviewStore, themesOf, useClassic } from "@/lib/themes"
+import { activeHoliday, colorTheme, HOLIDAYS, ownAccent, themePreviewStore, COLOR_THEMES } from "@/lib/themes"
 import { setSubStyle, SUB_BACKGROUNDS, SUB_POSITIONS, SUB_SIZES, subStyleStore, subStyleVars, type SubStyle } from "@/lib/subtitles"
 import { systemNotifications } from "@/lib/alerts"
 import { androidApp, setTvWidth, TV_WIDTHS, tv, tvWidth } from "@/lib/tv"
@@ -248,7 +248,6 @@ export default function SettingsPage() {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [server])
     const dirty = useMemo(() => !!draft && !!server && !same(draft, server), [draft, server])
-    const classic = useClassic()
 
     // Preview the colors and holiday theme being edited; App shows the saved
     // ones again once the preview ends (Discard, leaving the page).
@@ -295,10 +294,7 @@ export default function SettingsPage() {
             data-tv-autofocus={(!searching && section === it.id) || undefined}
             className={cn(
                 "focus-ring flex h-8 items-center gap-2.5 px-2.5 text-[13.5px] font-medium transition-colors [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:stroke-[1.75]",
-                classic
-                    ? cn("rounded-lg", !searching && section === it.id ? "bg-white/[0.07] text-fg [&>svg]:text-brand-strong" : "text-muted hover:bg-white/[0.05] hover:text-fg")
-                    : // The open one: bright, a line at its left edge.
-                      cn("rounded-none", !searching && section === it.id ? "text-fg shadow-[inset_1px_0_0_var(--text)]" : "text-muted shadow-[inset_1px_0_0_var(--line)] hover:text-fg"),
+                cn("rounded-none", !searching && section === it.id ? "text-fg shadow-[inset_1px_0_0_var(--text)]" : "text-muted shadow-[inset_1px_0_0_var(--line)] hover:text-fg"),
             )}
         >
             {it.icon}
@@ -526,14 +522,13 @@ function Group({ title, children, description }: { title?: string; description?:
     const search = useContext(SearchContext)
     // The group's own name or words found: all of it.
     const all = !!search && (search.all || (!!title && matches(search.words, title, description)))
-    const classic = useClassic()
     const body = (
         <div data-group data-all={all || undefined}>
-            {title && <h3 className={classic ? "mb-1 text-[15px] font-semibold" : "label mb-1.5 text-muted"}>{title}</h3>}
+            {title && <h3 className="label mb-1.5 text-muted">{title}</h3>}
             {description && <p className="mb-3 text-[13px] text-muted">{description}</p>}
-            {!description && title && <div className={classic ? "mb-3" : "mb-2"} />}
+            {!description && title && <div className="mb-2" />}
             {/* This look: no box, its rows under one line, a fainter one between them, to the page's own edges. */}
-            <div data-group-body className={classic ? "card divide-y divide-line" : "divide-y divide-line border-t border-line-strong *:px-0!"}>
+            <div data-group-body className="divide-y divide-line border-t border-line-strong *:px-0!">
                 {children}
             </div>
         </div>
@@ -986,7 +981,6 @@ function ProgramsGroup() {
 // choices, matches made by hand, auto downloader rules, extensions), and
 // back. A restore merges, then Aniko starts again.
 function BackupGroup() {
-    const classic = useClassic()
     const [logins, setLogins] = useState(false)
     const [restoring, setRestoring] = useState(false)
     const restore = async (file: File) => {
@@ -1040,7 +1034,7 @@ function BackupGroup() {
             <Row label="Restore a backup" help="Merged with what's here. Aniko restarts after.">
                 <label>
                     <input type="file" accept=".json,application/json" className="sr-only" disabled={restoring} onChange={e => e.target.files?.[0] && restore(e.target.files[0])} />
-                    <span className={cn("inline-flex h-8 cursor-pointer items-center px-3", classic ? "rounded-lg bg-white/[0.07] text-[13px] font-medium hover:bg-white/[0.12]" : "word label text-[10.5px] text-fg/85 transition-colors hover:text-fg", restoring && "pointer-events-none opacity-60")}>
+                    <span className={cn("inline-flex h-8 cursor-pointer items-center px-3", "word label text-[10.5px] text-fg/85 transition-colors hover:text-fg", restoring && "pointer-events-none opacity-60")}>
                         {restoring ? "Restoring…" : "Choose a backup…"}
                     </span>
                 </label>
@@ -1147,8 +1141,6 @@ function TvSizeRow() {
 // Not #7c6cf2 or #ff7eb6: saved by every install as its default (before
 // 3.0.32, and since), they stand for "the theme's own" (lib/themes.ts).
 const ACCENTS = ["#ff6fae", "#8b7cf6", "#5b8cff", "#22c3a6", "#f2557a", "#f59e0b", "#38bdf8", "#a3e635"]
-// The Classic look's, as they were: its pink is the Aniko theme's own.
-const CLASSIC_ACCENTS = ["#ff7eb6", ...ACCENTS.slice(1)]
 const ACCENT_NAMES: Record<string, string> = {
     "#ff6fae": "pink",
     "#ff7eb6": "pink",
@@ -1166,17 +1158,14 @@ function UISection({ draft, set }: SectionProps) {
     // The one on now with these settings (or that would be, for the hint).
     const holiday = activeHoliday(seasonal)
     // The themes of the look being set, and the saved one as it draws it.
-    const look = lookOf(draft.ui)
-    // Cinema's themes are drawn and picked like the Classic look's.
-    const classicLook = look !== "frame"
-    const theme = colorTheme(draft.ui.colorTheme, look)
-    const own = ownAccent(draft.ui.accentColor, look, theme.id)
+    const theme = colorTheme(draft.ui.colorTheme)
+    const own = ownAccent(draft.ui.accentColor)
     return (
         <>
             <Group title="Theme">
                 <Stack label="Colors">
                     <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                        {themesOf(look).map(t => {
+                        {COLOR_THEMES.map(t => {
                             const on = theme.id === t.id
                             return (
                                 <button
@@ -1185,7 +1174,7 @@ function UISection({ draft, set }: SectionProps) {
                                     aria-pressed={on}
                                     className={cn(
                                         "focus-ring flex flex-col gap-2 rounded-lg border p-2 text-left transition",
-                                        classicLook ? (on ? "border-white/70" : "border-line hover:border-white/25") : on ? "border-transparent outline-2 outline-offset-2 outline-fg" : "border-line-strong hover:border-white/45",
+                                        (on ? "border-transparent outline-2 outline-offset-2 outline-fg" : "border-line-strong hover:border-white/45"),
                                     )}
                                     style={{ background: t.palette.frame }}
                                 >
@@ -1216,7 +1205,7 @@ function UISection({ draft, set }: SectionProps) {
                 <Stack label="Accent color" help={holiday ? `While the ${holiday.name} theme is on, its color is used instead.` : undefined}>
                     <div className="flex flex-wrap items-center gap-2.5">
                         {/* The theme's own ink (this look's themes have one each). */}
-                        {!classicLook && (
+                        {(
                             <button
                                 onClick={() => set("ui", { accentColor: theme.accent })}
                                 className={cn("word label h-9 px-3 text-[10px] transition-colors", !own || own === theme.accent ? "text-fg" : "text-muted hover:text-fg")}
@@ -1225,7 +1214,7 @@ function UISection({ draft, set }: SectionProps) {
                                 Theme's own
                             </button>
                         )}
-                        {(classicLook ? CLASSIC_ACCENTS : ACCENTS).map(c => (
+                        {(ACCENTS).map(c => (
                             <button
                                 key={c}
                                 onClick={() => set("ui", { accentColor: c })}
@@ -2139,7 +2128,6 @@ function TorrentClientSection({ draft, set }: SectionProps) {
 }
 
 function StreamingSection({ draft, set }: SectionProps) {
-    const classic = useClassic()
     const { data: status } = useStatus()
     const { data: providers } = useOnlineProviders()
     const { data: ani } = useQuery({ queryKey: ["anicli-status"], queryFn: () => api.get<{ installed: boolean; path: string; version: string; ytDlp: boolean; ffmpeg: boolean }>("/api/anicli/status") })
@@ -2196,9 +2184,9 @@ function StreamingSection({ draft, set }: SectionProps) {
                     </Stack>
                 </Locked>
                 <Row label="Default audio">
-                    <div className={switchBox(classic)}>
+                    <div className={switchBox}>
                         {(["sub", "dub"] as const).map(m => (
-                            <button key={m} onClick={() => set("aniCli", { defaultMode: m })} data-on={a.defaultMode === m || undefined} className={switchItem(classic, a.defaultMode === m)}>
+                            <button key={m} onClick={() => set("aniCli", { defaultMode: m })} data-on={a.defaultMode === m || undefined} className={switchItem(a.defaultMode === m)}>
                                 {m}
                             </button>
                         ))}

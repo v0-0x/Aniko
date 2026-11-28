@@ -8,7 +8,6 @@ import { AllFiles, Ignored, Unmatched } from "@/components/library/LibraryTools"
 import { Badge, ContextArea, DropdownItem, EmptyState, IconButton, Tabs, Tooltip } from "@/components/ui"
 import { useCollection, useScan } from "@/lib/queries"
 import { scanStore, useStore } from "@/lib/store"
-import { useClassic } from "@/lib/themes"
 import { formatRanges, type Missing, missingEpisodes } from "@/lib/missing"
 import type { CollectionItem, CollectionView } from "@/lib/types"
 import { cn, cover, title } from "@/lib/utils"
@@ -88,7 +87,6 @@ function withMissing(coll?: CollectionView) {
 }
 
 function MissingEpisodes() {
-    const classic = useClassic()
     const { data: coll, isLoading } = useCollection()
     if (isLoading) return <div className="card h-40 shimmer" />
     const rows = withMissing(coll)
@@ -100,7 +98,7 @@ function MissingEpisodes() {
         )
     return (
         // This look: rows on hairlines, not a box each.
-        <div className={cn("flex flex-col", classic ? "gap-2" : "border-t border-line")}>
+        <div className={cn("flex flex-col", "border-t border-line")}>
             {rows.map(({ item, missing }) => (
                 <MissingRow key={item.media.id} item={item} missing={missing} />
             ))}
@@ -111,7 +109,6 @@ function MissingEpisodes() {
 // An anime with episodes missing: download them with ani-cli (sub or dub),
 // or find torrents for the first.
 function MissingRow({ item, missing }: { item: CollectionItem; missing: Missing }) {
-    const classic = useClassic()
     const [open, setOpen] = useState(false)
     const aniCli = useAniCliDownloads()
     const downloading = useDownloading(item.media.id)
@@ -137,7 +134,7 @@ function MissingRow({ item, missing }: { item: CollectionItem; missing: Missing 
     return (
         // The dialog stays outside the row: a right-click in it is its own.
         <>
-        <ContextArea menu={menu} className={cn("flex items-center gap-4 fade-in", classic ? "card p-3" : "border-b border-line py-3")}>
+        <ContextArea menu={menu} className={cn("flex items-center gap-4 fade-in", "border-b border-line py-3")}>
             <img src={cover(item.media, "thumb")} alt="" className="h-16 w-11 shrink-0 rounded-lg object-cover" />
             <div className="min-w-0 flex-1">
                 <Link to={`/entry?id=${item.media.id}`} className="block truncate font-medium hover:underline">

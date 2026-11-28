@@ -1,7 +1,6 @@
 import { ChevronDown, Search as SearchIcon, X } from "lucide-react"
 import { useMemo, useState } from "react"
 import { useGenres, useStatus, useTags, type MediaTag, type SearchParams } from "@/lib/queries"
-import { useClassic } from "@/lib/themes"
 import { cn, GENRES } from "@/lib/utils"
 import { Input, Select } from "./ui"
 
@@ -104,7 +103,6 @@ export function filterCount(params: URLSearchParams) {
 
 // A word to pick: off, wanted, or (three-way ones, a second time) left out.
 function Pick({ state, onClick, children, title }: { state: "off" | "on" | "out"; onClick: () => void; children: React.ReactNode; title?: string }) {
-    const classic = useClassic()
     return (
         <button
             onClick={onClick}
@@ -113,12 +111,7 @@ function Pick({ state, onClick, children, title }: { state: "off" | "on" | "out"
             data-on={state !== "off" || undefined}
             className={cn(
                 "h-8 shrink-0 font-medium transition-colors",
-                classic
-                    ? cn(
-                          "rounded-full px-3 text-[13px]",
-                          state === "on" ? "bg-white/20 text-fg" : state === "out" ? "bg-rose-500/20 text-rose-200 line-through" : "bg-white/[0.05] text-muted hover:bg-white/[0.09] hover:text-fg",
-                      )
-                    : cn("word label focus-ring px-2.5 text-[10.5px]", state === "on" ? "text-fg" : state === "out" ? "text-rose-300 line-through" : "text-muted hover:text-fg"),
+                cn("word label focus-ring px-2.5 text-[10.5px]", state === "on" ? "text-fg" : state === "out" ? "text-rose-300 line-through" : "text-muted hover:text-fg"),
             )}
         >
             {children}
@@ -127,12 +120,11 @@ function Pick({ state, onClick, children, title }: { state: "off" | "on" | "out"
 }
 
 function Section({ label, hint, children, className }: { label: string; hint?: string; children: React.ReactNode; className?: string }) {
-    const classic = useClassic()
     return (
         <div className={className}>
-            <p className={cn("mb-2 flex items-baseline gap-3", classic ? "text-xs font-medium text-subtle" : "label text-[10px] text-subtle")}>
+            <p className={cn("mb-2 flex items-baseline gap-3", "label text-[10px] text-subtle")}>
                 {label}
-                {hint && <span className={cn("normal-case", classic ? "font-normal" : "tracking-normal")}>{hint}</span>}
+                {hint && <span className={cn("normal-case", "tracking-normal")}>{hint}</span>}
             </p>
             {children}
         </div>
@@ -140,7 +132,6 @@ function Section({ label, hint, children, className }: { label: string; hint?: s
 }
 
 export function SearchFilters({ type, get, getAll, update }: { type: string; get: Get; getAll: GetAll; update: Update }) {
-    const classic = useClassic()
     const genres = useGenres(GENRES)
     const { data: allTags } = useTags()
     const loggedIn = !!useStatus().data?.user
@@ -194,7 +185,7 @@ export function SearchFilters({ type, get, getAll, update }: { type: string; get
     const count = type === "MANGA" ? "Chapters" : "Episodes"
 
     return (
-        <div className={cn("grid gap-x-10 gap-y-6 lg:grid-cols-2", classic ? "card p-5" : "border-y border-line-strong py-6")}>
+        <div className={cn("grid gap-x-10 gap-y-6 lg:grid-cols-2", "border-y border-line-strong py-6")}>
             <Section label="Genres" hint="Again to leave out" className="lg:col-span-2">
                 <div className="flex flex-wrap gap-1">
                     {genres.map(g => (
@@ -214,7 +205,7 @@ export function SearchFilters({ type, get, getAll, update }: { type: string; get
                         <button
                             onClick={() => setAllOpen(o => !o)}
                             aria-expanded={allOpen}
-                            className={cn("flex h-8 items-center gap-1.5 font-medium transition-colors", classic ? "text-[13px] text-muted hover:text-fg" : "word label px-2.5 text-[10.5px] text-muted hover:text-fg")}
+                            className={cn("flex h-8 items-center gap-1.5 font-medium transition-colors", "word label px-2.5 text-[10.5px] text-muted hover:text-fg")}
                         >
                             All tags
                             <ChevronDown className={cn("size-3.5 transition-transform", allOpen && "rotate-180")} />
@@ -236,7 +227,7 @@ export function SearchFilters({ type, get, getAll, update }: { type: string; get
                     <div className="mt-5 flex flex-col gap-5">
                         {groups.map(([cat, list]) => (
                             <div key={cat}>
-                                <p className={cn("mb-1.5", classic ? "text-xs text-subtle" : "label text-[10px] text-subtle")}>{categoryLabel(cat)}</p>
+                                <p className={cn("mb-1.5", "label text-[10px] text-subtle")}>{categoryLabel(cat)}</p>
                                 <div className="flex flex-wrap gap-1">
                                     {list.map(t => (
                                         <Pick key={t.name} state={triState("tag", t.name)} onClick={() => cycle("tag", t.name)} title={t.description}>
@@ -326,7 +317,6 @@ export function SearchFilters({ type, get, getAll, update }: { type: string; get
 
 // What's picked, as words to take off one at a time.
 export function ActiveFilters({ type, getAll, update }: { type: string; getAll: GetAll; update: Update }) {
-    const classic = useClassic()
     const label = (k: string, v: string) => {
         if (k === "xgenre" || k === "xtag") return `Not ${v}`
         if (k === "format") return FORMAT_LABEL[v] ?? v
@@ -358,7 +348,7 @@ export function ActiveFilters({ type, getAll, update }: { type: string; getAll: 
                     aria-label={`Remove ${label(k, v)}`}
                     className={cn(
                         "flex h-7 items-center gap-1.5 font-medium transition-colors",
-                        classic ? "rounded-full bg-white/[0.07] px-3 text-xs text-fg/85 hover:bg-white/[0.12]" : "label px-2 text-[10px] text-fg/85 hover:text-fg",
+                        "label px-2 text-[10px] text-fg/85 hover:text-fg",
                         (k === "xgenre" || k === "xtag") && "text-rose-300",
                     )}
                 >

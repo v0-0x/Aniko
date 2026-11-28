@@ -6,12 +6,10 @@ import { toast } from "@/lib/toast"
 import { Button, ContextArea, Dialog, Dropdown, DropdownContent, DropdownItem, DropdownTrigger, EmptyState, ErrorState, IconButton, Input, Progress, Tabs } from "@/components/ui"
 import { api } from "@/lib/api"
 import { useStatus, useTorrentList } from "@/lib/queries"
-import { useClassic } from "@/lib/themes"
 import type { Torrent } from "@/lib/types"
 import { cn, formatBytes, formatSpeed, timeUntil } from "@/lib/utils"
 
 export default function TorrentsPage() {
-    const classic = useClassic()
     const { data: status } = useStatus()
     const navigate = useNavigate()
     const { data: clientStatus, refetch: refetchStatus } = useQuery({
@@ -63,7 +61,7 @@ export default function TorrentsPage() {
             <div className="mb-8 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
                 <div className="min-w-0">
                     <h1 className="text-[1.75rem] font-semibold tracking-tight">Torrents</h1>
-                    <p className={cn("mt-1 flex items-center gap-x-2 text-sm text-muted tabular-nums", classic && "flex-wrap")}>
+                    <p className="mt-1 flex items-center gap-x-2 text-sm text-muted tabular-nums">
                         <span className={cn("size-2 shrink-0 rounded-full", clientStatus?.connected ? "bg-emerald-400" : "bg-rose-400")} />
                         {hostDown
                             ? `${host} doesn't answer`
@@ -143,7 +141,7 @@ export default function TorrentsPage() {
                     {!isLoading && listError && !list && <ErrorState title="Couldn't read the torrent list" error={listError} retrying={listFetching} onRetry={() => refetchList()} />}
                     {!isLoading && !(listError && !list) && torrents.length === 0 && <EmptyState icon={<Magnet className="size-6" />} title="No torrents" />}
                     {/* This look: rows on hairlines, not a box each. */}
-                    <div className={cn("flex flex-col", classic ? "gap-2" : torrents.length > 0 && "border-t border-line")}>
+                    <div className={cn("flex flex-col", (torrents.length > 0 && "border-t border-line"))}>
                         {torrents.map(t => (
                             <TorrentRow key={t.hash} t={t} onAction={a => act([t.hash], a)} canOpen={status?.client !== "lan" && !host} />
                         ))}
@@ -167,7 +165,6 @@ function TorrentRow({ t, onAction, canOpen }: { t: Torrent; onAction: (a: string
         t.eta > 0 && t.progress < 1 && `ETA ${timeUntil(t.eta)}`,
         `Ratio ${t.ratio.toFixed(2)}`,
     ].filter(Boolean)
-    const classic = useClassic()
     // The "⋯" button's items, and a right-click's on the row.
     const menu = (
         <>
@@ -185,7 +182,7 @@ function TorrentRow({ t, onAction, canOpen }: { t: Torrent; onAction: (a: string
         </>
     )
     return (
-        <ContextArea menu={menu} className={cn("flex items-center gap-3 fade-in", classic ? "card p-4" : "border-b border-line py-4")}>
+        <ContextArea menu={menu} className={cn("flex items-center gap-3 fade-in", "border-b border-line py-4")}>
             <div className="min-w-0 flex-1">
                 <p className="truncate font-medium" title={t.name}>
                     {t.name}

@@ -5,11 +5,14 @@ import { Link } from "react-router-dom"
 import { Badge, Button, ContextArea, Dialog, DropdownItem, DropdownSeparator, EmptyState, Input, Select } from "@/components/ui"
 import { api } from "@/lib/api"
 import { useStatus } from "@/lib/queries"
-import { useClassic } from "@/lib/themes"
 import { toast } from "@/lib/toast"
 import { androidApp } from "@/lib/tv"
 import type { LocalMangaChapter, MangaChapter, MangaDownload, MangaSeries } from "@/lib/types"
 import { cn } from "@/lib/utils"
+
+// A numbered chapter can come from any provider. A special belongs to its source.
+export const mangaChapterKey = (number: string, provider?: string, id?: string) =>
+    number || JSON.stringify([provider, id])
 
 // Downloading manga (server/internal/manga: download.go, library.go): a
 // chapter as a .cbz with its metadata, in this device's manga folder or the
@@ -140,12 +143,12 @@ export function DownloadDialog({
     const [target, setTarget] = useState<string | null>(null)
     const [busy, setBusy] = useState(false)
     const where = target ?? preferred
-    const have = new Set(local.map(c => c.chapter))
+    const have = new Set(local.map(c => mangaChapterKey(c.chapter, c.provider, c.chapterId)))
     const num = (c: MangaChapter) => parseFloat(c.chapter)
     const lo = parseFloat(from)
     const hi = parseFloat(to)
     const picked = chapters.filter(c => {
-        if (where === "" && have.has(c.chapter)) return false
+        if (where === "" && have.has(mangaChapterKey(c.chapter, provider, c.id))) return false
         if (which === "unread") return num(c) > progress
         if (which === "range") return (isNaN(lo) || num(c) >= lo) && (isNaN(hi) || num(c) <= hi)
         return true
@@ -229,7 +232,6 @@ export function DownloadDialog({
 
 // This manga's downloads that are on their way or failed.
 export function DownloadsPanel({ mediaId }: { mediaId: number }) {
-    const classic = useClassic()
     const qc = useQueryClient()
     const { data } = useMangaDownloads()
     const jobs = (data ?? []).filter(j => j.mediaId === mediaId && j.state !== "done")
@@ -246,7 +248,7 @@ export function DownloadsPanel({ mediaId }: { mediaId: number }) {
             .catch(e => toast.error(e.message))
     return (
         <div className="card flex flex-col gap-2 p-4">
-            <p className={classic ? "text-sm font-medium" : "label text-muted"}>Downloading</p>
+            <p className="label text-muted">Downloading</p>
             <ul className="flex flex-col gap-1.5 text-sm">
                 {jobs.map(j => (
                     <li key={j.id} className="flex items-center gap-3">
