@@ -102,7 +102,7 @@ Start **Aniko** from your app menu (or run `aniko`).
 
 Aniko was called Kumo before 2.0.37, and every copy updates to Aniko by itself, with its library, history, settings and logins (its data folder moves to Aniko's the first time it starts):
 
-One beta, 3.0.59, was called Nyakuro: a copy of it updates back to Aniko the same way, with its data.
+If you still run the Nyakuro 3.0.59 beta, use the matching Nyakuro download from the 3.0.62 release for your platform to move to Aniko. After that, update normally. New releases use the Aniko name.
 
 - **Arch Linux**: Kumo's **Update** button installs Aniko as before. With `git pull && cd packaging/arch && makepkg -sif`, pacman asks once whether to remove `kumo` (the old package): answer `y`.
 - **Windows**: the update moves the app to an Aniko folder, with new shortcuts. A taskbar pin of Kumo's may need pinning again.
