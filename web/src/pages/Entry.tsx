@@ -161,13 +161,13 @@ function EntryHero({ entry, onTab }: { entry: EntryView; onTab: (t: Tab) => void
 
     return (
         <div className="relative">
-            <div className="rail-out absolute inset-x-0 top-0 h-[460px] overflow-hidden">
+            <div className="banner-back absolute inset-x-0 h-[540px] max-sm:h-[460px] overflow-hidden">
                 {bannerImg && <img src={bannerImg} alt="" className="size-full object-cover opacity-80 fade-in [mask-image:linear-gradient(to_bottom,#000_80%,transparent)]" />}
                 <div className="absolute inset-0 bg-gradient-to-t from-bg via-bg/75 to-bg/10" />
                 <div className="absolute inset-0 bg-gradient-to-r from-bg/90 via-bg/30 to-transparent" />
             </div>
-            {/* What the anime is and what to do with it, on one glass panel over its art. */}
-            <div className="relative z-10 px-6 pt-28 pb-8 md:px-8 xl:px-10">
+            {/* What the anime is and what to do with it, over its art. */}
+            <div className="relative z-10 px-6 pt-16 pb-8 max-sm:pt-28 md:px-8 xl:px-10">
             <div className="flex flex-col gap-6 md:flex-row md:gap-8">
                 <div className="w-32 shrink-0 md:w-44">
                     <div className="marks">

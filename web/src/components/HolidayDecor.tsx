@@ -44,7 +44,7 @@ export function HolidayGarland({ holiday, animate, inset }: { holiday: Holiday |
     if (holiday?.id === "halloween") return <Cobweb inset={inset} />
     if (!kind) return null
     return (
-        <div ref={ref} aria-hidden className={cn("pointer-events-none absolute z-[5] h-16 overflow-hidden", inset ? "top-2 right-2 left-0 rounded-t-[14px]" : "inset-x-0 top-0")}>
+        <div ref={ref} aria-hidden className={cn("pointer-events-none absolute z-[5] h-16 overflow-hidden", inset ? "top-2 right-2 left-0 rounded-t-[14px]" : "inset-x-0 top-[var(--bar)]")}>
             {width > 0 && (kind === "lights" ? <Lights width={width} animate={animate} /> : <Lanterns width={width} animate={animate} />)}
         </div>
     )
@@ -54,7 +54,7 @@ export function HolidayGarland({ holiday, animate, inset }: { holiday: Holiday |
 // pages' margin.
 function Cobweb({ inset }: { inset?: boolean }) {
     return (
-        <div aria-hidden className={cn("pointer-events-none absolute left-0 z-[5] size-[170px] overflow-hidden", inset ? "top-2 rounded-tl-[14px]" : "top-0")}>
+        <div aria-hidden className={cn("pointer-events-none absolute left-0 z-[5] size-[170px] overflow-hidden", inset ? "top-2 rounded-tl-[14px]" : "top-[var(--bar)]")}>
             <svg width="170" height="170">
                 <path d={cobweb(120)} fill="none" stroke="#e9d5ff" strokeOpacity="0.2" strokeWidth="0.9" />
                 <line x1="12" y1="12" x2="12" y2="136" stroke="#e9d5ff" strokeOpacity="0.24" strokeWidth="0.8" />

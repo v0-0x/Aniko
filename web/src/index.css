@@ -1,13 +1,11 @@
 @import "tailwindcss";
 @import "@fontsource-variable/inter";
-@import "@fontsource-variable/space-grotesk";
 @import "@fontsource-variable/jetbrains-mono";
 
 /* Runtime tokens: the colors and the accent change with Settings ›
    Appearance (lib/themes.ts sets them); these are the Black theme's, drawn
    until it has.
-   The window is --frame (the sidebar sits on it), the pages --bg: one color
-   in this look, a panel inset in the window in the Classic one. */
+   The window is --frame, the pages --bg: one color. */
 :root {
     --brand: #ededed;
     --on-brand: #0a0a0a; /* text on the accent */
@@ -24,14 +22,12 @@
     --muted: #9a9a9a;
     --subtle: #7b7b7b;
     --ease: cubic-bezier(0.2, 0, 0, 1);
-    /* Titles, and the small capital labels (buttons, the sidebar, counts). */
-    --display-face: "Space Grotesk Variable", "Inter Variable", ui-sans-serif, system-ui, sans-serif;
     --mono-face: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     color-scheme: dark;
 }
 @theme inline {
     --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
-    --font-display: var(--display-face);
+    --font-display: var(--font-sans);
     --font-mono: var(--mono-face);
 
     --color-brand: var(--brand);
@@ -131,14 +127,11 @@
         backdrop-filter: blur(12px);
         color: #fff;
     }
-    /* A small capital label in the mono face: buttons, the sidebar's
-       links, counts, what names a group. */
+    /* A small label: counts, badges, what names a group. */
     .label {
-        font-family: var(--font-mono);
-        font-size: 11px;
+        font-size: 12px;
         font-weight: 500;
-        letter-spacing: 0.07em;
-        text-transform: uppercase;
+        letter-spacing: -0.003em;
     }
     .no-scrollbar {
         scrollbar-width: none;
@@ -422,148 +415,92 @@ html.tv .glass {
 }
 
 /* ---------------------------------------------------------------------------
-   Frame (this look; not the classic one, nor Cinema): one ink on one ground. Few boxes:
-   what can be clicked is a word, in small capitals in a mono face, that
-   steps into brackets under the pointer, [ LIKE THIS ], and stays in them
-   while it's the one chosen. Thin lines and square corners where there are
-   any. Outside the
-   layers on purpose, so it wins over the utilities the pages are built
-   with. */
-html:not([data-look]) {
-    --radius-xs: 2px;
-    --radius-sm: 2px;
-    --radius-md: 2px;
-    --radius-lg: 2px;
-    --radius-xl: 2px;
-    --radius-2xl: 2px;
-    --radius-3xl: 2px;
-    --radius-4xl: 2px;
-}
-/* The corners written as numbers, and the round ones (pills, dots, avatars,
-   switches): square too. A spinner drawn with a border stays round, and
-   what asks to (data-round). */
-html:not([data-look]) :is(.rounded, .rounded-full, [class*="rounded-["]):not(.animate-spin):not([data-round]) {
-    border-radius: 2px;
-}
-html:not([data-look]) *::-webkit-scrollbar-thumb {
-    border-radius: 0;
+   Stage: the pages run along a bar at the top (components/TopBar), the
+   artwork fills the window under it. Names in plain words, soft corners, few
+   boxes: what can be clicked is a word, with a soft ground under the pointer
+   and while it's the one chosen. Outside the layers on purpose, so it wins
+   over the utilities the pages are built with. */
+html {
+    --radius-xs: 4px;
+    --radius-sm: 6px;
+    --radius-md: 6px;
+    --radius-lg: 8px;
+    --radius-xl: 10px;
+    --radius-2xl: 12px;
+    --radius-3xl: 14px;
+    --radius-4xl: 16px;
 }
 
-/* Type: titles in the display face, numbers that line up in the mono one. */
-html:not([data-look]) :is(h1, h2, h3):not(.label) {
-    font-family: var(--font-display);
-    font-weight: 600;
-    letter-spacing: -0.025em;
-}
-html:not([data-look]) .tabular-nums {
-    font-family: var(--font-mono);
-    letter-spacing: 0;
+/* Titles in the one typeface, a little heavier; numbers that line up. */
+html :is(h1, h2, h3) {
+    font-weight: 650;
+    letter-spacing: -0.022em;
 }
 
 /* A panel is a faint outline. One that's a link or a button answers the
    pointer with a brighter line. */
-html:not([data-look]) .card {
+html .card {
     background: transparent;
     border: 1px solid var(--line);
-    border-radius: 2px;
+    border-radius: 12px;
     box-shadow: none;
 }
-html:not([data-look]) :is(a, button).card:hover {
+html :is(a, button).card:hover {
     border-color: color-mix(in oklab, var(--text) 45%, transparent);
 }
 /* Buttons and links the pages fill faintly themselves (bg-white/[0.0x]):
    no box at rest, the fill comes under the pointer. */
-html:not([data-look]) :is(main, [role="dialog"]) :is(button, a)[class*=" bg-white/[0.0"],
-html:not([data-look]) :is(main, [role="dialog"]) :is(button, a)[class^="bg-white/[0.0"] {
+html :is(main, [role="dialog"]) :is(button, a)[class*=" bg-white/[0.0"],
+html :is(main, [role="dialog"]) :is(button, a)[class^="bg-white/[0.0"] {
     background-color: transparent;
 }
-html:not([data-look]) :is(main, [role="dialog"]) :is(button, a)[class*=" bg-white/[0.0"]:hover,
-html:not([data-look]) :is(main, [role="dialog"]) :is(button, a)[class^="bg-white/[0.0"]:hover {
+html :is(main, [role="dialog"]) :is(button, a)[class*=" bg-white/[0.0"]:hover,
+html :is(main, [role="dialog"]) :is(button, a)[class^="bg-white/[0.0"]:hover {
     background-color: color-mix(in oklab, var(--text) 7%, transparent);
 }
 
 /* A word to click (ui.tsx's buttons, chips and tabs; "word" on anything a
-   page builds itself): no box. Under the pointer, and where the keyboard
-   is, brackets step in around it; they stay while it's the one chosen
-   (aria-pressed, aria-current, aria-selected, data-on). They sit in the
-   word's own padding, so nothing moves. */
-html:not([data-look]) .word {
-    position: relative;
+   page builds itself): no box at rest. Under the pointer, and while its menu
+   is open, a soft ground; a stronger one while it's the one chosen
+   (aria-pressed, aria-current, aria-selected, data-on). */
+html .word {
+    border-radius: var(--radius-sm);
 }
-html:not([data-look]) .word::before,
-html:not([data-look]) .word::after {
-    position: absolute;
-    top: 50%;
-    font-family: var(--font-mono);
-    font-weight: 400;
-    line-height: 1;
-    color: var(--muted);
-    opacity: 0;
-    pointer-events: none;
-    transition:
-        opacity 0.18s var(--ease),
-        transform 0.18s var(--ease);
-}
-html:not([data-look]) .word::before {
-    content: "[" / "";
-    left: 0.1em;
-    transform: translate(6px, -54%);
-}
-html:not([data-look]) .word::after {
-    content: "]" / "";
-    right: 0.1em;
-    transform: translate(-6px, -54%);
-}
-/* An icon alone has no brackets: a faint ground under the pointer. */
-html:not([data-look]) .word:is(.icon-only, [class*="px-0"])::before,
-html:not([data-look]) .word:is(.icon-only, [class*="px-0"])::after {
-    content: none;
-}
-html:not([data-look]) .word:is(.icon-only, [class*="px-0"]):not([class*="bg-black"]):hover:not(:disabled) {
+html .word:not([class*="bg-black"]):is(:hover, [data-state="open"]):not(:disabled) {
     background-color: color-mix(in oklab, var(--text) 8%, transparent);
 }
-html:not([data-look]) .word[data-state="open"]::before,
-html:not([data-look]) .word[data-state="open"]::after,
-html:not([data-look]) .word:is(:hover, :focus-visible):not(:disabled)::before,
-html:not([data-look]) .word:is(:hover, :focus-visible):not(:disabled)::after {
-    opacity: 0.75;
-    transform: translate(0, -54%);
-}
-html:not([data-look]) .word:is([aria-pressed="true"], [aria-current="page"], [aria-current="true"], [aria-selected="true"], [data-on])::before,
-html:not([data-look]) .word:is([aria-pressed="true"], [aria-current="page"], [aria-current="true"], [aria-selected="true"], [data-on])::after {
-    color: var(--text);
-    opacity: 1;
-    transform: translate(0, -54%);
+html .word:is([aria-pressed="true"], [aria-current="page"], [aria-current="true"], [aria-selected="true"], [data-on]) {
+    background-color: color-mix(in oklab, var(--text) 12%, transparent);
 }
 /* Flat: nothing casts a shadow (the pages' shadow-lg, shadow-[0_6px_...]).
    Lines drawn as shadows stay: rings, and the ones written inset or as a
    plain spread (shadow-[inset_...], shadow-[0_0_0_...]). */
-html:not([data-look]) [class*="shadow-"]:not([class*="shadow-[inset"]):not([class*="shadow-[0_0_0"]) {
+html [class*="shadow-"]:not([class*="shadow-[inset"]):not([class*="shadow-[0_0_0"]) {
     --tw-shadow: 0 0 #0000;
 }
-/* Text on the accent reads on a light one too (this look's inks are). */
-html:not([data-look]) .bg-brand {
+/* Text on the accent reads on a light one too (the inks are). */
+html .bg-brand {
     color: var(--on-brand);
 }
 /* What the keyboard is on: a line around it, a little off it. */
-html:not([data-look]) .focus-ring:focus-visible {
+html .focus-ring:focus-visible {
     box-shadow: none;
     outline: 1.5px solid var(--text);
     outline-offset: 2px;
 }
 /* Controls over artwork (banners, covers): the page's color, see-through. */
-html:not([data-look]) .glass {
+html .glass {
     background: color-mix(in oklab, var(--bg) 62%, transparent);
     -webkit-backdrop-filter: blur(14px);
     backdrop-filter: blur(14px);
     color: var(--text);
 }
-/* Menus, dialogs and popovers: the page's color, outlined; no blur. */
-html:not([data-look]) [role="menu"],
-html:not([data-look]) [role="dialog"],
-html:not([data-look]) [data-radix-popper-content-wrapper] > [data-state] {
+/* Menus, dialogs and popovers: outlined, lifted off the page. */
+html [role="menu"],
+html [role="dialog"],
+html [data-radix-popper-content-wrapper] > [data-state] {
     border-color: var(--line-strong);
-    border-radius: 2px;
+    border-radius: 10px;
     box-shadow: 0 18px 50px -18px rgb(0 0 0 / 0.55);
 }
 
@@ -572,47 +509,31 @@ html:not([data-look]) [data-radix-popper-content-wrapper] > [data-state] {
    own ring). Nothing is drawn on the artwork. Pressed, it comes back down.
    The picture's box is what holds a [data-tv-ring] layer, or is one. Not on
    a TV, whose remote has its own mark. */
-html:not([data-look]):not(.tv) [data-tv-card] :is(:has(> [data-tv-ring]), [data-tv-ring]:not(.absolute)) {
+html:not(.tv) [data-tv-card] :is(:has(> [data-tv-ring]), [data-tv-ring]:not(.absolute)) {
     transition: transform 0.2s var(--ease);
 }
-html:not([data-look]):not(.tv) [data-tv-card]:is(:hover, :focus-visible) :is(:has(> [data-tv-ring]), [data-tv-ring]:not(.absolute)) {
+html:not(.tv) [data-tv-card]:is(:hover, :focus-visible) :is(:has(> [data-tv-ring]), [data-tv-ring]:not(.absolute)) {
     transform: translateY(-4px);
 }
-html:not([data-look]):not(.tv) [data-tv-card]:active :is(:has(> [data-tv-ring]), [data-tv-ring]:not(.absolute)) {
+html:not(.tv) [data-tv-card]:active :is(:has(> [data-tv-ring]), [data-tv-ring]:not(.absolute)) {
     transform: translateY(-1px);
 }
 
-/* The sidebar's links: the open page stands in brackets, [ HOME ]; the one
-   under the pointer gets them faintly. */
-html:not([data-look]) .nav-label::before,
-html:not([data-look]) .nav-label::after {
-    color: var(--subtle);
-    opacity: 0;
-    display: inline-block;
-    transition:
-        opacity 0.18s var(--ease),
-        transform 0.18s var(--ease);
+/* The bar at the top (--bar: its height, set by App; none on a phone) lies
+   over the pages, which start below it. A banner starts at the window's top,
+   under it. */
+.banner {
+    margin-top: calc(-1 * var(--bar, 0px));
+    height: clamp(420px, 66vh, 680px);
 }
-html:not([data-look]) .nav-label::before {
-    content: "[" / "";
-    margin-right: 0.6em;
-    transform: translateX(5px);
+@media (max-width: 639px) {
+    .banner {
+        height: 440px;
+    }
 }
-html:not([data-look]) .nav-label::after {
-    content: "]" / "";
-    margin-left: 0.6em;
-    transform: translateX(-5px);
-}
-html:not([data-look]) a:hover > .nav-label::before,
-html:not([data-look]) a:hover > .nav-label::after {
-    opacity: 0.55;
-    transform: none;
-}
-html:not([data-look]) a[aria-current="page"] > .nav-label::before,
-html:not([data-look]) a[aria-current="page"] > .nav-label::after {
-    color: var(--muted);
-    opacity: 1;
-    transform: none;
+/* The art behind the top of a page (an anime's, a profile's). */
+.banner-back {
+    top: calc(-1 * var(--bar, 0px));
 }
 
 /* Light themes (White, Paper): the pages are drawn with whites and blacks
@@ -677,7 +598,7 @@ html[data-scheme="light"] .on-dark {
 
 /* The TV: nothing blurred (its WebView is slow at it), what's over artwork
    a little denser so it reads from the sofa. */
-html.tv:not([data-look]) .glass {
+html.tv .glass {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
     background: color-mix(in oklab, var(--bg) 82%, transparent);
@@ -703,31 +624,16 @@ html.tv:not([data-look]) .glass {
     }
 }
 
-/* Pressing: short and small. A word's brackets close in on it, a filled
-   button gives a little; menus and
+/* Pressing: short and small. A filled button gives a little; menus and
    dialogs leave as they came, a touch faster. Not on a TV (its box is slow),
    and reduced motion ends them at once (the rules above). */
-html:not([data-look]) .word:active:not(:disabled)::before {
-    transform: translate(3px, -54%);
-    opacity: 1;
-}
-html:not([data-look]) .word:active:not(:disabled)::after {
-    transform: translate(-3px, -54%);
-    opacity: 1;
-}
-html:not([data-look]) a:active > .nav-label::before {
-    transform: translateX(3px);
-}
-html:not([data-look]) a:active > .nav-label::after {
-    transform: translateX(-3px);
-}
-html:not([data-look="classic"]):not(.tv) :is(.bg-brand, .bg-white):is(button, a):active:not(:disabled) {
+html:not(.tv) :is(.bg-brand, .bg-white):is(button, a):active:not(:disabled) {
     transform: scale(0.97);
 }
-html:not([data-look="classic"]):not(.tv) :is([role="menu"], [role="dialog"], [data-radix-popper-content-wrapper] > [data-state])[data-state="closed"] {
+html:not(.tv) :is([role="menu"], [role="dialog"], [data-radix-popper-content-wrapper] > [data-state])[data-state="closed"] {
     animation: pop-out 0.11s var(--ease) both;
 }
-html:not([data-look="classic"]):not(.tv) .fade-in[data-state="closed"] {
+html:not(.tv) .fade-in[data-state="closed"] {
     animation: fade-out 0.14s var(--ease) both;
 }
 @keyframes pop-out {
@@ -747,7 +653,7 @@ html:not([data-look="classic"]):not(.tv) .fade-in[data-state="closed"] {
    further down (out of sight) is just there. Not on a TV, nor with reduced
    motion (the delays would only hold them back). */
 @media (prefers-reduced-motion: no-preference) {
-    html:not([data-look="classic"]):not(.tv):not(.reduce-motion) .stagger > :nth-child(-n + 40) {
+    html:not(.tv):not(.reduce-motion) .stagger > :nth-child(-n + 40) {
         animation: rise-in 0.3s var(--ease) backwards;
         animation-delay: calc(var(--n, 11) * 0.02s);
     }
@@ -764,16 +670,3 @@ html:not([data-look="classic"]):not(.tv) .fade-in[data-state="closed"] {
 .stagger > :nth-child(10) { --n: 9; }
 .stagger > :nth-child(11) { --n: 10; }
 .stagger > :nth-child(12) { --n: 11; }
-
-/* A banner at the top of a page: out under the rail. What's written on it
-   stays clear of the rail. */
-.rail-bleed {
-    margin-left: calc(-1 * var(--rail, 0px));
-    width: calc(100% + var(--rail, 0px));
-}
-.rail-out {
-    left: calc(-1 * var(--rail, 0px));
-}
-.rail-in {
-    left: var(--rail, 0px);
-}

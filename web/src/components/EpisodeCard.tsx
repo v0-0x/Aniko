@@ -117,7 +117,7 @@ export function EpisodeCard({ image, number, title, subtitle, runtime, watched, 
                     </div>
                 )}
                 {tag && (
-                    <span className={cn("absolute px-1.5 py-0.5 uppercase label top-3.5 left-3.5 rounded-sm text-[10px] font-semibold", tag === "Filler" ? "bg-amber-400 text-neutral-950" : "bg-sky-400 text-neutral-950")}>{tag}</span>
+                    <span className={cn("absolute px-1.5 py-0.5 uppercase label top-3.5 left-3.5 rounded-sm text-xs font-semibold", tag === "Filler" ? "bg-amber-400 text-neutral-950" : "bg-sky-400 text-neutral-950")}>{tag}</span>
                 )}
                 {!facts && resumeAt !== undefined && resumeAt > 0 && (
                     <span className="absolute flex items-center gap-1 rounded bg-black/70 px-1.5 py-0.5 text-[11px] font-medium text-white tabular-nums right-3.5 bottom-3.5">

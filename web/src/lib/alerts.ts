@@ -11,7 +11,7 @@ export type Alert = { kind: "aired" | "ready"; title: string; body: string; medi
 
 // Shown as a toast while the app is in front, else as a notification of the
 // system where the browser allows them (the desktop app always does). Muted
-// with the bell in the sidebar, like the other toasts.
+// in the account's menu, like the other toasts.
 export function showAlert(qc: QueryClient, a: Alert, navigate: ((to: string) => void) | null) {
     if (notificationsMutedStore.get()) return
     const open = () => {

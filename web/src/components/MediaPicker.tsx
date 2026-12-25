@@ -68,7 +68,7 @@ export function MediaPicker({
                                 {otherTitle(m) ? ` · ${otherTitle(m)}` : ""}
                             </p>
                         </div>
-                        {i < fromList.length && <span className="label shrink-0 text-[10px] text-muted">In your list</span>}
+                        {i < fromList.length && <span className="label shrink-0 text-xs text-muted">In your list</span>}
                     </button>
                 ))}
                 {!isFetching && dq.trim().length > 1 && error && <ErrorState compact title="Couldn't search AniList" error={error} onRetry={() => refetch()} />}

@@ -235,7 +235,7 @@ export default function YearPage() {
 
 // What a section counts, at the end of its title's line.
 function Note({ children }: { children: React.ReactNode }) {
-    return <span className="label mb-1 shrink-0 text-[10px] text-subtle">{children}</span>
+    return <span className="label mb-1 shrink-0 text-xs text-subtle">{children}</span>
 }
 
 function Tile({ label, value, sub }: { label: string; value: string; sub?: string }) {
@@ -305,7 +305,7 @@ function Months({ months }: { months: Month[] }) {
             </div>
             <div aria-hidden className="mt-2 flex">
                 {months.map((m, i) => (
-                    <span key={m.month} className={cn("label min-w-0 flex-1 text-center text-[10px]", on === i ? "text-fg" : "text-subtle")}>
+                    <span key={m.month} className={cn("label min-w-0 flex-1 text-center text-xs", on === i ? "text-fg" : "text-subtle")}>
                         {monthName(m.month, "narrow")}
                     </span>
                 ))}

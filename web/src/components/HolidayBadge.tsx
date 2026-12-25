@@ -4,7 +4,7 @@ import type { Holiday } from "@/lib/themes"
 import { toast } from "@/lib/toast"
 import { cn } from "@/lib/utils"
 
-// The holiday's little drawing: on Aniko's logo in the sidebar, and in the
+// The holiday's little drawing: on Aniko's logo, and in the
 // Themes menu (ThemesMenu).
 export function HolidayIcon({ id, className }: { id: string; className?: string }) {
     const common = { viewBox: "0 0 32 32", className, "aria-hidden": true } as const
@@ -97,7 +97,7 @@ export function useHolidayNotice(holiday: Holiday | null, seasonal: string) {
             return // nowhere to remember it: not said each time
         }
         toast(`Aniko's ${holiday.name} theme is on`, {
-            description: "Change it from Themes in the sidebar.",
+            description: "Change it in Themes.",
             duration: 12000,
             // Only that: the settings as they are then (not when it showed).
             action: { label: "Turn off", onClick: () => saveUI({ seasonal: "off" }) },

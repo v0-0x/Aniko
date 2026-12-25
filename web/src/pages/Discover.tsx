@@ -62,13 +62,13 @@ export default function DiscoverPage() {
     }, [featured.length, hold])
 
     const typeSwitch = (
-        <div className="glass absolute top-4 z-30 flex gap-1 rounded-lg p-1 max-sm:left-4 sm:right-4">
+        <div className="glass absolute top-[calc(var(--bar)+0.75rem)] z-30 flex gap-1 rounded-lg p-1 max-sm:left-4 sm:right-4 md:right-8 xl:right-10">
             {(["ANIME", "MANGA"] as const).map(t => (
                 <button
                     key={t}
                     aria-pressed={manga === (t === "MANGA")}
                     onClick={() => setParams(t === "MANGA" ? { type: "MANGA" } : {}, { replace: true })}
-                    className={cn("word label focus-ring h-8 px-3.5 text-[10.5px] transition-colors", manga === (t === "MANGA") ? "text-fg" : "text-muted hover:text-fg")}
+                    className={cn("word label focus-ring h-8 px-3.5 text-[13px] transition-colors", manga === (t === "MANGA") ? "text-fg" : "text-muted hover:text-fg")}
                 >
                     {t === "ANIME" ? "Anime" : "Manga"}
                 </button>
@@ -103,7 +103,7 @@ export default function DiscoverPage() {
     return (
         <div className="relative min-h-full pb-24">
             {typeSwitch}
-            {isLoading ? <Skeleton className="h-[clamp(340px,50vh,540px)] rounded-none max-sm:h-[440px]" /> : featured[i] && <Featured media={featured[i]} index={i} count={featured.length} onIndex={setI} onHold={setHold} />}
+            {isLoading ? <Skeleton className="banner rounded-none" /> : featured[i] && <Featured media={featured[i]} index={i} count={featured.length} onIndex={setI} onHold={setHold} />}
             {/* Without a hero banner there is nothing to overlap. */}
             <div className={cn("relative z-10 flex flex-col gap-10 px-6 md:px-8 xl:px-10", hero ? "-mt-14" : "pt-20")}>
                 <PluginSlot slot="after-discover-screen-header" />
@@ -204,14 +204,14 @@ function Featured({ media, index, count, onIndex, onHold }: { media: Media; inde
     const facts = [media.meanScore ? `${media.meanScore}%` : "", formatLabel(media.format), seasonLabel(media.season, media.seasonYear), media.genres?.slice(0, 3).join(", ") ?? ""].filter(Boolean)
     return (
         <div
-            className="rail-bleed relative h-[clamp(340px,50vh,540px)] overflow-hidden max-sm:h-[440px]"
+            className="banner relative overflow-hidden"
             onFocus={() => onHold(true)}
             onBlur={e => !e.currentTarget.contains(e.relatedTarget as Node | null) && onHold(false)}
         >
             <Backdrop src={banner(media)} className="absolute inset-0 size-full object-cover [mask-image:linear-gradient(to_bottom,#000_80%,transparent)]" />
             <div className="absolute inset-0 bg-gradient-to-t from-bg via-bg/60 to-bg/5" />
             <div className="absolute inset-0 bg-gradient-to-r from-bg/80 via-bg/25 to-transparent" />
-            <div key={media.id + "t"} className="rail-in absolute inset-x-0 bottom-24 max-w-3xl px-6 rise-in md:px-8 xl:px-10">
+            <div key={media.id + "t"} className="absolute inset-x-0 bottom-24 max-w-3xl px-6 rise-in md:px-8 xl:px-10">
                 <p className="label text-white/65">Trending #{index + 1}</p>
                 <h1 className="mt-1.5 line-clamp-2 text-4xl leading-[1.1] font-semibold tracking-tight text-white md:text-[2.75rem]">{title(media)}</h1>
                 <p className="mt-2 line-clamp-1 text-[15px] text-white/80">{facts.join(" · ")}</p>

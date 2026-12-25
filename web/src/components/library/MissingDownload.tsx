@@ -116,7 +116,7 @@ export function MissingDownloadDialog({ media, missing, open, onOpenChange }: { 
                                         setMode(m)
                                     }}
                                     className={cn(
-                                        "focus-ring h-8 rounded-md px-4 text-[13px] font-medium uppercase transition-colors",
+                                        "focus-ring h-8 rounded-md px-4 text-[13px] font-medium capitalize transition-colors",
                                         (m === "dub") === dub ? "bg-white/[0.1] text-fg" : "text-muted hover:text-fg",
                                         !there && "cursor-not-allowed opacity-40 hover:text-muted",
                                     )}

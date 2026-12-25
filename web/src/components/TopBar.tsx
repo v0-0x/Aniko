@@ -1,7 +1,6 @@
 import {
     ArrowLeft,
     ChevronDown,
-    Bell,
     BellOff,
     BookOpen,
     CalendarDays,
@@ -25,10 +24,10 @@ import {
     UserRound,
     WifiOff,
 } from "lucide-react"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useState } from "react"
 import { NavLink, useLocation, useNavigate } from "react-router-dom"
 import { api, desktop } from "@/lib/api"
-import { useMediaQuery, usePersisted } from "@/lib/hooks"
+import { useMediaQuery } from "@/lib/hooks"
 import { useCollection, useDownloads, useSharing, useStatus } from "@/lib/queries"
 import { notificationsMutedStore, torrentCountStore, useStore } from "@/lib/store"
 import { holidayStore } from "@/lib/themes"
@@ -37,8 +36,9 @@ import { cn, img } from "@/lib/utils"
 import { ThemesMenu } from "./ThemesMenu"
 import { HolidayOnLogo } from "./HolidayBadge"
 import { LoginDialog } from "./LoginDialog"
+import { NotificationsButton } from "./Notifications"
 import { PluginTrays } from "./plugins/PluginTrays"
-import { Dropdown, DropdownContent, DropdownItem, DropdownLabel, DropdownSeparator, DropdownTrigger, Tooltip } from "./ui"
+import { BAR_ICON, Dropdown, DropdownContent, DropdownItem, DropdownLabel, DropdownSeparator, DropdownTrigger, Tooltip } from "./ui"
 import { useQueryClient } from "@tanstack/react-query"
 import { toast as sonner } from "sonner"
 import { toast } from "@/lib/toast"
@@ -76,12 +76,10 @@ export function AnikoWordmark({ className }: { className?: string }) {
     )
 }
 
-type Item = NavItem
-
 export type NavItem = { to: string; label: string; icon: React.ReactNode; badge?: number; hint?: string; match?: (p: string) => boolean }
 
 // The app's pages, in their groups, with the counts shown on them (active
-// downloads, unmatched files): the sidebar's, and the phone's tab bar's.
+// downloads, unmatched files): the bar's, and the phone's tabs'.
 export function useNavGroups(): { label: string; items: NavItem[] }[] {
     const { data: status } = useStatus()
     const { data: coll } = useCollection()
@@ -134,7 +132,7 @@ export function useNavGroups(): { label: string; items: NavItem[] }[] {
 // Back to the page before, when there's one in Aniko. Not on a TV: its
 // remote has Back. In the desktop app, Alt+Left (⌘[ on a Mac) and a
 // mouse's back button too, which a browser does by itself.
-function BackButton({ wide }: { wide: boolean }) {
+function BackButton() {
     const location = useLocation()
     const navigate = useNavigate()
     // React Router counts the pages it went through (history.state.idx).
@@ -164,7 +162,7 @@ function BackButton({ wide }: { wide: boolean }) {
     }, [canGoBack, navigate, location.key])
     if (!canGoBack) return null
     return (
-        <Tooltip content="Back" side={wide ? "bottom" : "right"}>
+        <Tooltip content="Back" side="bottom">
             <button
                 onClick={() => navigate(-1)}
                 aria-label="Back"
@@ -176,52 +174,45 @@ function BackButton({ wide }: { wide: boolean }) {
     )
 }
 
-// Labels from 1024px wide; narrower, only the icons, named by tooltips.
-const WIDE = "(min-width: 1024px)"
-const FADE = "linear-gradient(to bottom, #000 calc(100% - 36px), transparent)"
+// The pages that fit in the bar by its width; the rest are under More. The
+// order is the groups': what's used every day first.
+const FITS: [string, number][] = [
+    ["(min-width: 1240px)", 8],
+    ["(min-width: 1080px)", 6],
+    ["(min-width: 860px)", 4],
+]
 
-export function Sidebar() {
+// The app's bar, over the top of the pages: Aniko, the pages, and what's
+// about the app itself (themes, notifications, Settings, the account). See-
+// through over a banner, the page's color once the page is scrolled. A phone
+// has tabs along the bottom instead (PhoneNav).
+export function TopBar() {
     const { data: status } = useStatus()
     const [loginOpen, setLoginOpen] = useState(false)
     const location = useLocation()
     const navigate = useNavigate()
     const qc = useQueryClient()
-    // Cinema (experimental): a rail of icons over the pages' left edge,
-    // whatever the window's width (a TV keeps the names).
-    const wide = useMediaQuery(WIDE)
-    // The Classic look (before 3.0.37): rounded links, the open page a pill
-    // in the accent. This look: words, the open page in brackets.
-    // Links that don't fit scroll: they fade out at the bottom while there
-    // are more below, so they aren't taken for all of them.
-    const navRef = useRef<HTMLElement>(null)
-    const [more, setMore] = useState(false)
-    useEffect(() => {
-        const nav = navRef.current
-        if (!nav) return
-        const check = () => setMore(nav.scrollTop + nav.clientHeight < nav.scrollHeight - 2)
-        const ro = new ResizeObserver(check)
-        ro.observe(nav)
-        for (const group of nav.children) ro.observe(group)
-        nav.addEventListener("scroll", check, { passive: true })
-        check()
-        return () => {
-            ro.disconnect()
-            nav.removeEventListener("scroll", check)
-        }
-    }, [])
     const holiday = useStore(holidayStore)
+    const muted = useStore(notificationsMutedStore)
+    const fits = [useMediaQuery(FITS[0][0]), useMediaQuery(FITS[1][0]), useMediaQuery(FITS[2][0])]
+    const shown = FITS.find((_, i) => fits[i])?.[1] ?? 3
 
-    const groups = useNavGroups()
-    // What's used every day stays in sight; the rest folds under More (on
-    // the TV too, whose screen is short; not in the icons-only sidebar).
-    const all = groups.flatMap(g => g.items)
-    const daily = new Set([...(groups[0]?.items ?? []).map(i => i.to), "/downloads"])
-    const main = all.filter(i => daily.has(i.to))
-    const rest = all.filter(i => !daily.has(i.to))
-    const isActive = (it: Item) => (it.match ? it.match(location.pathname) : location.pathname.startsWith(it.to))
-    const [moreOpen, setMoreOpen] = usePersisted("aniko-sidebar-more", false)
-    const folds = wide
-    const showRest = !folds || moreOpen || rest.some(isActive)
+    const [scrolled, setScrolled] = useState(false)
+    useEffect(() => {
+        const m = document.getElementById("main-scroll")
+        if (!m) return
+        const check = () => setScrolled(m.scrollTop > 8)
+        check()
+        m.addEventListener("scroll", check, { passive: true })
+        return () => m.removeEventListener("scroll", check)
+    }, [])
+
+    const items = useNavGroups().flatMap(g => g.items)
+    // Every day's pages, then Downloads.
+    const daily = items.filter(i => DAILY.includes(i.to))
+    const main = daily.slice(0, shown)
+    const rest = items.filter(i => !main.includes(i))
+    const isActive = (it: NavItem) => (it.match ? it.match(location.pathname) : location.pathname.startsWith(it.to))
     const restBadge = rest.reduce((n, i) => n + (i.badge ?? 0), 0)
 
     // List changes made while AniList couldn't be reached, not sent yet.
@@ -249,163 +240,86 @@ export function Sidebar() {
         toast.success("Logged out of AniList")
     }
 
-    const link = (it: Item) => {
-        const active = isActive(it)
-        const badge = it.badge && it.badge > 0 ? (it.badge > 99 ? "99+" : String(it.badge)) : ""
-        const el = (
-            <NavLink
-                key={it.to}
-                to={it.to}
-                // Icons only (narrow): named for screen readers too.
-                aria-label={wide ? undefined : it.label}
-                className={cn(
-                    "focus-ring relative flex h-9 shrink-0 items-center font-medium transition-colors duration-200 [&>svg]:size-[18px] [&>svg]:shrink-0 [&>svg]:transition-colors [&>svg]:duration-200",
-                    "label rounded-sm [&>svg]:stroke-[1.5]",
-                    wide ? "gap-1.5 px-3" : "w-10 justify-center",
-                    // The page it's on: tinted with the accent.
-                    (active
-                          ? cn("text-fg", !wide && "shadow-[inset_0_-1px_0_var(--text)]") // the open page: in brackets (index.css's nav-label); a line under the icon alone
-                          : "text-muted hover:text-fg"),
-                )}
-            >
-                {it.icon}
-                {wide && <span className="truncate nav-label">{it.label}</span>}
-                {badge &&
-                    (wide ? (
-                        <span className="ml-auto px-1.5 text-fg/80 tabular-nums border border-line-strong text-[10px] leading-4">{badge}</span>
-                    ) : (
-                        <span className="absolute top-0.5 right-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-brand px-1 text-[10px] font-semibold text-white tabular-nums">{badge}</span>
-                    ))}
-            </NavLink>
-        )
-        return wide ? el : (
-            <Tooltip key={it.to} content={it.label} side="right">
-                {el}
-            </Tooltip>
-        )
-    }
+    const note = offline ? "Offline" : waiting ? `${waiting} change${waiting === 1 ? "" : "s"} to sync` : ""
 
     return (
-        <aside
+        <header
+            data-app-bar
             className={cn(
-                "z-40 flex shrink-0 flex-col py-3",
-                "relative h-full",
-                (wide ? "w-52 px-2.5" : "w-16 items-center px-2"),
+                "absolute inset-x-0 top-0 z-40 flex h-[var(--bar)] items-center gap-4 px-6 transition-[background-color] duration-200 md:px-8 xl:px-10",
+                scrolled ? "bg-bg shadow-[inset_0_-1px_0_var(--line)]" : "bg-gradient-to-b from-bg/85 via-bg/45 to-transparent",
             )}
         >
-            <div className={cn("mb-4 flex", wide ? "items-center gap-1" : "flex-col items-center gap-1")}>
-                {/* Home is the first link below: the remote skips this one. */}
-                <button
-                    onClick={() => navigate("/")}
-                    data-tv-skip-nav
-                    className={cn("focus-ring flex h-10 items-center gap-2.5 rounded-md", wide ? "min-w-0 flex-1 px-2" : "justify-center")}
-                    aria-label="Aniko home"
-                >
+            <div className="flex min-w-0 flex-1 items-center gap-1">
+                {/* Home is the first link of the bar: the remote skips this one. */}
+                <button onClick={() => navigate("/")} data-tv-skip-nav className="focus-ring -ml-1 flex h-10 shrink-0 items-center gap-2.5 rounded-md px-1" aria-label="Aniko home">
                     <span className="relative shrink-0">
                         <AnikoLogo className="size-8" />
                         <HolidayOnLogo holiday={holiday} />
                     </span>
-                    {wide && (<span className="font-display text-[19px] leading-none font-semibold tracking-tight">Aniko</span>)}
+                    <span className="text-[19px] leading-none font-semibold tracking-tight">Aniko</span>
                 </button>
-                {!tv && <BackButton wide={wide} />}
+                {!tv && <BackButton />}
             </div>
 
-            <nav
-                ref={navRef}
-                className={cn("no-scrollbar flex flex-1 flex-col overflow-y-auto gap-3", !wide && "items-center")}
-                style={more ? { maskImage: FADE, WebkitMaskImage: FADE } : undefined}
-            >
-                <div className={cn("flex flex-col gap-0.5", !wide && "items-center")}>{main.map(link)}</div>
-                {/* The pages used less: under More, closed until asked for (open on one of them). */}
+            <nav aria-label="Pages" className="flex shrink-0 items-center">
+                {main.map(it => (
+                    <NavLink key={it.to} to={it.to} className={cn(LINK, isActive(it) ? "text-fg" : "text-fg/65 hover:text-fg")}>
+                        {it.label}
+                        <Count n={it.badge} />
+                        <Mark on={isActive(it)} />
+                    </NavLink>
+                ))}
                 {rest.length > 0 && (
-                    <div className={cn("flex flex-col gap-0.5", !wide && "items-center", "border-t pt-3 border-line")}>
-                        {folds && (
-                            <button
-                                onClick={() => setMoreOpen(!moreOpen)}
-                                aria-expanded={showRest}
-                                className="focus-ring flex h-9 shrink-0 items-center text-muted transition-colors duration-200 hover:text-fg label gap-1.5 rounded-sm px-3"
-                            >
-                                <ChevronDown className={cn("size-[18px] shrink-0 transition-transform duration-200 stroke-[1.5]", !showRest && "-rotate-90")} />
-                                <span className="truncate nav-label">More</span>
-                                {!showRest && restBadge > 0 && (
-                                    <span className="ml-auto px-1.5 text-fg/80 tabular-nums border border-line-strong text-[10px] leading-4">
-                                        {restBadge > 99 ? "99+" : restBadge}
-                                    </span>
-                                )}
+                    <Dropdown>
+                        <DropdownTrigger asChild>
+                            <button className={cn(LINK, "gap-1", rest.some(isActive) ? "text-fg" : "text-fg/65 hover:text-fg data-[state=open]:text-fg")}>
+                                More
+                                <Count n={restBadge} />
+                                <ChevronDown className="size-3.5 opacity-70" />
+                                <Mark on={rest.some(isActive)} />
                             </button>
-                        )}
-                        {showRest && rest.map(link)}
-                    </div>
+                        </DropdownTrigger>
+                        <DropdownContent align="end" className="w-56">
+                            {rest.map(it => (
+                                <DropdownItem key={it.to} icon={it.icon} onSelect={() => navigate(it.to)} className={cn("h-9", isActive(it) && "bg-white/[0.06]")}>
+                                    <span className="min-w-0 flex-1 truncate">{it.label}</span>
+                                    <Count n={it.badge} />
+                                </DropdownItem>
+                            ))}
+                        </DropdownContent>
+                    </Dropdown>
                 )}
             </nav>
 
-            <div className={cn("flex flex-col gap-0.5 border-t border-line pt-3", !wide && "items-center")}>
-                {/* Themes, notifications and Settings: three icons in a row (one
-                    under the other in the icons-only sidebar), named by tooltips.
-                    The TV keeps its labelled rows. */}
-                {tv ? (
-                    <>
-                        <ThemesMenu wide={wide} />
-                        <PluginTrays />
-                        <div className={cn("flex gap-0.5", wide ? "items-center" : "flex-col-reverse items-center")}>
-                            <div className={wide ? "min-w-0 flex-1" : undefined}>{link({ to: "/settings", label: "Settings", icon: <SettingsIcon /> })}</div>
-                            <MuteButton side={wide ? "top" : "right"} />
-                        </div>
-                    </>
-                ) : (
-                    <>
-                        <PluginTrays />
-                        <div className={cn("flex items-center gap-1", wide ? "justify-center gap-2" : "flex-col")}>
-                            <ThemesMenu wide={false} />
-                            <MuteButton side={wide ? "top" : "right"} />
-                            <Tooltip content="Settings" side={wide ? "top" : "right"}>
-                                <NavLink
-                                    to="/settings"
-                                    aria-label="Settings"
-                                    className={cn(
-                                        "focus-ring grid size-9 shrink-0 place-items-center transition-colors duration-200 [&>svg]:size-[18px]",
-                                        "rounded-sm [&>svg]:stroke-[1.5]",
-                                        location.pathname.startsWith("/settings")
-                                            ? "text-fg shadow-[inset_0_-1px_0_var(--text)]"
-                                            : "text-muted hover:text-fg",
-                                    )}
-                                >
-                                    <SettingsIcon />
-                                </NavLink>
-                            </Tooltip>
-                        </div>
-                    </>
-                )}
+            <div className="flex min-w-0 flex-1 items-center justify-end gap-0.5">
+                <PluginTrays />
+                <ThemesMenu />
+                <NotificationsButton bar />
+                <Tooltip content="Settings" side="bottom">
+                    <NavLink to="/settings" aria-label="Settings" className={cn(BAR_ICON, location.pathname.startsWith("/settings") ? "text-fg" : "text-fg/65 hover:text-fg")}>
+                        <SettingsIcon />
+                        <Mark on={location.pathname.startsWith("/settings")} />
+                    </NavLink>
+                </Tooltip>
                 <Dropdown>
                     <DropdownTrigger asChild>
-                        <button
-                            className={cn(
-                                "focus-ring flex items-center gap-2.5 text-left transition-colors",
-                                "mt-1.5 data-[state=open]:bg-white/[0.07]",
-                                "rounded-sm",
-                                wide ? "h-12 px-2 hover:bg-white/[0.05]" : "size-10 justify-center hover:bg-white/[0.05]",
-                            )}
-                            aria-label="Account"
-                        >
+                        <button className="focus-ring relative ml-1.5 grid size-9 shrink-0 place-items-center rounded-full" aria-label={note ? `Account, ${note}` : "Account"} title={note || undefined}>
                             {status?.user?.avatar?.large ? (
-                                <img src={img(status.user.avatar.large)} alt="" className="size-8 shrink-0 rounded-full object-cover" />
+                                <img src={img(status.user.avatar.large)} alt="" className="size-8 rounded-full object-cover ring-1 ring-white/15" />
                             ) : (
-                                <span className="grid size-8 shrink-0 place-items-center rounded-full text-muted border border-line-strong">
+                                <span className="grid size-8 place-items-center rounded-full border border-line-strong text-muted">
                                     <UserRound className="size-4" />
                                 </span>
                             )}
-                            {wide && (
-                                <span className="min-w-0 flex-1">
-                                    <span className="block truncate text-[13px] font-medium">{status?.user ? status.user.name : "Not logged in"}</span>
-                                    <span className="block truncate text-[11px] text-subtle" title={waiting ? `${waiting} change${waiting === 1 ? "" : "s"} waiting for AniList` : undefined}>
-                                        {offline ? "Offline" : status?.user ? (waiting ? `${waiting} change${waiting === 1 ? "" : "s"} to sync` : "AniList") : "Log in to sync"}
-                                    </span>
-                                </span>
-                            )}
+                            {note && <span className="absolute right-0 bottom-0 size-2.5 rounded-full border-2 border-bg bg-amber-300" />}
                         </button>
                     </DropdownTrigger>
-                    <DropdownContent align="start" side="top" className="w-52">
-                        <DropdownLabel>{status?.user ? status.user.name : "Not logged in"}</DropdownLabel>
+                    <DropdownContent align="end" className="w-56">
+                        <DropdownLabel>
+                            {status?.user ? status.user.name : "Not logged in"}
+                            {note && <span className="text-subtle"> · {note}</span>}
+                        </DropdownLabel>
                         {status?.user ? (
                             <>
                                 <DropdownItem icon={<UserRound />} onSelect={() => navigate("/profile")}>
@@ -417,61 +331,55 @@ export function Sidebar() {
                                         Open on AniList
                                     </DropdownItem>
                                 )}
-                                {canOffline && (
-                                    <DropdownItem icon={<WifiOff />} checked={offline} onSelect={toggleOffline}>
-                                        Offline mode
-                                    </DropdownItem>
-                                )}
+                            </>
+                        ) : (
+                            <DropdownItem icon={<LogIn />} onSelect={() => setLoginOpen(true)}>
+                                Log in with AniList
+                            </DropdownItem>
+                        )}
+                        <DropdownSeparator />
+                        <DropdownItem icon={<BellOff />} checked={muted} onSelect={toggleMute}>
+                            Mute pop-ups
+                        </DropdownItem>
+                        {canOffline && (
+                            <DropdownItem icon={<WifiOff />} checked={offline} onSelect={toggleOffline}>
+                                Offline mode
+                            </DropdownItem>
+                        )}
+                        {status?.user && (
+                            <>
                                 <DropdownSeparator />
                                 <DropdownItem icon={<LogOut />} danger onSelect={logout}>
                                     Log out
                                 </DropdownItem>
-                            </>
-                        ) : (
-                            <>
-                                <DropdownItem icon={<LogIn />} onSelect={() => setLoginOpen(true)}>
-                                    Log in with AniList
-                                </DropdownItem>
-                                {canOffline && (
-                                    <DropdownItem icon={<WifiOff />} checked={offline} onSelect={toggleOffline}>
-                                        Offline mode
-                                    </DropdownItem>
-                                )}
                             </>
                         )}
                     </DropdownContent>
                 </Dropdown>
             </div>
             <LoginDialog open={loginOpen} onOpenChange={setLoginOpen} />
-        </aside>
+        </header>
     )
 }
 
-// Mutes notifications (toasts), all but errors (lib/toast.ts), or turns them
-// back on.
-function MuteButton({ side }: { side: "top" | "right" }) {
-    const muted = useStore(notificationsMutedStore)
-    const label = muted ? "Unmute notifications" : "Mute notifications"
-    const toggle = () => {
-        if (!muted) sonner.dismiss() // what's on screen goes too
-        notificationsMutedStore.set(!muted)
-        // Shown past the mute: it says what just happened.
-        sonner.message(muted ? "Notifications on" : "Notifications muted. Errors still show.", { duration: 2500 })
-    }
-    return (
-        <Tooltip content={label} side={side}>
-            <button
-                onClick={toggle}
-                aria-label={label}
-                aria-pressed={muted}
-                className={cn(
-                    "focus-ring grid size-9 shrink-0 place-items-center rounded-md transition-colors [&>svg]:size-[18px]",
-                    "[&>svg]:stroke-[1.5]",
-                    muted ? "text-amber-300" : "text-muted hover:text-fg",
-                )}
-            >
-                {muted ? <BellOff /> : <Bell />}
-            </button>
-        </Tooltip>
-    )
+// Mutes the messages in the corner (toasts), all but errors (lib/toast.ts),
+// or turns them back on.
+export function toggleMute() {
+    const muted = notificationsMutedStore.get()
+    if (!muted) sonner.dismiss() // what's on screen goes too
+    notificationsMutedStore.set(!muted)
+    // Shown past the mute: it says what just happened.
+    sonner.message(muted ? "Pop-ups on" : "Pop-ups muted. Errors still show.", { duration: 2500 })
+}
+
+const DAILY = ["/", "/search", "/discover", "/local", "/lists", "/schedule", "/manga", "/downloads"]
+const LINK = "focus-ring relative flex h-10 shrink-0 items-center gap-1.5 rounded-md px-3 text-sm font-medium transition-colors"
+
+// The line under the open page's name.
+function Mark({ on }: { on: boolean }) {
+    return <span aria-hidden className={cn("absolute inset-x-3 bottom-0.5 h-0.5 rounded-full bg-brand transition-transform duration-300 ease-out", on ? "scale-x-100" : "scale-x-0")} />
+}
+
+function Count({ n = 0 }: { n?: number }) {
+    return n > 0 ? <span className="rounded-full bg-white/[0.12] px-1.5 text-[11px] leading-[18px] text-fg/85 tabular-nums">{n > 99 ? "99+" : n}</span> : null
 }

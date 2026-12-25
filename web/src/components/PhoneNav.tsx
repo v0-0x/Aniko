@@ -1,8 +1,9 @@
-import { Compass, Ellipsis, HardDrive, Home, Palette, Search, Settings as SettingsIcon, UserRound } from "lucide-react"
+import { BellOff, Compass, Ellipsis, HardDrive, Home, Palette, Search, Settings as SettingsIcon, UserRound } from "lucide-react"
 import { NavLink, useLocation, useNavigate } from "react-router-dom"
 import { useStatus } from "@/lib/queries"
+import { notificationsMutedStore, useStore } from "@/lib/store"
 import { cn } from "@/lib/utils"
-import { useNavGroups } from "./Sidebar"
+import { toggleMute, useNavGroups } from "./TopBar"
 import { Dropdown, DropdownContent, DropdownItem, DropdownSeparator, DropdownTrigger } from "./ui"
 
 // The tabs along the bottom.
@@ -13,21 +14,22 @@ const TABS = [
     { to: "/local", label: "Library", icon: <HardDrive /> },
 ]
 
-// A phone's navigation (narrow windows, not a TV): the sidebar is a bar of
+// A phone's navigation (narrow windows, not a TV): the bar is one of
 // tabs along the bottom, the main pages in it and the rest under More.
 export function PhoneNav() {
     const location = useLocation()
     const navigate = useNavigate()
     const { data: status } = useStatus()
     const groups = useNavGroups()
+    const muted = useStore(notificationsMutedStore)
     const inTabs = (p: string) => TABS.some(t => (t.match ? t.match(p) : p.startsWith(t.to)))
     // The rest of the pages, for More: and a dot on it while one has a count.
     const rest = groups.flatMap(g => g.items).filter(it => !TABS.some(t => t.to === it.to))
     const counted = rest.some(it => (it.badge ?? 0) > 0)
     const onMore = !inTabs(location.pathname)
-    // This look: small capitals, and a short line over the open page's tab.
-    const tab = "focus-ring relative flex h-full flex-1 flex-col items-center justify-center gap-1 rounded-lg font-medium transition-colors [&_svg]:size-[21px] label text-[9px] tracking-[0.06em] [&_svg]:stroke-[1.5]"
-    const mark = (active: boolean) => <span aria-hidden className={cn("absolute top-0 left-1/2 h-px w-6 -translate-x-1/2 bg-fg transition-transform duration-300 ease-out", active ? "scale-x-100" : "scale-x-0")} />
+    // A short line over the open page's tab.
+    const tab = "focus-ring relative flex h-full flex-1 flex-col items-center justify-center gap-1 rounded-lg font-medium transition-colors [&_svg]:size-[21px] label text-[11px] [&_svg]:stroke-[1.5]"
+    const mark = (active: boolean) => <span aria-hidden className={cn("absolute top-0 left-1/2 h-0.5 w-6 rounded-full -translate-x-1/2 bg-fg transition-transform duration-300 ease-out", active ? "scale-x-100" : "scale-x-0")} />
     return (
         <nav aria-label="Pages" className="relative z-40 flex shrink-0 items-stretch gap-1 border-t bg-frame px-2 pb-[max(0.375rem,env(safe-area-inset-bottom))] border-line-strong pt-1.5" style={{ height: "calc(3.75rem + env(safe-area-inset-bottom))" }}>
             {TABS.map(t => {
@@ -62,6 +64,9 @@ export function PhoneNav() {
                     <DropdownSeparator />
                     <DropdownItem icon={<Palette />} onSelect={() => navigate("/settings?tab=appearance")} className="h-9">
                         Themes
+                    </DropdownItem>
+                    <DropdownItem icon={<BellOff />} checked={muted} onSelect={toggleMute} className="h-9">
+                        Mute pop-ups
                     </DropdownItem>
                     <DropdownItem icon={<SettingsIcon />} onSelect={() => navigate("/settings")} className="h-9">
                         Settings

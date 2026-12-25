@@ -240,7 +240,7 @@ function Figure({ n, label }: { n: number | string; label: string }) {
 
 function More({ onClick, children }: { onClick: () => void; children: React.ReactNode }) {
     return (
-        <button onClick={onClick} className="word label focus-ring -mr-2.5 flex h-7 items-center gap-0.5 px-2.5 text-[10.5px] text-muted transition-colors hover:text-fg">
+        <button onClick={onClick} className="word label focus-ring -mr-2.5 flex h-7 items-center gap-0.5 px-2.5 text-[13px] text-muted transition-colors hover:text-fg">
             {children}
             <ChevronRight className="size-3.5" />
         </button>

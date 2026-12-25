@@ -64,7 +64,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
     <React.StrictMode>
         <QueryClientProvider client={queryClient}>
             <BrowserRouter>
-                {/* An error outside the pages (the sidebar, the player): a message, not a black window. */}
+                {/* An error outside the pages (the bar, the player): a message, not a black window. */}
                 <PageError full>
                     <App />
                 </PageError>

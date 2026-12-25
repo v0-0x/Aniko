@@ -143,7 +143,7 @@ export default function SearchPage() {
                                 }
                                 className={cn(
                                     "h-8 px-3.5 font-medium transition-colors",
-                                    "word label focus-ring text-[10.5px]",
+                                    "word label focus-ring text-[13px]",
                                     type === t ? "text-fg" : "text-muted hover:text-fg",
                                 )}
                             >
@@ -159,7 +159,7 @@ export default function SearchPage() {
                     placeholder="Search by title…"
                     aria-label="Search by title"
                     icon={<SearchIcon className="size-5" />}
-                    className="h-14 rounded-2xl border-white/10 bg-white/[0.045] pr-4 pl-11 text-base"
+                    className="h-12 pl-9 text-lg"
                 />
                 {/* Two by two on a phone, one row from there up. */}
                 <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
@@ -204,7 +204,7 @@ export default function SearchPage() {
                             <KeptRow
                                 label="Recent"
                                 action={
-                                    <button onClick={kept.clearRecent} className="h-8 shrink-0 px-2.5 text-muted transition-colors hover:text-fg word label focus-ring text-[10.5px]">
+                                    <button onClick={kept.clearRecent} className="h-8 shrink-0 px-2.5 text-muted transition-colors hover:text-fg word label focus-ring text-[13px]">
                                         Clear
                                     </button>
                                 }

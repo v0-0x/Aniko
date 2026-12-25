@@ -69,7 +69,7 @@ export function MediaCard({ media, listEntry, localCount, downloaded, className,
                 {/* A little further in, in this look. */}
                 <div className="absolute flex flex-col items-start gap-1 top-3.5 left-3.5">
                     {behind > 0 && (
-                        <span className="bg-brand px-1.5 py-0.5 text-white label rounded-sm text-[10px] font-semibold">{behind} new</span>
+                        <span className="bg-brand px-1.5 py-0.5 text-white label rounded-sm text-xs font-semibold">{behind} new</span>
                     )}
                     {!!localCount && localCount > 0 && (
                         <span className={cn("flex items-center gap-1 px-1.5 py-0.5 text-[11px] font-medium text-white tabular-nums", label)}>
@@ -104,7 +104,7 @@ export function MediaCard({ media, listEntry, localCount, downloaded, className,
                 )}
             </div>
             <div className="px-0.5">
-                <p className="line-clamp-2 text-[13px] leading-snug font-medium text-fg/90 transition-colors group-hover/card:text-fg">{title(media)}</p>
+                <p title={title(media)} className="truncate text-[13px] leading-snug font-medium text-fg/90 transition-colors group-hover/card:text-fg">{title(media)}</p>
                 <div className="mt-1 flex items-center gap-1.5 text-xs text-subtle">
                     {listEntry && <span className={cn("size-1.5 shrink-0 rounded-full", statusDot[listEntry.status] ?? "bg-white/50")} />}
                     <span className="truncate">

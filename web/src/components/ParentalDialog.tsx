@@ -121,7 +121,7 @@ export function ParentalDialog({ device, host = "this computer", open, onOpenCha
                                         title={with18 ? "Blocked with 18+" : undefined}
                                         aria-pressed={on}
                                         className={
-                                            cn("word label focus-ring h-7 px-2.5 text-[10.5px] transition-colors disabled:cursor-default", on ? "text-rose-300" : "text-muted hover:text-fg")
+                                            cn("word label focus-ring h-7 px-2.5 text-[13px] transition-colors disabled:cursor-default", on ? "text-rose-300" : "text-muted hover:text-fg")
                                         }
                                     >
                                         {g}

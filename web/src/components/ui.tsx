@@ -15,8 +15,7 @@ type ButtonVariant = "primary" | "white" | "subtle" | "ghost" | "outline" | "dan
 type ButtonSize = "xs" | "sm" | "md" | "lg"
 
 // One thing is filled in: the main action, in the ink (the accent). The rest
-// are words (index.css's word: brackets step in around them under the
-// pointer).
+// are words (index.css's word: a soft ground under the pointer).
 const variants: Record<ButtonVariant, string> = {
     primary: "bg-brand text-[color:var(--on-brand)] hover:opacity-85",
     // On artwork: white whatever the accent.
@@ -27,12 +26,11 @@ const variants: Record<ButtonVariant, string> = {
     danger: "word text-rose-300 hover:text-rose-200",
     success: "word text-emerald-300 hover:text-emerald-200",
 }
-// In small capitals (index.css's label).
 const sizes: Record<ButtonSize, string> = {
-    xs: "label h-7 gap-1.5 rounded-sm px-2.5 text-[10px]",
-    sm: "label h-8 gap-1.5 rounded-sm px-3 text-[10.5px]",
-    md: "label h-9 gap-2 rounded-sm px-3.5",
-    lg: "label h-11 gap-2.5 rounded-sm px-5 text-xs",
+    xs: "h-7 gap-1.5 rounded-sm px-2.5 text-xs",
+    sm: "h-8 gap-1.5 rounded-sm px-3 text-[13px]",
+    md: "h-9 gap-2 rounded-sm px-4 text-[13px]",
+    lg: "h-11 gap-2.5 rounded-lg px-5 text-sm",
 }
 export type ButtonProps = React.ButtonHTMLAttributes<HTMLButtonElement> & {
     variant?: ButtonVariant
@@ -155,17 +153,17 @@ export function Select({
 
 export function Switch({ checked, onChange, disabled, label }: { checked: boolean; onChange: (v: boolean) => void; disabled?: boolean; label?: string }) {
 
-    // An outlined slot, its block on the left; on, the slot is filled with
-    // the ink and the block is on the right.
+    // An outlined slot, its knob on the left; on, the slot is filled with
+    // the ink and the knob is on the right.
     return (
         <SwitchPrimitive.Root
             aria-label={label}
             checked={checked}
             onCheckedChange={onChange}
             disabled={disabled}
-            className="group/switch focus-ring relative flex h-5 w-9 shrink-0 items-center border border-line-strong transition-colors hover:border-fg/45 data-[state=checked]:border-brand data-[state=checked]:bg-brand disabled:opacity-50"
+            className="group/switch focus-ring relative flex h-5 w-9 shrink-0 items-center rounded-full border border-line-strong transition-colors hover:border-fg/45 data-[state=checked]:border-brand data-[state=checked]:bg-brand disabled:opacity-50"
         >
-            <SwitchPrimitive.Thumb className="block size-2.5 translate-x-1 bg-muted transition-[transform,background-color] duration-200 ease-out data-[state=checked]:translate-x-5 data-[state=checked]:bg-[color:var(--on-brand)]" />
+            <SwitchPrimitive.Thumb className="block size-3 translate-x-[3px] rounded-full bg-muted transition-[transform,background-color] duration-200 ease-out data-[state=checked]:translate-x-5 data-[state=checked]:bg-[color:var(--on-brand)]" />
         </SwitchPrimitive.Root>
     )
 }
@@ -185,7 +183,7 @@ export function Field({ label, help, children, className }: { label?: React.Reac
 
 export function Badge({ children, className, tone = "gray" }: { children: React.ReactNode; className?: string; tone?: "gray" | "brand" | "green" | "amber" | "red" | "blue" }) {
 
-    // A word in small capitals, in its tone.
+    // A word in its tone.
     const tones = {
         gray: "text-muted",
         brand: "text-brand-strong",
@@ -194,7 +192,7 @@ export function Badge({ children, className, tone = "gray" }: { children: React.
         red: "text-rose-300",
         blue: "text-sky-300",
     }
-    return <span className={cn("label inline-flex h-5 items-center gap-1 text-[10px] whitespace-nowrap", tones[tone], className)}>{children}</span>
+    return <span className={cn("label inline-flex h-5 items-center gap-1 text-xs whitespace-nowrap", tones[tone], className)}>{children}</span>
 }
 
 export function Skeleton({ className }: { className?: string }) {
@@ -346,7 +344,7 @@ export function Tabs<T extends string>({
                             className={cn(
                                 "absolute inset-x-0 bg-brand",
                                 // The line under the open one: drawn out from its middle (inside the row, which cuts off what's under it).
-                                cn("bottom-0 h-px origin-center transition-transform duration-300 ease-out", value === t.value ? "scale-x-100" : "scale-x-0"),
+                                cn("bottom-0 h-0.5 rounded-full origin-center transition-transform duration-300 ease-out", value === t.value ? "scale-x-100" : "scale-x-0"),
                             )}
                         />
                     </button>
@@ -368,8 +366,8 @@ export function Tabs<T extends string>({
                     aria-pressed={value === t.value}
                     className={cn(
                         "focus-ring flex items-center gap-1.5 px-3 font-medium whitespace-nowrap transition-[background-color,color,box-shadow] [&_svg]:size-3.5",
-                        // This look: words, the chosen one in brackets (index.css's word).
-                        "word label h-8 shrink-0 text-[10.5px]",
+                        // Words, the chosen one on a soft ground (index.css's word).
+                        "word label h-8 shrink-0 text-[13px]",
                         value === t.value ? "text-fg" : "text-muted hover:text-fg",
                     )}
                 >
@@ -624,7 +622,7 @@ export function DropdownSeparator() {
 
 export function DropdownLabel({ children }: { children: React.ReactNode }) {
     return (
-        <DropdownPrimitive.Label className="pt-1.5 pb-1 text-subtle label px-2.5 text-[10px]">
+        <DropdownPrimitive.Label className="pt-1.5 pb-1 text-subtle label px-2.5 text-xs">
             {children}
         </DropdownPrimitive.Label>
     )
@@ -672,15 +670,17 @@ export function Popover({
 }
 
 // A small switch of two or three words (sub / dub) a page builds itself:
-// its box, and each word. In this look they're words, the chosen one in
-// brackets: give it data-on too (index.css's word).
+// its box, and each word. Give the chosen one data-on (index.css's word).
 export const switchBox = "flex gap-0.5"
 export const switchItem = (on: boolean) =>
-    cn("h-7 font-medium uppercase transition-colors word label px-2.5 text-[10px]", on ? "text-fg" : "text-muted hover:text-fg")
+    cn("h-7 font-medium capitalize transition-colors word label px-2.5 text-xs", on ? "text-fg" : "text-muted hover:text-fg")
 
 // A link over artwork that looks like a button (a banner's Details), in
 // this look: a word in white.
-export const artButton = "word label focus-ring inline-flex h-9 items-center px-3.5 text-white/80 transition-colors hover:text-white"
+export const artButton = "word focus-ring inline-flex h-9 items-center px-4 text-[13px] font-medium text-white/80 transition-colors hover:text-white"
+
+// An icon in the app's bar (components/TopBar).
+export const BAR_ICON = "focus-ring relative grid size-9 shrink-0 place-items-center rounded-md transition-colors [&>svg]:size-[18px] [&>svg]:stroke-[1.6]"
 
 // One choice in a row of them (a genre, a filter): on, it's the one chosen.
 export function Chip({ on, className, children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { on?: boolean }) {
@@ -689,7 +689,7 @@ export function Chip({ on, className, children, ...props }: React.ButtonHTMLAttr
             aria-pressed={!!on}
             className={cn(
                 "h-8 shrink-0 font-medium transition-colors",
-                cn("word label focus-ring px-3 text-[10.5px]", on ? "text-fg" : "text-muted hover:text-fg"),
+                cn("word label focus-ring px-3 text-[13px]", on ? "text-fg" : "text-muted hover:text-fg"),
                 className,
             )}
             {...props}

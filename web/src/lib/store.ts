@@ -59,7 +59,7 @@ export const passwordStore = createStore<boolean | "hub">(false)
 
 export const searchOpenStore = createStore<boolean>(false)
 
-// Notifications muted with the bell in the sidebar (lib/toast.ts): only
+// Notifications muted in the account's menu (lib/toast.ts): only
 // errors show. Remembered by this browser.
 const MUTED_KEY = "aniko-notifications-muted"
 export const notificationsMutedStore = createStore<boolean>(

@@ -36,7 +36,7 @@ export function usePlugins() {
     return useStore(pluginStore)
 }
 
-// In the sidebar, outside the pages' own error page: a tray that can't be
+// In the bar, outside the pages' own error page: a tray that can't be
 // drawn is left out (one, or all of them) rather than taking the app down.
 export function PluginTrays() {
     const plugins = usePlugins()
@@ -61,10 +61,10 @@ function Trays({ plugins }: { plugins: Record<string, PluginState> }) {
     // The open one, in this look: a line under its icon.
     const on = "shadow-[inset_0_-1.5px_0_0_var(--text)]"
     return (
-        <div className="mb-1 flex flex-wrap items-center justify-center gap-1 border-b border-line pb-2 lg:justify-start">
+        <div className="flex items-center gap-0.5">
             {pages.map(({ plugin, view }) => (
                 <PluginBoundary key={plugin.id + view.id} resetKey={view}>
-                <Tooltip content={view.options.sidebar?.label || plugin.name} side="right">
+                <Tooltip content={view.options.sidebar?.label || plugin.name} side="bottom">
                     <NavLink
                         to={`/webview?plugin=${encodeURIComponent(plugin.id)}&id=${encodeURIComponent(view.id)}`}
                         // A plain string: the tooltip around it can't pass on a function, and the link then had no classes at all. The open page by aria-current.
@@ -103,7 +103,7 @@ function Trays({ plugins }: { plugins: Record<string, PluginState> }) {
                 if (!tray.withContent) {
                     return (
                         <PluginBoundary key={plugin.id + tray.id} resetKey={tray}>
-                            <Tooltip content={tray.tooltipText || plugin.name} side="right">{icon}</Tooltip>
+                            <Tooltip content={tray.tooltipText || plugin.name} side="bottom">{icon}</Tooltip>
                         </PluginBoundary>
                     )
                 }
@@ -115,7 +115,7 @@ function Trays({ plugins }: { plugins: Record<string, PluginState> }) {
                             trayOpenStore.set(v ? { pluginId: plugin.id, trayId: tray.id } : null)
                             sendPluginEvent(plugin.id, { kind: v ? "tray-open" : "tray-close", trayId: tray.id })
                         }}
-                        side="right"
+                        side="bottom"
                         align="end"
                         className="w-[min(92vw,var(--tray-w))]"
                         trigger={icon}

@@ -57,7 +57,7 @@ export function useSaveSettings() {
     })
 }
 
-// Changes UI settings at once, without a toast: the sidebar's Themes
+// Changes UI settings at once, without a toast: the bar's Themes
 // menu, where colors are tried one after another. The page changes before
 // the server answers; an error puts the saved ones back.
 // Saves one after another quickly (themes tried in a row): only the last

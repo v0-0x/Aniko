@@ -67,7 +67,7 @@ export function MusicOverview({ o, go }: { o: HubOverview; go: (t: MusicTab) => 
                     <Panel
                         title="Recently added albums"
                         action={
-                            <button className="word label focus-ring -mr-2.5 flex h-7 items-center gap-0.5 px-2.5 text-[10.5px] text-muted transition-colors hover:text-fg" onClick={() => go("library")}>
+                            <button className="word label focus-ring -mr-2.5 flex h-7 items-center gap-0.5 px-2.5 text-[13px] text-muted transition-colors hover:text-fg" onClick={() => go("library")}>
                                 Library <ChevronRight className="size-4" />
                             </button>
                         }
@@ -90,7 +90,7 @@ export function MusicOverview({ o, go }: { o: HubOverview; go: (t: MusicTab) => 
                     <Panel
                         title={`Utako apps · ${online.length} online`}
                         action={
-                            <button className="word label focus-ring -mr-2.5 flex h-7 items-center gap-0.5 px-2.5 text-[10.5px] text-muted transition-colors hover:text-fg" onClick={() => go("devices")}>
+                            <button className="word label focus-ring -mr-2.5 flex h-7 items-center gap-0.5 px-2.5 text-[13px] text-muted transition-colors hover:text-fg" onClick={() => go("devices")}>
                                 Manage <ChevronRight className="size-4" />
                             </button>
                         }
@@ -352,7 +352,7 @@ export function MusicLibrary() {
                                         setLimit(PAGE)
                                     }}
                                     // This look: words, the one shown in brackets (index.css's word).
-                                    className={cn("focus-ring word label h-8 px-3 text-[10.5px] transition-colors", view === v ? "text-fg" : "text-muted hover:text-fg")}
+                                    className={cn("focus-ring word label h-8 px-3 text-[13px] transition-colors", view === v ? "text-fg" : "text-muted hover:text-fg")}
                                 >
                                     {v === "albums" ? "Albums" : v === "videos" ? "Videos" : "Songs"}
                                 </button>

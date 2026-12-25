@@ -166,12 +166,11 @@ function reachable(el: HTMLElement, root: HTMLElement, current: Element | null, 
     return true
 }
 
-// The area something is in: a menu at the side (the app's, a page's), or
-// the page. Up and Down stay in it while they can.
-const AREAS = "aside, nav, [role=dialog], [data-tv-scope], main"
-// The app's sidebar (Sidebar.tsx), not a page's: one area.
-const inSidebar = (el: Element | null) => !!el?.closest("aside") && !el.closest("main")
-const areaOf = (el: Element | null) => (inSidebar(el) ? el!.closest("aside") : (el?.closest(AREAS) ?? null))
+// The area something is in: the app's bar at the top (TopBar.tsx), a page's
+// menu at its side, or the page. Up and Down stay in it while they can.
+const AREAS = "[data-app-bar], aside, nav, [role=dialog], [data-tv-scope], main"
+const barOf = (el: Element | null) => el?.closest("[data-app-bar]") ?? null
+const areaOf = (el: Element | null) => barOf(el) ?? el?.closest(AREAS) ?? null
 
 // The nearest candidate in a direction: the closest along it, much
 // preferring those in line with the focused one (the same row or column).
@@ -213,10 +212,9 @@ function nearest(from: DOMRect, dir: Dir, cands: HTMLElement[], current: Element
         }
         const otherArea = areaOf(el) !== area
         // Left and Right stay in the row: at its end they go nowhere, unless
-        // to another area (the sidebar).
-        if ((dir === "left" || dir === "right") && across > 0 && !otherArea) continue
-        // Up and Down never go between the app's sidebar and the page.
-        if ((dir === "up" || dir === "down") && inSidebar(el) !== inSidebar(current)) continue
+        // to another area (a page's side menu). Never between the bar and the
+        // page: that's Up and Down's.
+        if ((dir === "left" || dir === "right") && ((across > 0 && !otherArea) || barOf(el) !== barOf(current))) continue
         let score = along + across * 0.6 + offset * 0.1
         if ((dir === "up" || dir === "down") && otherArea) score += 100000
         ranked.push({ el, score })
@@ -232,7 +230,7 @@ function gap(a1: number, a2: number, b1: number, b2: number) {
 }
 
 // Where the focus starts: what's on screen nearest the top left of the page
-// (not the sidebar), when nothing is focused yet.
+// (not the bar), when nothing is focused yet.
 function first(cands: HTMLElement[], l: Look): HTMLElement | null {
     const onScreen = cands.filter(el => {
         const r = l.rect(el)
@@ -258,7 +256,9 @@ export function focusEl(el: HTMLElement) {
     el.focus({ preventScroll: true })
     const r = el.getBoundingClientRect()
     const margin = 48
-    if (r.top < margin || r.bottom > window.innerHeight - margin || r.left < 0 || r.right > window.innerWidth) {
+    // Clear of the bar over the pages' top.
+    const top = barOf(el) ? 0 : margin + (document.querySelector("[data-app-bar]")?.clientHeight ?? 0)
+    if (r.top < top || r.bottom > window.innerHeight - margin || r.left < 0 || r.right > window.innerWidth) {
         el.scrollIntoView({ block: r.height > window.innerHeight / 2 ? "start" : "center", inline: "nearest", behavior: "smooth" })
     }
 }
@@ -272,9 +272,9 @@ export function move(dir: Dir, root: HTMLElement = scope()): boolean {
     const inside = current && current !== document.body && root.contains(current) && cands.includes(current) && ok(current)
     let next = inside ? nearest(l.rect(current!), dir, cands, current, l, ok) : first(cands.filter(ok), l)
     if (!next) return false
-    // Into the sidebar: at the page that's open.
-    if (inSidebar(next) && !inSidebar(current)) {
-        const open = cands.find(el => inSidebar(el) && el.getAttribute("aria-current") === "page" && ok(el))
+    // Into the bar: at the page that's open.
+    if (barOf(next) && !barOf(current)) {
+        const open = cands.find(el => barOf(el) && el.getAttribute("aria-current") === "page" && ok(el))
         if (open) next = open
     }
     focusEl(next)

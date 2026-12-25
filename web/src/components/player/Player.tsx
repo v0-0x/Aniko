@@ -1774,13 +1774,13 @@ function Player({ req, onClose, mini, stage }: { req: PlayerRequest; onClose: ()
                 <div className="min-w-0">
                     <p className="truncate text-lg font-semibold text-white font-display tracking-tight">{title}</p>
                     {req.kind === "local" && probe && (
-                        <p className="label mt-0.5 text-[10px] text-white/55">
+                        <p className="label mt-0.5 text-xs text-white/55">
                             {method === "direct" ? "Direct play" : method === "remux" ? "Direct stream (remuxed)" : "Transcoding"} · {probe.video?.[0]?.codec?.toUpperCase()}{" "}
                             {probe.video?.[0]?.height ? `${probe.video[0].height}p` : ""}
                         </p>
                     )}
                     {req.kind === "stream" && sources[sourceIdx] && (
-                        <p className="label mt-0.5 text-[10px] text-white/55">
+                        <p className="label mt-0.5 text-xs text-white/55">
                             {sources[sourceIdx].server} · {sources[sourceIdx].quality || "auto"}
                         </p>
                     )}

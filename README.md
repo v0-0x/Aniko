@@ -44,7 +44,7 @@
 - Plus any **online-streaming extension** from the marketplace (HiAnime, AnimeAV1, …).
 
 **Torrents**
-- **qBittorrent** (Web UI API, v4 and v5) and **Transmission** sync: list, pause/resume, remove (with data), open folder, active count in the sidebar. Aniko can launch the client for you.
+- **qBittorrent** (Web UI API, v4 and v5) and **Transmission** sync: list, pause/resume, remove (with data), open folder, active count in the menu. Aniko can launch the client for you.
 - Smart search on **Nyaa** and **AnimeTosho** (or extension providers): episode, batch, resolution, release group, seeders, dual-audio badges.
 - **Stream a torrent**: it plays within seconds while it downloads, and nothing is kept; on a TV it streams through the computer or server at home.
 - **Auto downloader**: RSS rules per anime (release groups and resolutions in your order of preference, keywords, words to leave out, a size range, min seeders, a wait for a better release), and **Test** shows what a rule would grab and why it skips the rest.

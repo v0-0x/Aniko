@@ -192,7 +192,7 @@ export default function HomePage() {
                 loading={isLoading}
                 toolbar={
                     <div className="glass flex items-center gap-0.5 rounded-lg p-1 [&_button]:text-white/80 [&_button:hover]:bg-white/10 [&_button:hover]:text-white [&_button[data-state=open]]:bg-white/10">
-                        {/* What the sidebar has (the library, its tools, downloads) isn't repeated here. */}
+                        {/* What the bar has (the library, its tools, downloads) isn't repeated here. */}
                         <IconButton label="What should I watch?" size="sm" onClick={() => setPicking(true)}>
                             <Dices className="size-4" />
                         </IconButton>
@@ -315,8 +315,6 @@ export default function HomePage() {
 const heroStore = createStore(0)
 
 function Hero({ items, loading, toolbar }: { items: ContinueItem[]; loading: boolean; toolbar: React.ReactNode }) {
-    // Cinema (experimental): a taller banner out to the window's edge, a
-    // heavy heading over the title; the cards below are what's played.
     // Removing items can leave the index past the end.
     const count = items.length
     const index = Math.min(useStore(heroStore), Math.max(0, count - 1))
@@ -329,7 +327,7 @@ function Hero({ items, loading, toolbar }: { items: ContinueItem[]; loading: boo
     // often small, blurry screenshots.
     const img = !item ? "" : item.media.bannerImage ? banner(item.media) : imgUrl(item.image) || cover(item.media)
     return (
-        <div className="rail-bleed relative w-full overflow-hidden max-sm:h-[440px] h-[clamp(340px,50vh,540px)]">
+        <div className="banner relative w-full overflow-hidden">
             {img ? (
                 <Backdrop src={img} className="absolute inset-0 size-full object-cover [mask-image:linear-gradient(to_bottom,#000_80%,transparent)]" />
             ) : (
@@ -337,12 +335,12 @@ function Hero({ items, loading, toolbar }: { items: ContinueItem[]; loading: boo
             )}
             <div className="absolute inset-0 bg-gradient-to-t from-bg via-bg/60 to-bg/5" />
             <div className="absolute inset-0 bg-gradient-to-r from-bg/80 via-bg/25 to-transparent" />
-            <div className="absolute top-4 right-4 z-20">{toolbar}</div>
-            {/* Across from the toolbar, on its line; clear of the rail where the banner reaches under it. */}
-            <div className="rail-in absolute top-4 z-20 pl-4">
+            <div className="absolute top-[calc(var(--bar)+0.75rem)] right-4 z-20 md:right-8 xl:right-10 max-sm:top-4">{toolbar}</div>
+            {/* On a phone, across from the toolbar; elsewhere it's in the bar. */}
+            <div className="absolute top-4 left-4 z-20 sm:hidden">
                 <NotificationsButton />
             </div>
-            <div className="rail-in absolute inset-x-0 bottom-28 px-6 md:px-8 xl:px-10">
+            <div className="absolute inset-x-0 bottom-28 px-6 md:px-8 xl:px-10">
                 {loading ? (
                     <Skeleton className="h-11 w-96" />
                 ) : item ? (

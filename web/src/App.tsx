@@ -9,7 +9,7 @@ import { QuickSearch } from "./components/QuickSearch"
 import { HolidayBackdrop, HolidayGarland } from "./components/HolidayDecor"
 import { useHolidayNotice } from "./components/HolidayBadge"
 import { WhatsNew } from "./components/WhatsNew"
-import { AnikoLogo, Sidebar } from "./components/Sidebar"
+import { AnikoLogo, TopBar } from "./components/TopBar"
 import { PageError } from "./components/PageError"
 import { PhoneNav } from "./components/PhoneNav"
 import { Button, Input, Spinner, TooltipProvider } from "./components/ui"
@@ -22,7 +22,7 @@ import { passwordStore, playerStore, useStore } from "./lib/store"
 import { applyTheme, holidayStore, resolveTheme, themePreviewStore } from "./lib/themes"
 import { keepFocus, openPage } from "./lib/pages"
 import { initTV, tv } from "./lib/tv"
-import { cn, setTitleLanguage } from "./lib/utils"
+import { setTitleLanguage } from "./lib/utils"
 import HomePage from "./pages/Home"
 
 // Narrower than this: a phone's layout.
@@ -149,10 +149,11 @@ function AnikoApp() {
     useCheckOnOpen(!!status && status.client !== "lan" && !mini)
     const playing = useStore(playerStore, p => !!p)
     // A phone (a narrow window, not a TV): the pages take the whole width,
-    // with tabs along the bottom instead of the sidebar. What floats at the
-    // bottom (the now playing bar) stays above them.
+    // with tabs along the bottom instead of the bar at the top. What floats
+    // at the bottom (the now playing bar) stays above them.
     const phone = useMediaQuery(PHONE) && !tv
-    useEffect(() => {
+    useLayoutEffect(() => {
+        document.documentElement.style.setProperty("--bar", phone ? "0px" : "4rem")
         document.documentElement.style.setProperty("--phone-bar", phone ? "calc(3.75rem + env(safe-area-inset-bottom))" : "0px")
     }, [phone])
     // Anime titles in the language chosen in Settings, set before the pages
@@ -170,20 +171,16 @@ function AnikoApp() {
 
     return (
         <TooltipProvider>
-            <div className={cn("app-frame relative flex h-full bg-frame", phone && "flex-col")}>
-                {!phone && <Sidebar />}
-                {/* The pages: a panel inset in the window, next to the sidebar
-                    (on a phone, the whole width). Its background is behind
-                    them (with a holiday's art). */}
+            <div className="app-frame relative flex h-full flex-col bg-frame">
+                {!phone && <TopBar />}
+                {/* The pages, the whole window: they start below the bar, which
+                    lies over them. Their background is behind them (with a
+                    holiday's art). */}
                 <div className="relative min-h-0 min-w-0 flex-1">
                     <HolidayBackdrop holiday={ui ? look.holiday : null} />
                     <main
                         id="main-scroll"
-                        className={cn(
-                            "relative h-full overflow-x-hidden overflow-y-auto",
-                            // This look: one plane, a line between the sidebar and the pages.
-                            !phone && "border-l border-line-strong",
-                        )}
+                        className="relative h-full scroll-pt-[var(--bar)] overflow-x-hidden overflow-y-auto pt-[var(--bar)]"
                     >
                         <Suspense
                             fallback={
@@ -243,9 +240,10 @@ function AnikoApp() {
             <Toaster
                 theme={look.theme.light ? "light" : "dark"}
                 position="top-right"
+                offset={{ top: "calc(var(--bar, 0px) + 0.75rem)", right: 24 }}
                 richColors
                 closeButton
-                toastOptions={{ style: { background: "var(--surface-2)", border: "1px solid var(--line-strong)", borderRadius: 2 } }}
+                toastOptions={{ style: { background: "var(--surface-2)", border: "1px solid var(--line-strong)", borderRadius: 10 } }}
             />
         </TooltipProvider>
     )

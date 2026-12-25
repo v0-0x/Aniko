@@ -6,39 +6,23 @@ import { activeHoliday, colorTheme, HOLIDAYS, holidayStore, COLOR_THEMES, type C
 import { tv } from "@/lib/tv"
 import { cn } from "@/lib/utils"
 import { HolidayIcon } from "./HolidayBadge"
-import { Dropdown, DropdownContent, DropdownItem, DropdownTrigger, Tooltip } from "./ui"
+import { BAR_ICON, Dropdown, DropdownContent, DropdownItem, DropdownTrigger, Tooltip } from "./ui"
 
-// The sidebar's Themes menu: every color theme, the holiday themes (by the
-// date, off, or one always) and their animation, and the classic look,
-// changed at once and the menu left open to try another. Settings ›
-// Appearance has the same.
-export function ThemesMenu({ wide }: { wide: boolean }) {
+// The bar's Themes menu: every color theme, the holiday themes (by the date,
+// off, or one always) and their animation, changed at once and the menu left
+// open to try another. Settings › Appearance has the same.
+export function ThemesMenu() {
     const holiday = useStore(holidayStore)
-    // Drawn as it is now (one being tried in Settings too).
-    const button = (
-        // The palette alone in the sidebar's row of icons; on a TV a link
-        // like the others.
-        <DropdownTrigger asChild>
-            <button
-                aria-label="Themes"
-                className={cn(
-                    "focus-ring flex shrink-0 items-center rounded-sm text-muted transition-colors duration-200 hover:text-fg data-[state=open]:text-fg [&>svg]:size-[18px] [&>svg]:shrink-0 [&>svg]:stroke-[1.5]",
-                    wide ? "label h-9 gap-1.5 px-3" : "size-9 justify-center data-[state=open]:shadow-[inset_0_-1px_0_var(--text)]",
-                )}
-            >
-                {holiday ? <HolidayIcon id={holiday.id} className="size-[18px] shrink-0" /> : <Palette />}
-                {wide && <span className="nav-label truncate">Themes</span>}
-            </button>
-        </DropdownTrigger>
-    )
     return (
         <Dropdown>
-            {wide ? button : (
-                <Tooltip content="Themes" side="right">
-                    {button}
-                </Tooltip>
-            )}
-            <PanelMenu wide={wide} />
+            <Tooltip content="Themes" side="bottom">
+                <DropdownTrigger asChild>
+                    <button aria-label="Themes" className={cn(BAR_ICON, "text-fg/65 hover:text-fg data-[state=open]:text-fg")}>
+                        {holiday ? <HolidayIcon id={holiday.id} className="size-[18px]" /> : <Palette />}
+                    </button>
+                </DropdownTrigger>
+            </Tooltip>
+            <PanelMenu />
         </Dropdown>
     )
 }
@@ -46,8 +30,8 @@ export function ThemesMenu({ wide }: { wide: boolean }) {
 // A switch, drawn: the item it's in is what's pressed.
 function MenuSwitch({ on }: { on: boolean }) {
     return (
-        <span aria-hidden className={cn("flex h-[18px] w-8 shrink-0 items-center border transition-colors", on ? "border-brand bg-brand" : "border-line-strong")}>
-            <span className={cn("size-2 transition-transform", on ? "translate-x-[19px] bg-[color:var(--on-brand)]" : "translate-x-[3px] bg-muted")} />
+        <span aria-hidden className={cn("flex h-[18px] w-8 shrink-0 items-center rounded-full border transition-colors", on ? "border-brand bg-brand" : "border-line-strong")}>
+            <span className={cn("size-2.5 rounded-full transition-transform", on ? "translate-x-[17px] bg-[color:var(--on-brand)]" : "translate-x-[3px] bg-muted")} />
         </span>
     )
 }
@@ -81,7 +65,7 @@ function useThemes() {
 
 // The menu: a panel. Each color theme is a small window in its colors, the
 // holiday themes a grid, and the colors fade from one theme to the next.
-function PanelMenu({ wide }: { wide: boolean }) {
+function PanelMenu() {
     const { saveUI, navigate, holiday, theme, seasonal, effects, today } = useThemes()
     // Drawn as the look is now, with its themes.
     const themes = COLOR_THEMES
@@ -92,8 +76,7 @@ function PanelMenu({ wide }: { wide: boolean }) {
     }
     return (
         <DropdownContent
-            side={wide ? "top" : "right"}
-            align={wide ? "start" : "end"}
+            align="end"
             sideOffset={8}
             className="max-h-[min(660px,var(--radix-dropdown-menu-content-available-height))] w-[336px] overflow-y-auto p-2"
         >
@@ -196,7 +179,7 @@ function PanelMenu({ wide }: { wide: boolean }) {
 function Section({ label, children }: { label: string; children: React.ReactNode }) {
     return (
         <div className="pt-2">
-            <p className="px-1.5 pb-1.5 text-subtle label text-[10px]">{label}</p>
+            <p className="px-1.5 pb-1.5 text-subtle label text-xs">{label}</p>
             {children}
         </div>
     )
@@ -268,9 +251,8 @@ function HolidayTile({ on, onSelect, icon, name }: { on: boolean; onSelect: () =
     )
 }
 
-// A color theme in small. This look's: its ground, a title and lines in its
-// inks, the accent. The Classic look's: a small window, its frame, sidebar,
-// page and accent.
+// A color theme in small: its ground, a title and lines in its inks, the
+// accent.
 function Window({ theme, accent, className }: { theme: ColorTheme; accent: string; className?: string }) {
     const p = theme.palette
 

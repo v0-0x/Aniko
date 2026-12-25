@@ -235,7 +235,7 @@ export default function SettingsPage() {
         // downloader switch…): follow it, keeping what was edited here so a
         // save doesn't put the old values back.
         const next = rebase(draft, base, server)
-        // A theme picked in the sidebar's Themes menu is the latest choice:
+        // A theme picked in the bar's Themes menu is the latest choice:
         // it's shown here too, over one being tried here.
         const picked: string[] = THEME_KEYS.filter(k => !same(server.ui[k], base.ui[k]))
         for (const k of picked) (next.ui as Record<string, unknown>)[k] = (server.ui as Record<string, unknown>)[k]
@@ -304,8 +304,8 @@ export default function SettingsPage() {
 
     return (
         <div className="flex min-h-full flex-col gap-6 px-6 pt-8 pb-24 md:flex-row md:gap-8 md:px-8 lg:gap-12 xl:px-10">
-            <aside ref={asideFade.ref} style={asideFade.style} className="no-scrollbar w-full shrink-0 md:sticky md:top-8 md:max-h-[calc(100vh-5rem)] md:w-56 md:self-start md:overflow-y-auto">
-                <h1 className="mb-4 px-2.5 text-[1.75rem] font-semibold tracking-tight">Settings</h1>
+            <aside ref={asideFade.ref} style={asideFade.style} className="no-scrollbar w-full shrink-0 md:sticky md:top-8 md:-mx-1 md:max-h-[calc(100vh-5rem-var(--bar))] md:w-58 md:px-1 md:self-start md:overflow-y-auto">
+                <h1 className="mb-4 text-[1.75rem] font-semibold tracking-tight">Settings</h1>
                 <div className="mb-4 md:px-0.5">
                     <Input
                         value={query}
@@ -709,7 +709,7 @@ function AccountSection({ draft, set }: SectionProps) {
                 <div className="flex items-center justify-between gap-4 px-4 py-4">
                     {status?.user ? (
                         <div className="flex items-center gap-3">
-                            <img src={img(status.user.avatar.large)} alt="" className="size-11 rounded-full" />
+                            <img src={img(status.user.avatar.large)} alt="" className="size-11 shrink-0 rounded-full object-cover" />
                             <div>
                                 <p className="font-semibold">{status.user.name}</p>
                                 <p className="text-xs text-subtle">Lists, progress and scores sync with AniList</p>
@@ -1034,7 +1034,7 @@ function BackupGroup() {
             <Row label="Restore a backup" help="Merged with what's here. Aniko restarts after.">
                 <label>
                     <input type="file" accept=".json,application/json" className="sr-only" disabled={restoring} onChange={e => e.target.files?.[0] && restore(e.target.files[0])} />
-                    <span className={cn("inline-flex h-8 cursor-pointer items-center px-3 word label text-[10.5px] text-fg/85 transition-colors hover:text-fg", restoring && "pointer-events-none opacity-60")}>
+                    <span className={cn("inline-flex h-8 cursor-pointer items-center px-3 word label text-[13px] text-fg/85 transition-colors hover:text-fg", restoring && "pointer-events-none opacity-60")}>
                         {restoring ? "Restoring…" : "Choose a backup…"}
                     </span>
                 </label>
@@ -1067,7 +1067,7 @@ function AlertsGroup({ draft, set }: SectionProps) {
     const [permission, setPermission] = useState(systemNotifications)
     const desktopApp = !!desktop()
     return (
-        <Group title="Alerts" description="The bell next to Settings mutes them.">
+        <Group title="Alerts" description="Mute pop-ups, in the account's menu, quiets them.">
             <Row label="New episodes" help="For anime you're watching.">
                 <Switch checked={notify.newEpisodes} onChange={v => set("notify", { ...notify, newEpisodes: v })} />
             </Row>
@@ -1178,20 +1178,20 @@ function UISection({ draft, set }: SectionProps) {
                                     )}
                                     style={{ background: t.palette.frame }}
                                 >
-                                    {/* The window in small: the sidebar, a page with panels, the accent. */}
-                                    <span className="flex h-12 gap-1.5 overflow-hidden rounded-md" aria-hidden>
-                                        <span className="flex w-4 flex-col gap-1 pt-1.5">
-                                            <span className="h-1 rounded-full" style={{ background: t.accent }} />
-                                            <span className="h-1 rounded-full" style={{ background: t.palette.s3 }} />
-                                            <span className="h-1 rounded-full" style={{ background: t.palette.s3 }} />
+                                    {/* The window in small: the bar, a banner with its button, covers. */}
+                                    <span className="flex h-14 flex-col gap-1 p-0.5" aria-hidden>
+                                        <span className="flex justify-center gap-1">
+                                            <span className="h-1 w-3 rounded-full" style={{ background: t.accent }} />
+                                            <span className="h-1 w-3 rounded-full" style={{ background: t.palette.s4 }} />
+                                            <span className="h-1 w-3 rounded-full" style={{ background: t.palette.s4 }} />
                                         </span>
-                                        <span className="flex flex-1 flex-col gap-1 rounded p-1.5" style={{ background: t.palette.bg }}>
-                                            <span className="h-2 w-2/3 rounded-sm" style={{ background: t.palette.s3 }} />
-                                            <span className="flex flex-1 gap-1">
-                                                <span className="flex-1 rounded-sm" style={{ background: t.palette.s1 }} />
-                                                <span className="flex-1 rounded-sm" style={{ background: t.palette.s2 }} />
-                                                <span className="w-2 rounded-sm" style={{ background: t.accent }} />
-                                            </span>
+                                        <span className="flex flex-1 items-end rounded-xs p-1" style={{ background: t.palette.s2 }}>
+                                            <span className="h-1.5 w-4 rounded-full" style={{ background: t.accent }} />
+                                        </span>
+                                        <span className="flex h-4 gap-1">
+                                            {[0, 1, 2, 3, 4].map(k => (
+                                                <span key={k} className="flex-1 rounded-xs" style={{ background: t.palette.s3 }} />
+                                            ))}
                                         </span>
                                     </span>
                                     <span className="px-0.5 text-[13px] font-medium" style={{ color: t.palette.text ?? "#ececee" }}>
@@ -1207,7 +1207,7 @@ function UISection({ draft, set }: SectionProps) {
                         {/* The theme's own ink (this look's themes have one each). */}
                         <button
                                 onClick={() => set("ui", { accentColor: theme.accent })}
-                                className={cn("word label h-9 px-3 text-[10px] transition-colors", !own || own === theme.accent ? "text-fg" : "text-muted hover:text-fg")}
+                                className={cn("word label h-9 px-3 text-xs transition-colors", !own || own === theme.accent ? "text-fg" : "text-muted hover:text-fg")}
                                 aria-pressed={!own || own === theme.accent}
                             >
                                 Theme's own
@@ -1226,7 +1226,7 @@ function UISection({ draft, set }: SectionProps) {
                             type="color"
                             value={draft.ui.accentColor}
                             onChange={e => set("ui", { accentColor: e.target.value })}
-                            className="size-9 cursor-pointer rounded-full border border-line bg-transparent"
+                            className="size-9 cursor-pointer rounded-full border border-line-strong bg-transparent p-1 [&::-webkit-color-swatch]:rounded-full [&::-webkit-color-swatch]:border-0 [&::-webkit-color-swatch-wrapper]:p-0"
                             aria-label="Another color"
                         />
                     </div>
@@ -2106,7 +2106,7 @@ function TorrentClientSection({ draft, set }: SectionProps) {
                 </Row>
             </Group>
             <Group title="Integration">
-                <Row label="Show active torrent count" help="In the sidebar.">
+                <Row label="Show active torrent count" help="Next to Torrents, under More.">
                     <Switch checked={draft.torrent.showActiveCount} onChange={v => set("torrent", { showActiveCount: v })} />
                 </Row>
                 <Row label="Create a folder per anime" help="Inside the library">

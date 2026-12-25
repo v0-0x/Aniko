@@ -95,7 +95,7 @@ export function QuickSearch() {
                                     key={t}
                                     onClick={() => setType(t)}
                                     aria-pressed={type === t}
-                                    className={cn("word label h-8 px-3 text-[10.5px] transition-colors", type === t ? "text-fg" : "text-muted hover:text-fg")}
+                                    className={cn("word label h-8 px-3 text-[13px] transition-colors", type === t ? "text-fg" : "text-muted hover:text-fg")}
                                 >
                                     {t === "ANIME" ? "Anime" : "Manga"}
                                 </button>

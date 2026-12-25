@@ -109,7 +109,7 @@ export function LibraryBrowse() {
                                     <div className="marks aspect-[2/3] overflow-hidden rounded-lg bg-surface-3">
                                         <img src={cover(it.media)} alt="" loading="lazy" className="size-full object-cover transition-transform duration-300 group-hover:scale-[1.03]" />
                                     </div>
-                                    <p className="mt-2 line-clamp-2 text-[13px] font-medium leading-snug">{title(it.media)}</p>
+                                    <p title={title(it.media)} className="mt-2 truncate text-[13px] font-medium leading-snug">{title(it.media)}</p>
                                     <p className="mt-0.5 text-xs text-muted">
                                         {it.episodes > 0 ? `${it.episodes} ${it.episodes === 1 ? "episode" : "episodes"}` : `${it.files} ${it.files === 1 ? "file" : "files"}`} · {formatBytes(it.size)}
                                     </p>
@@ -119,7 +119,7 @@ export function LibraryBrowse() {
                     </ul>
                     {list.length > shown && (
                         <div className="border-t border-line p-3 text-center">
-                            <button onClick={() => setShown(n => n + PAGE)} className="word label focus-ring h-8 px-3 text-[10.5px] text-muted transition-colors hover:text-fg">
+                            <button onClick={() => setShown(n => n + PAGE)} className="word label focus-ring h-8 px-3 text-[13px] text-muted transition-colors hover:text-fg">
                                 Show more ({list.length - shown} left)
                             </button>
                         </div>

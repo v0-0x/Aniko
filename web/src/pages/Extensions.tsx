@@ -572,7 +572,7 @@ function MarketRow({ e }: { e: MarketEntry }) {
                             <span className="max-sm:sr-only">Update</span>
                         </Button>
                     ) : (
-                        <span className="flex items-center gap-1.5 px-1 text-emerald-300 label text-[10px]">
+                        <span className="flex items-center gap-1.5 px-1 text-emerald-300 label text-xs">
                             <CheckCircle2 className="size-4" /> <span className="max-sm:sr-only">Installed</span>
                         </span>
                     )

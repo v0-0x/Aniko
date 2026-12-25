@@ -7,10 +7,10 @@ import { api } from "@/lib/api"
 import { tv } from "@/lib/tv"
 import { cn, img } from "@/lib/utils"
 
-// Home's bell: what's new of the anime and manga on your lists (Shows), and
+// The bell (in the bar; on a phone, over Home's banner): what's new of the anime and manga on your lists (Shows), and
 // what Aniko did or needs (System). The server puts both together and keeps
-// what was seen, so every device agrees (GET /api/notifications). Not the
-// sidebar's bell, which mutes the toasts.
+// what was seen, so every device agrees (GET /api/notifications). The
+// toasts are muted in the account's menu.
 
 type Category = "shows" | "system"
 
@@ -64,7 +64,7 @@ const ICONS: Record<string, React.ReactNode> = {
     warning: <AlertTriangle />,
 }
 
-export function NotificationsButton() {
+export function NotificationsButton({ bar }: { bar?: boolean }) {
     const qc = useQueryClient()
     const { data, isLoading, isError, isFetching, refetch } = useNotifications()
     const [open, setOpen] = useState(false)
@@ -109,20 +109,19 @@ export function NotificationsButton() {
     const now = Date.now() / 1000
 
     return (
-        // As Home's toolbar across the banner from it: the same box, the same size.
-        <div className="glass flex items-center gap-0.5 rounded-lg p-1 [&_button]:text-white/80 [&_button:hover]:bg-white/10 [&_button:hover]:text-white [&_button[data-state=open]]:bg-white/10">
+        // On a phone as Home's toolbar across the banner from it: the same box, the same size.
+        <div className={bar ? "contents" : "glass flex items-center gap-0.5 rounded-lg p-1 [&_button]:text-white/80 [&_button:hover]:bg-white/10 [&_button:hover]:text-white [&_button[data-state=open]]:bg-white/10"}>
             <Popover
                 open={open}
                 onOpenChange={onOpen}
                 side="bottom"
-                align="start"
-                // Under the box, from its edge (the button stands a little inside it).
-                className="-ml-1 flex max-h-[70vh] w-[360px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden p-0"
+                align={bar ? "end" : "start"}
+                className="flex max-h-[70vh] w-[360px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden p-0"
                 trigger={
-                    <IconButton label="Notifications" aria-label={count > 0 ? `Notifications, ${count} new` : "Notifications"} size="sm" className="relative">
+                    <IconButton label="Notifications" aria-label={count > 0 ? `Notifications, ${count} new` : "Notifications"} size={bar ? "md" : "sm"} className={cn("relative", bar && "text-fg/65 [&>svg]:size-[18px] [&>svg]:stroke-[1.6]")}>
                         <Bell className="size-4" />
                         {count > 0 && (
-                            <span className="pointer-events-none absolute -top-1 -right-1 grid h-4 min-w-4 place-items-center bg-brand px-1 text-[10px] leading-none font-semibold text-[color:var(--on-brand)] tabular-nums">
+                            <span className="pointer-events-none absolute -top-0.5 -right-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-brand px-1 text-[10px] leading-none font-semibold text-[color:var(--on-brand)] tabular-nums">
                                 {count > 9 ? "9+" : count}
                             </span>
                         )}
@@ -152,7 +151,7 @@ export function NotificationsButton() {
                             const row = (
                                 <>
                                     {/* A cover's place: the cover, else what it's about. */}
-                                    <span className="grid h-12 w-[34px] shrink-0 place-items-center overflow-hidden bg-surface-2 text-subtle [&_svg]:size-4">
+                                    <span className="grid h-12 w-[34px] shrink-0 place-items-center overflow-hidden rounded-xs bg-surface-2 text-subtle [&_svg]:size-4">
                                         {it.cover ? <img src={img(it.cover)} alt="" loading="lazy" className="size-full object-cover" /> : ICONS[it.kind]}
                                     </span>
                                     <span className="min-w-0 flex-1">
@@ -162,8 +161,8 @@ export function NotificationsButton() {
                                         </span>
                                     </span>
                                     <span className="flex shrink-0 items-center gap-1.5 pt-0.5">
-                                        {mark !== undefined && it.at > mark && <span className="size-1.5 bg-brand" aria-label="New" />}
-                                        <time dateTime={new Date(it.at * 1000).toISOString()} title={new Date(it.at * 1000).toLocaleString()} className="label text-[10px] text-subtle normal-case tabular-nums">
+                                        {mark !== undefined && it.at > mark && <span className="size-1.5 rounded-full bg-brand" aria-label="New" />}
+                                        <time dateTime={new Date(it.at * 1000).toISOString()} title={new Date(it.at * 1000).toLocaleString()} className="label text-xs text-subtle normal-case tabular-nums">
                                             {ago(it.at, now)}
                                         </time>
                                     </span>

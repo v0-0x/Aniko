@@ -125,7 +125,7 @@ function MonthlyChart({ months, asTable }: { months: Month[]; asTable: boolean }
     const empty = months.every(m => m.episodes === 0)
     const table = (
         <table className="w-full text-sm">
-            <thead className="text-left text-subtle label text-[10px]">
+            <thead className="text-left text-subtle label text-xs">
                 <tr>
                     <th className="pb-2 font-medium">Month</th>
                     <th className="pb-2 text-right font-medium">Episodes</th>

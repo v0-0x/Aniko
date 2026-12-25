@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query"
 import { Clapperboard, Gauge, KeyRound, Library, LogOut, Music2, ScrollText, Settings as SettingsIcon, Sparkles, Tv, Users, Wifi } from "lucide-react"
 import { lazy, Suspense, useEffect, useMemo, useState } from "react"
 import { Toaster } from "sonner"
-import { AnikoLogo } from "@/components/Sidebar"
+import { AnikoLogo } from "@/components/TopBar"
 import { Badge, Button, Input, Spinner, Tabs, TooltipProvider } from "@/components/ui"
 import { api } from "@/lib/api"
 import { applyTheme, resolveTheme } from "@/lib/themes"
@@ -80,7 +80,7 @@ export default function HubApp({ status }: { status: Status }) {
                 position="top-right"
                 richColors
                 closeButton
-                toastOptions={{ style: { background: "var(--surface-2)", border: "1px solid var(--line-strong)", borderRadius: 2 } }}
+                toastOptions={{ style: { background: "var(--surface-2)", border: "1px solid var(--line-strong)", borderRadius: 10 } }}
             />
         </TooltipProvider>
     )
@@ -328,7 +328,7 @@ const SIDES: { value: Side; label: string; icon: React.ReactNode }[] = [
 
 function SideSlider({ side, onPick }: { side: Side; onPick: (s: Side) => void }) {
     return (
-        // This look: words, the side shown in brackets (index.css's word).
+        // Words, the side shown on a soft ground (index.css's word).
         <div role="tablist" aria-label="What the dashboard shows" className="flex shrink-0 sm:gap-1">
 
             {SIDES.map(s => (
@@ -339,7 +339,7 @@ function SideSlider({ side, onPick }: { side: Side; onPick: (s: Side) => void })
                     onClick={() => onPick(s.value)}
                     className={cn(
                         "focus-ring relative z-10 flex h-8 items-center justify-center gap-1.5 px-3 transition-colors",
-                        "word label text-[10.5px] [&>svg]:size-3.5",
+                        "word label text-[13px] [&>svg]:size-3.5",
                         s.value === side ? "text-fg" : "text-muted hover:text-fg",
                     )}
                 >

@@ -7,6 +7,20 @@ export type Release = { id: number; title: string; changes: Change[]; hub?: bool
 
 export const RELEASES: Release[] = [
     {
+        id: 60,
+        title: "A new look",
+        changes: [
+            {
+                title: "Pages along the top",
+                text: "The sidebar is gone. Its pages are at the top, the rest are under More, and banners fill the window. Phones keep the tabs at the bottom.",
+            },
+            {
+                title: "Your account",
+                text: "Your picture at the top right has your profile, Mute pop-ups and Offline mode.",
+            },
+        ],
+    },
+    {
         id: 58,
         title: "Offline mode",
         changes: [

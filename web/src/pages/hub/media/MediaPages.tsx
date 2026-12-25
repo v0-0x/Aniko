@@ -90,7 +90,7 @@ export function MediaOverview({ kind, o, go }: { kind: MediaKind; o: HubOverview
                     <Panel
                         title={`Recently added ${noun(kind)}`}
                         action={
-                            <button className="word label focus-ring -mr-2.5 flex h-7 items-center gap-0.5 px-2.5 text-[10.5px] text-muted transition-colors hover:text-fg" onClick={() => go("library")}>
+                            <button className="word label focus-ring -mr-2.5 flex h-7 items-center gap-0.5 px-2.5 text-[13px] text-muted transition-colors hover:text-fg" onClick={() => go("library")}>
                                 Library <ChevronRight className="size-4" />
                             </button>
                         }
@@ -119,7 +119,7 @@ export function MediaOverview({ kind, o, go }: { kind: MediaKind; o: HubOverview
                     <Panel
                         title={`Moviko apps · ${online.length} online`}
                         action={
-                            <button className="word label focus-ring -mr-2.5 flex h-7 items-center gap-0.5 px-2.5 text-[10.5px] text-muted transition-colors hover:text-fg" onClick={() => go("devices")}>
+                            <button className="word label focus-ring -mr-2.5 flex h-7 items-center gap-0.5 px-2.5 text-[13px] text-muted transition-colors hover:text-fg" onClick={() => go("devices")}>
                                 Manage <ChevronRight className="size-4" />
                             </button>
                         }

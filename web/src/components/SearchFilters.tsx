@@ -111,7 +111,7 @@ function Pick({ state, onClick, children, title }: { state: "off" | "on" | "out"
             data-on={state !== "off" || undefined}
             className={cn(
                 "h-8 shrink-0 font-medium transition-colors",
-                cn("word label focus-ring px-2.5 text-[10.5px]", state === "on" ? "text-fg" : state === "out" ? "text-rose-300 line-through" : "text-muted hover:text-fg"),
+                cn("word label focus-ring px-2.5 text-[13px]", state === "on" ? "text-fg" : state === "out" ? "text-rose-300 line-through" : "text-muted hover:text-fg"),
             )}
         >
             {children}
@@ -122,7 +122,7 @@ function Pick({ state, onClick, children, title }: { state: "off" | "on" | "out"
 function Section({ label, hint, children, className }: { label: string; hint?: string; children: React.ReactNode; className?: string }) {
     return (
         <div className={className}>
-            <p className="mb-2 flex items-baseline gap-3 label text-[10px] text-subtle">
+            <p className="mb-2 flex items-baseline gap-3 label text-xs text-subtle">
                 {label}
                 {hint && <span className="normal-case tracking-normal">{hint}</span>}
             </p>
@@ -205,7 +205,7 @@ export function SearchFilters({ type, get, getAll, update }: { type: string; get
                         <button
                             onClick={() => setAllOpen(o => !o)}
                             aria-expanded={allOpen}
-                            className="flex h-8 items-center gap-1.5 font-medium transition-colors word label px-2.5 text-[10.5px] text-muted hover:text-fg"
+                            className="flex h-8 items-center gap-1.5 font-medium transition-colors word label px-2.5 text-[13px] text-muted hover:text-fg"
                         >
                             All tags
                             <ChevronDown className={cn("size-3.5 transition-transform", allOpen && "rotate-180")} />
@@ -227,7 +227,7 @@ export function SearchFilters({ type, get, getAll, update }: { type: string; get
                     <div className="mt-5 flex flex-col gap-5">
                         {groups.map(([cat, list]) => (
                             <div key={cat}>
-                                <p className="mb-1.5 label text-[10px] text-subtle">{categoryLabel(cat)}</p>
+                                <p className="mb-1.5 label text-xs text-subtle">{categoryLabel(cat)}</p>
                                 <div className="flex flex-wrap gap-1">
                                     {list.map(t => (
                                         <Pick key={t.name} state={triState("tag", t.name)} onClick={() => cycle("tag", t.name)} title={t.description}>
@@ -348,7 +348,7 @@ export function ActiveFilters({ type, getAll, update }: { type: string; getAll: 
                     aria-label={`Remove ${label(k, v)}`}
                     className={cn(
                         "flex h-7 items-center gap-1.5 font-medium transition-colors",
-                        "label px-2 text-[10px] text-fg/85 hover:text-fg",
+                        "label px-2 text-xs text-fg/85 hover:text-fg",
                         (k === "xgenre" || k === "xtag") && "text-rose-300",
                     )}
                 >

@@ -134,7 +134,7 @@ export function activeHoliday(setting: string | undefined, now = new Date()): Ho
 export type ThemeChoice = { colorTheme?: string; accentColor?: string; seasonal?: string; seasonalEffects?: boolean; classicLook?: boolean; look?: string }
 
 // What's drawn: the colors, the accent (the holiday's while one is on), the
-// holiday (the sidebar's decoration and its animation), and whether in the
+// holiday (the logo's decoration and its animation), and whether in the
 // Classic look (before 3.0.37).
 export function resolveTheme(ui: ThemeChoice | undefined, now = new Date()) {
     const theme = colorTheme(ui?.colorTheme)
@@ -230,5 +230,5 @@ export function applyCachedTheme() {
 // Changed in Settings and not saved yet (null: the saved ones).
 export const themePreviewStore = createStore<ThemeChoice | null>(null)
 
-// The holiday theme drawn now (App sets it): the sidebar decorates for it.
+// The holiday theme drawn now (App sets it): the logo and the bar decorate for it.
 export const holidayStore = createStore<Holiday | null>(null)

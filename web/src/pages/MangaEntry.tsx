@@ -11,7 +11,6 @@ import { readMangaPosition } from "@/lib/mangaPosition"
 import { api, qs } from "@/lib/api"
 import { useMangaChapters, useStatus } from "@/lib/queries"
 import type { LocalMangaChapter, MangaChapter, Media } from "@/lib/types"
-import { tv } from "@/lib/tv"
 import { banner, cleanDescription, cn, cover, formatLabel, otherTitle, readLocal as readStored, scoreColor, statusLabel, title, writeLocal } from "@/lib/utils"
 
 export default function MangaEntryPage() {
@@ -125,14 +124,14 @@ export default function MangaEntryPage() {
         <div className="min-h-full pb-24">
             {wantContinue && next && <Once run={() => read(next, resumePage, true)} />}
             <div className="relative">
-                <div className="rail-out absolute inset-x-0 top-0 h-[460px] overflow-hidden">
+                <div className="banner-back absolute inset-x-0 h-[540px] max-sm:h-[460px] overflow-hidden">
                     {banner(media) && <img src={banner(media)} alt="" className="size-full object-cover opacity-80 fade-in [mask-image:linear-gradient(to_bottom,#000_80%,transparent)]" />}
                     <div className="absolute inset-0 bg-gradient-to-t from-bg via-bg/75 to-bg/10" />
                     <div className="absolute inset-0 bg-gradient-to-r from-bg/90 via-bg/30 to-transparent" />
                 </div>
-                {/* What the manga is and what to do with it, on one glass panel over its art (as the anime's page). */}
-                <div className="relative z-10 px-6 pt-28 pb-8 md:px-8 xl:px-10">
-                    <div className={cn("flex flex-col gap-6 rounded-3xl border border-white/10 bg-black/35 p-5 shadow-[0_24px_60px_-28px_rgb(0_0_0/0.9),inset_0_1px_0_rgb(255_255_255/0.08)] md:flex-row md:p-6", !tv && "backdrop-blur-2xl")}>
+                {/* What the manga is and what to do with it, over its art (as the anime's page). */}
+                <div className="relative z-10 px-6 pt-16 pb-8 max-sm:pt-28 md:px-8 xl:px-10">
+                    <div className="flex flex-col gap-6 md:flex-row md:gap-8">
                         <div className="w-32 shrink-0 md:w-44">
                             <div className="marks">
                                 <img src={cover(media, "poster")} alt="" className="aspect-[2/3] w-full rounded-lg object-cover shadow-2xl shadow-black/60 ring-1 ring-white/10 fade-in" />

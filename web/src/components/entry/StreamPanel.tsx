@@ -110,8 +110,8 @@ export function StreamPanel({ entry }: { entry: EntryView }) {
                                 onClick={() => setDub(m === "dub")}
                                 aria-pressed={(m === "dub") === dub}
                                 className={cn(
-                                    "focus-ring transition-colors",
-                                    "word label h-9 px-3 text-[10.5px]",
+                                    "focus-ring capitalize transition-colors",
+                                    "word label h-9 px-3 text-[13px]",
                                     (m === "dub") === dub ? "text-fg" : "text-muted hover:text-fg",
                                 )}
                             >
@@ -122,7 +122,7 @@ export function StreamPanel({ entry }: { entry: EntryView }) {
                 ) : (
                     <Tooltip content={`${prov?.name ?? provider} only has it ${dub ? "dubbed" : "with subtitles"}`}>
                         <span className="flex shrink-0">
-                            <span data-on className="word label grid h-9 place-items-center px-3 text-[10.5px] text-fg">
+                            <span data-on className="word label grid h-9 place-items-center px-3 text-[13px] text-fg">
                                 {dub ? "dub" : "sub"}
                             </span>
                         </span>
@@ -355,8 +355,8 @@ function ManualMatchDialog({
                                 }}
                                 aria-pressed={(m === "dub") === dub}
                                 className={cn(
-                                    "focus-ring transition-colors",
-                                    "word label h-9 px-3 text-[10.5px]",
+                                    "focus-ring capitalize transition-colors",
+                                    "word label h-9 px-3 text-[13px]",
                                     (m === "dub") === dub ? "text-fg" : "text-muted hover:text-fg",
                                 )}
                             >

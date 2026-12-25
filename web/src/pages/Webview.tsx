@@ -13,7 +13,7 @@ export default function WebviewPage() {
     if (!view) return <div className="p-10"><EmptyState title="This plugin page is not available" /></div>
     return (
         <div className="h-full p-6">
-            <WebviewFrame pluginId={pluginId} id={id} html={view.html} options={{ ...view.options, height: "calc(100vh - 3rem)" }} className="h-full" />
+            <WebviewFrame pluginId={pluginId} id={id} html={view.html} options={{ ...view.options, height: "calc(100vh - 3rem - var(--bar, 0px))" }} className="h-full" />
         </div>
     )
 }

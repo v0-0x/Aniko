@@ -5,7 +5,7 @@ type Data = { id?: string | number } | undefined
 
 let skipped = 0
 
-// While notifications are muted (the bell in the sidebar) a toast doesn't
+// While notifications are muted (in the account's menu) a toast doesn't
 // show; errors still do. A toast updating one already on screen (by its id,
 // like "Syncing…" then "Synced") takes it away instead of leaving it. The
 // id returned matches no toast, so updating it shows nothing either.

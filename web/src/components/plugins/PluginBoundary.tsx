@@ -1,7 +1,7 @@
 import { Component, type ReactNode } from "react"
 
 // What a plugin draws comes from the plugin as it is: when drawing it fails,
-// nothing shows in its place, and the page (the whole app, for the sidebar's
+// nothing shows in its place, and the page (the whole app, for the bar's
 // trays) stays up. Tried again when resetKey changes (the plugin's new state).
 export class PluginBoundary extends Component<{ children: ReactNode; resetKey?: unknown }, { failed: boolean; resetKey: unknown }> {
     state = { failed: false, resetKey: this.props.resetKey }

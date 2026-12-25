@@ -161,7 +161,7 @@ function Header({ profile, onTab, onRefresh, refreshing }: { profile: Profile; o
     ].filter(Boolean)
     return (
         <div className="relative">
-            <div className="rail-out absolute inset-x-0 top-0 h-80 overflow-hidden">
+            <div className="banner-back absolute inset-x-0 h-96 max-sm:h-80 overflow-hidden">
                 {profile.bannerImage ? (
                     <img src={img(profile.bannerImage)} alt="" className="size-full object-cover opacity-80 fade-in [mask-image:linear-gradient(to_bottom,#000_80%,transparent)]" />
                 ) : (
@@ -172,7 +172,7 @@ function Header({ profile, onTab, onRefresh, refreshing }: { profile: Profile; o
                 <div className="absolute inset-0 bg-gradient-to-t from-bg to-bg/10 via-bg/75" />
                 <div className="absolute inset-0 bg-gradient-to-r from-bg/90 via-bg/30 to-transparent" />
             </div>
-            <div className={cn("relative z-10 px-6 md:px-8 xl:px-10", profile.bannerImage ? "pt-24 md:pt-28" : "pt-8")}>
+            <div className={cn("relative z-10 px-6 md:px-8 xl:px-10", profile.bannerImage ? "pt-24 sm:pt-16" : "pt-8")}>
                 <div className="flex flex-col gap-5">
                     <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
                     <div className="flex min-w-0 flex-1 items-center gap-4 md:gap-6">
@@ -376,7 +376,7 @@ function ActivityRow({ activity: a, showUser }: { activity: Activity; showUser: 
                     <>
                         <p className={cn("text-[14.5px] leading-relaxed break-words whitespace-pre-line text-fg/85", !expanded && "line-clamp-6")}>{text}</p>
                         {text.length > 400 && (
-                            <button onClick={() => setExpanded(e => !e)} className="focus-ring mt-1 text-muted hover:text-fg word label -ml-2.5 h-7 px-2.5 text-[10.5px] transition-colors">
+                            <button onClick={() => setExpanded(e => !e)} className="focus-ring mt-1 text-muted hover:text-fg word label -ml-2.5 h-7 px-2.5 text-[13px] transition-colors">
                                 {expanded ? "Show less" : "Read more"}
                             </button>
                         )}
@@ -517,7 +517,7 @@ function Completed() {
                 <h2 className="text-xl font-semibold tracking-tight">
                     Completed <span className="ml-1 text-subtle label">{all.length.toLocaleString()}</span>
                 </h2>
-                <Link to="/lists?status=COMPLETED" className="focus-ring text-muted transition-colors hover:text-fg word label -mr-2.5 px-2.5 text-[10.5px]">
+                <Link to="/lists?status=COMPLETED" className="focus-ring text-muted transition-colors hover:text-fg word label -mr-2.5 px-2.5 text-[13px]">
                     See all
                 </Link>
             </div>

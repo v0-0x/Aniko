@@ -260,7 +260,7 @@ export default function LocalLibraryPage() {
             <header className="flex flex-col gap-5 px-6 pt-8 md:px-8 xl:px-10">
                 <div className="flex items-center justify-between gap-4">
                     <h1 className="min-w-0 truncate text-[1.75rem] font-semibold tracking-tight">Local library</h1>
-                    {/* The library's tools are in the sidebar: not repeated here. */}
+                    {/* The library's tools are in the bar: not repeated here. */}
                     <div className="flex shrink-0 items-center gap-2">
                         {uploadButton}
                         {!host && !off && trusted && libraryDir && (

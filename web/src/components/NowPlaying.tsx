@@ -15,7 +15,7 @@ export function NowPlaying() {
         <div className="fixed bottom-[calc(1.25rem+var(--phone-bar,0px))] left-1/2 z-50 w-[min(92vw,560px)] -translate-x-1/2 rounded-xl border border-line-strong p-3 shadow-2xl shadow-black/50 rise-in bg-surface-1">
             <div className="flex items-center gap-3">
                 <div className="min-w-0 flex-1">
-                    <p className="label text-[10px] text-muted">Playing in mpv</p>
+                    <p className="label text-xs text-muted">Playing in mpv</p>
                     <Link to={`/entry?id=${s.mediaId}`} className="block truncate text-sm font-medium hover:underline">
                         {s.title}
                     </Link>
