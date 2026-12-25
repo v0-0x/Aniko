@@ -77,7 +77,8 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/open", h(s.openPath))
 	m.HandleFunc("POST /api/setup/programs", h(s.installPrograms))
 	m.HandleFunc("GET /api/setup/programs", h(s.setupProgress))
-	m.HandleFunc("GET /api/logs", h(func(r *http.Request) (any, error) { return s.app.Logs.Lines(), nil }))
+	// Its log names folders, devices and their addresses: for this computer.
+	m.HandleFunc("GET /api/logs", h(trusted(func(r *http.Request) (any, error) { return s.app.Logs.Lines(), nil })))
 	m.HandleFunc("POST /api/cache/clear", h(func(r *http.Request) (any, error) { return nil, s.app.DB.ClearCache() }))
 	m.HandleFunc("GET /api/cache/size", h(func(r *http.Request) (any, error) {
 		n, err := s.app.DB.CacheSize()

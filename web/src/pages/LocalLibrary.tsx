@@ -366,9 +366,7 @@ export default function LocalLibraryPage() {
                             <>
                                 Download episodes, or copy video files to <span className="font-mono text-fg/80">{libraryDir}</span>.
                             </>
-                        ) : (
-                            "Pick the folder your anime is in."
-                        )}
+                        ) : "Pick the folder your anime is in."}
                     </EmptyState>
                 )}
 
@@ -423,7 +421,7 @@ export default function LocalLibraryPage() {
                                 </div>
                                 <Dropdown>
                                     <DropdownTrigger asChild>
-                                        <IconButton label="Type, sort and view" variant="subtle" className={cn("rounded-xl", activeType !== "ALL" && ("border-b border-fg text-fg"))}>
+                                        <IconButton label="Type, sort and view" variant="subtle" className={cn("rounded-xl", activeType !== "ALL" && "border-b border-fg text-fg")}>
                                             <SlidersHorizontal className="size-4" />
                                         </IconButton>
                                     </DropdownTrigger>
@@ -487,7 +485,7 @@ export default function LocalLibraryPage() {
                             </MediaGrid>
                         ) : (
                             // This look: rows on hairlines, not a box each.
-                            <div className={cn("flex flex-col", "border-t border-line")}>
+                            <div className="flex flex-col border-t border-line">
                                 {shown.map(g => (
                                     <LibraryRow key={g.item.media.id} group={g} trusted={trusted && !host} onOpen={openFolder} onPlay={f => playLocal(f.path, f.mediaId, f.episode)} menu={host ? undefined : libraryMenu.menu(g.item.media)} />
                                 ))}
@@ -544,7 +542,7 @@ function LibraryRow({ group: g, trusted, onOpen, onPlay, menu }: { group: Group;
     return (
         <div className="border-b border-line">
             {/* On a phone the actions go under the text. */}
-            <ContextArea menu={rowMenu} className={cn("flex flex-wrap items-center gap-x-4 gap-y-3", "py-4")}>
+            <ContextArea menu={rowMenu} className="flex flex-wrap items-center gap-x-4 gap-y-3 py-4">
                 <Link to={entryUrl(m)} className="shrink-0">
                     <img src={cover(m, "thumb")} alt="" loading="lazy" className="h-24 w-16 rounded-xl object-cover ring-1 ring-white/10" style={{ backgroundColor: m.coverImage?.color || undefined }} />
                 </Link>
@@ -601,9 +599,9 @@ function LibraryRow({ group: g, trusted, onOpen, onPlay, menu }: { group: Group;
                             </>
                         )
                         return (
-                            <ContextArea key={f.path} menu={fileMenu} className={cn("group/file flex w-full items-center gap-3 py-2 text-sm transition hover:bg-white/[0.04]", "px-2")}>
+                            <ContextArea key={f.path} menu={fileMenu} className="group/file flex w-full items-center gap-3 py-2 text-sm transition hover:bg-white/[0.04] px-2">
                                 <button onClick={() => onPlay(f)} title={f.path} className="flex min-w-0 flex-1 items-center gap-3 text-left">
-                                    <span className={cn("grid size-7 shrink-0 place-items-center text-muted transition", "group-hover/file:text-fg")}>
+                                    <span className="grid size-7 shrink-0 place-items-center text-muted transition group-hover/file:text-fg">
                                         <Play className="ml-0.5 size-3 fill-current" />
                                     </span>
                                     <span className={cn("w-16 shrink-0 font-semibold tabular-nums", watched && "text-subtle")}>
@@ -621,7 +619,7 @@ function LibraryRow({ group: g, trusted, onOpen, onPlay, menu }: { group: Group;
                                             onClick={() => marker.mark(f.episode, !watched)}
                                             className={cn(
                                                 "grid size-7 shrink-0 place-items-center rounded-full transition disabled:opacity-50",
-                                                watched ? ("text-emerald-300 hover:bg-white/[0.08]") : "text-subtle hover:bg-white/[0.08] hover:text-fg",
+                                                watched ? "text-emerald-300 hover:bg-white/[0.08]" : "text-subtle hover:bg-white/[0.08] hover:text-fg",
                                             )}
                                         >
                                             {watched ? <CheckCheck className="size-3.5" /> : <Check className="size-3.5" />}
@@ -631,7 +629,7 @@ function LibraryRow({ group: g, trusted, onOpen, onPlay, menu }: { group: Group;
                             </ContextArea>
                         )
                     })}
-                    {g.dir && <p className={cn("truncate py-2 font-mono text-[11px] text-subtle", "px-2")}>{g.dir}</p>}
+                    {g.dir && <p className="truncate py-2 font-mono text-[11px] text-subtle px-2">{g.dir}</p>}
                 </div>
             )}
         </div>

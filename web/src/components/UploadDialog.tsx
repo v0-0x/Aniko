@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 import { CheckCircle2, FilePlus2, FolderPlus, Server, TriangleAlert, Upload, X } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { ApiError, api } from "@/lib/api"
-import { cn, formatBytes } from "@/lib/utils"
+import { formatBytes } from "@/lib/utils"
 import { Button, Dialog, Progress, Select } from "./ui"
 
 // Files and folders from this computer into a server's library: one that
@@ -300,7 +300,7 @@ export function UploadDialog({
                                 <span className="tabular-nums">{total ? Math.floor((sent / total) * 100) : 0}%</span>
                             </div>
                             <Progress value={total ? sent / total : 0} />
-                            <ul className={cn("flex max-h-[40vh] flex-col overflow-y-auto pr-1", "divide-y divide-line")}>
+                            <ul className="flex max-h-[40vh] flex-col overflow-y-auto pr-1 divide-y divide-line">
                                 {items.map(it => (
                                     <li key={it.key} className="flex items-center gap-2.5 py-2 text-[13px]">
                                         {it.state === "done" || it.state === "there" ? (

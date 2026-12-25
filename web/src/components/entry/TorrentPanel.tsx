@@ -101,10 +101,7 @@ export function TorrentPanel({ entry, episode: wanted }: { entry: EntryView; epi
 
             {chosen.length > 0 && (
                 <div
-                    className={cn(
-                        "sticky top-3 z-20 flex items-center justify-between gap-3 border py-2 pr-2 pl-4 rise-in",
-                        "rounded-sm border-line bg-bg",
-                    )}
+                    className="sticky top-3 z-20 flex items-center justify-between gap-3 border py-2 pr-2 pl-4 rise-in rounded-sm border-line bg-bg"
                 >
                     <span className="label">{chosen.length} selected</span>
                     <Button variant="primary" size="sm" loading={sending} icon={<ArrowDownToLine className="size-4" />} onClick={() => download(chosen)}>
@@ -170,7 +167,7 @@ export function TorrentPanel({ entry, episode: wanted }: { entry: EntryView; epi
                             </>
                         )
                         return (
-                            <ContextArea key={`${k}-${i}`} menu={menu} className={cn("flex items-center gap-3 p-3 transition-colors", isSel && ("shadow-[inset_2px_0_0_0_var(--text)]"))}>
+                            <ContextArea key={`${k}-${i}`} menu={menu} className={cn("flex items-center gap-3 p-3 transition-colors", isSel && "shadow-[inset_2px_0_0_0_var(--text)]")}>
                                 <input
                                     type="checkbox"
                                     aria-label={`Select ${r.name}`}
@@ -195,7 +192,7 @@ export function TorrentPanel({ entry, episode: wanted }: { entry: EntryView; epi
                                     </p>
                                 </div>
                                 <div className="flex shrink-0 items-center gap-1">
-                                    <Button size="sm" variant={"subtle"} onClick={() => download([r])} loading={sending && chosen.length === 0}>
+                                    <Button size="sm" variant="subtle" onClick={() => download([r])} loading={sending && chosen.length === 0}>
                                         Download
                                     </Button>
                                     {menu && (

@@ -182,7 +182,7 @@ function AnikoApp() {
                         className={cn(
                             "relative h-full overflow-x-hidden overflow-y-auto",
                             // This look: one plane, a line between the sidebar and the pages.
-                            !phone && (("border-l border-line-strong")),
+                            !phone && "border-l border-line-strong",
                         )}
                     >
                         <Suspense

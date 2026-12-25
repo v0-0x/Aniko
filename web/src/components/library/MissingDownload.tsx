@@ -124,9 +124,7 @@ export function MissingDownloadDialog({ media, missing, open, onOpenChange }: { 
                                     {m}
                                 </button>
                             )
-                            return there ? (
-                                button
-                            ) : (
+                            return there ? button : (
                                 <Tooltip key={m} content={`ani-cli only has it ${m === "dub" ? "with subtitles" : "dubbed"}`}>
                                     <span>{button}</span>
                                 </Tooltip>

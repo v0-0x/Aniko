@@ -63,7 +63,7 @@ export function ProgressEditor({ media, entry }: { media: Media; entry: Entry })
     }
     return (
         <div className="flex h-11 items-center gap-1 px-1">
-            <button className={cn("grid size-9 place-items-center rounded-md text-muted transition-colors hover:text-fg", "hover:bg-white/[0.06]")} onClick={() => commit(value - 1)} aria-label="Decrease progress">
+            <button className="grid size-9 place-items-center rounded-md text-muted transition-colors hover:text-fg hover:bg-white/[0.06]" onClick={() => commit(value - 1)} aria-label="Decrease progress">
                 <Minus className="size-4" />
             </button>
             <div className="min-w-16 text-center text-sm tabular-nums">
@@ -81,7 +81,7 @@ export function ProgressEditor({ media, entry }: { media: Media; entry: Entry })
                 />
                 <span className="text-subtle"> / {total || "?"}</span>
             </div>
-            <button className={cn("grid size-9 place-items-center rounded-md text-muted transition-colors hover:text-fg", "hover:bg-white/[0.06]")} onClick={() => commit(value + 1)} aria-label="Increase progress">
+            <button className="grid size-9 place-items-center rounded-md text-muted transition-colors hover:text-fg hover:bg-white/[0.06]" onClick={() => commit(value + 1)} aria-label="Increase progress">
                 <Plus className="size-4" />
             </button>
         </div>
@@ -95,12 +95,9 @@ export function ScoreEditor({ media, entry }: { media: Media; entry: Entry }) {
         <Dropdown>
             <DropdownTrigger asChild>
                 <button
-                    className={cn(
-                        "focus-ring flex h-11 items-center gap-2 px-4 transition-colors",
-                        "word label text-xs",
-                    )}
+                    className="focus-ring flex h-11 items-center gap-2 px-4 transition-colors word label text-xs"
                 >
-                    <Star className={cn("size-4", score ? ("fill-current") : "text-muted")} />
+                    <Star className={cn("size-4", score ? "fill-current" : "text-muted")} />
                     {score ? (score / 10).toFixed(score % 10 ? 1 : 0) : "Rate"}
                 </button>
             </DropdownTrigger>
@@ -110,7 +107,7 @@ export function ScoreEditor({ media, entry }: { media: Media; entry: Entry }) {
                     <DropdownItem
                         key={s}
                         onSelect={() => update.mutate({ score: s * 10 })}
-                        className={cn("justify-center px-0 font-semibold", score === s * 10 && ("bg-brand text-[color:var(--on-brand)] data-[highlighted]:bg-brand/80"))}
+                        className={cn("justify-center px-0 font-semibold", score === s * 10 && "bg-brand text-[color:var(--on-brand)] data-[highlighted]:bg-brand/80")}
                     >
                         {s}
                     </DropdownItem>

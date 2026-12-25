@@ -142,8 +142,8 @@ export default function HomePage() {
     const listSection = (l: (typeof lists)[number]) => (
         <section key={l.key} className="fade-in">
             <div className="mb-4 flex items-baseline gap-2.5">
-                <h2 className={cn("font-semibold tracking-tight", "text-xl")}>{l.name}</h2>
-                {<HeadRule />}
+                <h2 className="font-semibold tracking-tight text-xl">{l.name}</h2>
+                <HeadRule />
                 <span className="text-sm text-subtle tabular-nums">{l.items.length}</span>
             </div>
             <MediaGrid size={status?.settings.ui.cardSize}>
@@ -329,7 +329,7 @@ function Hero({ items, loading, toolbar }: { items: ContinueItem[]; loading: boo
     // often small, blurry screenshots.
     const img = !item ? "" : item.media.bannerImage ? banner(item.media) : imgUrl(item.image) || cover(item.media)
     return (
-        <div className={cn("rail-bleed relative w-full overflow-hidden max-sm:h-[440px]", "h-[clamp(340px,50vh,540px)]")}>
+        <div className="rail-bleed relative w-full overflow-hidden max-sm:h-[440px] h-[clamp(340px,50vh,540px)]">
             {img ? (
                 <Backdrop src={img} className="absolute inset-0 size-full object-cover [mask-image:linear-gradient(to_bottom,#000_80%,transparent)]" />
             ) : (
@@ -348,9 +348,9 @@ function Hero({ items, loading, toolbar }: { items: ContinueItem[]; loading: boo
                 ) : item ? (
                     // Clear of the arrows at its right on a phone.
                     <div key={item.media.id} className="max-w-3xl rise-in max-sm:pr-20">
-                        <p className={cn(cn("label", "text-white/65"), "max-sm:hidden")}>Continue watching</p>
+                        <p className="label text-white/65 max-sm:hidden">Continue watching</p>
                         {/* On a TV the cards below are what's picked (the banner follows them). */}
-                        <Link to={`/entry?id=${item.media.id}`} data-tv-skip-nav className={cn("mt-1.5 line-clamp-2 text-4xl leading-[1.1] tracking-tight text-white transition-colors hover:text-white/85 md:text-[2.75rem]", "font-semibold")}>
+                        <Link to={`/entry?id=${item.media.id}`} data-tv-skip-nav className="mt-1.5 line-clamp-2 text-4xl leading-[1.1] tracking-tight text-white transition-colors hover:text-white/85 md:text-[2.75rem] font-semibold">
                             {title(item.media)}
                         </Link>
                         {/* The next episode: what it is, how much is left, and play. */}
@@ -378,7 +378,7 @@ function Hero({ items, loading, toolbar }: { items: ContinueItem[]; loading: boo
                     </div>
                 ) : (
                     <div className="rise-in">
-                        <p className={cn("label", "text-white/65")}>Welcome to</p>
+                        <p className="label text-white/65">Welcome to</p>
                         <h1 className="mt-1 text-4xl font-semibold tracking-tight">Aniko</h1>
                     </div>
                 )}
@@ -576,8 +576,8 @@ function ContinueReading({ genre }: { genre: string | null }) {
     return (
         <section className="fade-in">
             <div className="mb-4 flex items-baseline gap-2.5">
-                <h2 className={cn("font-semibold tracking-tight", "text-xl")}>Continue reading</h2>
-                {<HeadRule />}
+                <h2 className="font-semibold tracking-tight text-xl">Continue reading</h2>
+                <HeadRule />
                 <span className="text-sm text-subtle tabular-nums">{items.length}</span>
             </div>
             <Carousel>

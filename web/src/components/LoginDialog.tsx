@@ -72,7 +72,7 @@ export function LoginDialog({ open, onOpenChange }: { open: boolean; onOpenChang
                 )}
                 {manual && (
                     <>
-                        <div className={undefined}>
+                        <div>
                             <p className="text-sm text-muted">
                                 {desktop()
                                     ? "Authorize Aniko in the login window that opens."
@@ -91,7 +91,7 @@ export function LoginDialog({ open, onOpenChange }: { open: boolean; onOpenChang
                                 onKeyDown={e => e.key === "Enter" && submit(token)}
                             />
                         </Field>
-                        <Button variant={"subtle"} loading={busy} disabled={!token.trim()} onClick={() => submit(token)}>
+                        <Button variant="subtle" loading={busy} disabled={!token.trim()} onClick={() => submit(token)}>
                             Log in
                         </Button>
                     </>

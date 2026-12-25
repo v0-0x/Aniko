@@ -10,7 +10,7 @@ import { useCollection, useScan } from "@/lib/queries"
 import { scanStore, useStore } from "@/lib/store"
 import { formatRanges, type Missing, missingEpisodes } from "@/lib/missing"
 import type { CollectionItem, CollectionView } from "@/lib/types"
-import { cn, cover, title } from "@/lib/utils"
+import { cover, title } from "@/lib/utils"
 
 type Tab = "folders" | "unmatched" | "missing" | "cleanup" | "files" | "ignored"
 const TABS: string[] = ["folders", "unmatched", "missing", "cleanup", "files", "ignored"]
@@ -98,7 +98,7 @@ function MissingEpisodes() {
         )
     return (
         // This look: rows on hairlines, not a box each.
-        <div className={cn("flex flex-col", "border-t border-line")}>
+        <div className="flex flex-col border-t border-line">
             {rows.map(({ item, missing }) => (
                 <MissingRow key={item.media.id} item={item} missing={missing} />
             ))}
@@ -134,7 +134,7 @@ function MissingRow({ item, missing }: { item: CollectionItem; missing: Missing 
     return (
         // The dialog stays outside the row: a right-click in it is its own.
         <>
-        <ContextArea menu={menu} className={cn("flex items-center gap-4 fade-in", "border-b border-line py-3")}>
+        <ContextArea menu={menu} className="flex items-center gap-4 fade-in border-b border-line py-3">
             <img src={cover(item.media, "thumb")} alt="" className="h-16 w-11 shrink-0 rounded-lg object-cover" />
             <div className="min-w-0 flex-1">
                 <Link to={`/entry?id=${item.media.id}`} className="block truncate font-medium hover:underline">

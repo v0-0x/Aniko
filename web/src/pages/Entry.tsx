@@ -168,7 +168,7 @@ function EntryHero({ entry, onTab }: { entry: EntryView; onTab: (t: Tab) => void
             </div>
             {/* What the anime is and what to do with it, on one glass panel over its art. */}
             <div className="relative z-10 px-6 pt-28 pb-8 md:px-8 xl:px-10">
-            <div className={cn("flex flex-col gap-6 md:flex-row", "md:gap-8")}>
+            <div className="flex flex-col gap-6 md:flex-row md:gap-8">
                 <div className="w-32 shrink-0 md:w-44">
                     <div className="marks">
                         <img src={cover(media, "poster")} alt="" className="aspect-[2/3] w-full rounded-lg object-cover shadow-2xl shadow-black/60 ring-1 ring-white/10 fade-in" />
@@ -188,7 +188,7 @@ function EntryHero({ entry, onTab }: { entry: EntryView; onTab: (t: Tab) => void
                             // The next one to air, here with the rest (the studio and length are under Details).
                             media.nextAiringEpisode ? (
                                 <span className="font-medium text-brand-strong">
-                                    Ep {media.nextAiringEpisode.episode} in {timeUntil(media.nextAiringEpisode.timeUntilAiring)}
+                                    Ep {media.nextAiringEpisode.episode} in {timeUntil(media.nextAiringEpisode.airingAt - Date.now() / 1000)}
                                 </span>
                             ) : null,
                         ]
@@ -619,7 +619,7 @@ function DetailsTab({ entry }: { entry: EntryView }) {
                 <a href={`https://www.youtube.com/watch?v=${media.trailer.id}`} target="_blank" rel="noopener noreferrer" className="marks on-dark group relative block w-full max-w-xl overflow-hidden rounded-lg">
                     <img src={img(media.trailer.thumbnail)} alt="" className="aspect-video w-full object-cover transition-[filter] duration-300 group-hover:brightness-110" />
                     <span className="absolute inset-0 grid place-items-center bg-black/40">
-                        <span className={cn("flex items-center gap-2 bg-white px-4", "label rounded-sm py-2.5 text-black")}>
+                        <span className="flex items-center gap-2 bg-white px-4 label rounded-sm py-2.5 text-black">
                             <Play className="size-4 fill-current" /> Watch trailer
                         </span>
                     </span>

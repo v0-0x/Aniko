@@ -261,7 +261,7 @@ export function Sidebar() {
                 className={cn(
                     "focus-ring relative flex h-9 shrink-0 items-center font-medium transition-colors duration-200 [&>svg]:size-[18px] [&>svg]:shrink-0 [&>svg]:transition-colors [&>svg]:duration-200",
                     "label rounded-sm [&>svg]:stroke-[1.5]",
-                    wide ? ("gap-1.5 px-3") : "w-10 justify-center",
+                    wide ? "gap-1.5 px-3" : "w-10 justify-center",
                     // The page it's on: tinted with the accent.
                     (active
                           ? cn("text-fg", !wide && "shadow-[inset_0_-1px_0_var(--text)]") // the open page: in brackets (index.css's nav-label); a line under the icon alone
@@ -269,18 +269,16 @@ export function Sidebar() {
                 )}
             >
                 {it.icon}
-                {wide && <span className={cn("truncate", "nav-label")}>{it.label}</span>}
+                {wide && <span className="truncate nav-label">{it.label}</span>}
                 {badge &&
                     (wide ? (
-                        <span className={cn("ml-auto px-1.5 text-fg/80 tabular-nums", "border border-line-strong text-[10px] leading-4")}>{badge}</span>
+                        <span className="ml-auto px-1.5 text-fg/80 tabular-nums border border-line-strong text-[10px] leading-4">{badge}</span>
                     ) : (
                         <span className="absolute top-0.5 right-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-brand px-1 text-[10px] font-semibold text-white tabular-nums">{badge}</span>
                     ))}
             </NavLink>
         )
-        return wide ? (
-            el
-        ) : (
+        return wide ? el : (
             <Tooltip key={it.to} content={it.label} side="right">
                 {el}
             </Tooltip>
@@ -314,26 +312,23 @@ export function Sidebar() {
 
             <nav
                 ref={navRef}
-                className={cn("no-scrollbar flex flex-1 flex-col overflow-y-auto", "gap-3", !wide && "items-center")}
+                className={cn("no-scrollbar flex flex-1 flex-col overflow-y-auto gap-3", !wide && "items-center")}
                 style={more ? { maskImage: FADE, WebkitMaskImage: FADE } : undefined}
             >
                 <div className={cn("flex flex-col gap-0.5", !wide && "items-center")}>{main.map(link)}</div>
                 {/* The pages used less: under More, closed until asked for (open on one of them). */}
                 {rest.length > 0 && (
-                    <div className={cn("flex flex-col gap-0.5", !wide && "items-center", "border-t pt-3", "border-line")}>
+                    <div className={cn("flex flex-col gap-0.5", !wide && "items-center", "border-t pt-3 border-line")}>
                         {folds && (
                             <button
                                 onClick={() => setMoreOpen(!moreOpen)}
                                 aria-expanded={showRest}
-                                className={cn(
-                                    "focus-ring flex h-9 shrink-0 items-center text-muted transition-colors duration-200 hover:text-fg",
-                                    "label gap-1.5 rounded-sm px-3",
-                                )}
+                                className="focus-ring flex h-9 shrink-0 items-center text-muted transition-colors duration-200 hover:text-fg label gap-1.5 rounded-sm px-3"
                             >
-                                <ChevronDown className={cn("size-[18px] shrink-0 transition-transform duration-200", "stroke-[1.5]", !showRest && "-rotate-90")} />
-                                <span className={cn("truncate", "nav-label")}>More</span>
+                                <ChevronDown className={cn("size-[18px] shrink-0 transition-transform duration-200 stroke-[1.5]", !showRest && "-rotate-90")} />
+                                <span className="truncate nav-label">More</span>
                                 {!showRest && restBadge > 0 && (
-                                    <span className={cn("ml-auto px-1.5 text-fg/80 tabular-nums", "border border-line-strong text-[10px] leading-4")}>
+                                    <span className="ml-auto px-1.5 text-fg/80 tabular-nums border border-line-strong text-[10px] leading-4">
                                         {restBadge > 99 ? "99+" : restBadge}
                                     </span>
                                 )}
@@ -388,14 +383,14 @@ export function Sidebar() {
                                 "focus-ring flex items-center gap-2.5 text-left transition-colors",
                                 "mt-1.5 data-[state=open]:bg-white/[0.07]",
                                 "rounded-sm",
-                                wide ? ("h-12 px-2 hover:bg-white/[0.05]") : "size-10 justify-center hover:bg-white/[0.05]",
+                                wide ? "h-12 px-2 hover:bg-white/[0.05]" : "size-10 justify-center hover:bg-white/[0.05]",
                             )}
                             aria-label="Account"
                         >
                             {status?.user?.avatar?.large ? (
                                 <img src={img(status.user.avatar.large)} alt="" className="size-8 shrink-0 rounded-full object-cover" />
                             ) : (
-                                <span className={cn("grid size-8 shrink-0 place-items-center rounded-full text-muted", "border border-line-strong")}>
+                                <span className="grid size-8 shrink-0 place-items-center rounded-full text-muted border border-line-strong">
                                     <UserRound className="size-4" />
                                 </span>
                             )}

@@ -68,7 +68,7 @@ function Trays({ plugins }: { plugins: Record<string, PluginState> }) {
                     <NavLink
                         to={`/webview?plugin=${encodeURIComponent(plugin.id)}&id=${encodeURIComponent(view.id)}`}
                         // A plain string: the tooltip around it can't pass on a function, and the link then had no classes at all. The open page by aria-current.
-                        className={cn("grid size-9 place-items-center rounded-lg transition-colors hover:bg-white/[0.06]", "aria-[current=page]:shadow-[inset_0_-1.5px_0_0_var(--text)]")}
+                        className="grid size-9 place-items-center rounded-lg transition-colors hover:bg-white/[0.06] aria-[current=page]:shadow-[inset_0_-1.5px_0_0_var(--text)]"
                     >
                         {plugin.icon ? <img src={plugin.icon} alt="" className="size-5 rounded object-contain" /> : <Puzzle className="size-[18px] stroke-[1.75] text-muted" />}
                     </NavLink>
@@ -81,7 +81,7 @@ function Trays({ plugins }: { plugins: Record<string, PluginState> }) {
                     <button
                         className={cn(
                             "focus-ring relative grid size-9 place-items-center rounded-lg transition-colors hover:bg-white/[0.06]",
-                            isOpen && (on),
+                            isOpen && on,
                         )}
                         onClick={() => {
                             sendPluginEvent(plugin.id, { kind: "tray-click", trayId: tray.id })

@@ -33,9 +33,7 @@ export function ThemesMenu({ wide }: { wide: boolean }) {
     )
     return (
         <Dropdown>
-            {wide ? (
-                button
-            ) : (
+            {wide ? button : (
                 <Tooltip content="Themes" side="right">
                     {button}
                 </Tooltip>
@@ -97,12 +95,12 @@ function PanelMenu({ wide }: { wide: boolean }) {
             side={wide ? "top" : "right"}
             align={wide ? "start" : "end"}
             sideOffset={8}
-            className={cn("max-h-[min(660px,var(--radix-dropdown-menu-content-available-height))] w-[336px] overflow-y-auto p-2")}
+            className="max-h-[min(660px,var(--radix-dropdown-menu-content-available-height))] w-[336px] overflow-y-auto p-2"
         >
             <div className="flex items-center gap-3 px-1.5 pt-1 pb-1.5">
                 <Window theme={current} accent={holiday?.accent ?? current.accent} className="h-8 w-11 rounded-lg" />
                 <div className="min-w-0 flex-1">
-                    <p className={cn("font-semibold text-fg", "font-display text-[15px]")}>Themes</p>
+                    <p className="font-semibold text-fg font-display text-[15px]">Themes</p>
                     <p className="truncate text-[12px] text-subtle">
                         {current.name}
                         {holiday ? ` with ${holiday.name}` : ""}
@@ -180,7 +178,7 @@ function PanelMenu({ wide }: { wide: boolean }) {
                 </Grid>
             </Section>
 
-            <div className={cn("mt-2", "border-t border-line pt-1")}>
+            <div className="mt-2 border-t border-line pt-1">
                 <DropdownItem keepOpen disabled={!holiday} onSelect={() => saveUI({ seasonalEffects: !effects })} icon={<Sparkles />} className="h-9 rounded-lg">
                     <span className="min-w-0 flex-1 truncate">{holiday ? `Animation: ${holiday.effectName}` : "Holiday animations"}</span>
                     <MenuSwitch on={effects && !!holiday} />
@@ -198,7 +196,7 @@ function PanelMenu({ wide }: { wide: boolean }) {
 function Section({ label, children }: { label: string; children: React.ReactNode }) {
     return (
         <div className="pt-2">
-            <p className={cn("px-1.5 pb-1.5 text-subtle", "label text-[10px]")}>{label}</p>
+            <p className="px-1.5 pb-1.5 text-subtle label text-[10px]">{label}</p>
             {children}
         </div>
     )

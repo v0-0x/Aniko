@@ -44,7 +44,7 @@ export default function PlaylistsPage() {
                                 </DropdownItem>
                             </>
                         }
-                        className={cn("flex items-center gap-3 fade-in sm:gap-4", "border-b border-line py-3")}
+                        className="flex items-center gap-3 fade-in sm:gap-4 border-b border-line py-3"
                     >
                         <Link to={`/playlists?id=${p.id}`} className="focus-ring flex min-w-0 flex-1 items-center gap-3 rounded-lg sm:gap-4">
                             {p.items[0]?.image ? <img src={img(p.items[0].image)} alt="" className="h-16 w-11 shrink-0 rounded-lg object-cover" /> : <div className="grid h-16 w-11 shrink-0 place-items-center rounded-lg bg-surface-3 text-subtle"><ListVideo className="size-4" /></div>}
@@ -104,7 +104,7 @@ function PlaylistView({ p }: { p: Playlist }) {
 
     return (
         <div className="min-h-full px-6 pt-8 pb-24 md:px-8 xl:px-10">
-            <Link to="/playlists" className={cn("focus-ring mb-3 inline-flex items-center gap-1.5 text-muted hover:text-fg", "word label -ml-2.5 h-7 px-2.5 transition-colors")}>
+            <Link to="/playlists" className="focus-ring mb-3 inline-flex items-center gap-1.5 text-muted hover:text-fg word label -ml-2.5 h-7 px-2.5 transition-colors">
                 <ArrowLeft className="size-4" /> Playlists
             </Link>
             <div className="mb-6 min-w-0">
@@ -155,7 +155,7 @@ function PlaylistView({ p }: { p: Playlist }) {
                         </>
                     )
                     return (
-                        <ContextArea key={`${i}:${it.mediaId}:${it.episode}`} menu={menu} data-row className={cn("flex items-center gap-3 sm:gap-4", "border-b border-line py-3")}>
+                        <ContextArea key={`${i}:${it.mediaId}:${it.episode}`} menu={menu} data-row className="flex items-center gap-3 sm:gap-4 border-b border-line py-3">
                             <Link to={`/entry?id=${it.mediaId}`} className="focus-ring shrink-0 rounded-lg max-sm:hidden" tabIndex={-1}>
                                 {it.image ? <img src={img(it.image)} alt="" className="h-12 w-20 rounded-lg object-cover" /> : <div className="h-12 w-20 rounded-lg bg-surface-3" />}
                             </Link>

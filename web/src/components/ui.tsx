@@ -56,8 +56,8 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
             aria-busy={busy || undefined}
             className={cn(
                 "focus-ring inline-flex shrink-0 items-center justify-center font-medium whitespace-nowrap transition-[background-color,border-color,color,opacity,transform,filter] select-none active:scale-[0.98] disabled:opacity-50 disabled:active:scale-100 aria-busy:opacity-50 aria-busy:active:scale-100 [&_svg]:shrink-0",
-                (variants)[variant],
-                (sizes)[size],
+                variants[variant],
+                sizes[size],
                 className,
             )}
             {...props}
@@ -89,13 +89,13 @@ export const Input = forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTML
     function Input({ className, icon, ...props }, ref) {
         return (
             <div className="relative w-full">
-                {icon && <span className={cn("pointer-events-none absolute top-1/2 -translate-y-1/2 text-subtle", "left-0.5")}>{icon}</span>}
+                {icon && <span className="pointer-events-none absolute top-1/2 -translate-y-1/2 text-subtle left-0.5">{icon}</span>}
                 <input
                     ref={ref}
                     className={cn(
                         "h-9 w-full rounded-none border-b border-line-strong bg-transparent px-0.5 text-sm text-fg placeholder:text-subtle",
                         "transition-[border-color] outline-none hover:border-fg/45 focus:border-fg disabled:opacity-60",
-                        icon && ("pl-7"),
+                        icon && "pl-7",
                         className,
                     )}
                     {...props}
@@ -140,9 +140,7 @@ export function Select({
                 value={value}
                 disabled={disabled}
                 onChange={e => onChange(e.target.value)}
-                className={
-                    "h-9 w-full cursor-pointer appearance-none rounded-none border-b border-line-strong bg-transparent pr-7 pl-0.5 text-sm text-fg outline-none transition-[border-color] hover:border-fg/45 focus:border-fg disabled:opacity-60"
-                }
+                className="h-9 w-full cursor-pointer appearance-none rounded-none border-b border-line-strong bg-transparent pr-7 pl-0.5 text-sm text-fg outline-none transition-[border-color] hover:border-fg/45 focus:border-fg disabled:opacity-60"
             >
                 {options.map(o => (
                     <option key={o.value} value={o.value} className="bg-surface-2">
@@ -150,7 +148,7 @@ export function Select({
                     </option>
                 ))}
             </select>
-            <ChevronDown className={cn("pointer-events-none absolute top-1/2 size-4 -translate-y-1/2 text-subtle", "right-0.5")} />
+            <ChevronDown className="pointer-events-none absolute top-1/2 size-4 -translate-y-1/2 text-subtle right-0.5" />
         </div>
     )
 }
@@ -218,14 +216,12 @@ export function Progress({ value, className, barClassName }: { value: number; cl
 export function EmptyState({ icon, title, children, action }: { icon?: React.ReactNode; title: string; children?: React.ReactNode; action?: React.ReactNode }) {
     return (
         <div
-            className={cn(
-                "flex flex-col items-center justify-center gap-2 px-6 py-14 text-center fade-in",
-            )}
+            className="flex flex-col items-center justify-center gap-2 px-6 py-14 text-center fade-in"
         >
             {icon &&
-                ((
+                (
                     <div className="mb-1 text-subtle [&_svg]:size-7 [&_svg]:stroke-[1.25]">{icon}</div>
-                ))}
+                )}
             <h3 className="text-[15px] font-semibold">{title}</h3>
             {children && <div className="max-w-md text-sm text-muted">{children}</div>}
             {action && <div className="mt-2">{action}</div>}
@@ -279,7 +275,7 @@ export function SectionHeader({ title, subtitle, action, className }: { title: R
                 <h2 className="text-xl leading-tight font-semibold tracking-tight">{title}</h2>
                 {subtitle && <p className="mt-0.5 text-[13px] text-muted">{subtitle}</p>}
             </div>
-            {<HeadRule />}
+            <HeadRule />
             {action}
         </div>
     )
@@ -344,7 +340,7 @@ export function Tabs<T extends string>({
                         {t.icon}
                         {t.label}
                         {t.count !== undefined && (
-                            <span className={cn("tabular-nums", "text-[11px] text-subtle")}>{t.count}</span>
+                            <span className="tabular-nums text-[11px] text-subtle">{t.count}</span>
                         )}
                         <span
                             className={cn(
@@ -374,12 +370,12 @@ export function Tabs<T extends string>({
                         "focus-ring flex items-center gap-1.5 px-3 font-medium whitespace-nowrap transition-[background-color,color,box-shadow] [&_svg]:size-3.5",
                         // This look: words, the chosen one in brackets (index.css's word).
                         "word label h-8 shrink-0 text-[10.5px]",
-                        value === t.value ? ("text-fg") : "text-muted hover:text-fg",
+                        value === t.value ? "text-fg" : "text-muted hover:text-fg",
                     )}
                 >
                     {t.icon}
                     {t.label}
-                    {t.count !== undefined && <span className={cn("tabular-nums", "text-[10px]", value === t.value ? "text-muted" : "text-subtle")}>{t.count}</span>}
+                    {t.count !== undefined && <span className={cn("tabular-nums text-[10px]", value === t.value ? "text-muted" : "text-subtle")}>{t.count}</span>}
                 </button>
             ))}
         </div>
@@ -447,20 +443,20 @@ export function Dialog({
     return (
         <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
             <DialogPrimitive.Portal container={layer()}>
-                <DialogPrimitive.Overlay className={cn("fixed inset-0 z-50 fade-in", "bg-black/70", dark)} />
+                <DialogPrimitive.Overlay className={cn("fixed inset-0 z-50 fade-in bg-black/70", dark)} />
                 <DialogPrimitive.Content
+                    aria-describedby={undefined}
                     className={cn(
                         "fixed top-1/2 left-1/2 z-50 flex max-h-[88vh] w-[min(92vw,560px)] -translate-x-1/2 -translate-y-1/2 flex-col border border-line-strong bg-surface-1 outline-none [animation:pop-in_0.16s_var(--ease)_both]",
                         "rounded-sm bg-bg",
                         dark,
                         className,
                     )}
-                    aria-describedby={undefined}
                 >
                     {(title || description) && (
                         <div className="flex items-start justify-between gap-4 px-6 pt-6 pb-3">
                             <div>
-                                {title && <DialogPrimitive.Title className={cn("font-semibold", "font-display text-lg tracking-tight")}>{title}</DialogPrimitive.Title>}
+                                {title && <DialogPrimitive.Title className="font-semibold font-display text-lg tracking-tight">{title}</DialogPrimitive.Title>}
                                 {description && <DialogPrimitive.Description className="mt-0.5 text-sm text-muted">{description}</DialogPrimitive.Description>}
                             </div>
                             <DialogPrimitive.Close
@@ -614,7 +610,7 @@ export function DropdownItem({
                 className,
             )}
         >
-            {icon && <span className={cn("text-muted [&>svg]:size-4", "[&>svg]:stroke-[1.5]")}>{icon}</span>}
+            {icon && <span className="text-muted [&>svg]:size-4 [&>svg]:stroke-[1.5]">{icon}</span>}
 
             {children}
             {checked && <Check aria-label="Chosen" className="ml-auto size-3.5 shrink-0" />}
@@ -628,7 +624,7 @@ export function DropdownSeparator() {
 
 export function DropdownLabel({ children }: { children: React.ReactNode }) {
     return (
-        <DropdownPrimitive.Label className={cn("pt-1.5 pb-1 text-subtle", "label px-2.5 text-[10px]")}>
+        <DropdownPrimitive.Label className="pt-1.5 pb-1 text-subtle label px-2.5 text-[10px]">
             {children}
         </DropdownPrimitive.Label>
     )
@@ -678,9 +674,9 @@ export function Popover({
 // A small switch of two or three words (sub / dub) a page builds itself:
 // its box, and each word. In this look they're words, the chosen one in
 // brackets: give it data-on too (index.css's word).
-export const switchBox = cn("flex", "gap-0.5")
+export const switchBox = "flex gap-0.5"
 export const switchItem = (on: boolean) =>
-    cn("h-7 font-medium uppercase transition-colors", "word label px-2.5 text-[10px]", on ? ("text-fg") : "text-muted hover:text-fg")
+    cn("h-7 font-medium uppercase transition-colors word label px-2.5 text-[10px]", on ? "text-fg" : "text-muted hover:text-fg")
 
 // A link over artwork that looks like a button (a banner's Details), in
 // this look: a word in white.

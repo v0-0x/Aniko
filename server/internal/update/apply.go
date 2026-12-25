@@ -373,6 +373,9 @@ func (c *Checker) applyWindowsPortable(ctx context.Context, g *github, target Ve
 // that stops matching the files around it, so it goes.
 func portableScript(fresh, root string) string {
 	return "@echo off\r\n" +
+		// The script is UTF-8, and cmd reads it in the system's old code page
+		// otherwise: a user folder with an accent in its name wasn't found.
+		"chcp 65001 >NUL\r\n" +
 		"rem Aniko's portable update: waits for Aniko to close, puts the new files in place, starts it.\r\n" +
 		"set \"NEW=" + fresh + "\"\r\n" +
 		"set \"APP=" + root + "\"\r\n" +
@@ -382,7 +385,8 @@ func portableScript(fresh, root string) string {
 		"if not errorlevel 1 (\r\n" +
 		"  set /a tries+=1\r\n" +
 		"  if %tries% GEQ 60 goto start\r\n" +
-		"  timeout /t 1 /nobreak >NUL\r\n" +
+		// Not timeout: without a console to read from it returns at once.
+		"  ping -n 2 127.0.0.1 >NUL\r\n" +
 		"  goto wait\r\n" +
 		")\r\n" +
 		"robocopy \"%NEW%\" \"%APP%\" /E /MOVE /R:10 /W:1 /NFL /NDL /NJH /NJS /NP >NUL\r\n" +

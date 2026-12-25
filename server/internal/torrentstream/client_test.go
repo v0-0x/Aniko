@@ -188,3 +188,21 @@ func tempDir(t *testing.T) string {
 	})
 	return dir
 }
+
+// A torrent that isn't played after all (no video in it) leaves nothing
+// running: no client, with its port and its peers.
+func TestFailedOpenClosesTheClient(t *testing.T) {
+	magnet := seed(t, "notes.txt", []byte("not a video"))
+	e := New(filepath.Join(tempDir(t), "cache"))
+	t.Cleanup(e.Close)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if _, err := e.Open(ctx, magnet, nil); err == nil {
+		t.Fatal("a text file was played")
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.client != nil || e.stop != nil || len(e.opening) != 0 || e.starting != 0 {
+		t.Fatalf("still there: client %v, %d opening, %d starting", e.client != nil, len(e.opening), e.starting)
+	}
+}

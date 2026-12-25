@@ -212,7 +212,7 @@ function Featured({ media, index, count, onIndex, onHold }: { media: Media; inde
             <div className="absolute inset-0 bg-gradient-to-t from-bg via-bg/60 to-bg/5" />
             <div className="absolute inset-0 bg-gradient-to-r from-bg/80 via-bg/25 to-transparent" />
             <div key={media.id + "t"} className="rail-in absolute inset-x-0 bottom-24 max-w-3xl px-6 rise-in md:px-8 xl:px-10">
-                <p className={cn("label", "text-white/65")}>Trending #{index + 1}</p>
+                <p className="label text-white/65">Trending #{index + 1}</p>
                 <h1 className="mt-1.5 line-clamp-2 text-4xl leading-[1.1] font-semibold tracking-tight text-white md:text-[2.75rem]">{title(media)}</h1>
                 <p className="mt-2 line-clamp-1 text-[15px] text-white/80">{facts.join(" · ")}</p>
                 <div className="mt-4 flex flex-wrap gap-2">

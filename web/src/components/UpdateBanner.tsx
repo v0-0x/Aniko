@@ -207,7 +207,7 @@ function Banner({ inSettings }: { inSettings?: boolean }) {
                         {log.length > 0 && (
                             <details className="text-xs">
                                 <summary className="cursor-pointer text-subtle hover:text-fg">Output</summary>
-                                <pre className={cn("mt-2 max-h-56 overflow-auto p-3 leading-relaxed whitespace-pre-wrap text-fg/80", "rounded-sm border border-line")}>{log.join("\n")}</pre>
+                                <pre className="mt-2 max-h-56 overflow-auto p-3 leading-relaxed whitespace-pre-wrap text-fg/80 rounded-sm border border-line">{log.join("\n")}</pre>
                             </details>
                         )}
                     </div>
@@ -280,7 +280,7 @@ function Panel({ icon, title, text, actions, children }: { icon: React.ReactNode
 
 function Icon({ children, tone = "brand" }: { children: React.ReactNode; tone?: "brand" | "green" | "amber" | "red" }) {
     const tones = { brand: "text-fg", green: "text-emerald-300", amber: "text-amber-300", red: "text-rose-300" }
-    return <span className={cn("shrink-0", "[&>svg]:size-5 [&>svg]:stroke-[1.5]", tones[tone])}>{children}</span>
+    return <span className={cn("shrink-0 [&>svg]:size-5 [&>svg]:stroke-[1.5]", tones[tone])}>{children}</span>
 }
 
 function Spin() {
@@ -295,7 +295,7 @@ function Spin() {
 function Command({ command }: { command: string }) {
     const copy = () => copyText(command).then(ok => (ok ? toast.success("Command copied") : toast.error("Couldn't copy it")))
     return (
-        <div className={cn("flex w-full items-center gap-2 py-1.5", "border-b border-line-strong")}>
+        <div className="flex w-full items-center gap-2 py-1.5 border-b border-line-strong">
             <code className="min-w-0 flex-1 overflow-x-auto font-mono text-xs whitespace-nowrap">{command}</code>
             <Button size="xs" variant="ghost" icon={<Copy className="size-3.5" />} onClick={copy}>
                 Copy

@@ -112,7 +112,7 @@ export function StreamPanel({ entry }: { entry: EntryView }) {
                                 className={cn(
                                     "focus-ring transition-colors",
                                     "word label h-9 px-3 text-[10.5px]",
-                                    (m === "dub") === dub ? ("text-fg") : "text-muted hover:text-fg",
+                                    (m === "dub") === dub ? "text-fg" : "text-muted hover:text-fg",
                                 )}
                             >
                                 {m}
@@ -162,7 +162,7 @@ export function StreamPanel({ entry }: { entry: EntryView }) {
             </div>
 
             {aniMissing && (
-                <div className={cn("flex flex-wrap items-center gap-x-4 gap-y-2 border px-4 py-3", "rounded-sm border-amber-400/45")}>
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border px-4 py-3 rounded-sm border-amber-400/45">
                     <Terminal className="size-5 shrink-0 text-amber-300" />
                     <div className="min-w-0 flex-1 basis-48 text-sm">
                         <p className="font-medium text-amber-200">{status?.platform === "android" ? "ani-cli doesn’t run on Android" : "ani-cli isn’t installed"}</p>
@@ -357,7 +357,7 @@ function ManualMatchDialog({
                                 className={cn(
                                     "focus-ring transition-colors",
                                     "word label h-9 px-3 text-[10.5px]",
-                                    (m === "dub") === dub ? ("text-fg") : "text-muted hover:text-fg",
+                                    (m === "dub") === dub ? "text-fg" : "text-muted hover:text-fg",
                                 )}
                             >
                                 {m}

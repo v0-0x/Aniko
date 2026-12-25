@@ -56,7 +56,7 @@ export function EpisodeCard({ image, number, title, subtitle, runtime, watched, 
             }}
             className={cn("group/ep focus-ring relative flex cursor-pointer flex-col gap-2.5 rounded-[10px] outline-none", !aired && "cursor-default opacity-50", className)}
         >
-            <div className={cn("on-dark relative aspect-video overflow-hidden bg-surface-2", "rounded-sm")}>
+            <div className="on-dark relative aspect-video overflow-hidden bg-surface-2 rounded-sm">
                 {image ? (
                     <img
                         src={img(image)}
@@ -78,21 +78,21 @@ export function EpisodeCard({ image, number, title, subtitle, runtime, watched, 
                 />
                 {aired && (
                     // This look: a small play mark in the bottom left corner, off the artwork's middle.
-                    <div className={cn("absolute opacity-0 transition-opacity duration-200 group-hover/ep:opacity-100", "bottom-3.5 left-3.5")}>
-                        <span className={cn("grid place-items-center rounded-full", "bg-white text-black", (large ? "size-8" : "size-7"))}>
-                            <Play className={cn("fill-current", "size-3.5")} />
+                    <div className="absolute opacity-0 transition-opacity duration-200 group-hover/ep:opacity-100 bottom-3.5 left-3.5">
+                        <span className={cn("grid place-items-center rounded-full bg-white text-black", (large ? "size-8" : "size-7"))}>
+                            <Play className="fill-current size-3.5" />
                         </span>
                     </div>
                 )}
                 {actions && (
-                    <div className={cn("absolute opacity-0 transition-opacity group-hover/ep:opacity-100 focus-within:opacity-100", "top-3.5 right-3.5", !menu && "[@media(pointer:coarse)]:opacity-100")} onClick={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()}>
+                    <div className={cn("absolute opacity-0 transition-opacity group-hover/ep:opacity-100 focus-within:opacity-100 top-3.5 right-3.5", !menu && "[@media(pointer:coarse)]:opacity-100")} onClick={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()}>
                         {actions}
                     </div>
                 )}
                 {(onRemove || onInfo) && (
                     <div
                         // On hover, and always on touch screens, which can't hover.
-                        className={cn("absolute flex gap-1 opacity-0 transition-opacity group-hover/ep:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100", "top-3.5 right-3.5")}
+                        className="absolute flex gap-1 opacity-0 transition-opacity group-hover/ep:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100 top-3.5 right-3.5"
                         onClick={e => e.stopPropagation()}
                         onKeyDown={e => e.stopPropagation()}
                     >
@@ -117,10 +117,10 @@ export function EpisodeCard({ image, number, title, subtitle, runtime, watched, 
                     </div>
                 )}
                 {tag && (
-                    <span className={cn("absolute px-1.5 py-0.5 font-semibold uppercase", "label top-3.5 left-3.5 rounded-sm text-[10px] font-semibold", tag === "Filler" ? "bg-amber-400 text-neutral-950" : "bg-sky-400 text-neutral-950")}>{tag}</span>
+                    <span className={cn("absolute px-1.5 py-0.5 uppercase label top-3.5 left-3.5 rounded-sm text-[10px] font-semibold", tag === "Filler" ? "bg-amber-400 text-neutral-950" : "bg-sky-400 text-neutral-950")}>{tag}</span>
                 )}
                 {!facts && resumeAt !== undefined && resumeAt > 0 && (
-                    <span className={cn("absolute flex items-center gap-1 rounded bg-black/70 px-1.5 py-0.5 text-[11px] font-medium text-white tabular-nums", "right-3.5 bottom-3.5")}>
+                    <span className="absolute flex items-center gap-1 rounded bg-black/70 px-1.5 py-0.5 text-[11px] font-medium text-white tabular-nums right-3.5 bottom-3.5">
                         <Clock className="size-3" /> {formatDuration(resumeAt)}
                     </span>
                 )}

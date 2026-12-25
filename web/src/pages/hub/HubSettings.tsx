@@ -93,7 +93,7 @@ function Name({ settings, current, set }: { settings: Settings; current: string;
                 <p className="text-[12.5px] text-muted">The name devices show for this server.</p>
                 <div className="flex gap-2">
                     <Input value={name} maxLength={40} onChange={e => setName(e.target.value)} />
-                    <Button type="submit" variant={"subtle"} disabled={!changed}>
+                    <Button type="submit" variant="subtle" disabled={!changed}>
                         Save
                     </Button>
                 </div>

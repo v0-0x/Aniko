@@ -40,8 +40,8 @@ const TYPES: Record<string, { label: string; icon: React.ReactNode }> = {
 }
 
 // The extensions, in columns: in this look rows on hairlines, not a box each.
-const grid = cn("grid lg:grid-cols-2 2xl:grid-cols-3", "grid-cols-1 gap-x-8 border-t border-line")
-const row = cn("flex items-center gap-3 fade-in", "border-b border-line py-3")
+const grid = "grid lg:grid-cols-2 2xl:grid-cols-3 grid-cols-1 gap-x-8 border-t border-line"
+const row = "flex items-center gap-3 fade-in border-b border-line py-3"
 
 export default function ExtensionsPage() {
     const [params, setParams] = useSearchParams()
@@ -91,7 +91,7 @@ export default function ExtensionsPage() {
                     )}
                 </div>
             </div>
-            {lan && <p className={cn("mb-6 text-sm text-muted", "border-l border-line-strong pl-3")}>View only. Set up extensions on the computer Aniko runs on.</p>}
+            {lan && <p className="mb-6 text-sm text-muted border-l border-line-strong pl-3">View only. Set up extensions on the computer Aniko runs on.</p>}
             <fieldset disabled={lan} className="m-0 min-w-0 border-0 p-0">
                 {tab === "installed" ? <Installed updates={updates} /> : <Marketplace />}
             </fieldset>
@@ -137,7 +137,7 @@ function Installed({ updates }: { updates: Record<string, string> }) {
         <div className="flex flex-col gap-8">
             {groups.map(g => (
                 <section key={g.type}>
-                    <h2 className={cn("flex items-center gap-2 text-sm font-medium text-muted", "mb-1")}>
+                    <h2 className="flex items-center gap-2 text-sm font-medium text-muted mb-1">
                         {/* This look: a small capital label (in a span: a heading has its own face). */}
                         {TYPES[g.type]?.icon} <span className="label">{TYPES[g.type]?.label ?? g.type}</span>
                     </h2>
@@ -301,7 +301,7 @@ function LogsDialog({ open, onOpenChange, id }: { open: boolean; onOpenChange: (
             {lines.length === 0 ? (
                 <p className="py-8 text-center text-sm text-subtle">No output yet.</p>
             ) : (
-                <pre className={cn("max-h-[60vh] overflow-auto text-xs leading-relaxed", "border-y border-line py-3")}>
+                <pre className="max-h-[60vh] overflow-auto text-xs leading-relaxed border-y border-line py-3">
                     {lines.map((l, i) => (
                         <div key={i} className={cn(l.level === "error" ? "text-rose-300" : l.level === "warn" ? "text-amber-300" : "text-fg/80")}>
                             <span className="text-subtle">{new Date(l.time * 1000).toLocaleTimeString()} </span>
@@ -349,7 +349,7 @@ function GrantDialog({ open, onOpenChange, ext, onDone }: { open: boolean; onOpe
             <div className="flex flex-col gap-5 text-sm">
                 <div>
                     <p className="label mb-2 text-muted">Requested access</p>
-                    <div className={cn("flex flex-wrap", "gap-x-3 gap-y-1")}>
+                    <div className="flex flex-wrap gap-x-3 gap-y-1">
                         {scopes.length ? scopes.map(s => <Badge key={s} tone={s.includes("token") || s === "system" ? "amber" : "gray"}>{s}</Badge>) : <span className="text-muted">Nothing special</span>}
                     </div>
                 </div>
@@ -361,7 +361,7 @@ function GrantDialog({ open, onOpenChange, ext, onDone }: { open: boolean; onOpe
                     </div>
                 )}
                 {unsafe.length > 0 && (
-                    <div className={cn("text-amber-200", "border-l border-amber-400 pl-3")}>
+                    <div className="text-amber-200 border-l border-amber-400 pl-3">
                         <p className="flex items-center gap-2 font-semibold">
                             <ShieldAlert className="size-4" /> Page modification
                         </p>
@@ -433,7 +433,7 @@ function Marketplace() {
                     align="end"
                     className="w-[min(22rem,calc(100vw-1.5rem))]"
                     trigger={
-                        <IconButton aria-label="Sort and source" className={undefined}>
+                        <IconButton aria-label="Sort and source">
                             <SlidersHorizontal className="size-4" />
                         </IconButton>
                     }
@@ -553,7 +553,7 @@ function MarketRow({ e }: { e: MarketEntry }) {
                     </p>
                 )}
                 {(!e.supported || needs) && (
-                    <div className={cn("mt-1 flex flex-wrap", "gap-x-3 gap-y-1")}>
+                    <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
                         {!e.supported && <Badge tone="amber">Not supported</Badge>}
                         {needs && (
                             <span className="min-w-0" title={`Aniko doesn't support ${e.unsupported!.join(", ")}. Parts of this plugin won't work.`}>
@@ -572,7 +572,7 @@ function MarketRow({ e }: { e: MarketEntry }) {
                             <span className="max-sm:sr-only">Update</span>
                         </Button>
                     ) : (
-                        <span className={cn("flex items-center gap-1.5 px-1 text-emerald-300", "label text-[10px]")}>
+                        <span className="flex items-center gap-1.5 px-1 text-emerald-300 label text-[10px]">
                             <CheckCircle2 className="size-4" /> <span className="max-sm:sr-only">Installed</span>
                         </span>
                     )

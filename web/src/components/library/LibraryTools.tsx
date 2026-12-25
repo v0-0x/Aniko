@@ -8,7 +8,7 @@ import { api } from "@/lib/api"
 import { useCollection, useLibraryFiles, useUnmatched } from "@/lib/queries"
 import { toast } from "@/lib/toast"
 import type { LocalFile } from "@/lib/types"
-import { cn, formatBytes, title } from "@/lib/utils"
+import { formatBytes, title } from "@/lib/utils"
 
 // The library's files, to put right by hand: those not matched to an
 // anime, every file (episode numbers, kinds, matches) and the ignored
@@ -280,7 +280,7 @@ export function Ignored() {
                                 Restore
                             </DropdownItem>
                         }
-                        className={cn("flex items-center gap-4 px-4 py-2.5 text-sm")}
+                        className="flex items-center gap-4 px-4 py-2.5 text-sm"
                     >
                         <FileVideo className="size-4 text-subtle" />
                         <span className="min-w-0 flex-1 truncate" title={f.path}>

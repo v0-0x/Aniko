@@ -132,12 +132,12 @@ function Dashboard({ status }: { status: Status }) {
         // This look: one plane, no panel inset in the window.
         <div className="flex h-full flex-col bg-frame">
             <div id="hub-scroll" className="relative min-h-0 flex-1 overflow-y-auto bg-bg">
-                <header className={cn("sticky top-0 z-20 border-b border-line", "bg-bg")}>
+                <header className="sticky top-0 z-20 border-b border-line bg-bg">
                     <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 pt-4 sm:px-6">
                         {side === "anime" ? (
                             <AnikoLogo className="size-9 shrink-0" />
                         ) : (
-                            <span className={cn("grid size-9 shrink-0 place-items-center text-fg", "[&>svg]:size-6 [&>svg]:stroke-[1.5]")}>{side === "tv" ? <Tv /> : side === "music" ? <Music2 /> : <Clapperboard />}</span>
+                            <span className="grid size-9 shrink-0 place-items-center text-fg [&>svg]:size-6 [&>svg]:stroke-[1.5]">{side === "tv" ? <Tv /> : side === "music" ? <Music2 /> : <Clapperboard />}</span>
                         )}
                         <div className="min-w-0 flex-1">
                             <h1 className="flex items-center gap-2 text-[17px] leading-tight font-semibold">
@@ -159,7 +159,7 @@ function Dashboard({ status }: { status: Status }) {
                         {side === "anime" ? (
                             <Tabs
                                 variant="underline"
-                                className={cn("mt-3 border-b-0", "-mb-px pb-px")}
+                                className="mt-3 border-b-0 -mb-px pb-px"
                                 value={tab as HubTab}
                                 onChange={go}
                                 tabs={[
@@ -174,7 +174,7 @@ function Dashboard({ status }: { status: Status }) {
                         ) : side === "music" ? (
                             <Tabs
                                 variant="underline"
-                                className={cn("mt-3 border-b-0", "-mb-px pb-px")}
+                                className="mt-3 border-b-0 -mb-px pb-px"
                                 value={tab as MusicTab}
                                 onChange={goMusic}
                                 tabs={[
@@ -187,7 +187,7 @@ function Dashboard({ status }: { status: Status }) {
                         ) : (
                             <Tabs
                                 variant="underline"
-                                className={cn("mt-3 border-b-0", "-mb-px pb-px")}
+                                className="mt-3 border-b-0 -mb-px pb-px"
                                 value={tab as MediaTab}
                                 onChange={goMedia}
                                 tabs={[

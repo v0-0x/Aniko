@@ -60,7 +60,7 @@ export default function Overview({ o, go }: { o: HubOverview; go: (t: HubTab) =>
                                 {o.playing.map(p => {
                                     const acct = o.accounts.find(a => a.user === p.user)
                                     return (
-                                        <li key={p.device} className={cn("flex min-w-0 gap-3", "p-1")}>
+                                        <li key={p.device} className="flex min-w-0 gap-3 p-1">
                                             {p.cover ? (
                                                 <img src={img(p.cover)} alt="" className="h-20 w-14 shrink-0 rounded-md object-cover" />
                                             ) : (

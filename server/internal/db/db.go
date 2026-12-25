@@ -304,6 +304,12 @@ func (d *DB) DeleteCachePrefix(prefix string) {
 	_, _ = d.Write(`DELETE FROM cache WHERE key LIKE ? ESCAPE '\'`, escapeLike(prefix)+"%")
 }
 
+// PruneCache removes what expired longer than keep ago: kept past its time
+// for when the network is gone (GetStaleCache), but not forever.
+func (d *DB) PruneCache(keep time.Duration) {
+	_, _ = d.Write(`DELETE FROM cache WHERE expires_at > 0 AND expires_at < ?`, time.Now().Add(-keep).Unix())
+}
+
 func (d *DB) ClearCache() error {
 	_, err := d.Write(`DELETE FROM cache`)
 	return err

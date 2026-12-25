@@ -296,9 +296,7 @@ function Line({ label, value, onClick }: { label: string; value: string; onClick
                     <button onClick={onClick} className="focus-ring rounded text-amber-300 underline-offset-2 hover:underline">
                         {value}
                     </button>
-                ) : (
-                    value
-                )}
+                ) : value}
             </dd>
         </div>
     )

@@ -140,6 +140,8 @@ export function formatSpeed(b: number) {
     return b > 0 ? `${formatBytes(b)}/s` : "—"
 }
 
+// Count from a time (airingAt), not from AniList's timeUntilAiring: its
+// answers are kept for hours.
 export function timeUntil(seconds: number) {
     if (seconds <= 0) return "now"
     const d = Math.floor(seconds / 86400)

@@ -126,7 +126,7 @@ export default function SearchPage() {
             <div className="mb-8 flex flex-col gap-5">
                 <div className="flex items-center justify-between gap-4">
                     <h1 className="text-[1.75rem] font-semibold tracking-tight">Search</h1>
-                    <div className={cn("flex", "gap-1")}>
+                    <div className="flex gap-1">
                         {(["ANIME", "MANGA"] as const).map(t => (
                             <button
                                 key={t}
@@ -144,7 +144,7 @@ export default function SearchPage() {
                                 className={cn(
                                     "h-8 px-3.5 font-medium transition-colors",
                                     "word label focus-ring text-[10.5px]",
-                                    type === t ? ("text-fg") : "text-muted hover:text-fg",
+                                    type === t ? "text-fg" : "text-muted hover:text-fg",
                                 )}
                             >
                                 {t === "ANIME" ? "Anime" : "Manga"}
@@ -168,7 +168,7 @@ export default function SearchPage() {
                     <Select className="sm:w-52" value={sort} onChange={v => set("sort", v)} options={SORTS} />
                     <div className="flex min-w-0 items-center gap-1">
                         <Button
-                            variant={"outline"}
+                            variant="outline"
                             aria-expanded={open}
                             data-on={open || undefined}
                             onClick={() => setOpen(o => !o)}
@@ -176,7 +176,7 @@ export default function SearchPage() {
                             icon={<SlidersHorizontal className="size-4" />}
                         >
                             Filters
-                            {tucked > 0 && <span className={cn("grid h-5 min-w-5 place-items-center px-1.5 text-xs font-semibold text-fg", "tabular-nums")}>{tucked}</span>}
+                            {tucked > 0 && <span className="grid h-5 min-w-5 place-items-center px-1.5 text-xs font-semibold text-fg tabular-nums">{tucked}</span>}
                         </Button>
                         {active > 0 && (
                             <IconButton label="Clear filters" onClick={() => update(p => FILTERS.forEach(k => p.delete(k)))}>
@@ -204,7 +204,7 @@ export default function SearchPage() {
                             <KeptRow
                                 label="Recent"
                                 action={
-                                    <button onClick={kept.clearRecent} className={cn("h-8 shrink-0 px-2.5 text-muted transition-colors hover:text-fg", "word label focus-ring text-[10.5px]")}>
+                                    <button onClick={kept.clearRecent} className="h-8 shrink-0 px-2.5 text-muted transition-colors hover:text-fg word label focus-ring text-[10.5px]">
                                         Clear
                                     </button>
                                 }

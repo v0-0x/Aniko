@@ -109,7 +109,7 @@ export function MediaOverview({ kind, o, go }: { kind: MediaKind; o: HubOverview
                     </Panel>
                 </div>
                 <div className="flex min-w-0 flex-col gap-5">
-                    <Panel title={`In the library`}>
+                    <Panel title="In the library">
                         <dl className="divide-y divide-line">
                             <Row label={Noun(kind)} value={c.titles.toLocaleString()} />
                             {kind === "tv" && <Row label="Episodes" value={c.episodes.toLocaleString()} />}

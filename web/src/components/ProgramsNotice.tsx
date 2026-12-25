@@ -7,7 +7,6 @@ import { usePersisted } from "@/lib/hooks"
 import { canInstallPrograms, missingPrograms, setupWindow, useInstallPrograms, useWatchSetup } from "@/lib/programs"
 import { useStatus } from "@/lib/queries"
 import type { Status } from "@/lib/types"
-import { cn } from "@/lib/utils"
 
 const list = (names: string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`)
 
@@ -68,7 +67,7 @@ export function ProgramsNotice() {
     }
     if (!canInstallPrograms(status) || !(missing.includes("ffmpeg") || missing.includes("ani-cli")) || hidden === key) return null
     return (
-        <div className={cn("flex flex-wrap items-center gap-4 border px-5 py-4", "rounded-sm border-amber-400/45")}>
+        <div className="flex flex-wrap items-center gap-4 border px-5 py-4 rounded-sm border-amber-400/45">
             <Wrench className="size-5 shrink-0 text-amber-300" />
             <div className="min-w-0 flex-1 text-sm">
                 <p className="font-semibold text-amber-200">{running ? "Installing the programs Aniko uses…" : `Aniko needs ${list(missing)}`}</p>

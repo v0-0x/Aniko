@@ -94,8 +94,8 @@ export default function StatsPage() {
 function StatTile({ label, value, sub }: { label: string; value: string; sub?: string }) {
     return (
         <div className="card min-w-0 px-4 py-4 sm:px-5">
-            <p className={cn("truncate text-3xl font-semibold tracking-tight sm:text-4xl", "font-display")}>{value}</p>
-            <p className={cn("truncate text-muted", "label mt-2")}>{label}</p>
+            <p className="truncate text-3xl font-semibold tracking-tight sm:text-4xl font-display">{value}</p>
+            <p className="truncate text-muted label mt-2">{label}</p>
             {sub && <p className="truncate text-xs text-subtle">{sub}</p>}
         </div>
     )
@@ -125,7 +125,7 @@ function MonthlyChart({ months, asTable }: { months: Month[]; asTable: boolean }
     const empty = months.every(m => m.episodes === 0)
     const table = (
         <table className="w-full text-sm">
-            <thead className={cn("text-left text-subtle", "label text-[10px]")}>
+            <thead className="text-left text-subtle label text-[10px]">
                 <tr>
                     <th className="pb-2 font-medium">Month</th>
                     <th className="pb-2 text-right font-medium">Episodes</th>
@@ -152,10 +152,10 @@ function MonthlyChart({ months, asTable }: { months: Month[]; asTable: boolean }
                 // month stays clear of the title.
                 <div className="mt-14 flex gap-2 sm:gap-3">
                     {/* y axis: clean ticks, tabular so they line up */}
-                    <div className={cn("relative h-48 w-6 shrink-0 sm:w-8 text-right text-[11px] text-subtle", "font-mono")}>
+                    <div className="relative h-48 w-6 shrink-0 sm:w-8 text-right text-[11px] text-subtle font-mono">
                         {ticks.map(t => (
                             // This look: on its line.
-                            <span key={t} className={cn("absolute right-0", "translate-y-1/2")} style={{ bottom: `${(t / top) * 100}%` }}>
+                            <span key={t} className="absolute right-0 translate-y-1/2" style={{ bottom: `${(t / top) * 100}%` }}>
                                 {t}
                             </span>
                         ))}

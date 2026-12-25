@@ -576,6 +576,7 @@ func (a *App) Start() {
 	a.background(func() { a.Notify.Run(a.ctx) })
 	a.background(func() { a.MangaDL.Run(a.ctx) })
 	a.background(a.purgeTrash)
+	a.background(func() { a.DB.PruneCache(60 * 24 * time.Hour) })
 	// List changes made while AniList couldn't be reached, sent when it can.
 	a.background(func() { a.Platform.RunPendingSync(a.ctx) })
 	a.background(func() {

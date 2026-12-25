@@ -169,11 +169,11 @@ function Header({ profile, onTab, onRefresh, refreshing }: { profile: Profile; o
                     false
                 )}
                 {/* This look has no panel under the words: the banner fades into the ground under them (as an anime's page). */}
-                <div className={cn("absolute inset-0 bg-gradient-to-t from-bg to-bg/10", "via-bg/75")} />
-                {<div className="absolute inset-0 bg-gradient-to-r from-bg/90 via-bg/30 to-transparent" />}
+                <div className="absolute inset-0 bg-gradient-to-t from-bg to-bg/10 via-bg/75" />
+                <div className="absolute inset-0 bg-gradient-to-r from-bg/90 via-bg/30 to-transparent" />
             </div>
             <div className={cn("relative z-10 px-6 md:px-8 xl:px-10", profile.bannerImage ? "pt-24 md:pt-28" : "pt-8")}>
-                <div className={cn("flex flex-col gap-5")}>
+                <div className="flex flex-col gap-5">
                     <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
                     <div className="flex min-w-0 flex-1 items-center gap-4 md:gap-6">
                         <div className="marks shrink-0">
@@ -294,7 +294,7 @@ function Feed({ feed, profile }: { feed: "following" | "user"; profile: Profile 
                 <ActivityRow key={a.id} activity={a} showUser={feed === "following"} />
             ))}
             {hasNextPage && (
-                <Button className={cn("self-center", "mt-3")} loading={isFetchingNextPage} onClick={more}>
+                <Button className="self-center mt-3" loading={isFetchingNextPage} onClick={more}>
                     Show more
                 </Button>
             )}
@@ -350,7 +350,7 @@ function ActivityRow({ activity: a, showUser }: { activity: Activity; showUser: 
         </>
     )
     return (
-        <ContextArea menu={menu} className={cn("flex items-center gap-3.5", "border-b border-line py-3")}>
+        <ContextArea menu={menu} className="flex items-center gap-3.5 border-b border-line py-3">
             {a.media ? (
                 <Link to={entryUrl(a.media)} className="focus-ring shrink-0 rounded-lg" aria-label={title(a.media)}>
                     <img src={cover(a.media, "thumb")} alt="" loading="lazy" className="h-16 w-11 rounded-lg object-cover" />
@@ -376,7 +376,7 @@ function ActivityRow({ activity: a, showUser }: { activity: Activity; showUser: 
                     <>
                         <p className={cn("text-[14.5px] leading-relaxed break-words whitespace-pre-line text-fg/85", !expanded && "line-clamp-6")}>{text}</p>
                         {text.length > 400 && (
-                            <button onClick={() => setExpanded(e => !e)} className={cn("focus-ring mt-1 text-muted hover:text-fg", "word label -ml-2.5 h-7 px-2.5 text-[10.5px] transition-colors")}>
+                            <button onClick={() => setExpanded(e => !e)} className="focus-ring mt-1 text-muted hover:text-fg word label -ml-2.5 h-7 px-2.5 text-[10.5px] transition-colors">
                                 {expanded ? "Show less" : "Read more"}
                             </button>
                         )}
@@ -475,7 +475,7 @@ function WatchingNow() {
                             <img src={cover(it.media, "thumb")} alt="" loading="lazy" className="h-14 w-10 shrink-0 rounded-md object-cover" />
                             <div className="min-w-0 flex-1">
                                 <p className="truncate text-[13.5px] font-medium">{title(it.media)}</p>
-                                <p className={cn("text-muted", "font-mono text-[11px]")}>
+                                <p className="text-muted font-mono text-[11px]">
                                     Episode {progress}
                                     {total ? ` of ${total}` : ""}
                                 </p>
@@ -515,9 +515,9 @@ function Completed() {
         <section>
             <div className="mb-3 flex items-baseline justify-between gap-3">
                 <h2 className="text-xl font-semibold tracking-tight">
-                    Completed <span className={cn("ml-1 text-subtle", "label")}>{all.length.toLocaleString()}</span>
+                    Completed <span className="ml-1 text-subtle label">{all.length.toLocaleString()}</span>
                 </h2>
-                <Link to="/lists?status=COMPLETED" className={cn("focus-ring text-muted transition-colors hover:text-fg", "word label -mr-2.5 px-2.5 text-[10.5px]")}>
+                <Link to="/lists?status=COMPLETED" className="focus-ring text-muted transition-colors hover:text-fg word label -mr-2.5 px-2.5 text-[10.5px]">
                     See all
                 </Link>
             </div>
@@ -533,7 +533,7 @@ function Completed() {
                             <img src={cover(it.media, "thumb")} alt="" loading="lazy" className="h-14 w-10 shrink-0 rounded-md object-cover" />
                             <div className="min-w-0 flex-1">
                                 <p className="truncate text-[13.5px] font-medium">{title(it.media)}</p>
-                                <p className={cn("truncate text-muted", "font-mono text-[11px]")}>{[when && `Finished ${when}`, eps, score > 0 && `Scored ${(score / 10).toFixed(score % 10 ? 1 : 0)}`].filter(Boolean).join(" · ") || "Completed"}</p>
+                                <p className="truncate text-muted font-mono text-[11px]">{[when && `Finished ${when}`, eps, score > 0 && `Scored ${(score / 10).toFixed(score % 10 ? 1 : 0)}`].filter(Boolean).join(" · ") || "Completed"}</p>
                             </div>
                         </Link>
                         </ContextArea>

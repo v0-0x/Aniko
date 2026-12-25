@@ -1,4 +1,4 @@
-import { api } from "./api"
+import { api, ApiError } from "./api"
 import type { MangaPosition } from "./types"
 
 const pending = new Map<number, MangaPosition>()
@@ -22,8 +22,17 @@ async function flush(id: number) {
                 } catch { /* Storage is optional. */ }
             }
         }
-    } catch {
-        retries.set(id, window.setTimeout(() => void flush(id), 15000))
+    } catch (e) {
+        // Refused (not a position it takes): it would be again, so it goes.
+        // Kept when the server didn't answer, or asks for its password.
+        if (e instanceof ApiError && e.status >= 400 && e.status < 500 && ![401, 403, 408, 429].includes(e.status)) {
+            pending.delete(id)
+            try {
+                localStorage.removeItem(storageKey(id))
+            } catch { /* Storage is optional. */ }
+        } else {
+            retries.set(id, window.setTimeout(() => void flush(id), 15000))
+        }
     } finally {
         sending.delete(id)
     }

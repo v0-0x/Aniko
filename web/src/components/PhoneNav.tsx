@@ -26,13 +26,10 @@ export function PhoneNav() {
     const counted = rest.some(it => (it.badge ?? 0) > 0)
     const onMore = !inTabs(location.pathname)
     // This look: small capitals, and a short line over the open page's tab.
-    const tab = cn(
-        "focus-ring relative flex h-full flex-1 flex-col items-center justify-center gap-1 rounded-lg font-medium transition-colors [&_svg]:size-[21px]",
-        "label text-[9px] tracking-[0.06em] [&_svg]:stroke-[1.5]",
-    )
+    const tab = "focus-ring relative flex h-full flex-1 flex-col items-center justify-center gap-1 rounded-lg font-medium transition-colors [&_svg]:size-[21px] label text-[9px] tracking-[0.06em] [&_svg]:stroke-[1.5]"
     const mark = (active: boolean) => <span aria-hidden className={cn("absolute top-0 left-1/2 h-px w-6 -translate-x-1/2 bg-fg transition-transform duration-300 ease-out", active ? "scale-x-100" : "scale-x-0")} />
     return (
-        <nav aria-label="Pages" className={cn("relative z-40 flex shrink-0 items-stretch gap-1 border-t bg-frame px-2 pb-[max(0.375rem,env(safe-area-inset-bottom))]", "border-line-strong pt-1.5")} style={{ height: "calc(3.75rem + env(safe-area-inset-bottom))" }}>
+        <nav aria-label="Pages" className="relative z-40 flex shrink-0 items-stretch gap-1 border-t bg-frame px-2 pb-[max(0.375rem,env(safe-area-inset-bottom))] border-line-strong pt-1.5" style={{ height: "calc(3.75rem + env(safe-area-inset-bottom))" }}>
             {TABS.map(t => {
                 const active = t.match ? t.match(location.pathname) : location.pathname.startsWith(t.to)
                 return (

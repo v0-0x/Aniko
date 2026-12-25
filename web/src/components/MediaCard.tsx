@@ -47,11 +47,7 @@ export function MediaCard({ media, listEntry, localCount, downloaded, className,
         <Link to={to ?? entryUrl(media)} data-tv-card className="group/card focus-ring relative flex flex-col gap-2.5 rounded-[10px] outline-none">
             {/* The Classic look's: lifted a little under the pointer (not on a TV: it's slow at it). */}
             <div
-                className={cn(
-                    "on-dark relative aspect-[2/3] overflow-hidden bg-surface-2",
-                    // What's on a cover is white on dark in a light theme too (on-dark).
-                    "rounded-sm",
-                )}
+                className="on-dark relative aspect-[2/3] overflow-hidden bg-surface-2 rounded-sm"
                 // The cover's color, until it's there (and when it doesn't come).
                 style={{ backgroundColor: media.coverImage?.color || undefined }}
             >
@@ -71,9 +67,9 @@ export function MediaCard({ media, listEntry, localCount, downloaded, className,
                 />
 
                 {/* A little further in, in this look. */}
-                <div className={cn("absolute flex flex-col items-start gap-1", "top-3.5 left-3.5")}>
+                <div className="absolute flex flex-col items-start gap-1 top-3.5 left-3.5">
                     {behind > 0 && (
-                        <span className={cn("bg-brand px-1.5 py-0.5 text-white", "label rounded-sm text-[10px] font-semibold")}>{behind} new</span>
+                        <span className="bg-brand px-1.5 py-0.5 text-white label rounded-sm text-[10px] font-semibold">{behind} new</span>
                     )}
                     {!!localCount && localCount > 0 && (
                         <span className={cn("flex items-center gap-1 px-1.5 py-0.5 text-[11px] font-medium text-white tabular-nums", label)}>
@@ -96,8 +92,8 @@ export function MediaCard({ media, listEntry, localCount, downloaded, className,
                     </span>
                 ) : null}
                 {nextAir && (
-                    <span className={cn("absolute px-1.5 py-0.5 text-[11px] font-medium text-white", "bottom-3.5 left-3.5", label)}>
-                        Ep {nextAir.episode} in {timeUntil(nextAir.timeUntilAiring)}
+                    <span className={cn("absolute px-1.5 py-0.5 text-[11px] font-medium text-white bottom-3.5 left-3.5", label)}>
+                        Ep {nextAir.episode} in {timeUntil(nextAir.airingAt - Date.now() / 1000)}
                     </span>
                 )}
 
@@ -146,10 +142,7 @@ function CardMenu({ menu, className, children }: { menu: React.ReactNode; classN
                     <IconButton
                         label="More options"
                         size="xs"
-                        className={cn(
-                            "absolute text-white opacity-0 group-hover/card:opacity-100 hover:bg-black/85 hover:text-white focus-visible:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100",
-                            "on-dark top-3 right-3 rounded-sm bg-black/75",
-                        )}
+                        className="absolute text-white opacity-0 group-hover/card:opacity-100 hover:bg-black/85 hover:text-white focus-visible:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100 on-dark top-3 right-3 rounded-sm bg-black/75"
                     >
                         <Ellipsis className="size-4" />
                     </IconButton>

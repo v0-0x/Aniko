@@ -352,7 +352,7 @@ export function MusicLibrary() {
                                         setLimit(PAGE)
                                     }}
                                     // This look: words, the one shown in brackets (index.css's word).
-                                    className={cn("focus-ring", "word label h-8 px-3 text-[10.5px] transition-colors", view === v ? ("text-fg") : "text-muted hover:text-fg")}
+                                    className={cn("focus-ring word label h-8 px-3 text-[10.5px] transition-colors", view === v ? "text-fg" : "text-muted hover:text-fg")}
                                 >
                                     {v === "albums" ? "Albums" : v === "videos" ? "Videos" : "Songs"}
                                 </button>

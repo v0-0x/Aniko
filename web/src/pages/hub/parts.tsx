@@ -166,7 +166,7 @@ export function Sparkline({ values, times, max, format, label, className }: { va
 export function StatTile({ label, icon, value, sub, children, className }: { label: string; icon: React.ReactNode; value: React.ReactNode; sub?: React.ReactNode; children?: React.ReactNode; className?: string }) {
     return (
         <div className={cn("card flex min-w-0 flex-col gap-2 p-4", className)}>
-            <p className={cn("flex items-center gap-2 text-muted [&>svg]:size-4", "label")}>
+            <p className="flex items-center gap-2 text-muted [&>svg]:size-4 label">
                 {icon}
                 {label}
             </p>
@@ -194,7 +194,7 @@ export function Panel({ title, action, children, className }: { title: React.Rea
 export function OnlineDot({ online, className }: { online: boolean; className?: string }) {
     return (
         <span
-            className={cn("inline-block size-2 shrink-0 rounded-full", online ? ("bg-emerald-400") : "bg-white/20", className)}
+            className={cn("inline-block size-2 shrink-0 rounded-full", online ? "bg-emerald-400" : "bg-white/20", className)}
             role="img"
             aria-label={online ? "online" : "offline"}
         />

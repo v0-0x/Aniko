@@ -165,7 +165,7 @@ function Node({ node }: { node: UINode }) {
                 { success: "border-emerald-400/45", warning: "border-amber-400/45", alert: "border-rose-400/45" }
             )[p.intent as string]
             return (
-                <div className={cn("rounded-xl border px-4 py-3", tone ?? ("border-sky-400/45"), cls)} style={style}>
+                <div className={cn("rounded-xl border px-4 py-3", tone ?? "border-sky-400/45", cls)} style={style}>
                     {p.title && <p className="font-semibold">{p.title}</p>}
                     {p.description && <p className="mt-0.5 text-muted">{p.description}</p>}
                 </div>
@@ -378,7 +378,7 @@ function TabsTrigger({ value, item }: { value: string; item: any }) {
         <button
             onClick={() => t.set(value)}
             data-on={on || undefined}
-            className={cn("h-8 px-3 transition", "word label text-[10.5px]", on ? ("text-fg") : "text-muted hover:text-fg")}
+            className={cn("h-8 px-3 transition word label text-[10.5px]", on ? "text-fg" : "text-muted hover:text-fg")}
         >
             {typeof item === "string" ? item : item && <Node node={item} />}
         </button>

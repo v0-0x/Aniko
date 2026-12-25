@@ -1974,12 +1974,12 @@ func (s *Service) SetGrants(id string, g Grants) error {
 	}
 	// Tell it to ask again now (it does every 30s anyway).
 	s.mu.Lock()
-	r := s.running
+	r, addr := s.running, p.addr
 	s.mu.Unlock()
-	if r != nil && r.disc != nil && p.addr != nil {
+	if r != nil && r.disc != nil && addr != nil {
 		b := s.beacon()
 		b.Ask = true
-		r.disc.reply(b, p.addr)
+		r.disc.reply(b, addr)
 	}
 	return nil
 }

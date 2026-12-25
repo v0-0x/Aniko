@@ -1768,11 +1768,11 @@ function Player({ req, onClose, mini, stage }: { req: PlayerRequest; onClose: ()
                 </div>
             )}
             <div data-tv-controls="top" hidden={mini} className={cn("absolute inset-x-0 top-0 flex items-center gap-4 bg-gradient-to-b from-black/80 to-transparent px-6 pt-5 pb-14 transition-opacity duration-300", controls || paused ? "opacity-100" : "pointer-events-none opacity-0")}>
-                <button onClick={close} className={cn("grid size-10 place-items-center text-white", "-ml-2 text-white/80 transition-colors hover:bg-white/10 hover:text-white")} aria-label="Close player">
+                <button onClick={close} className="grid size-10 place-items-center -ml-2 text-white/80 transition-colors hover:bg-white/10 hover:text-white" aria-label="Close player">
                     <ArrowLeft className="size-5" />
                 </button>
                 <div className="min-w-0">
-                    <p className={cn("truncate text-lg font-semibold text-white", "font-display tracking-tight")}>{title}</p>
+                    <p className="truncate text-lg font-semibold text-white font-display tracking-tight">{title}</p>
                     {req.kind === "local" && probe && (
                         <p className="label mt-0.5 text-[10px] text-white/55">
                             {method === "direct" ? "Direct play" : method === "remux" ? "Direct stream (remuxed)" : "Transcoding"} · {probe.video?.[0]?.codec?.toUpperCase()}{" "}

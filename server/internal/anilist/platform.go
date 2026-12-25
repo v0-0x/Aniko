@@ -704,6 +704,11 @@ func (p *Platform) Tags(ctx context.Context) ([]MediaTag, error) {
 // Search queries AniList with caching.
 func (p *Platform) Search(ctx context.Context, params SearchParams) (*MediaPage, error) {
 	raw, _ := json.Marshal(params)
+	// What's on the list (or not) is the account's: another one's answer
+	// isn't this one's.
+	if v := p.Viewer(); params.OnList != nil && v != nil {
+		raw = append(raw, strconv.Itoa(v.ID)...)
+	}
 	sum := sha1.Sum(raw)
 	key := "search:" + hex.EncodeToString(sum[:])
 	var page MediaPage

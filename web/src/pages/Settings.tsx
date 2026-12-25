@@ -1034,7 +1034,7 @@ function BackupGroup() {
             <Row label="Restore a backup" help="Merged with what's here. Aniko restarts after.">
                 <label>
                     <input type="file" accept=".json,application/json" className="sr-only" disabled={restoring} onChange={e => e.target.files?.[0] && restore(e.target.files[0])} />
-                    <span className={cn("inline-flex h-8 cursor-pointer items-center px-3", "word label text-[10.5px] text-fg/85 transition-colors hover:text-fg", restoring && "pointer-events-none opacity-60")}>
+                    <span className={cn("inline-flex h-8 cursor-pointer items-center px-3 word label text-[10.5px] text-fg/85 transition-colors hover:text-fg", restoring && "pointer-events-none opacity-60")}>
                         {restoring ? "Restoring…" : "Choose a backup…"}
                     </span>
                 </label>
@@ -1205,16 +1205,14 @@ function UISection({ draft, set }: SectionProps) {
                 <Stack label="Accent color" help={holiday ? `While the ${holiday.name} theme is on, its color is used instead.` : undefined}>
                     <div className="flex flex-wrap items-center gap-2.5">
                         {/* The theme's own ink (this look's themes have one each). */}
-                        {(
-                            <button
+                        <button
                                 onClick={() => set("ui", { accentColor: theme.accent })}
                                 className={cn("word label h-9 px-3 text-[10px] transition-colors", !own || own === theme.accent ? "text-fg" : "text-muted hover:text-fg")}
                                 aria-pressed={!own || own === theme.accent}
                             >
                                 Theme's own
                             </button>
-                        )}
-                        {(ACCENTS).map(c => (
+                        {ACCENTS.map(c => (
                             <button
                                 key={c}
                                 onClick={() => set("ui", { accentColor: c })}
@@ -1650,9 +1648,7 @@ function HubPeer({ hub, trusted, loggedIn }: { hub: SharingPeer; trusted: boolea
                     <>
                         On mediaserver's dashboard (<span className="text-muted">http://{hub.address}</span>), turn on Devices › this device › Share the library.
                     </>
-                ) : (
-                    "mediaserver is off or away."
-                )}
+                ) : "mediaserver is off or away."}
             </p>
         )
     if (!trusted || !loggedIn)
@@ -2284,7 +2280,9 @@ function DiscordSection({ draft, set }: SectionProps) {
 }
 
 function LogsSection() {
-    const { data: logs, refetch } = useQuery({ queryKey: ["logs"], queryFn: () => api.get<string[]>("/api/logs"), refetchInterval: 4000 })
+    // The log is this computer's: not for a device on the network.
+    const lan = useStatus().data?.client === "lan"
+    const { data: logs, refetch } = useQuery({ queryKey: ["logs"], queryFn: () => api.get<string[]>("/api/logs"), refetchInterval: 4000, enabled: !lan })
     const { data: cache, refetch: refetchCache } = useQuery({ queryKey: ["cache-size"], queryFn: () => api.get<{ entries: number }>("/api/cache/size") })
     const { data: imgs, refetch: refetchImgs } = useQuery({ queryKey: ["image-cache"], queryFn: () => api.get<{ files: number; bytes: number }>("/api/images/stats") })
     const clear = async () => {

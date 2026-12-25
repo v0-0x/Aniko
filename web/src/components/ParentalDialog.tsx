@@ -73,7 +73,7 @@ export function ParentalDialog({ device, host = "this computer", open, onOpenCha
             open={open}
             onOpenChange={onOpenChange}
             title={`Parental controls · ${device.name}`}
-            description={"What it may watch. The rest is hidden and won't play, also away from home."}
+            description="What it may watch. The rest is hidden and won't play, also away from home."
             className="w-[min(94vw,640px)]"
             footer={
                 tab === "rules" ? (
@@ -205,7 +205,7 @@ function AnimeList({ ids, names, onRemove, onAdd, addLabel }: { ids: number[]; n
             {ids.map(id => {
                 const n = names[id]
                 return (
-                    <div key={id} className={cn("flex items-center gap-3 py-1.5", "border-b border-line")}>
+                    <div key={id} className="flex items-center gap-3 py-1.5 border-b border-line">
                         {n?.cover ? <img src={img(n.cover)} alt="" className="h-10 w-7 shrink-0 rounded object-cover" /> : <div className="h-10 w-7 shrink-0 rounded bg-surface-3" />}
                         <span className="min-w-0 flex-1 truncate text-sm">{n?.title || `Anime ${id}`}</span>
                         <button onClick={() => onRemove(id)} className="focus-ring grid size-7 place-items-center rounded-md text-muted hover:bg-white/[0.06] hover:text-fg" aria-label={`Remove ${n?.title || id}`}>

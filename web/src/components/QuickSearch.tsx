@@ -54,13 +54,10 @@ export function QuickSearch() {
         <DialogPrimitive.Root open={open} onOpenChange={v => searchOpenStore.set(v)}>
             <DialogPrimitive.Portal>
                 {/* Above the in-app player (z-80) so it works while watching. */}
-                <DialogPrimitive.Overlay className={cn("fixed inset-0 z-[85] fade-in", "bg-black/70")} />
+                <DialogPrimitive.Overlay className="fixed inset-0 z-[85] fade-in bg-black/70" />
                 <DialogPrimitive.Content
                     aria-describedby={undefined}
-                    className={cn(
-                        "fixed top-[12vh] left-1/2 z-[85] w-[min(94vw,640px)] -translate-x-1/2 overflow-hidden border border-line-strong rise-in outline-none",
-                        "rounded-sm bg-bg",
-                    )}
+                    className="fixed top-[12vh] left-1/2 z-[85] w-[min(94vw,640px)] -translate-x-1/2 overflow-hidden border border-line-strong rise-in outline-none rounded-sm bg-bg"
                 >
                     <DialogPrimitive.Title className="sr-only">Search</DialogPrimitive.Title>
                     <div className="flex items-center gap-3 border-b border-line px-5">
@@ -111,7 +108,7 @@ export function QuickSearch() {
                                 key={m.id}
                                 onMouseEnter={() => setSel(i)}
                                 onClick={() => go(entryUrl(m))}
-                                className={cn("flex w-full items-center gap-4 rounded-xl p-2 text-left transition", sel === i ? ("bg-fg/[0.07]") : "")}
+                                className={cn("flex w-full items-center gap-4 rounded-xl p-2 text-left transition", sel === i ? "bg-fg/[0.07]" : "")}
                             >
                                 <img src={cover(m, "thumb")} alt="" className="h-16 w-11 shrink-0 rounded-lg object-cover" />
                                 <div className="min-w-0 flex-1">

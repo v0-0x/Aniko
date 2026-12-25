@@ -182,7 +182,7 @@ function TorrentRow({ t, onAction, canOpen }: { t: Torrent; onAction: (a: string
         </>
     )
     return (
-        <ContextArea menu={menu} className={cn("flex items-center gap-3 fade-in", "border-b border-line py-4")}>
+        <ContextArea menu={menu} className="flex items-center gap-3 fade-in border-b border-line py-4">
             <div className="min-w-0 flex-1">
                 <p className="truncate font-medium" title={t.name}>
                     {t.name}

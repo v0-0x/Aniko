@@ -93,6 +93,10 @@ type Engine struct {
 	client   client
 	sessions map[string]*session
 	stop     chan struct{}
+	// opening: how many Opens are at work on each torrent (by info hash),
+	// and in all: what they use isn't dropped under them.
+	opening  map[string]int
+	starting int
 
 	// The loopback address the sessions are read from by ffmpeg and mpv
 	// (URL), started once.
@@ -166,29 +170,50 @@ func (e *Engine) Open(ctx context.Context, magnet string, pick Pick) (Status, er
 	if util.Offline() {
 		return Status{}, util.ErrOffline
 	}
+	e.mu.Lock()
+	e.starting++
+	e.mu.Unlock()
+	defer func() {
+		e.mu.Lock()
+		e.starting--
+		e.idleLocked()
+		e.mu.Unlock()
+	}()
 	cl, err := e.start()
 	if err != nil {
 		return Status{}, err
 	}
+	// Added and counted at once, so another Open giving up on the same
+	// torrent doesn't drop it in between.
+	e.mu.Lock()
 	t, err := cl.addMagnet(magnet)
 	if err != nil {
+		e.mu.Unlock()
 		return Status{}, fmt.Errorf("couldn't add the torrent: %w", err)
 	}
+	hash := t.infoHash()
+	if e.opening == nil {
+		e.opening = map[string]int{}
+	}
+	e.opening[hash]++
+	e.mu.Unlock()
+	// Not played after all (nobody sent its details, no video in it, no
+	// room): it goes, unless it's played or being opened by someone else.
+	defer func() {
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		if e.opening[hash]--; e.opening[hash] == 0 {
+			delete(e.opening, hash)
+			if !e.playedLocked(hash) {
+				t.drop()
+			}
+		}
+	}()
 	ctx, cancel := context.WithTimeout(ctx, metadataWait)
 	defer cancel()
 	select {
 	case <-t.gotInfo():
 	case <-ctx.Done():
-		// Nobody else playing it: it goes.
-		e.mu.Lock()
-		used := false
-		for _, s := range e.sessions {
-			used = used || s.t.infoHash() == t.infoHash()
-		}
-		e.mu.Unlock()
-		if !used {
-			t.drop()
-		}
 		return Status{}, errors.New("no peer sent the torrent's details in time: it may have none left (try another one)")
 	}
 	files := t.files()
@@ -278,30 +303,44 @@ func (e *Engine) evictLocked(keep string) {
 // other session plays it.
 func (e *Engine) dropLocked(s *session) {
 	delete(e.sessions, s.id)
-	for _, o := range e.sessions {
-		if o.t.infoHash() == s.t.infoHash() {
-			return
-		}
+	hash := s.t.infoHash()
+	if e.playedLocked(hash) || e.opening[hash] > 0 {
+		return
 	}
 	s.t.drop()
 	log.Printf("torrent stream: done with %s", s.name)
 	// The last one: no client (nor its port, nor seeding), which lets go
 	// of the files it had open (on Windows those can't be removed before).
-	if len(e.sessions) == 0 {
-		e.closeClientLocked()
+	if e.idleLocked() {
 		return
 	}
-	hash := s.t.infoHash()
 	removeDir(filepath.Join(e.dir, hash), func() bool {
 		e.mu.Lock()
 		defer e.mu.Unlock()
-		for _, o := range e.sessions {
-			if o.t.infoHash() == hash {
-				return false // played again meanwhile
-			}
-		}
-		return true
+		return !e.playedLocked(hash) && e.opening[hash] == 0 // not played again meanwhile
 	})
+}
+
+// playedLocked reports a torrent some session plays.
+func (e *Engine) playedLocked(hash string) bool {
+	for _, s := range e.sessions {
+		if s.t.infoHash() == hash {
+			return true
+		}
+	}
+	return false
+}
+
+// idleLocked closes the client when nothing is played nor being opened, and
+// reports that.
+func (e *Engine) idleLocked() bool {
+	if len(e.sessions) > 0 || e.starting > 0 {
+		return false
+	}
+	if e.client != nil {
+		e.closeClientLocked()
+	}
+	return true
 }
 
 // closeClientLocked stops the client and its janitor, and removes what's

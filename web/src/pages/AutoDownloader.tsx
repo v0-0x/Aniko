@@ -54,7 +54,7 @@ export default function AutoDownloaderPage() {
                 </div>
             </div>
             {settings?.torrent.defaultClient === "none" && (
-                <p className={cn("mb-8 text-sm text-amber-200", "border-l border-amber-400 pl-3")}>
+                <p className="mb-8 text-sm text-amber-200 border-l border-amber-400 pl-3">
                     No torrent client yet. <Link to="/settings?tab=torrents" className="underline">Set one up</Link> first.
                 </p>
             )}
@@ -71,7 +71,7 @@ export default function AutoDownloaderPage() {
             </div>
             {(items ?? []).length > 0 && (
                 <section className="mt-8">
-                    <h2 className={cn("text-sm font-medium text-muted", "mb-1")}>
+                    <h2 className="text-sm font-medium text-muted mb-1">
                         {/* This look: a small capital label (in a span: a heading has its own face). */}
                         <span className="label">Recently grabbed</span>
                     </h2>
@@ -129,7 +129,7 @@ function RuleCard({ rule, onEdit, onTest }: { rule: AutoRule; onEdit: () => void
         </>
     )
     return (
-        <ContextArea menu={menu} className={cn("flex items-center gap-4 fade-in", "border-b border-line py-3")}>
+        <ContextArea menu={menu} className="flex items-center gap-4 fade-in border-b border-line py-3">
             {media?.media && <img src={cover(media.media, "thumb")} alt="" className="h-16 w-11 shrink-0 rounded-lg object-cover" />}
             <div className={cn("min-w-0 flex-1 transition-opacity", !rule.enabled && "opacity-60")}>
                 <p className="truncate font-medium">{name}</p>
@@ -192,7 +192,7 @@ function RuleDialog({ rule, onClose }: { rule: AutoRule; onClose: () => void }) 
         >
             <div className="flex flex-col gap-5">
                 <Field label="Anime">
-                    <Button className={cn("justify-start", "-ml-3.5 self-start")} onClick={() => setPick(true)}>
+                    <Button className="justify-start -ml-3.5 self-start" onClick={() => setPick(true)}>
                         {mediaTitle || "Choose an anime…"}
                     </Button>
                 </Field>
