@@ -624,6 +624,43 @@ html.tv .glass {
     }
 }
 
+/* The player's volume: a line like the seek bar, filled up to --at. */
+.player-range {
+    appearance: none;
+    height: 1.25rem;
+    background: transparent;
+    cursor: pointer;
+}
+.player-range::-webkit-slider-runnable-track {
+    height: 4px;
+    border-radius: 4px;
+    background: linear-gradient(to right, #fff var(--at), rgb(255 255 255 / 0.25) var(--at));
+}
+.player-range::-webkit-slider-thumb {
+    appearance: none;
+    width: 12px;
+    height: 12px;
+    margin-top: -4px;
+    border-radius: 50%;
+    background: #fff;
+    opacity: 0;
+}
+.player-range:is(:hover, :focus-visible)::-webkit-slider-thumb {
+    opacity: 1;
+}
+.player-range::-moz-range-track {
+    height: 4px;
+    border-radius: 4px;
+    background: linear-gradient(to right, #fff var(--at), rgb(255 255 255 / 0.25) var(--at));
+}
+.player-range::-moz-range-thumb {
+    width: 12px;
+    height: 12px;
+    border: 0;
+    border-radius: 50%;
+    background: #fff;
+}
+
 /* Pressing: short and small. A filled button gives a little; menus and
    dialogs leave as they came, a touch faster. Not on a TV (its box is slow),
    and reduced motion ends them at once (the rules above). */

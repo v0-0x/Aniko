@@ -6,7 +6,7 @@ import { activeHoliday, colorTheme, HOLIDAYS, holidayStore, COLOR_THEMES, type C
 import { tv } from "@/lib/tv"
 import { cn } from "@/lib/utils"
 import { HolidayIcon } from "./HolidayBadge"
-import { BAR_ICON, Dropdown, DropdownContent, DropdownItem, DropdownTrigger, Tooltip } from "./ui"
+import { BAR_ICON, Dropdown, DropdownContent, DropdownItem, DropdownTrigger, MenuGrid, Tooltip } from "./ui"
 
 // The bar's Themes menu: every color theme, the holiday themes (by the date,
 // off, or one always) and their animation, changed at once and the menu left
@@ -92,7 +92,7 @@ function PanelMenu() {
             </div>
 
             <Section label="Colors">
-                <Grid cols={4}>
+                <MenuGrid cols={4}>
                     {themes.map(t => {
                         const on = theme === t.id
                         return (
@@ -127,11 +127,11 @@ function PanelMenu() {
                             </DropdownItem>
                         )
                     })}
-                </Grid>
+                </MenuGrid>
             </Section>
 
             <Section label="Holiday theme">
-                <Grid cols={2}>
+                <MenuGrid cols={2}>
                     <Mode
                         on={seasonal === "auto"}
                         onSelect={() => pick({ seasonal: "auto" })}
@@ -146,9 +146,9 @@ function PanelMenu() {
                         name="Off"
                         note="Plain colors all year"
                     />
-                </Grid>
+                </MenuGrid>
                 <div className="h-1" />
-                <Grid cols={3}>
+                <MenuGrid cols={3}>
                     {HOLIDAYS.map(h => (
                         <HolidayTile
                             key={h.id}
@@ -158,7 +158,7 @@ function PanelMenu() {
                             name={h.name}
                         />
                     ))}
-                </Grid>
+                </MenuGrid>
             </Section>
 
             <div className="mt-2 border-t border-line pt-1">
@@ -180,40 +180,6 @@ function Section({ label, children }: { label: string; children: React.ReactNode
     return (
         <div className="pt-2">
             <p className="px-1.5 pb-1.5 text-subtle label text-xs">{label}</p>
-            {children}
-        </div>
-    )
-}
-
-// Items in rows: the arrow keys (a TV's too) move across and down them like
-// a grid, ahead of the menu's own Up and Down (one item at a time); Up from
-// the top row and Down from the bottom one leave it.
-function Grid({ cols, children }: { cols: 2 | 3 | 4; children: React.ReactNode }) {
-    const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-        const step = {
-            ArrowLeft: -1,
-            ArrowRight: 1,
-            ArrowUp: -cols,
-            ArrowDown: cols,
-        }[e.key]
-        if (!step) return
-        const items = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]')]
-        const at = items.indexOf(document.activeElement as HTMLElement)
-        if (at < 0) return
-        let to: HTMLElement | undefined = items[at + step]
-        if (!to && (e.key === "ArrowLeft" || e.key === "ArrowRight")) return
-        if (!to) {
-            // Out of the grid: the menu's item before or after it.
-            const all = [...(e.currentTarget.closest('[role="menu"]')?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([data-disabled])') ?? [])]
-            const edge = all.indexOf(step < 0 ? items[0] : items[items.length - 1])
-            to = all[edge + (step < 0 ? -1 : 1)]
-            if (!to) return
-        }
-        e.preventDefault()
-        to.focus()
-    }
-    return (
-        <div onKeyDownCapture={onKeyDown} className={cn("grid gap-1", { 2: "grid-cols-2", 3: "grid-cols-3", 4: "grid-cols-4" }[cols])}>
             {children}
         </div>
     )

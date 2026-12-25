@@ -616,6 +616,40 @@ export function DropdownItem({
     )
 }
 
+// Items in rows: the arrow keys (a TV's too) move across and down them like
+// a grid, ahead of the menu's own Up and Down (one item at a time); Up from
+// the top row and Down from the bottom one leave it.
+export function MenuGrid({ cols, children }: { cols: 2 | 3 | 4 | 5; children: React.ReactNode }) {
+    const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+        const step = {
+            ArrowLeft: -1,
+            ArrowRight: 1,
+            ArrowUp: -cols,
+            ArrowDown: cols,
+        }[e.key]
+        if (!step) return
+        const items = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+        const at = items.indexOf(document.activeElement as HTMLElement)
+        if (at < 0) return
+        let to: HTMLElement | undefined = items[at + step]
+        if (!to && (e.key === "ArrowLeft" || e.key === "ArrowRight")) return
+        if (!to) {
+            // Out of the grid: the menu's item before or after it.
+            const all = [...(e.currentTarget.closest('[role="menu"]')?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([data-disabled])') ?? [])]
+            const edge = all.indexOf(step < 0 ? items[0] : items[items.length - 1])
+            to = all[edge + (step < 0 ? -1 : 1)]
+            if (!to) return
+        }
+        e.preventDefault()
+        to.focus()
+    }
+    return (
+        <div onKeyDownCapture={onKeyDown} className={cn("grid gap-1", { 2: "grid-cols-2", 3: "grid-cols-3", 4: "grid-cols-4", 5: "grid-cols-5" }[cols])}>
+            {children}
+        </div>
+    )
+}
+
 export function DropdownSeparator() {
     return <DropdownPrimitive.Separator className="-mx-1 my-1 h-px bg-line" />
 }

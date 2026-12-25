@@ -45,6 +45,9 @@ export const tv =
             }
         })())
 
+// A phone or tablet: worked with fingers.
+export const touch = !tv && matchMedia("(pointer: coarse)").matches
+
 // How wide the page is laid out on the TV, in CSS pixels: a 1080p TV is
 // 960 wide at the WebView's own scale (2x), which makes everything big.
 // Settings › Appearance changes it (stored on the TV).

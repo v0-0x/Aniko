@@ -7,6 +7,20 @@ export type Release = { id: number; title: string; changes: Change[]; hub?: bool
 
 export const RELEASES: Release[] = [
     {
+        id: 61,
+        title: "A new player",
+        changes: [
+            {
+                title: "Along the bottom",
+                text: "The controls take the whole bottom of the picture. Drag the seek bar; the gaps in it are the opening and the ending. Subtitles move up while the controls show.",
+            },
+            {
+                title: "On a phone",
+                text: "Tap to show or hide the controls, and tap twice at a side to go 10 seconds.",
+            },
+        ],
+    },
+    {
         id: 60,
         title: "A new look",
         changes: [

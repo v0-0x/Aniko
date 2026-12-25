@@ -2,11 +2,12 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import Hls from "hls.js"
 import {
     ArrowLeft,
+    Camera,
     Captions,
+    ChartNoAxesColumn,
     Check,
     FastForward,
     SlidersHorizontal,
-    Languages,
     ListVideo,
     Loader2,
     Maximize,
@@ -16,7 +17,6 @@ import {
     Pause,
     Play,
     RotateCcw,
-    RotateCw,
     SkipBack,
     SkipForward,
     Volume1,
@@ -25,7 +25,7 @@ import {
     PictureInPicture2,
     X,
 } from "lucide-react"
-import { forwardRef, memo, useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "@/lib/toast"
 import { api, ApiError, qs } from "@/lib/api"
 import { nativeVideo, nativeVideoAvailable, nativeVideoOn, setNativeVideo } from "@/lib/nativeVideo"
@@ -37,10 +37,11 @@ import { useFiller, useSettings } from "@/lib/queries"
 import { playerStore, useStore, type PlayerRequest } from "@/lib/store"
 import { formatDelay, setSubDelay, subDelay, subLine, subStyleStore, subStyleVars } from "@/lib/subtitles"
 import type { EntryView, EpisodeView, Probe, StreamSource, TorrentStreamStatus, TrackPrefs } from "@/lib/types"
-import { android, androidApp, move, tv } from "@/lib/tv"
+import { android, androidApp, move, touch, tv } from "@/lib/tv"
 import { cn, formatBytes, formatDuration, img, readLocal, title as animeTitle, writeLocal } from "@/lib/utils"
 import { parseVTT, type Cue } from "@/lib/vtt"
-import { DarkScope, Dropdown, DropdownContent, DropdownItem, DropdownLabel, DropdownSeparator, DropdownTrigger } from "../ui"
+import { DarkScope, Dropdown, DropdownContent, DropdownItem, DropdownLabel, DropdownSeparator, DropdownTrigger, MenuGrid } from "../ui"
+import { CtrlButton, SeekBar, Ten, VolumeSlider } from "./controls"
 import { NativeSubtitles } from "./NativeSubtitles"
 
 type SubOption = { key: string; label: string; lang: string; title: string; index: number; url: string; bitmap?: boolean }
@@ -197,7 +198,7 @@ function Player({ req, onClose, mini, stage }: { req: PlayerRequest; onClose: ()
     const [skips, setSkips] = useState<Skip[]>([])
 
     const [paused, setPaused] = useState(true)
-    const [mark, setMark] = useState<{ play: boolean; n: number } | null>(null)
+    const [mark, setMark] = useState<{ kind: "play" | "pause" | "back" | "forward"; n: number } | null>(null)
     const [time, setTime] = useState(0) // absolute time
     const [duration, setDuration] = useState(0)
     const [buffered, setBuffered] = useState(0)
@@ -213,13 +214,11 @@ function Player({ req, onClose, mini, stage }: { req: PlayerRequest; onClose: ()
     const [rate, setRate] = useState(1)
     const [fullscreen, setFullscreen] = useState(() => !!document.fullscreenElement)
     const [controls, setControls] = useState(true)
-    const [hoverTime, setHoverTime] = useState<{ x: number; t: number } | null>(null)
     // Where Left/Right (a remote's) go, a moment: the seek bar shows it.
     const [seekShown, setSeekShown] = useState<number | null>(null)
     const seekShownTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
     // Previews on the seek bar (local files): off for this episode after a
     // few fail (no ffmpeg where the file is, say).
-    const [thumbFails, setThumbFails] = useState(0)
     // The show's episodes (the Episodes panel, where another one is picked).
     const [episodes, setEpisodes] = useState<EpisodeView[] | null>(null)
     // An episode without its own picture shows the show's.
@@ -252,12 +251,17 @@ function Player({ req, onClose, mini, stage }: { req: PlayerRequest; onClose: ()
     const inList = listPos && isItem(req, listPos.items[listPos.index]) ? listPos : null
     const listNext = inList?.items[inList.index + 1]
     // What plays next, as Up next says it.
+    const nextView = nextEp && episodes?.find(n => n.number === nextEp.episode)
     const upNext = inList
         ? listNext
-            ? { title: listNext.title, line: `Episode ${listNext.episode}` }
+            ? { title: listNext.title, line: `Episode ${listNext.episode}`, image: listNext.image }
             : null
         : nextEp
-          ? { title: `Episode ${nextEp.episode}`, line: nextEp.fillerSkipped ? "Filler skipped" : "" }
+          ? {
+                title: nextView?.title || `Episode ${nextEp.episode}`,
+                line: [nextView?.title && `Episode ${nextEp.episode}`, nextEp.fillerSkipped && "Filler skipped"].filter(Boolean).join(" · "),
+                image: nextView?.image,
+            }
           : null
 
     const startAt = useRef(0)
@@ -806,6 +810,7 @@ function Player({ req, onClose, mini, stage }: { req: PlayerRequest; onClose: ()
     useEffect(() => {
         trackRef.current = null
     }, [videoKey])
+    const cueLine = useRef(-2)
     useEffect(() => {
         const v = videoRef.current
         if (!v) return
@@ -823,7 +828,7 @@ function Player({ req, onClose, mini, stage }: { req: PlayerRequest; onClose: ()
             if (e <= 0) continue
             try {
                 const cue = new VTTCue(Math.max(0, s), e, c.text.replace(/<[^>]+>/g, m => (/^<\/?(i|b|u)>$/i.test(m) ? m : "")))
-                cue.line = subLine(subStyle)
+                cue.line = cueLine.current
                 tr.addCue(cue)
             } catch {
                 /* ignore bad cue */
@@ -832,6 +837,15 @@ function Player({ req, onClose, mini, stage }: { req: PlayerRequest; onClose: ()
         // Over Android's player, the page draws them (NativeSubtitles).
         tr.mode = native ? "hidden" : "showing"
     }, [cues, base, videoKey, delay, subStyle, native])
+    // Above the controls while those show: those are about 90 pixels (48
+    // in the small window), a line about 1/16 of the height (1/20 of the
+    // width on a phone held upright).
+    const shown = controls || paused
+    const line = Math.min(subLine(subStyle), shown ? -1 - Math.ceil((mini ? 48 : 90) / Math.min(window.innerHeight / 16, window.innerWidth / 20)) : 0)
+    cueLine.current = line
+    useEffect(() => {
+        for (const cue of trackRef.current?.cues ?? []) (cue as VTTCue).line = line
+    }, [line])
     // Subtitles earlier or later (z / x, or the subtitles menu): kept for the
     // anime.
     const moveSubs = (by: number) => {
@@ -984,9 +998,26 @@ function Player({ req, onClose, mini, stage }: { req: PlayerRequest; onClose: ()
     const togglePlay = () => {
         const v = videoRef.current
         if (!v) return
-        setMark({ play: v.paused, n: Date.now() })
+        // (A phone has its Play button there.)
+        if (!touch) setMark({ kind: v.paused ? "play" : "pause", n: Date.now() })
         if (v.paused) v.play().catch(() => {})
         else v.pause()
+    }
+    // The picture clicked: plays or pauses. Tapped with a finger: shows or
+    // hides the controls, and twice at a side goes 10 seconds that way.
+    const pointer = useRef("mouse")
+    const tapped = useRef({ side: 0, at: 0 })
+    const onPicture = (e: React.MouseEvent) => {
+        if (pointer.current !== "touch" || mini) return togglePlay()
+        const x = e.clientX / window.innerWidth
+        const side = x < 0.35 ? -1 : x > 0.65 ? 1 : 0
+        const twice = side !== 0 && side === tapped.current.side && Date.now() - tapped.current.at < 350
+        tapped.current = { side, at: Date.now() }
+        if (twice) {
+            seekBy(side * 10)
+            setMark({ kind: side < 0 ? "back" : "forward", n: Date.now() })
+        } else if (controls && !paused) setControls(false)
+        else poke()
     }
     const toggleFullscreen = () => {
         if (mini) return expand()
@@ -1320,7 +1351,7 @@ function Player({ req, onClose, mini, stage }: { req: PlayerRequest; onClose: ()
                 if (!onPicture) {
                     if (!move(e.key === "ArrowUp" ? "up" : e.key === "ArrowDown" ? "down" : e.key === "ArrowLeft" ? "left" : "right", box) && e.key === "ArrowDown") box.focus()
                 } else if (e.key === "ArrowUp") {
-                    box.querySelector<HTMLElement>('[data-tv-controls="bottom"] button')?.focus()
+                    box.querySelector<HTMLElement>("[data-play]")?.focus()
                 }
                 e.preventDefault()
                 e.stopPropagation()
@@ -1517,15 +1548,13 @@ function Player({ req, onClose, mini, stage }: { req: PlayerRequest; onClose: ()
     useEffect(() => () => report(true), [report])
 
     const total = duration || 0
-    const pct = total > 0 ? (time / total) * 100 : 0
-    // The seek bar's preview: where the mouse is over it, or where Left/Right
-    // go; with a picture of the video there (each 10 seconds), for files.
-    const previewAt = hoverTime ? hoverTime.t : seekShown
-    const previewStep = previewAt === null ? null : Math.max(0, Math.floor(previewAt / 10) * 10)
-    const thumbStep = useDebounced(previewStep, 120)
-    const thumbs = req.kind === "local" && thumbFails < 3 && total > 0
-    const thumbSrc = thumbs && thumbStep !== null ? `/api/local/thumb${qs({ path: req.path, t: thumbStep })}` : ""
     const aspect = probe?.video?.[0]?.width && probe.video[0].height ? probe.video[0].width / probe.video[0].height : 16 / 9
+    const audios = req.kind === "local" && !mini ? (probe?.audio ?? []) : []
+    const waiting = loading || buffering || !started
+    // "Show — Episode 3": the show, then the episode with its name.
+    const [show, episodePart = ""] = title.split(/ — (?=Episode )/)
+    const episodeName = episodes?.find(n => n.number === episode)?.title
+    const episodeLine = [episodePart, episodeName !== episodePart && episodeName].filter(Boolean).join(" · ")
     const VolumeIcon = muted || volume === 0 ? VolumeX : volume < 0.5 ? Volume1 : Volume2
     const statsRows: [string, string][] = stats
         ? [
@@ -1556,8 +1585,9 @@ function Player({ req, onClose, mini, stage }: { req: PlayerRequest; onClose: ()
             tabIndex={-1}
             data-tv-scope
             className={cn("fixed inset-0 z-[80] bg-black outline-none fade-in", !controls && !paused && "cursor-none")}
-            onMouseMove={poke}
-            onClick={e => e.target === e.currentTarget && togglePlay()}
+            onPointerDownCapture={e => void (pointer.current = e.pointerType)}
+            onPointerMove={e => e.pointerType === "mouse" && poke()}
+            onClick={e => e.target === e.currentTarget && onPicture(e)}
         >
             <video
                 key={videoKey}
@@ -1569,8 +1599,8 @@ function Player({ req, onClose, mini, stage }: { req: PlayerRequest; onClose: ()
                 // one with a play button otherwise).
                 poster={BLANK}
                 crossOrigin="anonymous"
-                onClick={togglePlay}
-                onDoubleClick={toggleFullscreen}
+                onClick={onPicture}
+                onDoubleClick={() => pointer.current !== "touch" && toggleFullscreen()}
                 onPlay={() => {
                     setPaused(false)
                     poke()
@@ -1703,11 +1733,24 @@ function Player({ req, onClose, mini, stage }: { req: PlayerRequest; onClose: ()
                 }}
             />
             {mark && started && !error && (
-                <div key={mark.n} aria-hidden onAnimationEnd={() => setMark(null)} className="player-mark pointer-events-none absolute inset-0 grid place-items-center">
-                    <span className={cn("grid place-items-center bg-black/55 text-white", mini ? "size-11" : "size-16")}>{mark.play ? <Play className={cn("fill-white", mini ? "size-5" : "size-7")} /> : <Pause className={cn("fill-white", mini ? "size-5" : "size-7")} />}</span>
+                <div
+                    key={mark.n}
+                    aria-hidden
+                    onAnimationEnd={() => setMark(null)}
+                    className={cn("player-mark pointer-events-none absolute inset-y-0 grid place-items-center", mark.kind === "back" ? "left-0 w-1/3" : mark.kind === "forward" ? "right-0 w-1/3" : "inset-x-0")}
+                >
+                    <span className={cn("grid place-items-center rounded-full bg-black/55 text-white", mini ? "size-11" : "size-16")}>
+                        {mark.kind === "play" ? (
+                            <Play className={cn("fill-white", mini ? "size-5" : "size-7")} />
+                        ) : mark.kind === "pause" ? (
+                            <Pause className={cn("fill-white", mini ? "size-5" : "size-7")} />
+                        ) : (
+                            <Ten back={mark.kind === "back"} className="size-8" />
+                        )}
+                    </span>
                 </div>
             )}
-            {(loading || buffering || !started) && !error && (
+            {waiting && !error && (
                 <div className="pointer-events-none absolute inset-0 grid place-items-center">
                     <div className="flex flex-col items-center gap-3">
                         <Loader2 className={cn("animate-spin text-white/80", mini ? "size-8" : "size-12")} />
@@ -1755,7 +1798,7 @@ function Player({ req, onClose, mini, stage }: { req: PlayerRequest; onClose: ()
                 <div
                     className={cn(
                         "absolute inset-x-0 top-0 flex items-center gap-1.5 bg-gradient-to-b from-black/80 to-transparent px-3 pt-2 pb-8 transition-opacity duration-300 [-webkit-app-region:drag]",
-                        controls || paused ? "opacity-100" : "opacity-0",
+                        shown ? "opacity-100" : "opacity-0",
                     )}
                 >
                     <p className="min-w-0 flex-1 truncate text-[13px] font-semibold text-white">{title}</p>
@@ -1767,185 +1810,144 @@ function Player({ req, onClose, mini, stage }: { req: PlayerRequest; onClose: ()
                     </button>
                 </div>
             )}
-            <div data-tv-controls="top" hidden={mini} className={cn("absolute inset-x-0 top-0 flex items-center gap-4 bg-gradient-to-b from-black/80 to-transparent px-6 pt-5 pb-14 transition-opacity duration-300", controls || paused ? "opacity-100" : "pointer-events-none opacity-0")}>
-                <button onClick={close} className="grid size-10 place-items-center -ml-2 text-white/80 transition-colors hover:bg-white/10 hover:text-white" aria-label="Close player">
+            <div data-tv-controls="top" hidden={mini} className={cn("absolute inset-x-0 top-0 flex items-center pointer-events-none gap-3 bg-gradient-to-b from-black/75 to-transparent px-4 pt-4 pb-14 transition-opacity duration-300 md:px-6 md:pt-5", shown ? "opacity-100 *:pointer-events-auto" : "opacity-0")}>
+                <CtrlButton onClick={close} label="Close player (q)">
                     <ArrowLeft className="size-5" />
-                </button>
+                </CtrlButton>
                 <div className="min-w-0">
-                    <p className="truncate text-lg font-semibold text-white font-display tracking-tight">{title}</p>
-                    {req.kind === "local" && probe && (
-                        <p className="label mt-0.5 text-xs text-white/55">
-                            {method === "direct" ? "Direct play" : method === "remux" ? "Direct stream (remuxed)" : "Transcoding"} · {probe.video?.[0]?.codec?.toUpperCase()}{" "}
-                            {probe.video?.[0]?.height ? `${probe.video[0].height}p` : ""}
-                        </p>
-                    )}
-                    {req.kind === "stream" && sources[sourceIdx] && (
-                        <p className="label mt-0.5 text-xs text-white/55">
-                            {sources[sourceIdx].server} · {sources[sourceIdx].quality || "auto"}
-                        </p>
-                    )}
+                    <p className="truncate text-base leading-tight font-semibold text-white">{show}</p>
+                    {episodeLine && <p className="mt-0.5 truncate text-[13px] text-white/65">{episodeLine}</p>}
                 </div>
             </div>
 
-            {/* bottom controls */}
+            {/* A phone's: in the middle of the picture, where thumbs are. */}
+            {touch && !mini && !error && (
+                <div className={cn("pointer-events-none absolute inset-0 flex items-center justify-center gap-10 transition-opacity duration-300", shown ? "opacity-100 [&>button]:pointer-events-auto" : "opacity-0")}>
+                    <CtrlButton onClick={() => seekBy(-10)} label="Back 10s" className="size-14 rounded-full">
+                        <Ten back className="size-8" />
+                    </CtrlButton>
+                    <CtrlButton onClick={togglePlay} label={paused ? "Play" : "Pause"} className={cn("size-16 rounded-full bg-black/40", waiting && "invisible")}>
+                        {paused ? <Play className="size-8 translate-x-0.5 fill-white" /> : <Pause className="size-8 fill-white" />}
+                    </CtrlButton>
+                    <CtrlButton onClick={() => seekBy(10)} label="Forward 10s" className="size-14 rounded-full">
+                        <Ten className="size-8" />
+                    </CtrlButton>
+                </div>
+            )}
+
+            {/* Along the bottom: the seek bar, then what plays at the left and
+                what it plays with at the right. */}
             <div
                 data-tv-controls="bottom"
                 className={cn(
-                    "absolute transition-opacity duration-300",
-                    // The small window keeps the plain strip; the player's
-                    // controls are a glass panel floating over the picture,
-                    // in the middle (this look's with square corners and no
-                    // edge).
-                    mini
-                        ? "inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/50 to-transparent px-3 pt-10 pb-1.5"
-                        : "inset-x-3 bottom-3 mx-auto max-w-5xl bg-black/65 px-4 pt-3 pb-2 backdrop-blur-xl sm:inset-x-6 sm:bottom-5 sm:px-5",
-                    controls || paused ? "opacity-100" : "pointer-events-none opacity-0",
+                    "pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/35 to-transparent transition-opacity duration-300",
+                    mini ? "px-3 pt-10 pb-1.5" : "px-4 pt-20 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-6",
+                    // The shading lets a click through to the picture.
+                    shown ? "opacity-100 *:pointer-events-auto" : "opacity-0",
                 )}
             >
-                {/* scrubber; in this look the time so far and the time left at its ends */}
-                <div className={cn(!mini && "mb-1.5 flex items-center gap-3")}>
-                {!mini && <span className="min-w-11 shrink-0 text-xs whitespace-nowrap text-white/90 tabular-nums">{formatDuration(time)}</span>}
-                <div
-                    className={cn("group/seek relative cursor-pointer", mini ? "mb-1 h-4" : "h-5 min-w-0 flex-1")}
-                    onMouseMove={e => {
-                        const r = e.currentTarget.getBoundingClientRect()
-                        setHoverTime({ x: e.clientX - r.left, t: ((e.clientX - r.left) / r.width) * total })
-                    }}
-                    onMouseLeave={() => setHoverTime(null)}
-                    onClick={e => {
-                        const r = e.currentTarget.getBoundingClientRect()
-                        seekTo(((e.clientX - r.left) / r.width) * total)
-                    }}
-                >
-                    <div className="absolute inset-x-0 top-1/2 h-1 -translate-y-1/2 overflow-hidden rounded-full bg-white/20 transition-all group-hover/seek:h-1.5">
-                        <div className="absolute inset-y-0 left-0 bg-white/30" style={{ width: `${total ? Math.min(100, (buffered / total) * 100) : 0}%` }} />
-                        {skippable.map(s => (
-                            <div key={skipKey(s)} className="absolute inset-y-0 bg-amber-300/50" style={{ left: `${(s.start / total) * 100}%`, width: `${((s.end - s.start) / total) * 100}%` }} />
-                        ))}
-                        <div className="absolute inset-y-0 left-0 bg-brand" style={{ width: `${pct}%` }} />
-                    </div>
-                    <div className="absolute top-1/2 size-3.5 -translate-x-1/2 -translate-y-1/2 scale-0 rounded-full bg-white shadow transition-transform group-hover/seek:scale-100" style={{ left: `${pct}%` }} />
-                    {previewAt !== null && total > 0 && (
-                        <div
-                            className="pointer-events-none absolute bottom-full mb-2 flex -translate-x-1/2 flex-col items-center gap-1.5"
-                            style={{
-                                left: hoverTime
-                                    ? `clamp(${thumbs && !mini ? 5.5 : 2}rem, ${hoverTime.x}px, calc(100% - ${thumbs && !mini ? 5.5 : 2}rem))`
-                                    : `clamp(${thumbs && !mini ? 5.5 : 2}rem, ${(previewAt / total) * 100}%, calc(100% - ${thumbs && !mini ? 5.5 : 2}rem))`,
-                            }}
-                        >
-                            {thumbs && !mini && (
-                                <div className="w-44 overflow-hidden rounded-lg bg-black/80 ring-1 ring-white/15 shadow-2xl" style={{ aspectRatio: String(aspect) }}>
-                                    {thumbSrc && (
-                                        <img
-                                            src={thumbSrc}
-                                            alt=""
-                                            className="size-full object-cover"
-                                            onLoad={() => thumbFails && setThumbFails(0)}
-                                            onError={() => setThumbFails(n => n + 1)}
-                                        />
-                                    )}
-                                </div>
-                            )}
-                            <div className="rounded-md bg-black/80 px-2 py-1 text-xs font-medium text-white tabular-nums">{formatDuration(previewAt)}</div>
-                        </div>
+                <SeekBar
+                    time={time}
+                    total={total}
+                    buffered={buffered}
+                    parts={skippable.map(x => ({ start: x.start, end: x.end, name: skipName(x, length) }))}
+                    seeking={seekShown}
+                    path={req.kind === "local" ? req.path : ""}
+                    aspect={aspect}
+                    mini={mini}
+                    onSeek={seekTo}
+                    onDrag={poke}
+                />
+                <div className={cn("flex items-center", mini ? "gap-0.5" : "mt-1 gap-1")}>
+                    {!(touch && !mini) && (
+                        <>
+                            <CtrlButton data-play small={mini} onClick={togglePlay} label={paused ? "Play (k)" : "Pause (k)"}>
+                                {paused ? <Play className={cn("fill-white", mini ? "size-5" : "size-6")} /> : <Pause className={cn("fill-white", mini ? "size-5" : "size-6")} />}
+                            </CtrlButton>
+                            <CtrlButton small={mini} onClick={() => seekBy(-10)} label="Back 10s (j)">
+                                <Ten back className={mini ? "size-5" : undefined} />
+                            </CtrlButton>
+                            <CtrlButton small={mini} onClick={() => seekBy(10)} label="Forward 10s (l)">
+                                <Ten className={mini ? "size-5" : undefined} />
+                            </CtrlButton>
+                        </>
                     )}
-                </div>
-                {!mini && <span className="min-w-11 shrink-0 text-right text-xs whitespace-nowrap text-white/55 tabular-nums">-{formatDuration(Math.max(0, total - time))}</span>}
-                </div>
-
-                <div className={cn("flex items-center text-white", mini ? "gap-0.5" : "gap-0.5 sm:gap-2")}>
-                    <CtrlButton small={mini} onClick={togglePlay} label={paused ? "Play (k)" : "Pause (k)"} className={mini ? undefined : "mr-1 bg-white text-black hover:bg-white/85"}>
-                        {paused ? <Play className={mini ? "size-5 fill-white" : "size-5 translate-x-px fill-black"} /> : <Pause className={mini ? "size-5 fill-white" : "size-5 fill-black"} />}
-                    </CtrlButton>
-                    {!mini && (
-                        // Not on a phone, where the buttons wouldn't fit across (its
-                        // own buttons set the volume).
-                        <CtrlButton onClick={startOver} label="Start over (0)" className="max-sm:hidden">
-                            <SkipBack className="size-5" />
-                        </CtrlButton>
-                    )}
-                    <CtrlButton small={mini} onClick={() => seekBy(-10)} label="Back 10s (j)">
-                        <RotateCcw className={mini ? "size-4" : "size-5"} />
-                    </CtrlButton>
-                    <CtrlButton small={mini} onClick={() => seekBy(10)} label="Forward 10s (l)">
-                        <RotateCw className={mini ? "size-4" : "size-5"} />
-                    </CtrlButton>
                     {upNext && (
-                        <CtrlButton small={mini} onClick={() => playNext()} label={inList ? "Next in playlist (n)" : "Next episode (n)"}>
+                        <CtrlButton small={mini} onClick={() => playNext()} label={inList ? "Next in playlist (n)" : "Next episode (n)"} className={cn(touch && !mini && "-ml-2")}>
                             <SkipForward className={mini ? "size-4" : "size-5"} />
                         </CtrlButton>
                     )}
-                    {!mini && episodes && episodes.length > 1 && (
-                        <CtrlButton ref={episodesButton} onClick={toggleEpisodes} label="Episodes (e)" className={cn("data-episodes-toggle", showEpisodes && !episodesLeaving && "bg-white/15 text-brand-strong")}>
-                            <ListVideo className="size-5" />
-                        </CtrlButton>
+                    {/* (A phone and a TV have their own buttons for it.) */}
+                    {!touch && !tv && (
+                        <div className="flex items-center">
+                            <CtrlButton small={mini} onClick={() => setMuted(m => !m)} label={muted ? "Unmute (m)" : "Mute (m)"}>
+                                <VolumeIcon className={mini ? "size-4" : "size-5"} />
+                            </CtrlButton>
+                            {!mini && (
+                                <VolumeSlider
+                                    value={muted ? 0 : volume}
+                                    max={maxVolume}
+                                    onChange={v => {
+                                        setVolume(v)
+                                        setMuted(false)
+                                    }}
+                                />
+                            )}
+                        </div>
                     )}
-                    <div className="group/vol flex items-center max-sm:hidden">
-                        <CtrlButton small={mini} onClick={() => setMuted(m => !m)} label="Mute (m)">
-                            <VolumeIcon className={mini ? "size-4" : "size-5"} />
-                        </CtrlButton>
-                        <input
-                            hidden={mini}
-                            type="range"
-                            min={0}
-                            max={maxVolume}
-                            step={0.01}
-                            value={muted ? 0 : volume}
-                            onChange={e => {
-                                setVolume(Number(e.target.value))
-                                setMuted(false)
-                            }}
-                            className="w-0 accent-white opacity-0 transition-all duration-200 group-hover/vol:w-24 group-hover/vol:opacity-100"
-                        />
-                    </div>
-                    <span hidden={!mini} className={cn("font-medium whitespace-nowrap text-white/85 tabular-nums", mini ? "ml-1 text-xs" : "ml-1 text-sm sm:ml-2")}>
-                        {formatDuration(time)} <span className="text-white/45">/ {formatDuration(total)}</span>
+                    <span className={cn("whitespace-nowrap text-white/90 tabular-nums", mini ? "ml-1 text-xs" : "ml-2 text-[13px]")}>
+                        {formatDuration(time)} <span className="text-white/50">/ {formatDuration(total)}</span>
                     </span>
 
-                    <div className="ml-auto flex items-center gap-0 sm:gap-1">
-                        {/* subtitles */}
+                    <div className="ml-auto flex items-center gap-1">
+                        {!mini && episodes && episodes.length > 1 && (
+                            <CtrlButton ref={episodesButton} onClick={toggleEpisodes} label="Episodes (e)" on={showEpisodes && !episodesLeaving} className="data-episodes-toggle">
+                                <ListVideo className="size-5" />
+                            </CtrlButton>
+                        )}
                         <Dropdown>
                             <DropdownTrigger asChild>
-                                <button className={cn("grid place-items-center rounded-full hover:bg-white/15", mini ? "size-8" : "size-10", subKey !== "off" && "text-brand-strong")} aria-label="Subtitles">
+                                <CtrlButton small={mini} label={audios.length > 1 ? "Subtitles and audio" : "Subtitles"} on={subKey !== "off"}>
                                     <Captions className={mini ? "size-4" : "size-5"} />
-                                </button>
+                                </CtrlButton>
                             </DropdownTrigger>
-                            <DropdownContent className="z-[90] max-h-[min(20rem,var(--radix-dropdown-menu-content-available-height))] overflow-y-auto">
-                                <DropdownLabel>Subtitles</DropdownLabel>
-                                <DropdownItem onSelect={() => changeSub("off")}><Picked on={subKey === "off"} />Off</DropdownItem>
-                                {subs.map(s => (
-                                    <DropdownItem key={s.key} onSelect={() => changeSub(s.key)} disabled={s.bitmap && (req.kind !== "local" || !!probe?.noBurn)}>
-                                        <Picked on={subKey === s.key} />
-                                        {s.label}
-                                        {s.bitmap ? (req.kind !== "local" ? " (mpv only)" : probe?.noBurn ? ` (${probe.noBurn})` : " (drawn on by the server)") : ""}
-                                    </DropdownItem>
-                                ))}
-                                {!tv && (
+                            <DropdownContent align="end" className="z-[90] max-h-[min(26rem,var(--radix-dropdown-menu-content-available-height))] w-64 overflow-y-auto">
+                                {audios.length > 1 && (
                                     <>
+                                        <DropdownLabel>Audio</DropdownLabel>
+                                        {audios.map((a, i) => (
+                                            <DropdownItem key={i} checked={audioIndex === i} onSelect={() => changeAudio(i)}>
+                                                <span className="truncate">{[langName(a.language), a.title, a.codec?.toUpperCase(), a.channels ? `${a.channels}ch` : ""].filter(Boolean).join(" · ") || `Track ${i + 1}`}</span>
+                                            </DropdownItem>
+                                        ))}
                                         <DropdownSeparator />
-                                        <DropdownItem onSelect={() => subFileInput.current?.click()}>
-                                            <Picked on={false} />
-                                            Load file…
-                                        </DropdownItem>
                                     </>
                                 )}
+                                <DropdownLabel>Subtitles</DropdownLabel>
+                                <DropdownItem checked={subKey === "off"} onSelect={() => changeSub("off")}>
+                                    Off
+                                </DropdownItem>
+                                {subs.map(s => (
+                                    <DropdownItem key={s.key} checked={subKey === s.key} onSelect={() => changeSub(s.key)} disabled={s.bitmap && (req.kind !== "local" || !!probe?.noBurn)}>
+                                        <span className="truncate">
+                                            {s.label}
+                                            {s.bitmap ? (req.kind !== "local" ? " (mpv only)" : probe?.noBurn ? ` (${probe.noBurn})` : " (drawn on by the server)") : ""}
+                                        </span>
+                                    </DropdownItem>
+                                ))}
+                                {!tv && <DropdownItem onSelect={() => subFileInput.current?.click()}>Load file…</DropdownItem>}
                                 {subKey !== "off" && (
                                     <>
                                         <DropdownSeparator />
                                         <DropdownLabel>Timing: {formatDelay(delay)}</DropdownLabel>
-                                        <DropdownItem keepOpen onSelect={() => moveSubs(-0.5)}>
-                                            Earlier by 0.5s
-                                        </DropdownItem>
-                                        <DropdownItem keepOpen onSelect={() => moveSubs(-0.1)}>
-                                            Earlier by 0.1s (z)
-                                        </DropdownItem>
-                                        <DropdownItem keepOpen onSelect={() => moveSubs(0.1)}>
-                                            Later by 0.1s (x)
-                                        </DropdownItem>
-                                        <DropdownItem keepOpen onSelect={() => moveSubs(0.5)}>
-                                            Later by 0.5s
-                                        </DropdownItem>
+                                        <MenuGrid cols={4}>
+                                            {[-0.5, -0.1, 0.1, 0.5].map(x => (
+                                                <DropdownItem key={x} keepOpen onSelect={() => moveSubs(x)} className={CHIP}>
+                                                    {x > 0 ? "+" : "−"}
+                                                    {Math.abs(x)}s
+                                                </DropdownItem>
+                                            ))}
+                                        </MenuGrid>
                                         {delay !== 0 && (
                                             <DropdownItem keepOpen onSelect={() => moveSubs(0)}>
                                                 Reset timing
@@ -1955,128 +1957,107 @@ function Player({ req, onClose, mini, stage }: { req: PlayerRequest; onClose: ()
                                 )}
                             </DropdownContent>
                         </Dropdown>
-                        {/* audio */}
-                        {req.kind === "local" && (probe?.audio?.length ?? 0) > 1 && !mini && (
-                            <Dropdown>
-                                <DropdownTrigger asChild>
-                                    <button className="grid size-10 place-items-center rounded-full hover:bg-white/15" aria-label="Audio track">
-                                        <Languages className="size-5" />
-                                    </button>
-                                </DropdownTrigger>
-                                <DropdownContent className="z-[90]">
-                                    <DropdownLabel>Audio</DropdownLabel>
-                                    {(probe?.audio ?? []).map((a, i) => (
-                                        <DropdownItem key={i} onSelect={() => changeAudio(i)}>
-                                            <Picked on={audioIndex === i} />
-                                            {[langName(a.language), a.title, a.codec?.toUpperCase(), a.channels ? `${a.channels}ch` : ""].filter(Boolean).join(" · ") || `Track ${i + 1}`}
-                                        </DropdownItem>
-                                    ))}
-                                </DropdownContent>
-                            </Dropdown>
-                        )}
-                        {/* quality / speed */}
                         {!mini && (
                             <Dropdown>
                                 <DropdownTrigger asChild>
-                                    <button className="grid size-10 place-items-center rounded-full hover:bg-white/15" aria-label="Settings">
+                                    <CtrlButton label="Settings">
                                         <SlidersHorizontal className="size-5" />
-                                    </button>
+                                    </CtrlButton>
                                 </DropdownTrigger>
-                                <DropdownContent className="z-[90] max-h-[min(24rem,var(--radix-dropdown-menu-content-available-height))] overflow-y-auto">
+                                <DropdownContent align="end" className="z-[90] max-h-[min(30rem,var(--radix-dropdown-menu-content-available-height))] w-64 overflow-y-auto">
+                                    <DropdownLabel>Speed</DropdownLabel>
+                                    <MenuGrid cols={5}>
+                                        {[0.75, 1, 1.25, 1.5, 2].map(r => (
+                                            <DropdownItem key={r} keepOpen onSelect={() => setRate(r)} className={cn(CHIP, rate === r && "bg-white text-black data-[highlighted]:bg-white/90")}>
+                                                {r}×
+                                            </DropdownItem>
+                                        ))}
+                                    </MenuGrid>
                                     {req.kind === "stream" && sources.length > 1 && (
                                         <>
+                                            <DropdownSeparator />
                                             <DropdownLabel>Source</DropdownLabel>
                                             {sources.map((s, i) => (
-                                                <DropdownItem key={i} onSelect={() => changeSource(i)}>
-                                                    <Picked on={sourceIdx === i} />
-                                                    {[s.server, s.quality, s.label].filter(Boolean).join(" · ")}
+                                                <DropdownItem key={i} checked={sourceIdx === i} onSelect={() => changeSource(i)}>
+                                                    <span className="truncate">{[s.server, s.quality, s.label].filter(Boolean).join(" · ")}</span>
                                                 </DropdownItem>
                                             ))}
-                                            <DropdownSeparator />
                                         </>
                                     )}
-                                    {req.kind === "local" && method !== "transcode" && (
-                                        <>
-                                            <DropdownItem
-                                                onSelect={() => {
-                                                    const v = videoRef.current
-                                                    // The video too: copied, it would stay as it was.
-                                                    const vt = probe?.video?.[0]
-                                                    if (vt) setNoPic(n => [...n, videoFormat(vt)])
-                                                    setOffset(where(v))
-                                                    setMethod("transcode")
-                                                }}
-                                            >
-                                                Force transcoding
-                                            </DropdownItem>
-                                            <DropdownSeparator />
-                                        </>
+                                    <DropdownSeparator />
+                                    <DropdownItem icon={<SkipBack />} onSelect={startOver}>
+                                        Start over
+                                    </DropdownItem>
+                                    {!androidApp && (
+                                        <DropdownItem icon={<MonitorPlay />} onSelect={openInMpv}>
+                                            Continue in mpv
+                                        </DropdownItem>
                                     )}
-                                    {nativeVideoAvailable && (
-                                        <>
-                                            <DropdownItem
-                                                onSelect={() => {
-                                                    // Opened again from here, by the other player.
-                                                    setNativeVideo(!native)
-                                                    note(native ? "Android's video player turned off on this device" : "Android's video player turned on on this device")
-                                                    playerStore.set(handOver())
-                                                }}
-                                            >
-                                                {native ? "● Android's video player" : "Use Android's video player"}
-                                            </DropdownItem>
-                                            <DropdownSeparator />
-                                        </>
-                                    )}
-                                    {req.kind === "local" && !native && !!probe?.video?.length && (
-                                        <>
-                                            <DropdownItem
-                                                onSelect={() => {
-                                                    const v = videoRef.current
-                                                    const on = !software
-                                                    setSoftwareVideo(on)
-                                                    note(on ? "grey picture: converted in software from now on, on this device" : "converted as before again, on this device")
-                                                    if (on) toast.info("Converting in software on this device")
-                                                    setOffset(where(v))
-                                                    setSoftware(on)
-                                                    setMethod("transcode")
-                                                }}
-                                            >
-                                                {software ? "● Convert in software" : "Convert in software"}
-                                            </DropdownItem>
-                                            <DropdownSeparator />
-                                        </>
+                                    {!native && (
+                                        <DropdownItem icon={<Camera />} onSelect={screenshot}>
+                                            Screenshot
+                                        </DropdownItem>
                                     )}
                                     {!native && boostOk && (
-                                        <DropdownItem onSelect={toggleBoost}>
-                                            <Picked on={boost} />
+                                        <DropdownItem icon={<Volume2 />} checked={boost} onSelect={toggleBoost}>
                                             Volume boost
                                         </DropdownItem>
                                     )}
-                                    <DropdownItem onSelect={toggleStats}>
-                                        <Picked on={stats} />
-                                        Stats (i)
+                                    <DropdownItem icon={<ChartNoAxesColumn />} checked={stats} onSelect={toggleStats}>
+                                        Stats
                                     </DropdownItem>
-                                    {!native && (
-                                        <DropdownItem onSelect={screenshot}>
-                                            <Picked on={false} />
-                                            Screenshot (S)
+                                    {((req.kind === "local" && (method !== "transcode" || (!native && !!probe?.video?.length))) || nativeVideoAvailable) && (
+                                        <>
+                                            <DropdownSeparator />
+                                            <DropdownLabel>If it won't play right</DropdownLabel>
+                                        </>
+                                    )}
+                                    {req.kind === "local" && method !== "transcode" && (
+                                        <DropdownItem
+                                    onSelect={() => {
+                                        const v = videoRef.current
+                                        // The video too: copied, it would stay as it was.
+                                        const vt = probe?.video?.[0]
+                                        if (vt) setNoPic(n => [...n, videoFormat(vt)])
+                                        setOffset(where(v))
+                                        setMethod("transcode")
+                                    }}
+                                        >
+                                    Convert the video
                                         </DropdownItem>
                                     )}
-                                    <DropdownSeparator />
-                                    <DropdownLabel>Speed</DropdownLabel>
-                                    {[0.75, 1, 1.25, 1.5, 2].map(r => (
-                                        <DropdownItem key={r} onSelect={() => setRate(r)}>
-                                            <Picked on={rate === r} />
-                                            {r}×
+                                    {nativeVideoAvailable && (
+                                        <DropdownItem
+                                            checked={native}
+                                    onSelect={() => {
+                                        // Opened again from here, by the other player.
+                                        setNativeVideo(!native)
+                                        note(native ? "Android's video player turned off on this device" : "Android's video player turned on on this device")
+                                        playerStore.set(handOver())
+                                    }}
+                                        >
+                                    Android's video player
                                         </DropdownItem>
-                                    ))}
+                                    )}
+                                    {req.kind === "local" && !native && !!probe?.video?.length && (
+                                        <DropdownItem
+                                            checked={software}
+                                    onSelect={() => {
+                                        const v = videoRef.current
+                                        const on = !software
+                                        setSoftwareVideo(on)
+                                        note(on ? "grey picture: converted in software from now on, on this device" : "converted as before again, on this device")
+                                        if (on) toast.info("Converting in software on this device")
+                                        setOffset(where(v))
+                                        setSoftware(on)
+                                        setMethod("transcode")
+                                    }}
+                                        >
+                                    Convert in software
+                                        </DropdownItem>
+                                    )}
                                 </DropdownContent>
                             </Dropdown>
-                        )}
-                        {!androidApp && !mini && (
-                            <CtrlButton onClick={openInMpv} label="Continue in mpv">
-                                <MonitorPlay className="size-5" />
-                            </CtrlButton>
                         )}
                         {pip && (
                             <CtrlButton onClick={toPip} label="Picture in picture (p)">
@@ -2095,32 +2076,36 @@ function Player({ req, onClose, mini, stage }: { req: PlayerRequest; onClose: ()
             {/* skip (the next episode is in the controls, and n). Above the
                 controls: their gradient reaches up behind the button and
                 would otherwise take its clicks while the controls show. */}
-            <div className={cn("absolute z-10 flex flex-col items-end", mini ? "right-3 bottom-14 gap-2" : "right-8 bottom-32 gap-3")}>
+            <div className={cn("absolute z-10 flex flex-col items-end", mini ? "right-3 bottom-14 gap-2" : "right-4 bottom-28 gap-3 md:right-6")}>
                 {currentSkip && showingSkip && (
                     <button
                         ref={skipRef}
                         data-tv-skip
                         onClick={() => seekTo(currentSkip.end)}
-                        className={cn("flex items-center gap-2 bg-white font-semibold text-black shadow-2xl rise-in hover:bg-white/90", mini ? "h-8 rounded-lg px-3 text-xs" : "h-11 rounded-xl px-5 text-sm")}
+                        className={cn("flex items-center gap-2 bg-white font-semibold text-black shadow-2xl rise-in hover:bg-white/90", mini ? "h-8 rounded-lg px-3 text-xs" : "h-11 rounded-lg px-5 text-sm")}
                     >
                         <FastForward className={cn("fill-black", mini ? "size-3.5" : "size-4")} /> Skip {skipWhat}
                     </button>
                 )}
                 {showUpNext && upNext && (
-                    <div data-tv-skip className={cn("bg-black/80 text-white shadow-2xl ring-1 ring-white/10 backdrop-blur rise-in", mini ? "w-52 rounded-xl p-2.5" : "w-72 rounded-2xl p-4")}>
-                        <p className="text-xs font-medium tracking-wide text-white/60 uppercase">Up next</p>
-                        <p className={cn("mt-0.5 truncate font-semibold", mini && "text-sm")}>{upNext.title}</p>
-                        {upNext.line && <p className={cn("mt-0.5 truncate text-white/80", mini ? "text-xs" : "text-sm")}>{upNext.line}</p>}
-                        <p className={cn("mt-0.5 text-white/70 tabular-nums", mini ? "text-xs" : "text-sm")}>{autoNext ? (countdown <= 10 ? `Playing in ${countdown}s` : "Plays when this one ends") : "Ready"}</p>
-                        <div className={cn("flex gap-2", mini ? "mt-2" : "mt-3")}>
+                    <div data-tv-skip className={cn("overflow-hidden rounded-xl bg-surface-1/95 text-white shadow-2xl ring-1 ring-white/10 rise-in", mini ? "w-52" : "w-80")}>
+                        <div className={cn("flex items-center gap-3", mini ? "p-2.5" : "p-3")}>
+                            {!mini && (upNext.image || showArt) && <img src={img(upNext.image || showArt)} alt="" className="aspect-video w-28 shrink-0 rounded-md object-cover" />}
+                            <div className="min-w-0 flex-1">
+                                <p className="text-xs text-white/60 tabular-nums">{autoNext && countdown <= 10 ? `Next in ${countdown}s` : "Up next"}</p>
+                                <p className="mt-0.5 truncate text-sm font-semibold">{upNext.title}</p>
+                                {upNext.line && <p className="mt-0.5 truncate text-xs text-white/60">{upNext.line}</p>}
+                            </div>
+                        </div>
+                        <div className={cn("flex gap-2", mini ? "px-2.5 pb-2.5" : "px-3 pb-3")}>
                             <button
                                 ref={upNextRef}
                                 onClick={() => playNext(true)}
-                                className={cn("flex flex-1 items-center justify-center gap-2 bg-white font-semibold text-black hover:bg-white/90", mini ? "h-8 rounded-lg text-xs" : "h-10 rounded-xl text-sm")}
+                                className={cn("flex flex-1 items-center justify-center gap-2 rounded-lg bg-white font-semibold text-black hover:bg-white/90", mini ? "h-8 text-xs" : "h-9 text-[13px]")}
                             >
-                                <Play className={cn("fill-black", mini ? "size-3.5" : "size-4")} /> Play now
+                                <Play className="size-3.5 fill-black" /> Play now
                             </button>
-                            <button onClick={() => setUpNextOff(true)} className={cn("font-medium text-white/80 hover:bg-white/10 hover:text-white", mini ? "h-8 rounded-lg px-2 text-xs" : "h-10 rounded-xl px-3 text-sm")}>
+                            <button onClick={() => setUpNextOff(true)} className={cn("rounded-lg px-3 font-medium text-white/80 hover:bg-white/10 hover:text-white", mini ? "h-8 text-xs" : "h-9 text-[13px]")}>
                                 {autoNext ? "Cancel" : "Hide"}
                             </button>
                         </div>
@@ -2140,12 +2125,12 @@ function Player({ req, onClose, mini, stage }: { req: PlayerRequest; onClose: ()
                 />
             )}
             {showResumed && !mini && !showEpisodes && (
-                <div className="absolute bottom-32 left-8 z-10 flex items-center gap-3 rounded-xl bg-black/75 py-2 pr-2 pl-4 text-sm text-white shadow-2xl ring-1 ring-white/10 backdrop-blur rise-in">
+                <div className="absolute bottom-28 left-4 z-10 flex items-center gap-3 rounded-xl bg-surface-1/95 py-1.5 pr-1.5 pl-3.5 text-[13px] text-white shadow-2xl ring-1 ring-white/10 rise-in md:left-6">
                     <span className="tabular-nums">Resumed at {formatDuration(resumedFrom)}</span>
                     {tv ? (
-                        <span className="pr-2 text-white/60">Start over is in the controls (Up)</span>
+                        <span className="pr-2 text-white/60">Start over: Up, then Settings</span>
                     ) : (
-                        <button onClick={startOver} className="flex h-8 items-center gap-1.5 rounded-lg bg-white/15 px-3 font-medium hover:bg-white/25">
+                        <button onClick={startOver} className="flex h-8 items-center gap-1.5 rounded-md bg-white/15 px-3 font-medium hover:bg-white/25">
                             <SkipBack className="size-3.5" /> Start over
                         </button>
                     )}
@@ -2153,16 +2138,6 @@ function Player({ req, onClose, mini, stage }: { req: PlayerRequest; onClose: ()
             )}
         </div>
     )
-}
-
-// value, once it stopped changing for ms.
-function useDebounced<T>(value: T, ms: number): T {
-    const [v, setV] = useState(value)
-    useEffect(() => {
-        const t = setTimeout(() => setV(value), ms)
-        return () => clearTimeout(t)
-    }, [value, ms])
-    return v
 }
 
 // How many times a broken connection is tried again (see retry).
@@ -2190,32 +2165,12 @@ async function fetchable(src: string): Promise<Fetchable> {
 // An empty picture (a transparent pixel): the video's poster.
 const BLANK = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
 
-// The mark before a menu's choices: a check on the one in use, the same
-// room on the others so their names line up.
-function Picked({ on }: { on: boolean }) {
-    return <span className="mr-1.5 inline-grid w-4 shrink-0 place-items-center align-[-2px]">{on && <Check className="size-4 text-brand-strong" />}</span>
-}
+// A choice in a row of small ones (speed, subtitle timing).
+const CHIP = "h-8 justify-center rounded-md bg-white/[0.06] px-0 text-xs tabular-nums"
 
-const CtrlButton = forwardRef<HTMLButtonElement, { children: React.ReactNode; onClick: () => void; label: string; small?: boolean; className?: string }>(function CtrlButton(
-    { children, onClick, label, small, className },
-    ref,
-) {
-    return (
-        <button
-            ref={ref}
-            onClick={onClick}
-            title={label}
-            aria-label={label}
-            className={cn("grid shrink-0 place-items-center rounded-full transition hover:bg-white/15 active:scale-95", small ? "size-8" : "size-10", className)}
-        >
-            {children}
-        </button>
-    )
-})
-
-// The show's episodes, a small grid in the corner above the controls (the
-// Episodes button's): each one's picture, number, name and how far it was
-// watched, the one playing ringed in the theme's color. Picked, it plays.
+// The show's episodes, a list in the corner above the controls (the
+// Episodes button's): each one's picture, name and how far it was watched,
+// the one playing lit. Picked, it plays.
 // Inside the player (not a menu of the page's), so it works in fullscreen.
 function EpisodesPanel({
     episodes,
@@ -2279,7 +2234,9 @@ function EpisodesPanel({
             role="dialog"
             aria-label="Episodes"
             className={cn(
-                "absolute bottom-[6.75rem] left-4 z-30 flex max-h-[min(30rem,calc(100%-9.5rem))] w-[clamp(19rem,24vw,30rem)] max-w-[calc(100%-2rem)] origin-bottom-left flex-col overflow-hidden rounded-2xl border border-line bg-surface-1/[0.98] text-fg shadow-2xl shadow-black/60 sm:left-[max(1.5rem,calc(50%-32rem))]",
+                "absolute z-30 flex origin-bottom-right flex-col overflow-hidden rounded-xl border border-line bg-surface-1/[0.98] text-fg shadow-2xl shadow-black/60",
+                // A phone on its side has little height: all of it.
+                touch ? "inset-y-3 right-3 w-[min(22rem,calc(100%-1.5rem))]" : "right-6 bottom-24 max-h-[min(34rem,calc(100%-11rem))] w-[clamp(22rem,27vw,28rem)]",
                 leaving ? "corner-out" : "corner-in",
             )}
         >
@@ -2302,8 +2259,8 @@ function EpisodesPanel({
                                 list.current?.scrollTo({ top: 0 })
                             }}
                             className={cn(
-                                "focus-ring h-6 shrink-0 rounded-full px-2.5 text-[11px] font-medium tabular-nums transition-colors",
-                                i === range ? "bg-brand text-white" : "bg-surface-3 text-muted hover:text-fg",
+                                "focus-ring h-7 shrink-0 rounded-md px-2.5 text-xs font-medium tabular-nums transition-colors",
+                                i === range ? "bg-white/[0.12] text-fg" : "text-muted hover:text-fg",
                             )}
                         >
                             {r[0].number}–{r[r.length - 1].number}
@@ -2311,7 +2268,7 @@ function EpisodesPanel({
                     ))}
                 </div>
             )}
-            <div ref={list} className="grid grid-cols-3 content-start gap-x-2 gap-y-3 overflow-y-auto overscroll-contain scroll-smooth px-3 pb-3.5">
+            <div ref={list} className="flex flex-col gap-0.5 overflow-y-auto overscroll-contain scroll-smooth px-2 pb-2">
                 {shown.map(n => (
                     <EpisodeTile
                         key={n.number}
@@ -2328,7 +2285,7 @@ function EpisodesPanel({
     )
 }
 
-// One episode in the grid. Drawn again only when what it shows changes
+// One episode in the list. Drawn again only when what it shows changes
 // (the one playing as it goes on), not as the player ticks.
 const EpisodeTile = memo(function EpisodeTile({ ep: n, art, playing, ok, progress, onPlay }: { ep: EpisodeView; art: string; playing: boolean; ok: boolean; progress: number; onPlay: (n: EpisodeView, fromStart?: boolean) => void }) {
     const name = n.title || `Episode ${n.number}`
@@ -2359,22 +2316,14 @@ const EpisodeTile = memo(function EpisodeTile({ ep: n, art, playing, ok, progres
                 setMenuOpen(true)
             }}
             title={ok ? name : `${name}: ${n.aired ? "not downloaded" : "not out yet"}`}
-            className={cn("group/ep relative flex min-w-0 flex-col gap-1 rounded-lg p-0.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-brand", !ok && "opacity-40")}
+            className={cn(
+                "group/ep relative flex min-w-0 shrink-0 items-center gap-3 rounded-lg p-1.5 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-brand",
+                playing ? "bg-white/[0.1]" : "hover:bg-white/[0.06]",
+                !ok && "opacity-40",
+            )}
         >
-            <span
-                className={cn(
-                    "relative block aspect-video w-full overflow-hidden rounded-md bg-surface-3 ring-1 transition-[box-shadow,transform] duration-200",
-                    playing ? "ring-2 ring-brand" : "ring-line",
-                    ok && !playing && "group-hover/ep:-translate-y-0.5 group-hover/ep:ring-line-strong",
-                )}
-            >
+            <span className="relative block aspect-video w-28 shrink-0 overflow-hidden rounded-md bg-surface-3">
                 {(n.image || art) && <img src={img(n.image || art)} alt="" loading="lazy" className={cn("size-full object-cover", !n.image && "opacity-60")} />}
-                <span className="absolute top-1 left-1 rounded bg-black/70 px-1 text-[10px] leading-4 font-semibold text-white tabular-nums">{n.number}</span>
-                {n.watched && !playing && (
-                    <span className="absolute top-1 right-1 grid size-4 place-items-center rounded-full bg-brand text-white">
-                        <Check className="size-2.5 stroke-[3]" />
-                    </span>
-                )}
                 {playing && (
                     <span className="absolute inset-0 grid place-items-center bg-black/45">
                         <Play className="size-4 fill-white text-white" />
@@ -2386,7 +2335,13 @@ const EpisodeTile = memo(function EpisodeTile({ ep: n, art, playing, ok, progres
                     </span>
                 )}
             </span>
-            <span className={cn("line-clamp-2 px-0.5 text-[11px] leading-tight", playing ? "font-semibold text-fg" : "text-muted group-hover/ep:text-fg")}>{name}</span>
+            <span className="min-w-0 flex-1">
+                <span className={cn("line-clamp-2 text-[13px] leading-snug font-medium", playing ? "text-fg" : "text-fg/85 group-hover/ep:text-fg")}>{name}</span>
+                <span className="mt-0.5 block truncate text-xs text-subtle tabular-nums">
+                    {[playing ? "Playing" : n.title && `Episode ${n.number}`, n.runtime > 0 && `${n.runtime}m`, !ok && (n.aired ? "Not downloaded" : "Not out yet")].filter(Boolean).join(" · ")}
+                </span>
+            </span>
+            {n.watched && !playing && <Check aria-label="Watched" className="mr-1 size-4 shrink-0 text-subtle" />}
             {menuAt && (
                 <Dropdown open={menuOpen} onOpenChange={setMenuOpen} modal={false}>
                     <DropdownTrigger asChild>
