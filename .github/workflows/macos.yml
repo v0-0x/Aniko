@@ -2,9 +2,11 @@
 # kinds of Mac.
 #
 # A Mac's minutes cost ten times as much as others': it only runs for commits
-# whose message has [build] in it, or by hand. One with [release] in it also
-# publishes the app as a beta, tagged macos-v0.1.<commits>; with [stable] in
-# it too, for everyone. The newest 10 of each are kept.
+# whose message has [build] in it (or [build macos], for this alone), or by
+# hand, and then makes an app that's only for this kind of Mac and not made
+# fast, which takes a fraction of the time. One with [release] in it makes and publishes the real one as a beta,
+# tagged macos-v0.1.<commits>; with [stable] in it too, for everyone. The
+# newest 10 of each are kept.
 name: macOS
 
 on:
@@ -25,13 +27,18 @@ permissions:
 
 concurrency:
   group: macos-${{ github.ref }}
-  cancel-in-progress: true
+  # Not by a push that doesn't build it.
+  cancel-in-progress: >-
+    ${{ contains(github.event.head_commit.message, '[build]')
+    || contains(github.event.head_commit.message, '[build macos]')
+    || contains(github.event.head_commit.message, '[release]') }}
 
 jobs:
   macos:
     if: >-
       github.event_name == 'workflow_dispatch'
       || contains(github.event.head_commit.message, '[build]')
+      || contains(github.event.head_commit.message, '[build macos]')
       || contains(github.event.head_commit.message, '[release]')
     runs-on: macos-latest
     timeout-minutes: 75
@@ -61,9 +68,11 @@ jobs:
           publish=false stable=false
           if [ "$PUBLISH" = true ] || [[ $MESSAGE == *'[release]'* ]]; then publish=true; fi
           if [ "$STABLE" = true ] || [[ $MESSAGE == *'[stable]'* ]]; then stable=true; fi
+          kind=universal
+          if [ $publish = false ]; then kind=arm64-try; fi
           {
             echo "version=$version"
-            echo "name=Sabiko-$version-macos-universal"
+            echo "name=Sabiko-$version-macos-$kind"
             echo "publish=$publish"
             echo "stable=$stable"
           } >> "$GITHUB_OUTPUT"
@@ -71,13 +80,6 @@ jobs:
             echo "SABIKO_VERSION=$version"
             echo "SABIKO_COMMIT=$GITHUB_SHA"
           } >> "$GITHUB_ENV"
-          # Making it smaller takes long: only for others to download.
-          if [ $publish = false ]; then
-            {
-              echo "CARGO_PROFILE_RELEASE_LTO=off"
-              echo "CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16"
-            } >> "$GITHUB_ENV"
-          fi
 
       - name: Set up Rust
         run: |
@@ -85,7 +87,8 @@ jobs:
           rustup default stable
           command -v nasm || brew install --quiet nasm
 
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
+        id: cache
         with:
           path: |
             ~/.cargo/registry
@@ -102,61 +105,99 @@ jobs:
           path: libmpv
           key: macos-libmpv-${{ hashFiles('packaging/macos/libmpv.*') }}
 
+      # What comes after it still says what's wrong with the rest.
       - name: Make libmpv
         if: steps.libmpv.outputs.cache-hit != 'true'
+        continue-on-error: true
         run: packaging/macos/libmpv.sh libmpv
 
       # What went wrong is also said where it can be read without the log.
+      # The rest is still built after an error, for the next time.
+      - name: Compile
+        id: compile
+        run: |
+          if ! cargo test --locked --no-run --keep-going > build.txt 2>&1; then
+            tail -80 build.txt
+            grep -E "^error|: error:|^  *--> src|^ld: |Undefined symbols" build.txt | grep -v "could not compile" |
+              head -30 | cut -c1-300 | sed 's/^/::error::/'
+            exit 1
+          fi
+
+      - uses: actions/cache/save@v4
+        if: always() && steps.cache.outcome == 'success'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+      # The app is tried also when a test fails.
       - name: Test
         run: |
           export DYLD_FALLBACK_LIBRARY_PATH="$PWD/libmpv"
-          say() {
-            grep -E "^error|^  *--> src|panicked at|^test .* FAILED|^test result" "$1" |
-              grep -vE "could not compile|test result: ok" | head -${2:-24} | cut -c1-300 | sed 's/^/::error::/'
-          }
-          # The rest is still built after an error, for the next time.
-          if ! cargo test --locked --no-run --keep-going > build.txt 2>&1; then
-            tail -60 build.txt
-            say build.txt
-            exit 1
-          fi
           if ! cargo test --locked --no-fail-fast > test.txt 2>&1; then
             cat test.txt
-            say test.txt
+            grep -E -A2 "panicked at|^test .* FAILED|^test result: F" test.txt |
+              head -40 | cut -c1-300 | sed 's/^/::error::/'
             exit 1
           fi
           tail -5 test.txt
 
-      - name: Build for both kinds of Mac
+      # Whether what Sabiko installs for its users is still where it was, and
+      # runs. Others can break that, so it doesn't stop the rest.
+      - name: Install the programs it uses
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 8
         run: |
-          for kind in aarch64 x86_64; do
-            if ! cargo build --release --locked --target $kind-apple-darwin > build.txt 2>&1; then
-              tail -60 build.txt
-              grep -E "^error" -A6 build.txt | head -9 | cut -c1-300 | sed 's/^/::error::/'
-              exit 1
-            fi
-          done
+          export SABIKO_DATA_DIR="$RUNNER_TEMP/programs"
+          if ! cargo test --locked installs_what_runs -- --ignored --nocapture > programs.txt 2>&1; then
+            tail -30 programs.txt
+            grep -E -A2 "panicked at" programs.txt | head -5 | cut -c1-300 | sed 's/^/::warning::programs: /'
+            exit 1
+          fi
 
       - name: Make the app
+        id: app
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
+        env:
+          PUBLISH: ${{ steps.version.outputs.publish }}
         run: |
+          build() {
+            if ! cargo build --locked "$@" > build.txt 2>&1; then
+              tail -60 build.txt
+              grep -E "^error|: error:" -A6 build.txt | head -20 | cut -c1-300 | sed 's/^/::error::/'
+              exit 1
+            fi
+          }
           mkdir -p dist
-          packaging/macos/app.sh "$SABIKO_VERSION" libmpv/libmpv.2.dylib dist --release \
-            target/{aarch64,x86_64}-apple-darwin/release/sabiko
-          for file in "$APP/Contents/MacOS/sabiko" "$APP/Contents/Frameworks/libmpv.2.dylib"; do
-            lipo "$file" -verify_arch arm64 x86_64
-          done
+          if [ "$PUBLISH" = true ]; then
+            build --release --target aarch64-apple-darwin
+            build --release --target x86_64-apple-darwin
+            programs=(target/{aarch64,x86_64}-apple-darwin/release/sabiko)
+          else
+            build
+            programs=(target/debug/sabiko)
+          fi
+          packaging/macos/app.sh "$SABIKO_VERSION" libmpv/libmpv.2.dylib dist --release "${programs[@]}"
+          lipo -archs "$APP/Contents/MacOS/sabiko" "$APP/Contents/Frameworks/libmpv.2.dylib"
+          if [ "$PUBLISH" = true ]; then
+            lipo "$APP/Contents/MacOS/sabiko" -verify_arch arm64 x86_64
+          fi
+          lipo "$APP/Contents/Frameworks/libmpv.2.dylib" -verify_arch arm64 x86_64
           ls -l dist "$APP/Contents"/*
           otool -L "$APP/Contents/MacOS/sabiko"
 
-      # A video with sound and subtitles, made by the ffmpeg that Sabiko
-      # installs on Macs too.
+      # A video with sound and subtitles, made by the ffmpeg it installed.
       - name: Try the app
-        timeout-minutes: 6
+        if: ${{ !cancelled() && steps.app.outcome == 'success' }}
+        timeout-minutes: 8
         run: |
-          curl -fsSL --retry 3 https://github.com/eugeneware/ffmpeg-static/releases/latest/download/ffmpeg-darwin-arm64.gz | gunzip > ffmpeg
-          chmod +x ffmpeg
+          ffmpeg="$RUNNER_TEMP/programs/bin/ffmpeg"
+          test -x "$ffmpeg" || { brew install --quiet ffmpeg; ffmpeg=ffmpeg; }
           printf '1\n00:00:00,500 --> 00:00:40,000\nSubtitles are here\n' > subtitles.srt
-          ./ffmpeg -v error -y -f lavfi -i testsrc2=size=1280x720:rate=24 -f lavfi -i sine=440 -i subtitles.srt \
+          "$ffmpeg" -v error -y -f lavfi -i testsrc2=size=1280x720:rate=24 -f lavfi -i sine=440 -i subtitles.srt \
             -t 40 -c:v libx264 -pix_fmt yuv420p -c:a aac -c:s srt "Sabiko test 01.mkv"
           packaging/macos/try.sh "$APP" "Sabiko test 01.mkv" pictures
 

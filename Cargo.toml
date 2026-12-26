@@ -58,6 +58,7 @@ percent-encoding = "2"
 futures-util = { version = "0.3", default-features = false }
 avif-decode = { version = "3", default-features = false }
 avif-parse = "2.1"
+icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
 resvg = { version = "0.51", default-features = false }
 tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 
@@ -68,9 +69,55 @@ winit = { version = "0.30", default-features = false }
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6"
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["NSApplication", "NSEvent", "NSMenu", "NSMenuItem", "NSResponder", "NSWindow", "std"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["NSAppleEventDescriptor", "NSAppleEventManager", "NSBundle", "NSDictionary", "NSDistributedNotificationCenter", "NSError", "NSNotification", "NSString", "NSURL", "NSValue", "block2", "objc2-core-services", "std"] }
-objc2-user-notifications = { version = "0.3", default-features = false, features = ["UNNotification", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationTrigger", "UNUserNotificationCenter", "bitflags", "block2", "std"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = [
+    "NSApplication",
+    "NSEvent",
+    "NSImage",
+    "NSMenu",
+    "NSMenuItem",
+    "NSResponder",
+    "NSWindow",
+    "std",
+] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["CFCGTypes", "std"] }
+objc2-foundation = { version = "0.3", default-features = false, features = [
+    "NSAppleEventDescriptor",
+    "NSAppleEventManager",
+    "NSArray",
+    "NSBundle",
+    "NSData",
+    "NSDictionary",
+    "NSError",
+    "NSNotification",
+    "NSString",
+    "NSURL",
+    "NSValue",
+    "block2",
+    "objc2-core-services",
+    "std",
+] }
+objc2-media-player = { version = "0.3", default-features = false, features = [
+    "MPMediaItem",
+    "MPNowPlayingInfoCenter",
+    "MPRemoteCommand",
+    "MPRemoteCommandCenter",
+    "MPRemoteCommandEvent",
+    "block2",
+    "objc2-app-kit",
+    "objc2-core-foundation",
+    "std",
+] }
+objc2-user-notifications = { version = "0.3", default-features = false, features = [
+    "UNNotification",
+    "UNNotificationContent",
+    "UNNotificationRequest",
+    "UNNotificationResponse",
+    "UNNotificationTrigger",
+    "UNUserNotificationCenter",
+    "bitflags",
+    "block2",
+    "std",
+] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

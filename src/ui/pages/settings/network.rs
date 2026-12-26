@@ -83,6 +83,11 @@ impl NetworkSection {
                     ui,
                     "If Windows asks whether Sabiko may use private networks, allow it.",
                 );
+            } else if cfg!(target_os = "macos") {
+                looking::note(
+                    ui,
+                    "If macOS asks whether Sabiko may find devices on your network, or accept connections, allow it.",
+                );
             }
             self.addresses(ui, server.port);
             let help = "Asked once per device. Not needed on this computer.";

@@ -5,11 +5,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use egui::{CentralPanel, Frame, Margin, RichText, ViewportBuilder, ViewportCommand};
 
-use crate::desktop::MainThread;
-use crate::paths;
-
 use super::theme::{self, Theme};
 use super::widgets::{Look, button, muted, scrolled_at};
+use crate::desktop::MainThread;
+use crate::paths;
 
 struct Failure {
     reason: String,
