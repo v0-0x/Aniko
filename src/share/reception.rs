@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use super::lock;
 use crate::util::files::space;
+use crate::util::text::is_device;
 
 /// How much a piece may hold.
 pub const PIECE: usize = 8 << 20;
@@ -106,7 +107,7 @@ fn clean(path: &str) -> Result<PathBuf, NotTaken> {
         if name.is_empty() || name.starts_with('.') || name.contains(is_odd) {
             return Err(NotTaken::bad(format!("{name:?} can't be a file's name")));
         }
-        if name.ends_with([' ', '.']) || name.len() > MAX_NAME {
+        if name.ends_with([' ', '.']) || name.len() > MAX_NAME || is_device(name) {
             return Err(NotTaken::bad(format!("{name:?} can't be a file's name")));
         }
     }
@@ -261,6 +262,7 @@ mod tests {
             "a./b",
             "a\nb",
             "a?b",
+            "a/nul.mkv",
         ] {
             assert!(clean(path).is_err(), "{path:?}");
         }

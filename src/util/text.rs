@@ -167,7 +167,7 @@ pub fn file_name(text: &str) -> String {
 }
 
 /// Whether Windows takes a name for one of its devices, whatever it ends in.
-fn is_device(name: &str) -> bool {
+pub fn is_device(name: &str) -> bool {
     let name = name.split('.').next().unwrap_or(name).trim_end();
     let name = name.to_ascii_uppercase();
     let is_port = |start| {

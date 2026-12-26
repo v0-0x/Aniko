@@ -127,6 +127,19 @@ jobs:
           fi
           tail -5 test.txt
 
+      # Whether what Sabiko installs for its users is still where it was, and
+      # runs. Others can break that, so it doesn't stop the rest.
+      - name: Install the programs it uses
+        continue-on-error: true
+        timeout-minutes: 8
+        run: |
+          export SABIKO_DATA_DIR="$RUNNER_TEMP/programs"
+          if ! cargo test --locked installs_what_runs -- --ignored --nocapture > programs.txt 2>&1; then
+            tail -30 programs.txt
+            grep -E -A2 "panicked at" programs.txt | head -5 | cut -c1-300 | sed 's/^/::warning::programs: /'
+            exit 1
+          fi
+
       - name: Build for both kinds of Mac
         run: |
           for kind in aarch64 x86_64; do
@@ -148,15 +161,14 @@ jobs:
           ls -l dist "$APP/Contents"/*
           otool -L "$APP/Contents/MacOS/sabiko"
 
-      # A video with sound and subtitles, made by the ffmpeg that Sabiko
-      # installs on Macs too.
+      # A video with sound and subtitles, made by the ffmpeg it installed.
       - name: Try the app
         timeout-minutes: 6
         run: |
-          curl -fsSL --retry 3 https://github.com/eugeneware/ffmpeg-static/releases/latest/download/ffmpeg-darwin-arm64.gz | gunzip > ffmpeg
-          chmod +x ffmpeg
+          ffmpeg="$RUNNER_TEMP/programs/bin/ffmpeg"
+          test -x "$ffmpeg" || { brew install --quiet ffmpeg; ffmpeg=ffmpeg; }
           printf '1\n00:00:00,500 --> 00:00:40,000\nSubtitles are here\n' > subtitles.srt
-          ./ffmpeg -v error -y -f lavfi -i testsrc2=size=1280x720:rate=24 -f lavfi -i sine=440 -i subtitles.srt \
+          "$ffmpeg" -v error -y -f lavfi -i testsrc2=size=1280x720:rate=24 -f lavfi -i sine=440 -i subtitles.srt \
             -t 40 -c:v libx264 -pix_fmt yuv420p -c:a aac -c:s srt "Sabiko test 01.mkv"
           packaging/macos/try.sh "$APP" "Sabiko test 01.mkv" pictures
 
