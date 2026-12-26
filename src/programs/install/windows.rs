@@ -149,8 +149,31 @@ fn git(work: &Work<'_>) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use std::io::{BufRead, BufReader, Write};
+    use std::thread;
+
     use super::*;
     use crate::paths;
+    use crate::util::socket;
+
+    /// Whether an mpv says how it is through its pipe.
+    fn answers(mpv: &Path) -> bool {
+        let dir = tempfile::tempdir().unwrap();
+        let address = socket::address(dir.path());
+        let mut mpv = command(mpv);
+        mpv.args(["--no-config", "--idle", "--vo=null", "--ao=null"]);
+        mpv.arg(format!("--input-ipc-server={}", address.display()));
+        let _mpv = Running::start(&mut mpv).unwrap();
+        let connects = || {
+            thread::sleep(Duration::from_millis(200));
+            socket::connect(&address, Some(Duration::from_secs(5))).ok()
+        };
+        let mut pipe = (0..50).find_map(|_| connects()).unwrap();
+        pipe.write_all(b"{\"command\":[\"get_property\",\"idle-active\"]}\n")
+            .unwrap();
+        let mut lines = BufReader::new(pipe).lines().map_while(Result::ok);
+        lines.any(|line| line.contains("\"data\":true"))
+    }
 
     /// Projects move and rename their files: only this shows it.
     #[test]
@@ -172,6 +195,7 @@ mod tests {
             let ran = command(&program).arg(argument).output().unwrap();
             assert!(ran.status.success(), "{program:?}");
         }
+        assert!(answers(&paths::programs_dir().join("mpv.exe")));
         // Also where there's a Git already.
         git(&Work::new(&backend, "ani-cli").unwrap()).unwrap();
         install(&backend, "ani-cli").unwrap();

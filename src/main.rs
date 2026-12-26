@@ -216,9 +216,15 @@ mod tests {
     fn opens_the_file_its_started_with() {
         let file = |arguments: &[&str]| file_to_open(arguments.iter().map(OsString::from));
         assert_eq!(file(&["--background"]), None);
-        let video = Some(PathBuf::from("/videos/One 01.mkv"));
-        assert_eq!(file(&["--x", "/videos/One 01.mkv"]), video);
-        assert_eq!(file(&["file:///videos/One%2001.mkv"]), video);
+        let folder = if cfg!(windows) {
+            "C:/videos"
+        } else {
+            "/videos"
+        };
+        let video = Some(PathBuf::from(format!("{folder}/One 01.mkv")));
+        let address = format!("file:///{}/One%2001.mkv", folder.trim_start_matches('/'));
+        assert_eq!(file(&["--x", &format!("{folder}/One 01.mkv")]), video);
+        assert_eq!(file(&[&address]), video);
         assert!(file(&["01.mkv"]).is_some_and(|path| path.is_absolute()));
     }
 }
