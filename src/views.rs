@@ -342,3 +342,37 @@ pub fn entry(backend: &Backend, media: Arc<Media>, info: &Episodes) -> EntryView
         next,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn watched(episode: i32, position: f64) -> Watched {
+        Watched {
+            media_id: 1,
+            episode,
+            position,
+            duration: 1400.0,
+            updated_at: 0,
+        }
+    }
+
+    #[test]
+    fn goes_on_where_it_was_left() {
+        let next = |progress, history: &[Watched]| {
+            after_progress(progress, |n| history.iter().find(|w| w.episode == n))
+        };
+        assert_eq!(next(0, &[]), 1);
+        assert_eq!(next(3, &[watched(3, 1390.0)]), 4);
+        // Marked as watched early, then closed halfway.
+        assert_eq!(next(3, &[watched(3, 700.0)]), 3);
+        // The one after it was started already.
+        assert_eq!(next(3, &[watched(3, 700.0), watched(4, 60.0)]), 4);
+    }
+
+    #[test]
+    fn goes_on_without_a_list() {
+        assert_eq!(after_watching(&watched(2, 500.0)), 2);
+        assert_eq!(after_watching(&watched(2, 1390.0)), 3);
+    }
+}
