@@ -56,11 +56,11 @@ impl Player {
     pub fn stats(&self) -> Vec<(&'static str, String)> {
         let text = |name| self.mpv.text(name).unwrap_or_default();
         let number = |name| self.mpv.number(name).unwrap_or_default();
-        let source = self.request().map_or_else(String::new, |request| {
+        let (kind, source) = self.request().map_or_else(Default::default, |request| {
             match (&request.torrent, request.source) {
-                (Some(torrent), _) => torrent.result.name.clone(),
-                (None, history::Source::Online) => request.via.provider.clone(),
-                (None, history::Source::Local) => text("filename"),
+                (Some(torrent), _) => ("Torrent", torrent.result.name.clone()),
+                (None, history::Source::Online) => ("Stream", request.via.provider.clone()),
+                (None, history::Source::Local) => ("Direct play", text("filename")),
             }
         });
         let decoder = match text("hwdec-current").as_str() {
@@ -72,25 +72,28 @@ impl Player {
             0.0 => number("file-size") * 8.0 / self.state.duration.max(1.0),
             bitrate => bitrate,
         };
+        let codecs = [text("video-format"), text("audio-codec-name")];
+        let size = [number("width"), number("height")];
+        let channels = number("audio-params/channel-count") as usize;
         let dropped = number("frame-drop-count") + number("decoder-frame-drop-count");
         let mut stats = vec![
             ("Source", source),
+            ("Play", format!("{kind} · {decoder}")),
+            ("Codec", codecs.join(" / ").to_uppercase()),
             (
-                "Picture",
+                "Size",
                 format!(
                     "{}×{} · {:.3} fps",
-                    number("width"),
-                    number("height"),
+                    size[0],
+                    size[1],
                     number("container-fps")
                 ),
             ),
-            ("Video", format!("{} · {decoder}", text("video-format"))),
             (
-                "Audio",
+                "Sound",
                 format!(
-                    "{} · {} · {} Hz",
-                    text("audio-codec-name"),
-                    count(number("audio-params/channel-count") as usize, "channel"),
+                    "{} · {} Hz",
+                    count(channels, "channel"),
                     number("audio-params/samplerate")
                 ),
             ),
@@ -98,8 +101,9 @@ impl Player {
             ("Dropped", count(dropped as usize, "frame")),
             (
                 "Buffer",
-                format!("{:.0} s", number("demuxer-cache-duration")),
+                format!("{:.1}s", number("demuxer-cache-duration")),
             ),
+            ("Speed", format!("{}×", self.state.speed)),
         ];
         if self.state.volume > 100.0 {
             stats.push(("Volume", format!("{:.0}%", self.state.volume)));

@@ -33,14 +33,44 @@ impl Theme {
 
     /// Has everything drawn with this theme from now on.
     pub fn apply(self, ui: &egui::Context, moves: bool) {
+        if self.is_light {
+            // For what stays dark.
+            self.on_dark().set_style(ui, moves);
+        }
+        self.set_style(ui, moves);
+        self.choose(ui);
+    }
+
+    /// Draws what's dark in a light theme too: its menus as well.
+    pub fn stay_dark<R>(ui: &mut egui::Ui, draw: impl FnOnce(&mut egui::Ui) -> R) -> R {
+        let theme = Self::of(ui.ctx());
+        if !theme.is_light {
+            return draw(ui);
+        }
+        theme.on_dark().choose(ui.ctx());
+        let drawn = ui.scope(|ui| {
+            ui.set_style(ui.global_style());
+            draw(ui)
+        });
+        theme.choose(ui.ctx());
+        drawn.inner
+    }
+
+    fn choose(self, ui: &egui::Context) {
         ui.data_mut(|d| d.insert_temp(Id::NULL, self));
-        let theme = if self.is_light {
+        ui.set_theme(self.side());
+    }
+
+    fn side(self) -> egui::Theme {
+        if self.is_light {
             egui::Theme::Light
         } else {
             egui::Theme::Dark
-        };
-        ui.set_theme(theme);
-        ui.style_mut_of(theme, |style| {
+        }
+    }
+
+    fn set_style(self, ui: &egui::Context, moves: bool) {
+        ui.style_mut_of(self.side(), |style| {
             self.style(style);
             if !moves {
                 style.animation_time = 0.0;
@@ -137,6 +167,7 @@ impl Theme {
 // --- fonts ------------------------------------------------------------------
 
 const MEDIUM: &str = "medium";
+const SEMIBOLD: &str = "semibold";
 const BOLD: &str = "bold";
 const ICONS: &str = "icons";
 const FINE_ICONS: &str = "fine icons";
@@ -153,6 +184,12 @@ pub fn medium(size: f32) -> FontId {
     named(MEDIUM, size)
 }
 
+/// For what stands out without being a title.
+pub fn semibold(size: f32) -> FontId {
+    named(SEMIBOLD, size)
+}
+
+/// For titles.
 pub fn bold(size: f32) -> FontId {
     named(BOLD, size)
 }
@@ -183,6 +220,12 @@ pub fn install_fonts(ui: &egui::Context) {
             INTER,
             weighing(500.0),
             FontFamily::Name(MEDIUM.into()),
+        ),
+        (
+            "Inter Semibold",
+            INTER,
+            weighing(600.0),
+            FontFamily::Name(SEMIBOLD.into()),
         ),
         (
             "Inter Bold",

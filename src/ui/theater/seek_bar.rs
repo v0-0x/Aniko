@@ -1,11 +1,12 @@
 //! Where the video is, and jumping about in it.
 
 use egui::{
-    Align2, Color32, CursorIcon, Image, LayerId, Order, Pos2, Rect, Sense, TextureHandle, Ui,
-    UiBuilder, pos2, vec2,
+    Align2, Color32, CornerRadius, CursorIcon, Image, Pos2, Rect, Sense, Stroke, StrokeKind,
+    TextureHandle, Ui, pos2, vec2,
 };
 
 use super::Theater;
+use super::buttons::{come, white};
 use super::show::share_at;
 use crate::player::State;
 use crate::ui::cx::Cx;
@@ -14,15 +15,40 @@ use crate::util::format::clock;
 
 /// Parts of the bar shorter than this, in seconds, aren't set apart.
 const SHORTEST_PART: f64 = 1.0;
+/// How long it's told where a key jumped to, in seconds.
+const JUMP_TOLD_FOR: f64 = 1.5;
+/// How wide a scene over the bar is.
+const PREVIEW: f32 = 208.0;
 
 impl Theater {
+    /// Jumps, and shows on the seek bar where to.
+    pub(super) fn jump(&mut self, ui: &Ui, seconds: f64) {
+        if let Some(player) = &mut self.player {
+            player.seek_by(seconds);
+            let now = ui.input(|i| i.time);
+            self.jumped = Some((player.state().position, now + JUMP_TOLD_FOR));
+            self.moved_at = now;
+        }
+    }
+
+    /// Where a key jumped to, a moment ago.
+    fn jumped_to(&mut self, ui: &Ui) -> Option<f64> {
+        let now = ui.input(|i| i.time);
+        let (time, until) = self.jumped.filter(|(_, until)| *until > now)?;
+        let left = std::time::Duration::from_secs_f64(until - now);
+        ui.ctx().request_repaint_after(left);
+        Some(time)
+    }
+
     /// Click or drag along it. In parts, at the opening and the ending, and
     /// where the file has chapters.
-    pub(super) fn seek_bar(&mut self, ui: &mut Ui, rect: Rect, cx: &Cx<'_>) {
+    pub(super) fn seek_bar(&mut self, ui: &mut Ui, rect: Rect, cx: &Cx<'_>, is_small: bool) {
+        let jumped_to = self.jumped_to(ui);
         let Some(player) = &mut self.player else {
             return;
         };
-        let response = ui.interact(rect, ui.scope_id().with("seek"), Sense::click_and_drag());
+        let id = ui.scope_id().with("seek");
+        let response = ui.interact(rect, id, Sense::click_and_drag());
         let total = player.state().duration;
         let time_at = |at: Pos2| f64::from(share_at(rect, at)) * total;
         if player.state().is_loaded() {
@@ -38,25 +64,25 @@ impl Theater {
         let state = player.state();
         let shown = self.dragged_to.unwrap_or(state.position);
         let is_active = response.hovered() || self.dragged_to.is_some();
-        paint_seek_bar(ui, rect, state, shown, is_active);
+        let active = come(ui, "seek bar", is_active, 0.15);
+        paint_seek_bar(ui, rect, state, shown, active);
 
         let pointed = response.hover_pos().map(time_at);
-        if let Some(time) = self.dragged_to.or(pointed).filter(|_| state.is_loaded()) {
-            let label = match part_at(state, time) {
-                Some(part) => format!("{part} · {}", clock(time)),
-                None => clock(time),
+        let told = self.dragged_to.or(pointed).or(jumped_to);
+        if let Some(time) = told.filter(|_| state.is_loaded()) {
+            let scenes = self.previews.as_mut().filter(|p| !is_small && p.can_be());
+            let half = if scenes.is_some() {
+                PREVIEW / 2.0
+            } else {
+                32.0
             };
             let x = rect.left() + (time / total) as f32 * rect.width();
-            let font = theme::medium(12.5);
-            let text = ui.painter().layout_no_wrap(label, font, Color32::WHITE);
-            let half = text.size().x / 2.0;
             let x = x.clamp(rect.left() + half, rect.right() - half);
-            let at = pos2(x, rect.top() - 4.0);
-            let place = Align2::CENTER_BOTTOM.anchor_size(at, text.size());
-            ui.painter().galley(place.min, text, Color32::WHITE);
-            let previews = self.previews.as_mut();
-            if let Some(picture) = previews.and_then(|p| p.at(ui.ctx(), cx.backend, time)) {
-                paint_preview(ui, &picture, at - vec2(0.0, 22.0), rect);
+            let line = pos2(x, rect.top() - 12.0);
+            paint_time(ui, line, part_at(state, time), time);
+            if let Some(scenes) = scenes {
+                let picture = scenes.at(ui.ctx(), cx.backend, time);
+                paint_preview(ui, picture.as_ref(), line - vec2(0.0, 14.0));
             }
         }
         response.on_hover_cursor(CursorIcon::PointingHand);
@@ -84,53 +110,83 @@ fn cuts(state: &State, total: f64) -> Vec<f64> {
     cuts
 }
 
-fn paint_seek_bar(ui: &Ui, rect: Rect, state: &State, shown: f64, is_active: bool) {
-    let theme = Theme::of(ui.ctx());
+/// `active` is how much it's pointed at, 0 to 1.
+fn paint_seek_bar(ui: &Ui, rect: Rect, state: &State, shown: f64, active: f32) {
+    let accent = Theme::of(ui.ctx()).accent_on_art();
     let painter = ui.painter();
-    let height = if is_active { 6.0 } else { 4.0 };
+    let height = egui::lerp(4.0..=6.0, active);
     let bar = Rect::from_center_size(rect.center(), vec2(rect.width(), height));
     let total = state.duration.max(2.0 * SHORTEST_PART);
     let x_of = |time: f64| bar.left() + (time / total).clamp(0.0, 1.0) as f32 * bar.width();
+    let round = CornerRadius::same(3);
     for part in cuts(state, total).windows(2) {
         let gap = if part[1] < total { 3.0 } else { 0.0 };
         let left = x_of(part[0]);
         let rect = bar
             .with_min_x(left)
             .with_max_x((x_of(part[1]) - gap).max(left));
-        painter.rect_filled(rect, height / 2.0, Color32::from_white_alpha(64));
-        let layers = [
-            (state.buffered, Color32::from_white_alpha(76)),
-            (shown, theme.accent_on_art()),
-        ];
-        for (until, color) in layers {
+        painter.rect_filled(rect, round, white(0.25));
+        for (until, color) in [(state.buffered, white(0.3)), (shown, accent)] {
             let end = x_of(until).min(rect.right());
             if end > rect.left() {
-                painter.rect_filled(rect.with_max_x(end), height / 2.0, color);
+                // It ends straight, but where the part does.
+                let round = if end < rect.right() {
+                    CornerRadius {
+                        ne: 0,
+                        se: 0,
+                        ..round
+                    }
+                } else {
+                    round
+                };
+                painter.rect_filled(rect.with_max_x(end), round, color);
             }
         }
     }
-    if is_active {
+    if active > 0.0 {
         let knob = pos2(x_of(shown), bar.center().y);
-        painter.circle_filled(knob, 7.0, theme.accent_on_art());
+        painter.circle_filled(knob, 7.0 * active, accent);
     }
 }
 
-/// A scene over the seek bar, its bottom's middle at `at`.
-fn paint_preview(ui: &mut Ui, picture: &TextureHandle, at: Pos2, bar: Rect) {
-    let size = picture.resolution_vec2();
-    let size = vec2(200.0, 200.0 * size.y / size.x.max(1.0));
-    let half = size.x / 2.0;
-    let x = at.x.clamp(bar.left() + half, bar.right() - half);
-    let rect = Rect::from_min_size(pos2(x - half, at.y - size.y), size);
-    // Also over what's next.
-    let layer = LayerId::new(Order::Foreground, ui.scope_id().with("preview"));
-    ui.scope_builder(UiBuilder::new().layer_id(layer), |ui| {
-        let line = Color32::from_white_alpha(90);
-        ui.painter().rect_filled(rect.expand(1.5), 7.0, line);
+/// A time over the bar, and what's there, its middle at `center`.
+fn paint_time(ui: &Ui, center: Pos2, part: Option<&str>, time: f64) {
+    let painter = ui.painter();
+    let font = theme::medium(12.0);
+    let text = |text: String, strength| painter.layout_no_wrap(text, font.clone(), white(strength));
+    let part = part.map(|part| text(format!("{part} · "), 0.7));
+    let time = text(clock(time), 1.0);
+    let part_width = part.as_ref().map_or(0.0, |part| part.size().x);
+    let size = vec2(part_width + time.size().x, time.size().y);
+    let mut at = Align2::CENTER_CENTER.anchor_size(center, size).min;
+    for words in part.into_iter().chain([time]) {
+        // Also seen on a white scene.
+        for below in [1.0, 2.0] {
+            let shadow = Color32::from_black_alpha(130);
+            painter.galley_with_override_text_color(at + vec2(0.0, below), words.clone(), shadow);
+        }
+        let width = words.size().x;
+        painter.galley(at, words, Color32::WHITE);
+        at.x += width;
+    }
+}
+
+/// A scene over the seek bar, its bottom's middle at `at`; dark until it's
+/// there.
+fn paint_preview(ui: &Ui, picture: Option<&TextureHandle>, at: Pos2) {
+    let shape = picture.map_or(vec2(16.0, 9.0), TextureHandle::resolution_vec2);
+    let size = vec2(PREVIEW, PREVIEW * shape.y / shape.x.max(1.0));
+    let rect = Align2::CENTER_BOTTOM.anchor_size(at, size);
+    let painter = ui.painter();
+    painter.add(ui.visuals().popup_shadow.as_shape(rect, 8.0));
+    painter.rect_filled(rect, 8.0, Color32::from_black_alpha(204));
+    if let Some(picture) = picture {
         Image::from_texture((picture.id(), size))
-            .corner_radius(theme::RADIUS)
+            .corner_radius(8)
             .paint_at(ui, rect);
-    });
+    }
+    let line = Stroke::new(1.0, white(0.15));
+    painter.rect_stroke(rect, 8.0, line, StrokeKind::Outside);
 }
 
 #[cfg(test)]

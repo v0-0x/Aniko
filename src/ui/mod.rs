@@ -498,12 +498,8 @@ impl eframe::App for App {
         if !self.theater.is_full() {
             self.news.take_if(|news| !news.show(ui.ctx(), &mut cx));
         }
-        let bar = if self.theater.is_full() {
-            0.0
-        } else {
-            widgets::BAR_HEIGHT
-        };
-        self.toasts.show(ui.ctx(), &self.backend, bar + 12.0);
+        let top = widgets::BAR_HEIGHT + 12.0;
+        self.toasts.show(ui.ctx(), &self.backend, top);
 
         if goes_back {
             self.back(ui.ctx());

@@ -60,7 +60,7 @@ impl Track {
                 parts.push(self.codec.to_uppercase());
             }
             if self.channels > 0 {
-                parts.push(format!("{} ch", self.channels));
+                parts.push(format!("{}ch", self.channels));
             }
         }
         parts.join(" · ")
@@ -552,6 +552,6 @@ mod tests {
             channels: 2,
             ..track(1, TrackKind::Audio, "ja", "")
         };
-        assert_eq!(audio.label(), "Japanese · AAC · 2 ch");
+        assert_eq!(audio.label(), "Japanese · AAC · 2ch");
     }
 }

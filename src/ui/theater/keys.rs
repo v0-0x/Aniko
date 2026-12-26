@@ -2,6 +2,7 @@
 
 use egui::{Key, Modifiers, PointerButton, Popup, Ui};
 
+use super::menus::delay_text;
 use super::{Theater, View, is_fullscreen, toggle_fullscreen};
 use crate::ui::cx::Cx;
 
@@ -33,7 +34,7 @@ impl Theater {
             return self.close(ui.ctx());
         }
         if pressed(Key::Escape) && !Popup::is_any_open(ui.ctx()) {
-            if self.episodes.take().is_some() {
+            if self.close_episodes() {
                 // That was it.
             } else if self.next_to_offer(&cx.settings.playback).is_some() {
                 self.is_next_declined = true;
@@ -83,7 +84,7 @@ impl Theater {
         let (volume, speed, duration) = (state.volume, state.speed, state.duration);
         let (delay, skip) = (state.subtitle_delay, state.current_skip());
         let has_subtitles = state.shows_subtitles();
-        let is_free = !Popup::is_any_open(ui.ctx()) && self.episodes.is_none();
+        let is_free = !Popup::is_any_open(ui.ctx()) && !self.are_episodes_open();
         let scrolled = f64::from(ui.input(|i| i.smooth_scroll_delta().y));
         if scrolled != 0.0 && is_free {
             self.set_volume(ui, volume + scrolled / 10.0);
@@ -168,7 +169,7 @@ impl Theater {
                 d if d < 0.0 => " (earlier)",
                 _ => "",
             };
-            let words = format!("Subtitle timing: {delay:+.1} s{direction}");
+            let words = format!("Subtitle timing: {}{direction}", delay_text(delay));
             self.marks.say(ui.ctx(), words);
         }
     }

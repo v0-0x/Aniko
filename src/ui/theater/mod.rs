@@ -1,6 +1,7 @@
 //! Where videos are watched: over the whole window, small in its corner while
 //! the user looks around, or in a small window above all others.
 
+mod buttons;
 mod controls;
 mod episodes;
 mod keys;
@@ -15,7 +16,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use egui::{Context, ViewportCommand, ViewportId};
+use egui::{Context, Vec2, ViewportCommand, ViewportId};
 
 use self::episodes::EpisodesPanel;
 use self::marks::Marks;
@@ -84,8 +85,11 @@ pub struct Theater {
     moved_at: f64,
     /// Where the seek bar is being dragged to.
     dragged_to: Option<f64>,
-    /// How the subtitles were last told to look, and whether they're raised.
-    subtitles: Option<(SubtitleStyle, bool)>,
+    /// Where a key jumped to, and until when that's told.
+    jumped: Option<(f64, f64)>,
+    /// How the subtitles were last told to look, in a video of what size, and
+    /// how much of it the controls are over.
+    subtitles: Option<(SubtitleStyle, Vec2, f32)>,
     marks: Marks,
     /// Until when it's told where the video went on.
     resumed_until: f64,
@@ -114,6 +118,7 @@ impl Theater {
             floating: Floating::default(),
             moved_at: 0.0,
             dragged_to: None,
+            jumped: None,
             subtitles: None,
             marks: Marks::default(),
             resumed_until: 0.0,
@@ -232,6 +237,7 @@ impl Theater {
         self.sleep = None;
         self.view = View::Closed;
         self.dragged_to = None;
+        self.jumped = None;
         leave_fullscreen(ui);
     }
 
@@ -261,7 +267,7 @@ impl Theater {
                 ui.request_repaint_after(left);
             }
         }
-        self.go_to_sleep(ui);
+        self.go_to_sleep(ui, backend);
         self.forget_floating(&backend.db);
         let Some(player) = &mut self.player else {
             return;
@@ -275,8 +281,8 @@ impl Theater {
         let request = player.request().cloned();
         let outcome = player.update();
         if let Some(part) = player.take_skipped() {
-            self.marks
-                .say(ui, format!("Skipped {}", part.name().to_lowercase()));
+            let words = format!("Skipped {}", part.name().to_lowercase());
+            self.tell_user(ui, backend, words);
         }
         if let (Some(outcome), Some(request)) = (outcome, request) {
             match outcome {
@@ -338,14 +344,12 @@ impl Theater {
         let again = |stream| request.at(stream, stop.at);
         match self.recovery.remedy(&stop, request) {
             Remedy::Again(wait) => {
-                self.marks.say(
-                    ui,
-                    if wait == Duration::ZERO {
-                        "The video stopped early. Going on…"
-                    } else {
-                        "Connection lost. Trying again…"
-                    },
-                );
+                let words = if wait == Duration::ZERO {
+                    "The video stopped early. Continuing…"
+                } else {
+                    "Connection lost. Trying again…"
+                };
+                self.tell_user(ui, backend, words);
                 let request = Box::new(again(request.stream.clone()));
                 self.trouble = Some(Trouble::Waiting(request, Instant::now() + wait));
                 ui.request_repaint();
@@ -354,8 +358,8 @@ impl Theater {
                 let Some(source) = request.next_source().cloned() else {
                     return;
                 };
-                let words = format!("That source failed. Trying {}…", source.name);
-                self.marks.say(ui, words);
+                let words = format!("Source failed, trying {}…", source.name);
+                self.tell_user(ui, backend, words);
                 self.open(again(source));
             }
             Remedy::GiveUp => {
@@ -405,7 +409,7 @@ impl Theater {
     }
 
     /// Pauses once it's time to.
-    fn go_to_sleep(&mut self, ui: &Context) {
+    fn go_to_sleep(&mut self, ui: &Context, backend: &Backend) {
         let Some(Sleep::At(time)) = self.sleep else {
             return;
         };
@@ -417,7 +421,17 @@ impl Theater {
         if let Some(player) = &mut self.player {
             player.set_paused(true);
         }
-        self.marks.say(ui, "Paused by the sleep timer");
+        self.tell_user(ui, backend, "Paused by the sleep timer");
+    }
+
+    /// Says it as the window's other messages, or on the video in a window of
+    /// its own.
+    fn tell_user(&mut self, ui: &Context, backend: &Backend, words: impl Into<String>) {
+        if self.view == View::Floating {
+            self.marks.say(ui, words);
+        } else {
+            backend.notify(NoticeKind::Info, words.into());
+        }
     }
 
     /// Does what was asked for with the keyboard's media keys, or by the
