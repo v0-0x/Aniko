@@ -18,8 +18,9 @@ fn computer(name: &str, dir: &Path) -> Arc<Backend> {
     let library = dir.join("anime");
     fs::create_dir_all(&library).unwrap();
     // One that's free now.
-    let port = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = port.local_addr().unwrap().port();
+    let free = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = free.local_addr().unwrap().port();
+    drop(free);
     let mut settings = Settings::default();
     settings.sharing.enabled = true;
     settings.sharing.name = name.to_owned();
