@@ -20,10 +20,11 @@ mod media_picker;
 mod now_playing;
 mod pages;
 mod place;
+mod plugins;
 mod programs_notice;
 mod quick_search;
 mod theater;
-mod theme;
+pub mod theme;
 mod themes;
 mod toasts;
 mod updates;
@@ -46,6 +47,7 @@ use egui::{
 use crate::anilist::MediaKind;
 use crate::backend::{Backend, NoticeKind};
 use crate::desktop::{self, Awake, Request, Wanted};
+use crate::extensions::browser;
 use crate::images::Images;
 use crate::jobs::Task;
 use crate::library::is_video;
@@ -63,6 +65,7 @@ use download_missing::DownloadMissing;
 use login::Login;
 use match_files::MatchFiles;
 use place::Place;
+use plugins::Plugins;
 use quick_search::QuickSearch;
 use theater::Theater;
 use theme::Theme;
@@ -124,6 +127,7 @@ pub struct App {
     watch_picker: Option<WatchPicker>,
     news: Option<WhatsNew>,
     place: Place,
+    plugins: Plugins,
     /// The holiday theme that's on.
     holiday: Holiday,
 }
@@ -158,6 +162,7 @@ impl App {
             watch_picker: None,
             news: WhatsNew::unseen(&backend.db, backend.was_used()),
             place: Place::load(&backend.db),
+            plugins: Plugins::default(),
             holiday: Holiday::Off,
             backend,
         };
@@ -379,12 +384,16 @@ impl eframe::App for App {
             };
         }
         let can_go_back = self.visits.len() > 1;
+        let route = self.visits.last().map(|visit| &visit.route);
+        self.plugins
+            .update(ui.ctx(), &self.backend, route, &mut actions);
         let mut cx = Cx {
             backend: &self.backend,
             images: &mut self.images,
             settings: &settings,
             mine: self.mine.home.as_ref(),
             actions: &mut actions,
+            plugins: &mut self.plugins,
         };
         let is_page_full = self.visits.last().is_some_and(|v| v.page.is_full());
         // Nothing moves over a video or a manga, nor for no one.
@@ -424,6 +433,7 @@ impl eframe::App for App {
         if !self.theater.is_open() {
             now_playing::show(ui.ctx(), &mut cx);
         }
+        plugins::dialogs(ui, &mut cx);
         self.login.show(ui.ctx(), &cx);
         // Each says whether it stays.
         self.add_to_playlist
@@ -448,12 +458,14 @@ impl eframe::App for App {
             self.act(ui.ctx(), action);
         }
         self.images.end_frame();
+        self.plugins.end_frame();
     }
 
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
         self.backend.window().set(None);
         self.backend.notifications.set_in_front(false);
         self.backend.torrents.streamer.stop();
+        browser::close();
         self.backend.discord.show(None);
         self.backend.media_keys.show(&self.backend, None);
         Awake::keep(&self.backend, false);

@@ -11,6 +11,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 
 use super::client::{ApiError, Client, MediaPage, RawCollection, SearchParams, Tag};
 use super::progress;
@@ -185,6 +186,21 @@ impl AniList {
 
     pub fn viewer(&self) -> Option<Viewer> {
         self.session().viewer.clone()
+    }
+
+    /// The user's login, for those they gave it to.
+    pub fn token(&self) -> Option<String> {
+        self.session().token.clone()
+    }
+
+    /// Asks AniList anything, as the account of `token` or as nobody.
+    pub fn run_query(
+        &self,
+        token: Option<String>,
+        query: &str,
+        variables: Value,
+    ) -> Result<Map<String, Value>> {
+        Ok(Client { token }.ask(query, variables)?)
     }
 
     /// The user's anime.

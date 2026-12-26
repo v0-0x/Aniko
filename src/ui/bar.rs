@@ -10,6 +10,7 @@ use lucide_icons::Icon;
 
 use super::cx::{Cx, Route};
 use super::holiday;
+use super::plugins;
 use super::theme::{self, Theme};
 use super::widgets::{BAR_HEIGHT, PAGE_MARGIN, icon_button, menu_item, open_mark, paint_icon};
 use super::{account, bell, themes};
@@ -157,6 +158,7 @@ impl Bar<'_> {
                 themes::show(ui, cx);
                 bell::show(ui, cx);
                 scan_status(ui, cx);
+                plugins::icons(ui, cx, self.route, middle.right());
             });
         });
         back

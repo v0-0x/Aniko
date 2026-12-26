@@ -3,6 +3,7 @@
 pub mod format;
 pub mod http;
 pub mod log;
+pub mod picture;
 pub mod process;
 pub mod text;
 

@@ -7,7 +7,6 @@ use std::sync::Arc;
 use chrono::Datelike;
 use lucide_icons::Icon;
 
-pub use self::filters::GENRES;
 use self::filters::{Filters, one_of};
 use super::content;
 use crate::anilist::{Media, MediaKind, MediaPage};

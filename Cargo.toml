@@ -2,7 +2,7 @@
 name = "sabiko"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.95"
+rust-version = "1.98"
 description = "Aniko rebuilt as one native Rust program: AniList, your anime library and an mpv player in one window"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/v0-0x/anikorust"
@@ -11,7 +11,7 @@ repository = "https://github.com/v0-0x/anikorust"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "glow", "links", "system_fonts", "wayland", "x11"] }
 egui = "0.38"
-image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+image = { version = "0.25", default-features = false, features = ["gif", "ico", "jpeg", "png", "webp"] }
 libloading = "0.9"
 notify-rust = { version = "4", default-features = false, features = ["z"] }
 lucide-icons = "1"
@@ -40,9 +40,22 @@ cbc = { version = "0.2.1", features = ["alloc"] }
 md-5 = "0.11.0"
 sha2 = "0.11.3"
 base64 = "0.23.1"
+futures-core = "0.3"
 getrandom = "0.4.4"
+gethostname = "1"
+network-interface = "2"
+qrcodegen = "1"
 zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
 ksni = { version = "0.4", features = ["blocking"] }
+wreq = { version = "0.16", default-features = false, features = ["brotli", "cookies", "deflate", "gzip", "stream", "tokio-rt", "zstd"] }
+wreq-util = { version = "0.2", default-features = false, features = ["emulation", "tokio-rt"] }
+rustls-native-certs = "0.8"
+percent-encoding = "2"
+futures-util = { version = "0.3", default-features = false }
+avif-decode = { version = "3", default-features = false }
+avif-parse = "2.1"
+resvg = { version = "0.51", default-features = false }
+tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 zbus = { version = "5", default-features = false, features = ["blocking-api"] }
 
 [target.'cfg(unix)'.dependencies]
@@ -57,6 +70,11 @@ winit = { version = "0.30", default-features = false, features = ["wayland-csd-a
 # Egui and image decoding are too slow to use unoptimized.
 [profile.dev.package."*"]
 opt-level = 2
+
+# It would stop at a broken picture instead of saying so, as it does in a release.
+[profile.dev.package.avif-parse]
+opt-level = 2
+debug-assertions = false
 
 [profile.release]
 codegen-units = 1

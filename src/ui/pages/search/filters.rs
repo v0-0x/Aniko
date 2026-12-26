@@ -6,135 +6,14 @@ use lucide_icons::Icon;
 
 use crate::anilist::{MediaKind, Tag};
 use crate::jobs::Fetch;
-use crate::searches::{Pick, Picks, Query};
+use crate::searches::{
+    COUNTRIES, Choice, FIRST_YEAR, FORMATS, GENRES, MANGA_FORMATS, POPULAR_TAGS, Pick, Picks,
+    Query, SCORES, SOURCES, STATUSES,
+};
 use crate::ui::cx::Cx;
 use crate::ui::theme::{self, Theme};
 use crate::ui::widgets::{Look, button, muted, text_field};
 
-/// AniList's word for something, and how it's shown.
-type Choice = (&'static str, &'static str);
-
-pub const GENRES: [&str; 18] = [
-    "Action",
-    "Adventure",
-    "Comedy",
-    "Drama",
-    "Ecchi",
-    "Fantasy",
-    "Horror",
-    "Mahou Shoujo",
-    "Mecha",
-    "Music",
-    "Mystery",
-    "Psychological",
-    "Romance",
-    "Sci-Fi",
-    "Slice of Life",
-    "Sports",
-    "Supernatural",
-    "Thriller",
-];
-const FORMATS: [Choice; 7] = [
-    ("TV", "TV"),
-    ("MOVIE", "Movie"),
-    ("OVA", "OVA"),
-    ("ONA", "ONA"),
-    ("SPECIAL", "Special"),
-    ("TV_SHORT", "TV short"),
-    ("MUSIC", "Music"),
-];
-const MANGA_FORMATS: [Choice; 3] = [
-    ("MANGA", "Manga"),
-    ("NOVEL", "Light novel"),
-    ("ONE_SHOT", "One shot"),
-];
-const STATUSES: [Choice; 5] = [
-    ("RELEASING", "Airing"),
-    ("FINISHED", "Finished"),
-    ("NOT_YET_RELEASED", "Upcoming"),
-    ("HIATUS", "On hiatus"),
-    ("CANCELLED", "Cancelled"),
-];
-const COUNTRIES: [Choice; 4] = [
-    ("JP", "Japan"),
-    ("KR", "Korea"),
-    ("CN", "China"),
-    ("TW", "Taiwan"),
-];
-const SOURCES: [Choice; 9] = [
-    ("ORIGINAL", "Original"),
-    ("MANGA", "Manga"),
-    ("LIGHT_NOVEL", "Light novel"),
-    ("WEB_NOVEL", "Web novel"),
-    ("NOVEL", "Novel"),
-    ("VISUAL_NOVEL", "Visual novel"),
-    ("VIDEO_GAME", "Video game"),
-    ("ANIME", "Anime"),
-    ("OTHER", "Other"),
-];
-const SCORES: [i32; 7] = [50, 60, 70, 75, 80, 85, 90];
-/// AniList's first anime is from before this, but only a few are.
-const FIRST_YEAR: i32 = 1940;
-
-/// The tags that are asked for the most: shown before one is looked for.
-const POPULAR_TAGS: [&str; 56] = [
-    "Isekai",
-    "School",
-    "Shounen",
-    "Seinen",
-    "Shoujo",
-    "Josei",
-    "Female Harem",
-    "Male Harem",
-    "Martial Arts",
-    "Military",
-    "Historical",
-    "Time Loop",
-    "Reincarnation",
-    "Super Power",
-    "Magic",
-    "Demons",
-    "Gods",
-    "Vampire",
-    "Dragons",
-    "Mythology",
-    "Urban Fantasy",
-    "Space",
-    "Cyberpunk",
-    "Post-Apocalyptic",
-    "Dystopian",
-    "Survival",
-    "Death Game",
-    "Revenge",
-    "Crime",
-    "Detective",
-    "Politics",
-    "Tragedy",
-    "Coming of Age",
-    "Found Family",
-    "Iyashikei",
-    "Episodic",
-    "Parody",
-    "Gore",
-    "Anti-Hero",
-    "Female Protagonist",
-    "Villainess",
-    "Boys' Love",
-    "Yuri",
-    "Love Triangle",
-    "Office Lady",
-    "Work",
-    "Idol",
-    "Band",
-    "Food",
-    "Video Games",
-    "Swordplay",
-    "Dungeon",
-    "Cultivation",
-    "Zombie",
-    "Ninja",
-    "Delinquents",
-];
 const MAX_FOUND: usize = 80;
 
 fn formats(kind: MediaKind) -> &'static [Choice] {

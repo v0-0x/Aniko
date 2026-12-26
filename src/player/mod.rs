@@ -10,8 +10,8 @@ mod render;
 mod request;
 mod session;
 mod source;
-mod tracker;
-mod tracks;
+pub mod tracker;
+pub mod tracks;
 
 pub use preview::Previews;
 pub use recovery::{Cause, Recovery, Remedy, Stop};
@@ -19,6 +19,6 @@ pub use render::Graphics;
 pub use request::{Next, Once, Play, Request, TorrentPlay, prepare};
 #[cfg(test)]
 pub use session::Chapter;
-pub use session::{Fit, Outcome, Player, State};
+pub use session::{Fit, Outcome, Player, State, delay_key};
 pub use source::Source;
 pub use tracks::{TrackKind, TrackStore, dual_audio};

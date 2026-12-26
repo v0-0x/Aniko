@@ -14,6 +14,7 @@ use crate::jobs::{Fetch, Task};
 use crate::manga::{self, Found, Job, LOCAL, Match, Place, Position, Start, State, Volume};
 use crate::providers::{Chapter, FoundManga};
 use crate::ui::cx::{Cx, Page, Route};
+use crate::ui::plugins;
 use crate::ui::theme::{BAD, RADIUS, Theme};
 use crate::ui::widgets::{
     Look, button, choices, dialog, empty, heading, icon_button, line, list_row, loading, menu_item,
@@ -214,6 +215,7 @@ impl Page for MangaEntryPage {
             self.tools(ui, cx, &found, &here, is_local);
             waiting(ui, &view, &mut act);
             self.chapters(ui, cx, &view, is_local, &mut act);
+            plugins::slot(ui, cx, "manga-entry-screen-bottom");
         });
         self.show_dialog(ui.ctx(), cx, &media, &view, &mut act);
         match act {

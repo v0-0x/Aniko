@@ -37,6 +37,7 @@ pub struct Settings {
     pub updates: UpdateSettings,
     pub server: ServerSettings,
     pub sharing: SharingSettings,
+    pub transcode: TranscodeSettings,
     /// Nothing goes to the internet.
     pub offline: bool,
     pub ui: UiSettings,
@@ -71,6 +72,7 @@ impl Default for Settings {
             updates: UpdateSettings::default(),
             server: ServerSettings::default(),
             sharing: SharingSettings::default(),
+            transcode: TranscodeSettings::default(),
             offline: false,
             ui: UiSettings::default(),
         }
@@ -124,7 +126,6 @@ pub enum Screen {
     Mpv,
 }
 
-/// The mpv with a window of its own.
 /// What browsers and other computers get of Sabiko.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -145,6 +146,74 @@ impl Default for ServerSettings {
             allow_lan: false,
             port: PORT,
             password: String::new(),
+        }
+    }
+}
+
+/// When a video is converted for a browser or another device.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TranscodeMode {
+    /// Only what it can't play itself.
+    #[default]
+    Auto,
+    /// Never.
+    Direct,
+    /// Always.
+    Transcode,
+}
+
+/// What in the computer converts video. The names are ffmpeg's.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum HwAccel {
+    #[default]
+    #[serde(rename = "")]
+    Off,
+    Vaapi,
+    Nvenc,
+    Qsv,
+    /// A Raspberry Pi's.
+    V4l2m2m,
+}
+
+/// How videos are converted for what can't play them as they are.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct TranscodeSettings {
+    pub ffmpeg_path: String,
+    pub ffprobe_path: String,
+    #[serde(deserialize_with = "known")]
+    pub mode: TranscodeMode,
+    #[serde(deserialize_with = "known")]
+    pub hw_accel: HwAccel,
+    pub vaapi_node: String,
+    /// One of [`Self::PRESETS`].
+    pub preset: String,
+}
+
+impl TranscodeSettings {
+    /// How much time the processor takes for a smaller file, the fastest
+    /// first.
+    pub const PRESETS: [&str; 6] = [
+        "ultrafast",
+        "superfast",
+        "veryfast",
+        "faster",
+        "fast",
+        "medium",
+    ];
+}
+
+impl Default for TranscodeSettings {
+    fn default() -> Self {
+        Self {
+            ffmpeg_path: "ffmpeg".into(),
+            ffprobe_path: "ffprobe".into(),
+            mode: TranscodeMode::Auto,
+            hw_accel: HwAccel::Off,
+            vaapi_node: "/dev/dri/renderD128".into(),
+            preset: "veryfast".into(),
         }
     }
 }
@@ -182,6 +251,7 @@ impl Default for SharingSettings {
     }
 }
 
+/// The mpv with a window of its own.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct MpvSettings {
@@ -843,6 +913,22 @@ impl Settings {
         if self.ani_cli.quality.trim().is_empty() {
             self.ani_cli.quality = defaults.ani_cli.quality;
         }
+        if self.server.port == 0 {
+            self.server.port = defaults.server.port;
+        }
+        let (transcode, usual) = (&mut self.transcode, defaults.transcode);
+        if transcode.ffmpeg_path.trim().is_empty() {
+            transcode.ffmpeg_path = usual.ffmpeg_path;
+        }
+        if transcode.ffprobe_path.trim().is_empty() {
+            transcode.ffprobe_path = usual.ffprobe_path;
+        }
+        if transcode.vaapi_node.trim().is_empty() {
+            transcode.vaapi_node = usual.vaapi_node;
+        }
+        if !TranscodeSettings::PRESETS.contains(&transcode.preset.as_str()) {
+            transcode.preset = usual.preset;
+        }
         self
     }
 }
@@ -878,6 +964,20 @@ mod tests {
         let loaded = Settings::load(&db);
         assert_eq!(loaded.playback.completion_threshold, 0.85);
         assert_eq!(loaded.ani_cli.default_mode, StreamMode::Dub);
+    }
+
+    #[test]
+    fn repairs_how_videos_are_converted() {
+        let json = r#"{"ffmpegPath": " ", "hwAccel": "v4l2m2m", "mode": "never", "preset": "placebo", "vaapiNode": ""}"#;
+        let settings = Settings {
+            transcode: serde_json::from_str(json).unwrap(),
+            ..Settings::default()
+        };
+        let expected = TranscodeSettings {
+            hw_accel: HwAccel::V4l2m2m,
+            ..TranscodeSettings::default()
+        };
+        assert_eq!(settings.sanitized().transcode, expected);
     }
 
     #[test]

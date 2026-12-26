@@ -361,7 +361,7 @@ impl Client {
 
     /// Runs a query with a single root field, and returns that field.
     pub(super) fn query<T: DeserializeOwned>(&self, query: &str, variables: Value) -> ApiResult<T> {
-        parse_root_field(self.fields(query, variables)?)
+        parse_root_field(self.ask(query, variables)?)
     }
 
     /// The same with several root fields, as one.
@@ -370,11 +370,12 @@ impl Client {
         query: &str,
         variables: Value,
     ) -> ApiResult<T> {
-        parse(Value::Object(self.fields(query, variables)?))
+        parse(Value::Object(self.ask(query, variables)?))
     }
 
-    /// Runs a query. Waits and tries again when AniList's rate limit says to.
-    fn fields(&self, query: &str, variables: Value) -> ApiResult<Map<String, Value>> {
+    /// Runs any query, and returns all it answers. Waits and tries again when
+    /// AniList's rate limit says to.
+    pub fn ask(&self, query: &str, variables: Value) -> ApiResult<Map<String, Value>> {
         let body = json!({ "query": query, "variables": variables });
         for attempt in 1..=ATTEMPTS {
             let last = attempt == ATTEMPTS;

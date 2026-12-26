@@ -5,7 +5,7 @@ mod probe;
 use std::sync::Arc;
 
 use rusqlite::params;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use super::request::Request;
 use crate::anilist::MediaId;
@@ -17,7 +17,7 @@ use crate::util::{Result, unix_now};
 
 pub use probe::dual_audio;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum TrackKind {
     Audio,
@@ -254,7 +254,7 @@ pub fn choose_for(backend: &Backend, request: &Request, tracks: &[Track]) -> Cho
 /// Picks a file's tracks: the ones remembered for its anime, then those that
 /// go with watching it subbed or dubbed if that was chosen, then what the
 /// settings prefer.
-pub fn choose(
+fn choose(
     tracks: &[Track],
     prefs: &TrackPrefs,
     mode: Option<StreamMode>,

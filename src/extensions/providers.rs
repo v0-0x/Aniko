@@ -314,7 +314,7 @@ mod tests {
             installed_at: 0,
             db: Arc::new(Db::in_memory()),
             log: Arc::<Log>::default(),
-            runtime: std::sync::Mutex::default(),
+            state: crate::extensions::extension::State::default(),
         }))
     }
 

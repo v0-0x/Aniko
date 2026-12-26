@@ -354,45 +354,46 @@ pub fn tabs<T: PartialEq + Copy>(ui: &mut Ui, open: &mut T, options: &[(T, &str,
     let row = ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 24.0;
         for (option, label, count) in options {
-            let is_open = open == option;
-            let text = ui.painter().layout_no_wrap(
-                (*label).to_owned(),
-                theme::medium(14.0),
-                Color32::PLACEHOLDER,
-            );
-            let count = count.map(|n| {
-                let font = theme::sans(11.0);
-                ui.painter()
-                    .layout_no_wrap(n.to_string(), font, theme.faint)
-            });
-            let count_width = count.as_ref().map_or(0.0, |c| c.size().x + 8.0);
-            let size = vec2(text.size().x + count_width, 40.0);
-            let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-            response.widget_info(|| WidgetInfo::selected(Role::Tab, true, is_open, *label));
-            let color = if is_open || response.hovered() {
-                theme.text
-            } else {
-                theme.muted
-            };
-            let left_center = rect.left_center();
-            let count_at = left_center + vec2(text.size().x + 8.0, 0.0);
-            let painter = ui.painter();
-            painter.galley(left_center - vec2(0.0, text.size().y / 2.0), text, color);
-            if let Some(count) = count {
-                painter.galley(
-                    count_at - vec2(0.0, count.size().y / 2.0),
-                    count,
-                    theme.faint,
-                );
-            }
-            open_mark(ui, &response, is_open, rect.bottom());
-            if response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+            if tab(ui, open == option, label, *count) {
                 *open = *option;
             }
         }
     });
     let y = row.response.rect.bottom();
     ui.painter().hline(ui.max_rect().x_range(), y, theme.line());
+}
+
+/// One of them, and whether it was clicked.
+pub fn tab(ui: &mut Ui, is_open: bool, label: &str, count: Option<usize>) -> bool {
+    let theme = Theme::of(ui.ctx());
+    let font = theme::medium(14.0);
+    let text = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), font, Color32::PLACEHOLDER);
+    let count = count.map(|n| {
+        let font = theme::sans(11.0);
+        ui.painter()
+            .layout_no_wrap(n.to_string(), font, theme.faint)
+    });
+    let count_width = count.as_ref().map_or(0.0, |c| c.size().x + 8.0);
+    let size = vec2(text.size().x + count_width, 40.0);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    response.widget_info(|| WidgetInfo::selected(Role::Tab, true, is_open, label));
+    let color = if is_open || response.hovered() {
+        theme.text
+    } else {
+        theme.muted
+    };
+    let left_center = rect.left_center();
+    let count_at = left_center + vec2(text.size().x + 8.0, 0.0);
+    let painter = ui.painter();
+    painter.galley(left_center - vec2(0.0, text.size().y / 2.0), text, color);
+    if let Some(count) = count {
+        let up = vec2(0.0, count.size().y / 2.0);
+        painter.galley(count_at - up, count, theme.faint);
+    }
+    open_mark(ui, &response, is_open, rect.bottom());
+    response.on_hover_cursor(CursorIcon::PointingHand).clicked()
 }
 
 /// The line under the open one of some words, drawn out from its middle.
@@ -408,6 +409,12 @@ pub fn open_mark(ui: &Ui, response: &Response, is_open: bool, bottom: f32) {
 /// A line to write on.
 pub fn text_field(ui: &mut Ui, text: &mut String, hint: &str, width: f32) -> Response {
     show_text_field(ui, TextEdit::singleline(text), hint, width)
+}
+
+/// The same for more than one line.
+pub fn text_area(ui: &mut Ui, text: &mut String, hint: &str, width: f32) -> Response {
+    let field = TextEdit::multiline(text).desired_rows(3);
+    show_text_field(ui, field, hint, width)
 }
 
 /// The same for a password.

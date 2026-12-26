@@ -8,13 +8,14 @@ arch=('x86_64' 'aarch64')
 url="https://github.com/v0-0x/anikorust"
 license=('GPL-3.0-or-later')
 depends=('mpv' 'libglvnd' 'hicolor-icon-theme' 'xdg-utils')
-makedepends=('cargo')
+makedepends=('cargo' 'clang' 'cmake' 'nasm')
 optdepends=(
     'ani-cli: watching online'
     'yt-dlp: downloading episodes'
     'ffmpeg: downloading episodes without yt-dlp'
     'qbittorrent: torrent client (enable its Web UI)'
     'transmission-cli: another torrent client'
+    'chromium: extensions that need a browser'
     'xdg-desktop-portal: choosing library folders'
     'polkit: installing updates from inside Sabiko'
     'github-cli: updates while the repository is private'

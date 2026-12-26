@@ -86,11 +86,23 @@ impl Running {
         }
     }
 
+    /// Has it wait, or go on.
+    #[cfg(unix)]
+    pub fn pause(&self, is_paused: bool) {
+        self.signal(if is_paused {
+            libc::SIGSTOP
+        } else {
+            libc::SIGCONT
+        });
+    }
+
     /// Asks it to stop, and makes it after a while.
-    fn stop(&mut self) {
+    pub fn stop(&mut self) {
         #[cfg(unix)]
         {
             self.signal(libc::SIGTERM);
+            // One that's paused wouldn't hear it.
+            self.signal(libc::SIGCONT);
             let asked = Instant::now();
             while asked.elapsed() < GRACE {
                 if !matches!(self.0.try_wait(), Ok(None)) {

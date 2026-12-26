@@ -1,0 +1,456 @@
+//! Playing: a video's file, what's made of it, and how far it was watched.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use axum::body::Body;
+use axum::extract::{Path, Query, State};
+use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{delete, get, post};
+use axum::{Extension, Json, Router};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use crate::backend::Backend;
+use crate::desktop::Awake;
+use crate::player::{Source, TrackKind, delay_key, prepare};
+use crate::server::body::{Chunks, Local, pump, send};
+use crate::server::guard::Caller;
+use crate::server::login::random_key;
+use crate::server::proxy;
+use crate::server::reply::{Answer, Failure, json, work};
+use crate::server::transcode::{self, Start};
+use crate::server::videos::{From, How, Progress, Video, Wanted};
+use crate::util::{Error, Result};
+
+type Of = State<Arc<Backend>>;
+
+pub fn routes() -> Router<Arc<Backend>> {
+    Router::new()
+        .route("/api/play", post(play))
+        .route("/api/video/{key}/file", get(file))
+        .route("/api/video/{key}/web/{name}", get(web))
+        .route("/api/video/{key}/start", get(start))
+        .route("/api/video/{key}/stream", get(stream))
+        .route("/api/video/{key}/parts", post(open_parts))
+        .route("/api/video/{key}/parts/{id}", delete(close_parts))
+        .route("/api/video/{key}/parts/{id}/{name}", get(part))
+        .route("/api/video/{key}/subtitles/{track}", get(subtitles))
+        .route("/api/video/{key}/fonts", get(fonts))
+        .route("/api/video/{key}/fonts/{name}", get(font))
+        .route("/api/video/{key}/thumb", get(thumb))
+        .route("/api/video/{key}/skips", get(skips))
+        .route("/api/video/{key}/progress", post(progress))
+        .route("/api/video/{key}/track", post(choose_track))
+        .route("/api/video/{key}/delay", post(set_delay))
+        .route("/api/video/{key}/torrent", get(torrent))
+}
+
+/// Players come back after a restart of Sabiko, or a day: they ask to play
+/// it again then.
+fn find(backend: &Backend, key: &str) -> Answer<Arc<Video>> {
+    let gone = || Failure::new(StatusCode::GONE, "This video isn't open any more.");
+    backend.server.video(key).ok_or_else(gone)
+}
+
+#[derive(Deserialize)]
+struct Play {
+    play: Wanted,
+    #[serde(default)]
+    caps: String,
+}
+
+async fn play(State(backend): Of, Json(ask): Json<Play>) -> Answer<Json<Value>> {
+    json(backend, move |b| {
+        let play = ask.play.into_play(b)?;
+        let video = b.server.videos.add(prepare(b, &play)?)?;
+        Ok(video.describe(b, &ask.caps))
+    })
+    .await
+}
+
+/// Keeps this computer awake while another plays from it.
+fn awake(backend: &Arc<Backend>, caller: Caller) -> Option<crate::desktop::Sending> {
+    (!caller.is_here()).then(|| Awake::while_sending(backend))
+}
+
+/// The kind of a video file by its name: never one a browser takes for a
+/// page.
+fn kind_of(path: &str) -> &'static str {
+    let extension = path.rsplit_once('.').map(|(_, e)| e.to_lowercase());
+    match extension.as_deref() {
+        Some("mp4" | "m4v") => "video/mp4",
+        Some("mkv") => "video/x-matroska",
+        Some("webm") => "video/webm",
+        Some("mov") => "video/quicktime",
+        Some("ts" | "m2ts") => "video/mp2t",
+        Some("avi") => "video/x-msvideo",
+        Some("ogm" | "ogv") => "video/ogg",
+        _ => "application/octet-stream",
+    }
+}
+
+async fn file(
+    State(backend): Of,
+    Extension(caller): Extension<Caller>,
+    Path(key): Path<String>,
+    headers: HeaderMap,
+) -> Answer<Response> {
+    let video = find(&backend, &key)?;
+    work(backend, move |b| {
+        let source: Box<dyn Source> = match video.from {
+            From::Web(_) => {
+                let target = proxy::parse(video.path())?;
+                return web_part(&video, &target, &headers);
+            }
+            From::Torrent => {
+                let reader = b.torrents.streamer.reader(video.path());
+                let gone = || Failure::new(StatusCode::GONE, "Another torrent is playing now.");
+                Box::new(reader.ok_or_else(gone)?)
+            }
+            From::File => Box::new(Local::new(open(video.path())?)?),
+        };
+        let kind = kind_of(video.path());
+        Ok(send(&headers, kind, source, awake(b, caller)))
+    })
+    .await
+}
+
+fn open(path: &str) -> Answer<std::fs::File> {
+    let missing = || "The file isn't there. Was it moved, or is its drive not connected?";
+    std::fs::File::open(path).map_err(|e| match e.kind() {
+        std::io::ErrorKind::NotFound => Failure::missing(missing()),
+        _ => e.into(),
+    })
+}
+
+fn web_part(video: &Video, target: &url::Url, headers: &HeaderMap) -> Answer<Response> {
+    let address = format!("/api/video/{}/web/", video.key);
+    proxy::pass_on(&video.request.stream, target, headers, &address)
+}
+
+async fn web(
+    State(backend): Of,
+    Path((key, name)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Answer<Response> {
+    let video = find(&backend, &key)?;
+    let target = proxy::address_of(&name).filter(|_| matches!(video.from, From::Web(_)));
+    let target = target.ok_or_else(|| Failure::missing("That isn't part of the video."))?;
+    work(backend, move |_| web_part(&video, &target, &headers)).await
+}
+
+/// A time in a video, and how it's to be sent from there.
+struct At {
+    at: f64,
+    how: How,
+}
+
+/// Where a converted video starts when it's asked for from `at`: the player
+/// has to know, as copied video only starts at some places.
+async fn start(
+    State(backend): Of,
+    Path(key): Path<String>,
+    Query(ask): Query<Vec<(String, String)>>,
+) -> Answer<Json<Value>> {
+    let (video, ask) = (find(&backend, &key)?, read(&ask)?);
+    json(backend, move |b| {
+        let plan = video.plan(b, &ask.how, false)?;
+        let (start, plan) = video.start(b, plan, ask.at);
+        Ok(json!({"start": start, "method": plan.method(), "duration": video.probe(b)?.duration}))
+    })
+    .await
+}
+
+fn read(query: &[(String, String)]) -> Answer<At> {
+    let get = |name: &str| query.iter().find(|(n, _)| n == name).map(|(_, v)| &**v);
+    let number = |name| get(name).and_then(|v| v.parse::<usize>().ok());
+    let method = match get("method") {
+        Some("remux") => Some(transcode::Method::Remux),
+        Some("transcode") => Some(transcode::Method::Transcode),
+        _ => None,
+    };
+    let at = get("at").map_or(Ok(0.0), str::parse::<f64>);
+    let at = at.ok().filter(|at| at.is_finite());
+    let odd = || Failure::new(StatusCode::BAD_REQUEST, "That isn't a time.");
+    Ok(At {
+        at: at.ok_or_else(odd)?,
+        how: How {
+            caps: get("caps").unwrap_or("").to_owned(),
+            audio: number("audio").unwrap_or(0),
+            burn: number("burn"),
+            software: get("software") == Some("1"),
+            method,
+        },
+    })
+}
+
+/// The video as ffmpeg makes it, from where [`start`] said.
+async fn stream(
+    State(backend): Of,
+    Extension(caller): Extension<Caller>,
+    Path(key): Path<String>,
+    Query(ask): Query<Vec<(String, String)>>,
+) -> Answer<Response> {
+    let (video, ask) = (find(&backend, &key)?, read(&ask)?);
+    let kept = awake(&backend, caller);
+    let (sender, chunks) = Chunks::new(move || drop(kept));
+    let (told, started) = tokio::sync::oneshot::channel();
+    // One thread for all of it: ffmpeg ends with the one that started it.
+    tokio::task::spawn_blocking(move || {
+        let begin = || {
+            let settings = &backend.settings().transcode;
+            let plan = video.plan(&backend, &ask.how, false)?;
+            let (probe, input) = (video.probe(&backend)?, video.input(&backend));
+            transcode::convert(settings, plan, probe, &input, ask.at)
+        };
+        match begin() {
+            Ok(conversion) => {
+                if told.send(Ok(())).is_ok() {
+                    pump(conversion, u64::MAX, &sender);
+                }
+            }
+            Err(e) => {
+                let _ = told.send(Err(e));
+            }
+        }
+    });
+    started
+        .await
+        .map_err(|_| Error::new("The video couldn't be converted."))??;
+    let kind = [(CONTENT_TYPE, "video/mp4")];
+    Ok((kind, Body::from_stream(chunks)).into_response())
+}
+
+#[derive(Deserialize)]
+struct Parts {
+    #[serde(default)]
+    at: f64,
+    #[serde(default)]
+    client: String,
+    #[serde(flatten)]
+    how: How,
+}
+
+/// The same in parts, for players that need it so.
+async fn open_parts(
+    State(backend): Of,
+    Path(key): Path<String>,
+    Json(ask): Json<Parts>,
+) -> Answer<Json<Value>> {
+    let video = find(&backend, &key)?;
+    json(backend, move |b| {
+        // Reading from before the start may stall, and nobody would notice.
+        let plan = video.plan(b, &ask.how, true)?.without_preroll();
+        let (start, plan) = video.start(b, plan, ask.at.max(0.0));
+        let session = b.server.hls.open(
+            random_key()?,
+            Start {
+                settings: b.settings().transcode.clone(),
+                plan,
+                probe: video.probe(b)?.clone(),
+                input: video.input(b),
+                start,
+                client: ask.client,
+            },
+        )?;
+        Ok(json!({
+            "id": session.id,
+            "start": session.start,
+            "method": session.method,
+            "duration": video.probe(b)?.duration,
+            "address": format!("/api/video/{}/parts/{}/index.m3u8", video.key, session.id),
+        }))
+    })
+    .await
+}
+
+async fn close_parts(State(backend): Of, Path((_, id)): Path<(String, String)>) {
+    backend.server.hls.stop(&id);
+}
+
+async fn part(
+    State(backend): Of,
+    Extension(caller): Extension<Caller>,
+    Path((key, id, name)): Path<(String, String, String)>,
+    headers: HeaderMap,
+) -> Answer<Response> {
+    let ended = || Failure::new(StatusCode::GONE, "This video has ended.");
+    work(backend, move |b| {
+        if name == "index.m3u8" {
+            let address = format!("/api/video/{key}/parts/{id}/");
+            let list = b.server.hls.list(&id, &address).ok_or_else(ended)?;
+            let kind = [(CONTENT_TYPE, "application/vnd.apple.mpegurl")];
+            return Ok((kind, list).into_response());
+        }
+        let file = b.server.hls.part(&id, &name).ok_or_else(ended)?;
+        let source = Box::new(Local::new(file)?);
+        Ok(send(&headers, "video/mp4", source, awake(b, caller)))
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+struct Styled {
+    #[serde(default)]
+    styled: u8,
+}
+
+async fn subtitles(
+    State(backend): Of,
+    Path((key, track)): Path<(String, usize)>,
+    Query(ask): Query<Styled>,
+) -> Answer<Response> {
+    let video = find(&backend, &key)?;
+    work(backend, move |b| {
+        let is_styled = ask.styled == 1;
+        let text = video.subtitles(b, track, is_styled)?;
+        let kind = if is_styled { "text/plain" } else { "text/vtt" };
+        let kind = [(CONTENT_TYPE, format!("{kind}; charset=utf-8"))];
+        Ok((kind, text).into_response())
+    })
+    .await
+}
+
+fn fonts_dir(backend: &Backend, video: &Video) -> PathBuf {
+    backend.server.fonts_dir().join(&video.key)
+}
+
+/// The names of the fonts in a video, for its subtitles.
+async fn fonts(State(backend): Of, Path(key): Path<String>) -> Answer<Json<Vec<String>>> {
+    let video = find(&backend, &key)?;
+    json(backend, move |b| {
+        if !video.probe(b)?.has_fonts {
+            return Ok(Vec::new());
+        }
+        let settings = &b.settings().transcode;
+        transcode::fonts(settings, &video.input(b), &fonts_dir(b, &video))
+    })
+    .await
+}
+
+async fn font(State(backend): Of, Path((key, name)): Path<(String, String)>) -> Answer<Response> {
+    let video = find(&backend, &key)?;
+    let is_name = name.strip_suffix(".font");
+    let is_name = is_name.is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()));
+    if !is_name {
+        return Err(Failure::missing("There's no such font."));
+    }
+    work(backend, move |b| {
+        let font = std::fs::read(fonts_dir(b, &video).join(name))?;
+        let headers = [
+            (CONTENT_TYPE, "application/octet-stream"),
+            (CACHE_CONTROL, "private, max-age=86400"),
+        ];
+        Ok((headers, font).into_response())
+    })
+    .await
+}
+
+/// A picture of what's at a time, for the seek bar.
+async fn thumb(
+    State(backend): Of,
+    Path(key): Path<String>,
+    Query(ask): Query<Vec<(String, String)>>,
+) -> Answer<Response> {
+    let (video, at) = (find(&backend, &key)?, read(&ask)?.at);
+    if video.from != From::File {
+        // It'd be fetched from all over.
+        return Err(Failure::missing("There are no pictures of this."));
+    }
+    work(backend, move |b| {
+        let settings = &b.settings().transcode;
+        let picture = b.server.thumbs.get(settings, video.path(), at)?;
+        let headers = [
+            (CONTENT_TYPE, "image/jpeg"),
+            (CACHE_CONTROL, "private, max-age=86400"),
+        ];
+        Ok((headers, picture.to_vec()).into_response())
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+struct Length {
+    length: f64,
+}
+
+async fn skips(
+    State(backend): Of,
+    Path(key): Path<String>,
+    Query(ask): Query<Length>,
+) -> Answer<Json<Value>> {
+    let video = find(&backend, &key)?;
+    json(backend, move |b| {
+        let settings = &b.settings().playback;
+        let skips = video.skips(b, ask.length).into_iter().map(|skip| {
+            json!({
+                "kind": skip.kind,
+                "start": skip.start,
+                "end": skip.end,
+                "isAutomatic": skip.kind.is_automatic(settings),
+            })
+        });
+        Ok(skips.collect())
+    })
+    .await
+}
+
+async fn progress(
+    State(backend): Of,
+    Path(key): Path<String>,
+    Json(progress): Json<Progress>,
+) -> Answer<Json<()>> {
+    let video = find(&backend, &key)?;
+    json(backend, move |b| video.progressed(b, &progress)).await
+}
+
+#[derive(Deserialize)]
+struct Chosen {
+    kind: TrackKind,
+    id: Option<i64>,
+}
+
+async fn choose_track(
+    State(backend): Of,
+    Path(key): Path<String>,
+    Json(chosen): Json<Chosen>,
+) -> Answer<Json<()>> {
+    let video = find(&backend, &key)?;
+    json(backend, move |b| video.remember(b, chosen.kind, chosen.id)).await
+}
+
+#[derive(Deserialize)]
+struct Delay {
+    seconds: f64,
+}
+
+async fn set_delay(
+    State(backend): Of,
+    Path(key): Path<String>,
+    Json(delay): Json<Delay>,
+) -> Answer<Json<()>> {
+    let video = find(&backend, &key)?;
+    json(backend, move |b| -> Result<()> {
+        match &video.request.media {
+            Some(media) => {
+                let seconds = delay.seconds.clamp(-600.0, 600.0);
+                b.db.set_kv(&delay_key(media.id), &seconds)
+            }
+            None => Ok(()),
+        }
+    })
+    .await
+}
+
+/// How the torrent that's played is doing.
+async fn torrent(State(backend): Of, Path(key): Path<String>) -> Answer<Json<Value>> {
+    find(&backend, &key)?;
+    let status = backend.torrents.streamer.status();
+    Ok(Json(status.map_or(
+        Value::Null,
+        |s| json!({"progress": s.progress, "speed": s.speed, "peers": s.peers}),
+    )))
+}

@@ -662,7 +662,8 @@ fn read_chapters(json: &str) -> Vec<Chapter> {
     serde_json::from_str(json).unwrap_or_default()
 }
 
-fn delay_key(id: MediaId) -> String {
+/// Where an anime's subtitle delay is kept.
+pub fn delay_key(id: MediaId) -> String {
     format!("sub-delay:{id}")
 }
 
