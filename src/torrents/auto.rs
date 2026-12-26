@@ -121,7 +121,7 @@ pub fn rules(db: &Db) -> Result<Vec<Rule>> {
 /// Changes a rule, or adds it when it has no id yet.
 pub fn save_rule(db: &Db, rule: &Rule) -> Result<()> {
     if rule.media_id <= 0 {
-        return Err(Error::new("Choose an anime first."));
+        return Err(Error::new("Pick an anime first"));
     }
     let id = Some(rule.id).filter(|id| *id > 0);
     db.conn().execute(

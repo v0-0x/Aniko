@@ -19,7 +19,7 @@ pub fn of(route: &Route) -> (&'static str, Value) {
         Route::Downloads => "/downloads",
         Route::Torrents => "/torrent-list",
         Route::AutoDownloader => "/auto-downloader",
-        Route::Extensions => "/extensions",
+        Route::Extensions | Route::Marketplace => "/extensions",
         Route::Playlists | Route::Playlist(_) => "/playlists",
         Route::Stats => "/stats",
         Route::Server => "/server",

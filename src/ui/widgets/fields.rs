@@ -11,10 +11,31 @@ use lucide_icons::Icon;
 use super::buttons::focus_line;
 use super::menus::{menu, menu_choice, menu_item};
 use super::paint::{fit_text, paint_icon};
+use super::words::words;
 use crate::ui::theme::{self, Theme};
 
 /// How tall a line to write on is.
 const HEIGHT: f32 = 36.0;
+
+/// Something to write in or choose from, with what it's called above it and
+/// more about it below.
+pub fn labeled<R>(ui: &mut Ui, label: &str, help: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
+    const GAP: f32 = 6.0;
+    let theme = Theme::of(ui.ctx());
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.y = GAP;
+        if !label.is_empty() {
+            let color = theme.text.gamma_multiply(0.9);
+            words(ui, label, theme::medium(13.0), color, 19.5);
+        }
+        let added = add(ui);
+        if !help.is_empty() {
+            words(ui, help, theme::sans(12.0), theme.faint, 16.0);
+        }
+        added
+    })
+    .inner
+}
 
 /// A line to write on.
 pub fn text_field(ui: &mut Ui, text: &mut String, hint: &str, width: f32) -> Response {
@@ -59,10 +80,9 @@ fn show_text_field(ui: &mut Ui, field: TextEdit<'_>, hint: &str, width: f32, lef
     };
     let field = field
         .hint_text(RichText::new(hint).color(theme.faint))
-        .margin(margin)
         .align(Align2::LEFT_CENTER)
         .min_size(vec2(0.0, HEIGHT))
-        .frame(egui::Frame::NONE)
+        .frame(egui::Frame::NONE.inner_margin(margin))
         .desired_width(width);
     let response = with_text_menu(ui, field);
     line_below(ui, &response, response.has_focus());

@@ -166,21 +166,21 @@ impl Theme {
 
     /// The words for what went well.
     pub fn good(self) -> Color32 {
-        self.word(0x04_78_57, 0x6e_e7_b7)
+        self.word(0x04_78_57, 0x5e_e9_b5)
     }
 
     /// For what needs a look.
     pub fn warning(self) -> Color32 {
-        self.word(0xb4_53_09, 0xfc_d3_4d)
+        self.word(0xb4_53_09, 0xff_d2_30)
     }
 
     /// For what went wrong, or can't be undone.
     pub fn bad(self) -> Color32 {
-        self.word(0xbe_12_3c, 0xfd_a4_af)
+        self.word(0xbe_12_3c, 0xff_a1_ad)
     }
 
     pub fn info(self) -> Color32 {
-        self.word(0x03_69_a1, 0x7d_d3_fc)
+        self.word(0x03_69_a1, 0x74_d4_ff)
     }
 
     /// A color for words: one on a light page, another on a dark one.

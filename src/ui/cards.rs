@@ -20,7 +20,7 @@ use super::theme::{self, RADIUS, Theme};
 use super::widgets::{
     Button, Hint, Size, badge, colored_badge, context_menu, ease, fit_text, focus_line, menu,
     menu_choice, menu_item, menu_label, menu_line, paint_icon, paint_line, paint_picture,
-    paint_solid,
+    paint_solid, paint_waiting,
 };
 use crate::anilist::{ListEntry, Media, MediaKind, Status};
 use crate::manga::Start;
@@ -230,6 +230,17 @@ pub fn reading_poster(ui: &mut Ui, cx: &mut Cx<'_>, card: &Card, rect: Rect) {
     if poster(ui, cx, &card.media, Mine::of(card), Some(page), rect) {
         cx.open(Route::MangaReader(id, Start::GoOn));
     }
+}
+
+/// Where one will be once it's there.
+pub fn waiting_poster(ui: &Ui, rect: Rect) {
+    let cover = rect.with_max_y(rect.top() + rect.width() * 1.5);
+    paint_waiting(ui, cover, 10);
+    let words = Rect::from_min_size(
+        cover.left_bottom() + vec2(0.0, BELOW),
+        vec2(rect.width() * 0.75, 14.0),
+    );
+    paint_waiting(ui, words, 4);
 }
 
 /// What's the user's own about an anime or manga.

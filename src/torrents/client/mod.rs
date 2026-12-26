@@ -64,14 +64,14 @@ impl State {
 
     pub fn name(self) -> &'static str {
         match self {
-            Self::Queued => "Waiting",
-            Self::Metadata => "Getting its details",
+            Self::Queued => "Queued",
+            Self::Metadata => "Metadata",
             Self::Downloading => "Downloading",
             Self::Stalled => "Stalled",
             Self::Checking => "Checking",
             Self::Paused => "Paused",
             Self::Seeding => "Seeding",
-            Self::Completed => "Done",
+            Self::Completed => "Completed",
             Self::Error => "Error",
         }
     }

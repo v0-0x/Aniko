@@ -74,6 +74,7 @@ fn section(route: &Route) -> &Route {
         Route::List(..) => &Route::Lists,
         Route::Playlist(_) => &Route::Playlists,
         Route::Year(_) => &Route::Stats,
+        Route::Marketplace => &Route::Extensions,
         Route::LibraryTools(_) => &Route::LibraryTools(ToolsTab::Unmatched),
         Route::SettingsAt(_) => &Route::Settings,
         route => route,

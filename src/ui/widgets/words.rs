@@ -1,21 +1,21 @@
 //! Titles, notes, and what's there instead of nothing.
 
 use egui::{
-    Align, Color32, CursorIcon, Layout, Rect, Response, RichText, Role, Sense, Stroke, Ui,
-    WidgetInfo, vec2,
+    Align, Color32, CursorIcon, FontId, Layout, Rect, Response, RichText, Role, Sense, Stroke, Ui,
+    UiBuilder, WidgetInfo, vec2,
 };
 use lucide_icons::Icon;
 
 use super::buttons::Button;
-use super::paint::{fit_text, icon, spinner};
+use super::paint::{fit_text, icon, paint_in_line, spinner};
 use crate::ui::theme::{self, Theme};
 
-/// How tall buttons and fields in a row are.
+/// How tall buttons and fields in a row are, and a page's title.
 const LINE_HEIGHT: f32 = 36.0;
+const TITLE_HEIGHT: f32 = 42.0;
 
 pub fn page_title(ui: &mut Ui, text: &str) {
-    ui.label(RichText::new(text).font(theme::bold(28.0)));
-    ui.add_space(6.0);
+    page_title_with(ui, text, |_| {});
 }
 
 /// Words, fields and buttons in a row, centered on each other.
@@ -27,11 +27,70 @@ pub fn line<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
 
 /// A page's title with its buttons at the other end, from the right.
 pub fn page_title_with(ui: &mut Ui, text: &str, add_buttons: impl FnOnce(&mut Ui)) {
-    ui.horizontal(|ui| {
+    let size = vec2(ui.available_width(), TITLE_HEIGHT);
+    ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui| {
         ui.label(RichText::new(text).font(theme::bold(28.0)));
         ui.with_layout(Layout::right_to_left(Align::Center), add_buttons);
     });
     ui.add_space(6.0);
+}
+
+/// A page's title with a line about it below, after a dot when it has a
+/// color. Its buttons are at the other end, from the right.
+pub fn page_head(
+    ui: &mut Ui,
+    title: &str,
+    (dot, about): (Option<Color32>, &str),
+    add_buttons: impl FnOnce(&mut Ui),
+) {
+    let theme = Theme::of(ui.ctx());
+    let height = TITLE_HEIGHT + if about.is_empty() { 0.0 } else { 24.0 };
+    let size = vec2(ui.available_width(), height);
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let builder = UiBuilder::new()
+        .max_rect(rect)
+        .layout(Layout::right_to_left(Align::Center));
+    let mut buttons = ui.new_child(builder);
+    add_buttons(&mut buttons);
+    let room = rect.with_max_x(buttons.min_rect().left() - 16.0);
+    let painter = ui.painter();
+    let width = room.width();
+    let font = theme::bold(28.0);
+    paint_in_line(
+        painter,
+        room.min,
+        TITLE_HEIGHT,
+        title,
+        font,
+        theme.text,
+        width,
+    );
+    let mut at = room.left_bottom() - vec2(0.0, 20.0);
+    if let Some(color) = dot {
+        painter.circle_filled(at + vec2(4.0, 10.0), 4.0, color);
+        at.x += 16.0;
+    }
+    let width = room.right() - at.x;
+    paint_in_line(
+        painter,
+        at,
+        20.0,
+        about,
+        theme::sans(14.0),
+        theme.muted,
+        width,
+    );
+    ui.add_space(24.0);
+}
+
+/// What a few things have in common, small above them.
+pub fn group_name(ui: &mut Ui, text: &str) {
+    let theme = Theme::of(ui.ctx());
+    let size = vec2(ui.available_width(), 20.0);
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let (at, font) = (rect.min, theme::medium(12.0));
+    paint_in_line(ui.painter(), at, 20.0, text, font, theme.muted, size.x);
+    ui.add_space(4.0 - ui.spacing().item_spacing.y);
 }
 
 /// A section's title, with a hairline to the end of its row.
@@ -91,6 +150,18 @@ pub fn heading_with(ui: &mut Ui, text: &str, action: &str) -> bool {
     response.on_hover_cursor(CursorIcon::PointingHand).clicked()
 }
 
+/// Text in lines as high as `height`, in the middle of each.
+pub fn words(
+    ui: &mut Ui,
+    text: impl Into<String>,
+    font: FontId,
+    color: Color32,
+    height: f32,
+) -> Response {
+    let text = RichText::new(text).font(font).color(color);
+    ui.label(text.line_height(Some(height)))
+}
+
 pub fn muted(ui: &mut Ui, text: impl Into<String>) -> Response {
     let theme = Theme::of(ui.ctx());
     ui.label(RichText::new(text).size(13.0).color(theme.muted))
@@ -109,31 +180,39 @@ pub fn badge_word(ui: &mut Ui, is_found: bool) {
 }
 
 /// What there is instead of nothing.
-pub fn empty(ui: &mut Ui, symbol: Icon, title: &str, text: &str) {
+pub fn empty(ui: &mut Ui, symbol: impl Into<Option<Icon>>, title: &str, text: &str) {
     let theme = Theme::of(ui.ctx());
     ui.vertical_centered(|ui| {
+        ui.spacing_mut().item_spacing.y = 8.0;
         ui.add_space(56.0);
-        ui.label(icon(symbol, 28.0).color(theme.faint));
-        ui.add_space(4.0);
-        ui.label(RichText::new(title).font(theme::bold(15.0)));
+        if let Some(symbol) = symbol.into() {
+            ui.label(icon(symbol, 28.0).color(theme.faint));
+            ui.add_space(4.0);
+        }
+        words(ui, title, theme::bold(15.0), theme.text, 22.5);
         if !text.is_empty() {
             ui.scope(|ui| {
                 ui.set_max_width(448.0);
-                ui.label(RichText::new(text).size(14.0).color(theme.muted));
+                words(ui, text, theme::sans(14.0), theme.muted, 20.0);
             });
         }
         ui.add_space(8.0);
     });
 }
 
+/// What to do about there being nothing, right below that. Says whether to do
+/// it.
+pub fn below_empty(ui: &mut Ui, button: Button<'_>) -> bool {
+    ui.add_space(-ui.spacing().item_spacing.y);
+    let show = |ui: &mut Ui| button.show(ui).clicked();
+    ui.vertical_centered(show).inner
+}
+
 /// What couldn't be loaded, and why. Says whether to try again.
 pub fn failed(ui: &mut Ui, title: &str, why: &str, is_trying: bool) -> bool {
     empty(ui, Icon::TriangleAlert, title, why);
-    let again = |ui: &mut Ui| {
-        let button = Button::new("Try again").with(Icon::RefreshCw);
-        button.loading(is_trying).show(ui).clicked()
-    };
-    ui.vertical_centered(again).inner
+    let button = Button::new("Try again").with(Icon::RefreshCw);
+    below_empty(ui, button.loading(is_trying))
 }
 
 /// A word or a few to click on, in a line of others.

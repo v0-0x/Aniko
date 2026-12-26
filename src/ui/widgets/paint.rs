@@ -65,6 +65,41 @@ pub fn paint_line(
     rect
 }
 
+/// The same in the middle of a line as high as `height`, whose corner is at
+/// `at`.
+pub fn paint_in_line(
+    painter: &Painter,
+    at: Pos2,
+    height: f32,
+    text: &str,
+    font: FontId,
+    color: Color32,
+    width: f32,
+) -> Rect {
+    let galley = fit_text(painter, text, font, color, width, 1);
+    let rect = Rect::from_min_size(at, vec2(galley.size().x, height));
+    let at = at + vec2(0.0, ((height - galley.size().y) / 2.0).floor());
+    painter.galley(at, galley, color);
+    rect
+}
+
+/// Where something will be once it's there: it pales and comes back.
+pub fn paint_waiting(ui: &Ui, rect: Rect, radius: impl Into<CornerRadius>) {
+    const TIME: f64 = 1.6;
+    if !ui.is_rect_visible(rect) {
+        return;
+    }
+    let mut strength = 1.0;
+    if ui.style().animation_time > 0.0 {
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(33));
+        let share = ui.input(|i| i.time % TIME / TIME) as f32;
+        strength -= 0.225 * (1.0 - (TAU * share).cos());
+    }
+    let color = Theme::of(ui.ctx()).surface.gamma_multiply(strength);
+    ui.painter().rect_filled(rect, radius, color);
+}
+
 /// Paints a picture so that it fills `rect`, cut off where its shape differs.
 pub fn paint_picture(
     ui: &Ui,
