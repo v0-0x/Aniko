@@ -186,14 +186,17 @@ mod tests {
     #[test]
     fn stops_what_takes_too_long() {
         let within = Duration::from_millis(100);
-        let slow = output(Command::new("sleep").arg("20"), within);
+        let (shell, flag, sleep) = if cfg!(windows) {
+            ("cmd", "/c", "ping -n 20 127.0.0.1")
+        } else {
+            ("sh", "-c", "sleep 20")
+        };
+        let run = |script, within| output(Command::new(shell).args([flag, script]), within);
+        let slow = run(sleep, within);
         assert!(slow.unwrap_err().0.contains("too long"));
-        let failed = output(
-            Command::new("sh").args(["-c", "echo no >&2; exit 1"]),
-            within * 20,
-        );
-        assert_eq!(failed.unwrap_err().0, "sh couldn't read the file: no");
-        let fine = output(Command::new("echo").arg("a"), within * 20);
-        assert_eq!(fine.unwrap(), b"a\n");
+        let failed = run("echo no>&2&& exit 1", within * 20).unwrap_err();
+        assert_eq!(failed.0, format!("{shell} couldn't read the file: no"));
+        let fine = run("echo a", within * 20).unwrap();
+        assert_eq!(fine.trim_ascii(), b"a");
     }
 }
