@@ -3,13 +3,13 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 
-use egui::{CursorIcon, Rect, Sense, pos2, vec2};
+use egui::{CursorIcon, Rect, Response, Sense, Ui, Vec2, pos2, vec2};
 use lucide_icons::Icon;
 
 use crate::library::LocalFile;
 use crate::ui::cx::{Action, Cx};
-use crate::ui::theme::{self, Theme};
-use crate::ui::widgets::{Look, button, check_box, context_menu, line, menu_item, paint_line};
+use crate::ui::theme::Theme;
+use crate::ui::widgets::{check_box, context_menu, menu_item, menu_line};
 
 /// The files chosen for what's done next.
 #[derive(Default)]
@@ -22,73 +22,58 @@ impl Chosen {
         files.iter().filter(is_chosen).cloned().collect()
     }
 
-    /// What there is to do with those chosen, if any are.
-    pub fn buttons(&mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>, files: &[LocalFile]) {
-        let chosen = self.of(files);
-        if chosen.is_empty() {
-            return;
-        }
-        let is_matched = chosen.iter().any(|f| f.media_id != 0);
-        let mut is_done = false;
-        line(ui, |ui| {
-            let label = format!("Match {} chosen…", chosen.len());
-            if button(ui, Look::Word, Some(Icon::Link2), &label).clicked() {
-                cx.actions.push(Action::MatchFiles(chosen.clone()));
-                is_done = true;
-            }
-            if is_matched && button(ui, Look::Word, Some(Icon::Link2Off), "Unmatch").clicked() {
-                cx.backend.unmatch_files(chosen.clone());
-                is_done = true;
-            }
-            if button(ui, Look::Word, Some(Icon::EyeOff), "Ignore").clicked() {
-                cx.backend.ignore_files(chosen.clone());
-                is_done = true;
-            }
-        });
-        if is_done {
-            for file in &chosen {
-                self.0.remove(&file.path);
-            }
+    /// Something was done with these: they aren't chosen any more.
+    pub fn forget(&mut self, files: &[LocalFile]) {
+        for file in files {
+            self.0.remove(&file.path);
         }
     }
 
-    /// A file that can be chosen, with a menu of its own.
-    pub fn row(&mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>, file: &LocalFile) {
-        let theme = Theme::of(ui.ctx());
-        let size = vec2(ui.available_width(), 32.0);
-        let (rect, row) = ui.allocate_exact_size(size, Sense::click());
+    /// The row of a file that can be chosen, `margin` off its sides. Gives
+    /// where the rest of it goes, if it can be seen.
+    pub fn row(
+        &mut self,
+        ui: &mut Ui,
+        file: &LocalFile,
+        height: f32,
+        margin: f32,
+    ) -> Option<(Response, Rect)> {
+        let size = vec2(ui.available_width(), height);
+        let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
         if !ui.is_rect_visible(rect) {
-            return;
+            return None;
         }
-        if row.hovered() {
-            ui.painter()
-                .rect_filled(rect, theme::RADIUS, theme.ink(0.05));
+        let row = ui.interact(rect, ui.scope_id().with(&file.path), Sense::click());
+        if ui.rect_contains_pointer(rect) {
+            let ground = Theme::of(ui.ctx()).ink(0.03);
+            ui.painter().rect_filled(rect, 0.0, ground);
         }
-        let square = Rect::from_min_size(rect.min + vec2(10.0, 2.0), vec2(28.0, 28.0));
+        let center = pos2(rect.left() + margin + 8.0, rect.center().y);
+        let square = Rect::from_center_size(center, Vec2::splat(28.0));
         let is_on = self.0.contains(&file.path);
-        let name = file.name();
-        if (check_box(ui, square, is_on, &name) || row.clicked()) && !self.0.remove(&file.path) {
+        if (check_box(ui, square, is_on, &file.name()) || row.clicked())
+            && !self.0.remove(&file.path)
+        {
             self.0.insert(file.path.clone());
         }
-        let painter = ui.painter();
-        let facts = painter.layout_no_wrap(file.facts(), theme::sans(12.5), theme.faint);
-        let end = rect.right() - facts.size().x - 10.0;
-        let at = pos2(square.right() + 8.0, rect.top() + 7.0);
-        painter.galley(pos2(end, at.y), facts, theme.faint);
-        let (font, width) = (theme::sans(13.0), end - at.x - 14.0);
-        paint_line(painter, at, &name, font, theme.text, width);
-
-        let row = row.on_hover_cursor(CursorIcon::PointingHand);
-        context_menu(&row).show(|ui| {
-            if menu_item(ui, Icon::Link2, "Match…") {
-                cx.actions.push(Action::MatchFiles(vec![file.clone()]));
-            }
-            if file.media_id != 0 && menu_item(ui, Icon::Link2Off, "Unmatch") {
-                cx.backend.unmatch_files(vec![file.clone()]);
-            }
-            if menu_item(ui, Icon::EyeOff, "Ignore") {
-                cx.backend.ignore_files(vec![file.clone()]);
-            }
-        });
+        let mut rest = rect.shrink2(vec2(margin, 0.0));
+        rest.min.x = center.x + 8.0;
+        Some((row.on_hover_cursor(CursorIcon::PointingHand), rest))
     }
+}
+
+/// What a right click on a file's row offers.
+pub fn file_menu(row: &Response, cx: &mut Cx<'_>, file: &LocalFile, matching: Icon) {
+    context_menu(row).show(|ui| {
+        if menu_item(ui, matching, "Match…") {
+            cx.actions.push(Action::MatchFiles(vec![file.clone()]));
+        }
+        if file.media_id != 0 && menu_item(ui, Icon::Link2Off, "Unmatch") {
+            cx.backend.unmatch_files(vec![file.clone()]);
+        }
+        menu_line(ui);
+        if menu_item(ui, Icon::EyeOff, "Ignore") {
+            cx.backend.ignore_files(vec![file.clone()]);
+        }
+    });
 }

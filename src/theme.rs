@@ -174,6 +174,11 @@ impl Theme {
         self.word(0xb4_53_09, 0xfc_d3_4d)
     }
 
+    /// The same for what leads to where it's looked at.
+    pub fn warning_link(self) -> Color32 {
+        self.word(0x92_40_0e, 0xfd_e6_8a)
+    }
+
     /// For what went wrong, or can't be undone.
     pub fn bad(self) -> Color32 {
         self.word(0xbe_12_3c, 0xfd_a4_af)

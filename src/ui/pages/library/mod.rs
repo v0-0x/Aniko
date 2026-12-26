@@ -6,28 +6,33 @@ use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Arc;
 
-use egui::{Sense, vec2};
+use egui::{RichText, Sense, Stroke, vec2};
 use lucide_icons::Icon;
 
 use super::content;
 use crate::anilist::{MediaId, MediaKind};
 use crate::backend::NoticeKind;
-use crate::library::Source;
+use crate::library::{Host, Source};
 use crate::shelf::{Format, List, Shelf, ShelfLook, Sort};
 use crate::ui::cards;
-use crate::ui::cx::{Action, Cx, Page, Route, ToolsTab};
+use crate::ui::cx::{Action, Cx, Page, Route, Section, ToolsTab};
 use crate::ui::folder_choice::choose_library;
-use crate::ui::theme;
+use crate::ui::theme::{self, Theme};
 use crate::ui::widgets::{
-    Hint, Look, button, choices, empty, grid, heading, icon_button, line, loading, menu,
-    menu_choice, menu_label, muted, page_title_with, progress_line, row, rows as in_rows, tabs,
-    text_field,
+    Button, Chip, Hint, Item, Look, button, choices, empty, framed, grid, icon, icon_field,
+    icon_link, menu, menu_label, menu_line, page_title_with, plain_heading, progress_line, row,
+    rows as in_rows, waiting_posters, with_end,
 };
 use crate::util::format::{count, file_size};
 use crate::util::process;
 
 /// Where it's remembered how the library is shown.
 const LOOK: &str = "library-look";
+
+/// How far the page's parts are from each other, and how round the corners of
+/// its buttons are.
+const SECTIONS: f32 = 32.0;
+const ROUNDER: u8 = 10;
 
 #[derive(Default)]
 pub struct LibraryPage {
@@ -58,14 +63,26 @@ impl Page for LibraryPage {
         content(ui, |ui| {
             let has_folder = !cx.settings.library.folders.is_empty() && !cx.settings.library.off;
             self.head(ui, cx, has_folder);
-            let Some(mine) = cx.mine else {
-                return loading(ui);
+            let hosts = cx.backend.sharing.hosts();
+            let is_there = match &self.source {
+                Source::All => true,
+                Source::Here => !hosts.is_empty() && !cx.settings.library.off,
+                Source::Host(id) => hosts.iter().any(|host| host.id == *id),
             };
-            self.choose_source(ui, cx);
-            let shelf = self.of_source(cx, &mine.shelf);
-            if has_folder || !shelf.anime.is_empty() {
-                self.summary(ui, cx, &shelf);
+            if !is_there {
+                self.source = Source::All;
             }
+            let Some(mine) = cx.mine else {
+                ui.add_space(SECTIONS);
+                return waiting_posters(ui, cards::poster_width(&cx.settings.ui));
+            };
+            let shelf = self.of_source(cx, &mine.shelf);
+            self.summary(ui, cx, &shelf, &hosts, mine.unknown);
+            if !hosts.is_empty() {
+                self.choose_source(ui, cx, &hosts);
+            }
+            // What's below is that far from what's above it.
+            ui.add_space(SECTIONS - ui.spacing().item_spacing.y);
             if !shelf.anime.is_empty() {
                 return self.anime(ui, cx, &shelf);
             }
@@ -86,32 +103,57 @@ fn open(cx: &Cx<'_>, folder: &Path) {
 
 /// The first scan, which can take a while.
 fn scanning(ui: &mut egui::Ui, message: &str, done: usize, total: usize) {
+    const WIDTH: f32 = 576.0;
+    const MARGIN: f32 = 24.0;
+    let theme = Theme::of(ui.ctx());
     ui.vertical_centered(|ui| {
-        ui.add_space(72.0);
-        heading_word(ui, "Scanning your library…");
-        muted(ui, message);
-        ui.add_space(8.0);
-        let (rect, _) = ui.allocate_exact_size(vec2(420.0, 4.0), Sense::hover());
-        let share = done as f32 / total.max(1) as f32;
-        progress_line(ui.painter(), rect, share);
-        ui.add_space(8.0);
-        muted(ui, "A big first scan can take a few minutes.");
+        ui.set_max_width(WIDTH);
+        framed(ui, |ui| {
+            egui::Frame::new().inner_margin(MARGIN).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 12.0;
+                    ui.label(icon(Icon::FolderSync, 20.0).color(theme.accent_word()));
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 4.0;
+                        ui.label(RichText::new("Scanning your library…").font(theme::bold(16.0)));
+                        let message = match message {
+                            "" => "Looking for video files…",
+                            message => message,
+                        };
+                        let message = RichText::new(message).color(theme.muted);
+                        ui.add(egui::Label::new(message).truncate());
+                    });
+                });
+                ui.add_space(8.0);
+                let size = vec2(ui.available_width(), 6.0);
+                let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+                progress_line(ui.painter(), rect, done as f32 / total.max(1) as f32);
+                ui.add_space(4.0);
+                let note = RichText::new("A big first scan can take a few minutes.");
+                let note = note.size(12.0).color(theme.faint);
+                ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+                    ui.label(note)
+                });
+            });
+        });
     });
-}
-
-fn heading_word(ui: &mut egui::Ui, text: &str) {
-    ui.label(egui::RichText::new(text).font(theme::bold(15.0)));
 }
 
 fn nothing(ui: &mut egui::Ui, cx: &mut Cx<'_>) {
     let library = &cx.settings.library;
     if library.off {
-        let text = "Turn it on under Settings › Library to see your files here.";
-        return empty(ui, Icon::HardDrive, "Your library is off", text);
+        let text = "No other device is sharing one right now.";
+        empty(ui, Icon::Share2, "This computer's library is off", text);
+        let more = |ui: &mut egui::Ui| button(ui, Look::Filled, None, "Other devices").clicked();
+        if ui.vertical_centered(more).inner {
+            cx.open(Route::SettingsAt(Section::Devices));
+        }
+        return;
     }
     let Some(folder) = library.folders.first() else {
-        let text = "Choose the folder your anime is in, and it's found and matched by itself.";
-        empty(ui, Icon::FolderPlus, "No library folder yet", text);
+        let text = "Pick the folder your anime is in.";
+        empty(ui, Icon::HardDrive, "Choose your library folder", text);
         ui.vertical_centered(|ui| {
             if button(ui, Look::Filled, Some(Icon::FolderOpen), "Choose a folder").clicked() {
                 choose_library(cx);
@@ -120,62 +162,71 @@ fn nothing(ui: &mut egui::Ui, cx: &mut Cx<'_>) {
         return;
     };
     let text = format!(
-        "Download episodes, or copy videos to {}, then scan.",
+        "Download episodes, or copy video files to {}.",
         folder.display()
     );
-    empty(ui, Icon::HardDrive, "No anime here yet", &text);
+    empty(ui, Icon::HardDrive, "No downloaded anime yet", &text);
+    let scan = |ui: &mut egui::Ui| button(ui, Look::Word, Some(Icon::FolderSync), "Scan now");
+    if ui.vertical_centered(scan).inner.clicked() {
+        cx.backend.scan(false);
+    }
 }
 
 impl LibraryPage {
     fn head(&self, ui: &mut egui::Ui, cx: &mut Cx<'_>, has_folder: bool) {
-        page_title_with(ui, "Library", |ui| {
-            if has_folder {
+        page_title_with(ui, "Local library", |ui| {
+            let is_mine = !matches!(self.source, Source::Host(_)) && has_folder;
+            if is_mine {
                 let is_scanning = cx.backend.scan_progress().is_some();
                 let label = if is_scanning { "Scanning…" } else { "Scan" };
-                let scan = button(ui, Look::Word, Some(Icon::FolderSync), label);
-                if scan.hint("Look for new files").clicked() && !is_scanning {
+                let scan = Button::new(label).look(Look::Filled).rounded(ROUNDER);
+                let scan = scan.with(Icon::FolderSync).loading(is_scanning).show(ui);
+                if scan.hint("Scan for new files").clicked() {
                     cx.backend.scan(false);
                 }
-                if button(ui, Look::Word, Some(Icon::Wrench), "Library tools").clicked() {
-                    cx.open(Route::LibraryTools(ToolsTab::Folders));
-                }
             }
-            if !cx.backend.sharing.takers().is_empty()
-                && icon_button(ui, Icon::Upload, "Send files to another computer").clicked()
+            let icon = |ui: &mut egui::Ui, symbol, label| {
+                let button = Button::icon(symbol, label).look(Look::Word);
+                button.rounded(ROUNDER).show(ui).clicked()
+            };
+            if is_mine
+                && let Some(folder) = cx.settings.library.folders.first()
+                && icon(ui, Icon::FolderOpen, "Open library folder")
             {
+                open(cx, folder);
+            }
+            if !cx.backend.sharing.takers().is_empty() && icon(ui, Icon::Upload, "Upload") {
                 let to = match &self.source {
                     Source::Host(id) => Some(id.clone()),
                     _ => None,
                 };
                 cx.actions.push(Action::Upload(to));
             }
-            if has_folder
-                && let Some(folder) = cx.settings.library.folders.first()
-                && icon_button(ui, Icon::FolderOpen, "Open the library's folder").clicked()
-            {
-                open(cx, folder);
-            }
         });
+        // The line below it belongs to it.
+        ui.add_space(-6.0);
     }
 
     /// Everyone's files, or only those of one computer.
-    fn choose_source(&mut self, ui: &mut egui::Ui, cx: &Cx<'_>) {
-        let hosts = cx.backend.sharing.hosts();
-        if hosts.is_empty() {
-            self.source = Source::All;
-            return;
-        }
-        let mut options = vec![(Source::All, "Every library")];
+    fn choose_source(&mut self, ui: &mut egui::Ui, cx: &Cx<'_>, hosts: &[Host]) {
+        let mut options = vec![(Source::All, "Every library", Icon::Library)];
         if !cx.settings.library.off {
-            options.push((Source::Here, "This computer"));
+            options.push((Source::Here, "This computer", Icon::HardDrive));
         }
-        let shared = hosts.iter();
-        options.extend(shared.map(|h| (Source::Host(h.id.clone()), h.name.as_str())));
-        if !options.iter().any(|(source, _)| *source == self.source) {
-            self.source = Source::All;
+        for host in hosts {
+            let source = Source::Host(host.id.clone());
+            options.push((source, host.name.as_str(), Icon::Share2));
         }
-        choices(ui, &mut self.source, &options);
-        ui.add_space(8.0);
+        ui.add_space(12.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+            for (source, name, symbol) in options {
+                let chip = Chip::new(name).with(symbol);
+                if chip.show(ui, self.source == source).clicked() {
+                    self.source = source;
+                }
+            }
+        });
     }
 
     fn of_source(&mut self, cx: &Cx<'_>, all: &Arc<Shelf>) -> Arc<Shelf> {
@@ -199,29 +250,52 @@ impl LibraryPage {
         shelf
     }
 
-    /// How much there is, and what still needs a hand.
-    fn summary(&self, ui: &mut egui::Ui, cx: &mut Cx<'_>, shelf: &Shelf) {
-        line(ui, |ui| {
-            if !shelf.anime.is_empty() {
-                let episodes = count(shelf.episodes(), "episode");
-                let size = file_size(shelf.size());
-                muted(
-                    ui,
-                    format!("{} anime · {episodes} · {size}", shelf.anime.len()),
-                );
+    /// Whose files these are and how many, and what still needs a hand.
+    fn summary(
+        &self,
+        ui: &mut egui::Ui,
+        cx: &mut Cx<'_>,
+        shelf: &Shelf,
+        hosts: &[Host],
+        unknown: usize,
+    ) {
+        let theme = Theme::of(ui.ctx());
+        let of = match &self.source {
+            Source::Host(id) => hosts.iter().find(|host| host.id == *id),
+            _ => None,
+        };
+        let mut facts: Vec<String> = Vec::new();
+        facts.extend(of.map(|host| format!("Shared by {}", host.name)));
+        if !shelf.anime.is_empty() {
+            facts.push(format!("{} anime", shelf.anime.len()));
+            facts.push(count(shelf.episodes(), "episode"));
+            facts.push(file_size(shelf.size()));
+        }
+        let unmatched = match of {
+            None => cx.backend.files().unmatched.len(),
+            Some(_) => 0,
+        };
+        if facts.is_empty() && unknown == 0 && unmatched == 0 {
+            return;
+        }
+        ui.horizontal(|ui| {
+            ui.spacing_mut().interact_size.y = 20.0;
+            ui.spacing_mut().item_spacing.x = 16.0;
+            if !facts.is_empty() {
+                ui.label(RichText::new(facts.join(" · ")).color(theme.muted));
             }
-            if matches!(self.source, Source::Host(_)) {
-                return;
+            if unknown > 0 {
+                let text = format!("{unknown} still being looked up");
+                ui.label(RichText::new(text).color(theme.muted));
             }
-            let unmatched = cx.backend.files().unmatched.len();
             if unmatched > 0 {
                 let label = count(unmatched, "unmatched file");
-                if button(ui, Look::Word, Some(Icon::FolderSearch), &label).clicked() {
+                let color = theme.warning_link();
+                if icon_link(ui, Icon::FolderSearch, &label, color).clicked() {
                     cx.open(Route::LibraryTools(ToolsTab::Unmatched));
                 }
             }
         });
-        ui.add_space(12.0);
     }
 
     fn anime(&mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>, shelf: &Arc<Shelf>) {
@@ -231,12 +305,7 @@ impl LibraryPage {
         let saved = || cx.backend.db.get_kv(LOOK).unwrap_or_default();
         let before = self.look.get_or_insert_with(saved).clone();
         let mut look = before.clone();
-        self.lists(ui, shelf, &mut look);
-        line(ui, |ui| {
-            text_field(ui, &mut self.filter, "Filter by title", 280.0);
-            ui.add_space(8.0);
-            look_menu(ui, shelf, &mut look);
-        });
+        self.look_row(ui, shelf, &mut look);
         if look != before {
             if let Err(e) = cx.backend.db.set_kv(LOOK, &look) {
                 cx.backend.notify(NoticeKind::Error, e.0);
@@ -248,10 +317,13 @@ impl LibraryPage {
         self.choose(cx, shelf, look);
         let shown = &self.shown.anime;
         if shown.is_empty() {
-            let text = "Try another list or title.";
-            return empty(ui, Icon::ListFilter, "Nothing here", text);
+            let text = "Try another filter or search.";
+            return empty(ui, Icon::Search, "Nothing matches", text);
         }
         if self.shown.look.is_list {
+            let line = Theme::of(ui.ctx()).line();
+            let top = ui.cursor().top();
+            ui.painter().hline(ui.max_rect().x_range(), top, line);
             in_rows(ui, |ui| {
                 for index in shown {
                     rows::show(ui, cx, &shelf.anime[*index], &mut self.open);
@@ -267,25 +339,29 @@ impl LibraryPage {
         });
     }
 
-    /// Which of the lists is shown.
-    fn lists(&self, ui: &mut egui::Ui, shelf: &Shelf, look: &mut ShelfLook) {
-        let lists = shelf.lists(look);
-        let all = lists.iter().map(|(_, count)| count).sum();
-        let mut options = vec![(None, "All", Some(all))];
-        options.extend(lists.into_iter().map(|(list, count)| {
+    /// Which of the lists is shown, a filter, and the rest in one menu.
+    fn look_row(&mut self, ui: &mut egui::Ui, shelf: &Shelf, look: &mut ShelfLook) {
+        const FIELD: f32 = 240.0;
+        const MENU: f32 = 36.0;
+        let mut options = vec![(None, "All")];
+        options.extend(shelf.lists(look).into_iter().map(|(list, _)| {
             let name = match list {
                 List::On(status) => status.label(MediaKind::Anime),
                 List::None => "Not on my list",
             };
-            (Some(list), name, Some(count))
+            (Some(list), name)
         }));
         let mut chosen = shelf.list(look);
-        let before = chosen;
-        tabs(ui, &mut chosen, &options);
-        if chosen != before {
+        let mut changed = false;
+        let lists = |ui: &mut egui::Ui| changed = choices(ui, &mut chosen, &options);
+        with_end(ui, FIELD + 8.0 + MENU, lists, |ui| {
+            look_menu(ui, shelf, look);
+            let hint = "Filter by title…";
+            icon_field(ui, Icon::Search, &mut self.filter, hint, FIELD);
+        });
+        if changed {
             look.list = chosen;
         }
-        ui.add_space(6.0);
     }
 
     /// Chooses anew what's shown when something it depends on changed.
@@ -310,12 +386,13 @@ fn newest(ui: &mut egui::Ui, cx: &mut Cx<'_>, shelf: &Shelf) {
     if shelf.new.is_empty() {
         return;
     }
-    heading(ui, "Recently added", None);
+    plain_heading(ui, "Recently added");
+    ui.add_space(12.0);
     let size = vec2(300.0, cards::episode_height(300.0));
     row(ui, "new", shelf.new.len(), size, |ui, i, rect| {
         cards::batch_card(ui, cx, &shelf.new[i], rect);
     });
-    ui.add_space(30.0);
+    ui.add_space(36.0);
 }
 
 /// The kind of anime, their order, and covers or rows.
@@ -325,50 +402,60 @@ fn look_menu(ui: &mut egui::Ui, shelf: &Shelf, look: &mut ShelfLook) {
         (Sort::Title, "Title"),
         (Sort::Unwatched, "Most unwatched"),
         (Sort::Episodes, "Most episodes"),
-        (Sort::Size, "Largest on the disk"),
+        (Sort::Size, "Largest on disk"),
     ];
     let formats = shelf.formats(look);
     let format = shelf.format(look);
-    if formats.len() > 1 || format.is_some() {
-        let name = format.map_or("All kinds", format_name);
-        let opener = button(ui, Look::Word, Some(Icon::ChevronDown), name);
-        menu(&opener).show(|ui| {
+    let opener = Button::icon(Icon::SlidersHorizontal, "Type, sort and view");
+    let opener = opener.look(Look::Word).rounded(ROUNDER).show(ui);
+    if format.is_some() {
+        let theme = Theme::of(ui.ctx());
+        let line = Stroke::new(1.0, theme.text);
+        let rect = opener.rect;
+        let y = rect.bottom() - 0.5;
+        ui.painter().hline(rect.x_range(), y, line);
+    }
+    menu(&opener).show(|ui| {
+        let choice =
+            |ui: &mut egui::Ui, is_on, label: &str| Item::new(label).ticked(is_on).show(ui);
+        if formats.len() > 1 || format.is_some() {
+            menu_label(ui, "Type");
             let all: usize = formats.iter().map(|(_, count)| count).sum();
-            if menu_choice(ui, format.is_none(), &format!("All kinds  {all}")) {
-                look.format = None;
-            }
-            for (option, count) in &formats {
-                let label = format!("{}  {count}", format_name(*option));
-                if menu_choice(ui, format == Some(*option), &label) {
-                    look.format = Some(*option);
+            let options = formats.iter().map(|(f, count)| (Some(*f), *count));
+            for (option, count) in std::iter::once((None, all)).chain(options) {
+                let name = option.map_or("All types", format_name);
+                let item = Item::new(name).ticked(format == option);
+                if item.note(&count.to_string()).show(ui) {
+                    look.format = option;
                 }
             }
-        });
-    }
-    let chosen = SORTS.iter().find(|(sort, _)| *sort == look.sort);
-    let name = chosen.map_or("Sort", |(_, name)| name);
-    let opener = button(ui, Look::Word, Some(Icon::ArrowUpDown), name);
-    menu(&opener).show(|ui| {
+            menu_line(ui);
+        }
         menu_label(ui, "Sort by");
         for (sort, name) in SORTS {
-            if menu_choice(ui, look.sort == sort, name) {
+            if choice(ui, look.sort == sort, name) {
                 look.sort = sort;
             }
         }
+        menu_line(ui);
+        menu_label(ui, "View");
+        let views = [
+            (false, Icon::LayoutGrid, "Grid"),
+            (true, Icon::List, "List"),
+        ];
+        for (is_list, symbol, name) in views {
+            let item = Item::new(name).with(symbol).on(look.is_list == is_list);
+            if item.show(ui) {
+                look.is_list = is_list;
+            }
+        }
     });
-    let (symbol, name) = match look.is_list {
-        true => (Icon::LayoutGrid, "Show covers"),
-        false => (Icon::List, "Show rows with what's on the disk"),
-    };
-    if icon_button(ui, symbol, name).clicked() {
-        look.is_list = !look.is_list;
-    }
 }
 
 fn format_name(format: Format) -> &'static str {
     match format {
-        Format::Series => "Series",
+        Format::Series => "TV series",
         Format::Movie => "Movies",
-        Format::Extra => "OVAs, ONAs and specials",
+        Format::Extra => "OVAs, ONAs & specials",
     }
 }

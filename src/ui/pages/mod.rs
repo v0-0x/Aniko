@@ -72,8 +72,8 @@ fn content<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
     let margin = egui::Margin {
         left: PAGE_MARGIN as i8,
         right: PAGE_MARGIN as i8,
-        top: BAR_HEIGHT as i8 + 24,
-        bottom: 60,
+        top: BAR_HEIGHT as i8 + 32,
+        bottom: 96,
     };
     egui::Frame::new().inner_margin(margin).show(ui, add).inner
 }

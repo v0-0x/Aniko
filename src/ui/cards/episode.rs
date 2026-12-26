@@ -1,6 +1,6 @@
 //! An anime's episodes, and other videos of it.
 
-use egui::{Align2, Color32, Rect, Ui, vec2};
+use egui::{Align2, Color32, Rect, Ui, pos2, vec2};
 use lucide_icons::Icon;
 
 use super::{Frame, INSET};
@@ -10,15 +10,17 @@ use crate::player::{Once, Play};
 use crate::settings::{PlaybackSettings, Screen};
 use crate::shelf::Batch;
 use crate::ui::cx::{Cx, Route};
-use crate::ui::theme::{self, Theme};
-use crate::ui::widgets::{
-    Hint, colored_badge, context_menu, menu_item, menu_label, paint_icon, paint_line,
-};
+use crate::ui::theme::{self, RADIUS, Theme};
+use crate::ui::widgets::{Hint, colored_badge, menu_item, menu_label, paint_icon, paint_line};
 use crate::util::format::{ago, clock, file_size, ranges};
 use crate::views::{EpisodeView, Tag};
 
 /// How high their pictures are for their width.
 const SHAPE: f32 = 9.0 / 16.0;
+
+/// What was watched: its check, and the button on its picture.
+const CHECK: Color32 = Color32::from_rgb(0x34, 0xd3, 0x99);
+const GREEN: Color32 = Color32::from_rgb(0x10, 0xb9, 0x81);
 
 /// What was done with an episode's card.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,7 +53,7 @@ impl Offer {
         match self {
             Self::File => None,
             Self::Online => Some((EpisodeAction::Download, Icon::Download, "Download")),
-            Self::Missing => Some((EpisodeAction::FindTorrent, Icon::Magnet, "Find a torrent")),
+            Self::Missing => Some((EpisodeAction::FindTorrent, Icon::Magnet, "Find torrents")),
         }
     }
 
@@ -62,8 +64,8 @@ impl Offer {
             Self::Online | Self::Missing => settings.stream_screen,
         };
         match screen {
-            Screen::Here => "Play in mpv's own window",
-            Screen::Mpv => "Play in Aniko",
+            Screen::Here => "Play in mpv",
+            Screen::Mpv => "Play in in-app player",
         }
     }
 
@@ -95,18 +97,20 @@ pub fn episode_card(
         _ => &episode.title,
     };
     let label = format!("Episode {} {title}", episode.number);
+    let before = ui.opacity();
+    if !can_play {
+        ui.multiply_opacity(0.5);
+    }
     let frame = Frame::new(ui, rect, SHAPE, ("episode", episode.number), &label);
     let image = if is_hidden { "" } else { &episode.image };
-    let strength = match (can_play, episode.is_watched) {
-        (false, _) => 0.4,
-        (true, true) => 0.75 + 0.25 * frame.lift,
-        (true, false) => 1.0,
-    };
-    frame.paint_picture(ui, cx, image, strength);
+    frame.paint_picture(ui, cx, image, strength(&frame, episode.is_watched));
     if image.is_empty() {
+        let theme = Theme::of(ui.ctx());
         let center = frame.picture.center();
         let number = episode.number.to_string();
-        let (font, color) = (theme::bold(30.0), Theme::of(ui.ctx()).ink(0.15));
+        let (font, color) = (theme::bold(30.0), theme.ink(0.15));
+        ui.painter()
+            .rect_filled(frame.picture, RADIUS, theme.raised);
         ui.painter()
             .text(center, Align2::CENTER_CENTER, number, font, color);
     }
@@ -115,8 +119,17 @@ pub fn episode_card(
     if can_play {
         frame.paint_play_mark(ui, 14.0);
     }
-    let number = (!is_movie).then_some(episode.number);
-    words(ui, &frame, number, title, episode, can_play);
+    words(
+        ui,
+        &frame,
+        &Words {
+            is_watched: episode.is_watched,
+            number: (!is_movie).then_some(episode.number),
+            title,
+            facts: &facts(episode),
+            is_here: false,
+        },
+    );
 
     let (mark, symbol) = if episode.is_watched {
         ("Mark as unwatched", Icon::CheckCheck)
@@ -126,22 +139,22 @@ pub fn episode_card(
     let mark_watched = EpisodeAction::MarkWatched(!episode.is_watched);
     let get = offer.download().filter(|_| episode.has_aired);
     let can_mark = episode.has_aired || episode.file.is_some();
+    let grounds = if episode.is_watched {
+        [230, 255].map(|strength| GREEN.gamma_multiply_u8(strength))
+    } else {
+        [179, 217].map(Color32::from_black_alpha)
+    };
     let mut action = None;
     if can_mark
-        && let Some(button) = frame.corner_button(ui, 1, symbol, mark)
+        && let Some(button) = frame.colored_button(ui, 0, symbol, mark, grounds)
         && button.clicked()
     {
         action = Some(mark_watched);
-    } else if let Some((get, symbol, label)) = get
-        && let Some(button) = frame.corner_button(ui, 2, symbol, label)
-        && button.clicked()
-    {
-        action = Some(get);
     } else if frame.response.clicked() && can_play {
         action = Some(EpisodeAction::Play(None));
     }
     let has_rest = can_play && episodes[index + 1..].iter().any(|e| offer.has(e));
-    frame.menu(ui, |ui| {
+    frame.words_menu(ui, |ui| {
         if offer == Offer::File
             && let Some(file) = &episode.file
         {
@@ -159,22 +172,31 @@ pub fn episode_card(
         if can_play && menu_item(ui, Icon::ListPlus, "Add to playlist…") {
             action = Some(EpisodeAction::AddToPlaylist);
         }
-        if has_rest && menu_item(ui, Icon::ListEnd, "Add it and those after it…") {
+        if has_rest && menu_item(ui, Icon::ListEnd, "Add the rest of the season…") {
             action = Some(EpisodeAction::AddRest);
         }
         let mark = match episode.is_watched {
             true => mark,
-            false if episode.number > 1 => "Mark as watched, and those before it",
-            false => mark,
+            false => "Mark as watched (and everything before)",
         };
-        if can_mark && menu_item(ui, symbol, mark) {
+        if can_mark && menu_item(ui, Icon::CheckCheck, mark) {
             action = Some(mark_watched);
         }
     });
     if !is_hidden && !episode.summary.is_empty() {
         frame.response.hint(&episode.summary);
     }
+    ui.set_opacity(before);
     action
+}
+
+/// How strong a picture is: what was watched is fainter until it's pointed at.
+fn strength(frame: &Frame, is_watched: bool) -> f32 {
+    if is_watched {
+        0.75 + 0.25 * frame.lift
+    } else {
+        1.0
+    }
 }
 
 /// The ways to play it.
@@ -193,12 +215,12 @@ fn play_items(
     if menu_item(ui, Icon::Play, usual) {
         *action = Some(EpisodeAction::Play(None));
     }
-    if resume_at > 0.0 && menu_item(ui, Icon::RotateCcw, "Play from the beginning") {
-        *action = Some(EpisodeAction::Play(Some(Once::FromStart)));
-    }
     let elsewhere = offer.elsewhere(&cx.settings.playback);
     if menu_item(ui, Icon::MonitorPlay, elsewhere) {
         *action = Some(EpisodeAction::Play(Some(Once::Elsewhere)));
+    }
+    if resume_at > 0.0 && menu_item(ui, Icon::RotateCcw, "Play from the beginning") {
+        *action = Some(EpisodeAction::Play(Some(Once::FromStart)));
     }
 }
 
@@ -224,35 +246,42 @@ fn paint_tag(ui: &Ui, frame: &Frame, tag: Option<Tag>) {
     );
 }
 
-/// The number, title and facts below an episode's picture.
-fn words(
-    ui: &Ui,
-    frame: &Frame,
+/// What's below an episode's picture.
+struct Words<'a> {
+    is_watched: bool,
     number: Option<i32>,
-    title: &str,
-    episode: &EpisodeView,
-    can_play: bool,
-) {
+    title: &'a str,
+    facts: &'a str,
+    /// Its file is on this computer: there's an icon for that.
+    is_here: bool,
+}
+
+fn words(ui: &Ui, frame: &Frame, words: &Words<'_>) {
     let theme = Theme::of(ui.ctx());
     let painter = ui.painter();
-    let right = frame.still.right() - 2.0;
+    let right = frame.below().x + frame.words_width();
     let mut at = frame.below() + vec2(0.0, 2.0);
-    if episode.is_watched {
+    if words.is_watched {
         let center = at + vec2(7.0, 8.0);
-        paint_icon(painter, center, Icon::Check, 14.0, theme.good());
-        at.x += 19.0;
+        paint_icon(painter, center, Icon::Check, 14.0, CHECK);
+        at.x += 20.0;
     }
     let font = theme::medium(13.5);
-    if let Some(number) = number {
+    if let Some(number) = words.number {
         let number = format!("Ep {number}");
         let shown = paint_line(painter, at, &number, font.clone(), theme.muted, 80.0);
         at.x = shown.right() + 6.0;
     }
-    let color = if can_play { theme.text } else { theme.muted };
-    paint_line(painter, at, title, font, color, right - at.x);
+    paint_line(painter, at, words.title, font, theme.text, right - at.x);
     let at = frame.below() + vec2(0.0, 23.0);
-    let (font, width) = (theme::sans(12.0), right - at.x);
-    paint_line(painter, at, &facts(episode), font, theme.muted, width);
+    let mut end = right;
+    if words.is_here {
+        let center = pos2(end - 6.0, at.y + 7.5);
+        paint_icon(painter, center, Icon::HardDrive, 12.0, theme.faint);
+        end -= 20.0;
+    }
+    let (font, color) = (theme::sans(12.0), theme.muted);
+    paint_line(painter, at, words.facts, font, color, end - at.x);
 }
 
 /// Length, air date, the file's size and quality, and where it was left, on
@@ -266,12 +295,14 @@ fn facts(episode: &EpisodeView) -> String {
     if let Some(file) = &episode.file {
         facts.push(file_size(file.size));
         facts.push(file.parsed.resolution.clone());
-        facts.extend(file.host.iter().map(|host| host.name.clone()));
-    } else if !episode.has_aired {
-        facts.push("Not aired".to_owned());
+        let host = file.host.iter();
+        facts.extend(host.map(|host| format!("on {}", host.name)));
     }
     if episode.resume_at > 0.0 {
         facts.push(format!("at {}", clock(episode.resume_at)));
+    }
+    if episode.file.is_none() && !episode.has_aired {
+        facts.push("Not aired".to_owned());
     }
     facts.retain(|fact| !fact.is_empty());
     facts.join(" · ")
@@ -281,7 +312,7 @@ fn facts(episode: &EpisodeView) -> String {
 pub fn extra_card(ui: &mut Ui, cx: &mut Cx<'_>, media: &Media, file: &LocalFile, rect: Rect) {
     let name = file.name();
     let frame = Frame::new(ui, rect, SHAPE, &file.path, &name);
-    frame.paint_picture(ui, cx, media.banner(), 0.8 + 0.2 * frame.lift);
+    frame.paint_picture(ui, cx, media.banner(), 1.0);
     frame.paint_play_mark(ui, 14.0);
     let title = match file.parsed.episode_title.as_str() {
         "" => &name,
@@ -290,19 +321,26 @@ pub fn extra_card(ui: &mut Ui, cx: &mut Cx<'_>, media: &Media, file: &LocalFile,
     let kind = match file.kind {
         Kind::Main => "No number",
         Kind::Special => "Special",
-        Kind::Extra => "Opening, ending or other extra",
+        Kind::Extra => "Opening / ending",
     };
     let size = file_size(file.size);
     let facts = [kind, &size, &file.parsed.resolution];
     let facts = facts.into_iter().filter(|fact| !fact.is_empty());
     let facts = facts.collect::<Vec<_>>().join(" · ");
-    frame.paint_words(ui, title, &facts);
+    let below = Words {
+        is_watched: false,
+        number: None,
+        title,
+        facts: &facts,
+        is_here: false,
+    };
+    words(ui, &frame, &below);
 
     let mut action = frame
         .response
         .clicked()
         .then_some(EpisodeAction::Play(None));
-    frame.menu(ui, |ui| {
+    frame.words_menu(ui, |ui| {
         ui.set_max_width(320.0);
         menu_label(ui, &name);
         play_items(ui, cx, 0.0, Offer::File, &mut action);
@@ -317,21 +355,26 @@ pub fn batch_card(ui: &mut Ui, cx: &mut Cx<'_>, batch: &Batch, rect: Rect) {
     let media = &batch.media;
     let title = cx.title(media).to_owned();
     let frame = Frame::new(ui, rect, SHAPE, (media.id, batch.added), &title);
-    let strength = if batch.is_watched { 0.7 } else { 1.0 };
-    frame.paint_picture(ui, cx, media.banner(), strength);
+    frame.paint_picture(ui, cx, media.banner(), strength(&frame, batch.is_watched));
     frame.paint_play_mark(ui, 14.0);
     let episodes = match batch.episodes.as_slice() {
         _ if media.is_movie() => "Movie".to_owned(),
         [episode] => format!("Episode {episode}"),
         many => format!("Episodes {}", ranges(many)),
     };
-    let facts = format!("{episodes} · added {}", ago(batch.added));
-    frame.paint_words(ui, &title, &facts);
+    let below = Words {
+        is_watched: batch.is_watched,
+        number: None,
+        title: &title,
+        facts: &format!("{episodes} · added {}", ago(batch.added)),
+        is_here: true,
+    };
+    words(ui, &frame, &below);
 
-    let info = frame.corner_button(ui, 0, Icon::Info, "Anime page");
+    let info = frame.corner_button(ui, 0, Icon::Info, "Open anime page");
     let mut plays = frame.response.clicked();
     let mut opens = info.is_some_and(|button| button.clicked());
-    context_menu(&frame.response).show(|ui| {
+    frame.words_menu(ui, |ui| {
         plays |= menu_item(ui, Icon::Play, "Play");
         opens |= menu_item(ui, Icon::Info, "Anime page");
     });

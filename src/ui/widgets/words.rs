@@ -7,15 +7,15 @@ use egui::{
 use lucide_icons::Icon;
 
 use super::buttons::Button;
-use super::paint::{fit_text, icon, spinner};
+use super::paint::{fit_text, icon, paint_icon, spinner};
 use crate::ui::theme::{self, Theme};
 
-/// How tall buttons and fields in a row are.
+/// How tall buttons and fields in a row are, and a page's title.
 const LINE_HEIGHT: f32 = 36.0;
+const TITLE_HEIGHT: f32 = 42.0;
 
 pub fn page_title(ui: &mut Ui, text: &str) {
-    ui.label(RichText::new(text).font(theme::bold(28.0)));
-    ui.add_space(6.0);
+    page_title_with(ui, text, |_| {});
 }
 
 /// Words, fields and buttons in a row, centered on each other.
@@ -27,7 +27,8 @@ pub fn line<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
 
 /// A page's title with its buttons at the other end, from the right.
 pub fn page_title_with(ui: &mut Ui, text: &str, add_buttons: impl FnOnce(&mut Ui)) {
-    ui.horizontal(|ui| {
+    let size = vec2(ui.available_width(), TITLE_HEIGHT);
+    ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui| {
         ui.label(RichText::new(text).font(theme::bold(28.0)));
         ui.with_layout(Layout::right_to_left(Align::Center), add_buttons);
     });
@@ -37,6 +38,14 @@ pub fn page_title_with(ui: &mut Ui, text: &str, add_buttons: impl FnOnce(&mut Ui
 /// A section's title, with a hairline to the end of its row.
 pub fn heading(ui: &mut Ui, text: &str, count: Option<usize>) {
     heading_note(ui, text, &count.map_or(String::new(), |n| n.to_string()));
+}
+
+/// The same with nothing beside it.
+pub fn plain_heading(ui: &mut Ui, text: &str) {
+    let title = RichText::new(text).font(theme::bold(20.0));
+    let size = vec2(ui.available_width(), 28.0);
+    let layout = Layout::left_to_right(Align::Center);
+    ui.allocate_ui_with_layout(size, layout, |ui| ui.label(title));
 }
 
 /// How tall a section's title is, and how far its hairline is off the bottom.
@@ -96,6 +105,12 @@ pub fn muted(ui: &mut Ui, text: impl Into<String>) -> Response {
     ui.label(RichText::new(text).size(13.0).color(theme.muted))
 }
 
+/// A word or two about something, small and in their own color.
+pub fn note_word(ui: &mut Ui, text: &str, color: Color32) -> Response {
+    let text = RichText::new(text).font(theme::medium(12.0)).color(color);
+    ui.add(egui::Label::new(text).sense(Sense::click()))
+}
+
 /// Whether a program was found.
 pub fn badge_word(ui: &mut Ui, is_found: bool) {
     let theme = Theme::of(ui.ctx());
@@ -146,6 +161,37 @@ pub fn link(ui: &mut Ui, text: RichText) -> bool {
         ui.painter().hline(rect.x_range(), rect.bottom(), line);
     }
     response.on_hover_cursor(CursorIcon::PointingHand).clicked()
+}
+
+/// Words already painted at `rect`, underlined under the pointer. Says whether
+/// they were clicked.
+pub fn underlined_link(ui: &Ui, id: impl egui::AsIdSalt, rect: Rect, color: Color32) -> bool {
+    let link = ui.interact(rect, ui.scope_id().with(id), Sense::click());
+    if link.hovered() {
+        let line = Stroke::new(1.0, color);
+        let y = rect.bottom() - 1.0;
+        ui.painter().hline(rect.x_range(), y, line);
+    }
+    link.on_hover_cursor(CursorIcon::PointingHand).clicked()
+}
+
+/// A word with an icon before it, in a color of its own.
+pub fn icon_link(ui: &mut Ui, symbol: Icon, text: &str, color: Color32) -> Response {
+    const ICON: f32 = 16.0;
+    const GAP: f32 = 6.0;
+    let painter = ui.painter();
+    let words = painter.layout_no_wrap(text.to_owned(), theme::sans(14.0), color);
+    let size = vec2(ICON + GAP + words.size().x, 20.0);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(Role::Link, true, text));
+    let hover = ui.ctx().animate_bool(response.id, response.hovered());
+    let color = color.lerp_to_gamma(Theme::of(ui.ctx()).text, 0.4 * hover);
+    let painter = ui.painter();
+    let middle = rect.left_center();
+    paint_icon(painter, middle + vec2(ICON / 2.0, 0.0), symbol, ICON, color);
+    let at = middle + vec2(ICON + GAP, -words.size().y / 2.0);
+    painter.galley_with_override_text_color(at, words, color);
+    response.on_hover_cursor(CursorIcon::PointingHand)
 }
 
 pub fn loading(ui: &mut Ui) {

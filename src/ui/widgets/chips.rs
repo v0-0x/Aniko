@@ -1,8 +1,10 @@
 //! Words of which one is chosen, and a page's sections.
 
 use egui::{Color32, CursorIcon, Rect, Response, Role, Sense, Ui, WidgetInfo, pos2, vec2};
+use lucide_icons::Icon;
 
-use super::buttons::focus_line;
+use super::buttons::{Size, focus_line};
+use super::paint::paint_icon;
 use crate::ui::theme::{self, RADIUS, Theme};
 
 /// Words of which one is chosen. Says whether another one is now.
@@ -44,34 +46,84 @@ fn chips_of<'a, T: PartialEq + Clone + 'a>(
 
 /// One of them.
 pub fn chip(ui: &mut Ui, is_on: bool, name: &str, count: Option<usize>) -> Response {
-    let theme = Theme::of(ui.ctx());
-    let lay_out = |text: String, font| {
-        ui.painter()
-            .layout_no_wrap(text, font, Color32::PLACEHOLDER)
+    let chip = Chip {
+        count,
+        ..Chip::new(name)
     };
-    let text = lay_out(name.to_owned(), theme::medium(13.0));
-    let count = count.map(|n| lay_out(n.to_string(), theme::medium(10.0)));
-    let count_width = count.as_ref().map_or(0.0, |count| count.size().x + 6.0);
-    let size = vec2(text.size().x + count_width + 24.0, 32.0);
-    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-    response.widget_info(|| WidgetInfo::selected(Role::Button, true, is_on, name));
-    let hover = ui.ctx().animate_bool(response.id, response.hovered());
-    let ground = if is_on { 0.12 } else { 0.08 * hover };
-    let painter = ui.painter();
-    painter.rect_filled(rect, RADIUS, theme.ink(ground));
-    focus_line(painter, &response);
-    let color = if is_on {
-        theme.text
-    } else {
-        theme.muted.lerp_to_gamma(theme.text, hover)
-    };
-    let at = pos2(rect.left() + 12.0, rect.center().y);
-    if let Some(count) = count {
-        let at = at + vec2(text.size().x + 6.0, -count.size().y / 2.0);
-        painter.galley(at, count, if is_on { theme.muted } else { theme.faint });
+    chip.show(ui, is_on)
+}
+
+/// One of them, with everything it can have.
+pub struct Chip<'a> {
+    name: &'a str,
+    symbol: Option<Icon>,
+    count: Option<usize>,
+    size: Size,
+}
+
+impl<'a> Chip<'a> {
+    pub fn new(name: &'a str) -> Self {
+        Self {
+            name,
+            symbol: None,
+            count: None,
+            size: Size::Small,
+        }
     }
-    painter.galley(at - vec2(0.0, text.size().y / 2.0), text, color);
-    response.on_hover_cursor(CursorIcon::PointingHand)
+
+    pub fn with(self, symbol: Icon) -> Self {
+        let symbol = Some(symbol);
+        Self { symbol, ..self }
+    }
+
+    pub fn size(self, size: Size) -> Self {
+        Self { size, ..self }
+    }
+
+    pub fn show(self, ui: &mut Ui, is_on: bool) -> Response {
+        const ICON: f32 = 14.0;
+        const GAP: f32 = 6.0;
+        let theme = Theme::of(ui.ctx());
+        let (height, padding, font) = match self.size {
+            Size::Tiny => (28.0, 10.0, 12.0),
+            Size::Small => (32.0, 12.0, 13.0),
+            Size::Usual | Size::Large => (36.0, 12.0, 13.0),
+        };
+        let lay_out = |text: String, font| {
+            ui.painter()
+                .layout_no_wrap(text, font, Color32::PLACEHOLDER)
+        };
+        let text = lay_out(self.name.to_owned(), theme::medium(font));
+        let count = self
+            .count
+            .map(|n| lay_out(n.to_string(), theme::medium(10.0)));
+        let count_width = count.as_ref().map_or(0.0, |count| count.size().x + GAP);
+        let icon_width = self.symbol.map_or(0.0, |_| ICON + GAP);
+        let width = icon_width + text.size().x + count_width + 2.0 * padding;
+        let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
+        response.widget_info(|| WidgetInfo::selected(Role::Button, true, is_on, self.name));
+        let hover = ui.ctx().animate_bool(response.id, response.hovered());
+        let ground = if is_on { 0.12 } else { 0.08 * hover };
+        let painter = ui.painter();
+        painter.rect_filled(rect, RADIUS, theme.ink(ground));
+        focus_line(painter, &response);
+        let color = if is_on {
+            theme.text
+        } else {
+            theme.muted.lerp_to_gamma(theme.text, hover)
+        };
+        let mut at = pos2(rect.left() + padding, rect.center().y);
+        if let Some(symbol) = self.symbol {
+            paint_icon(painter, at + vec2(ICON / 2.0, 0.0), symbol, ICON, color);
+            at.x += icon_width;
+        }
+        if let Some(count) = count {
+            let at = at + vec2(text.size().x + GAP, -count.size().y / 2.0);
+            painter.galley(at, count, if is_on { theme.muted } else { theme.faint });
+        }
+        painter.galley(at - vec2(0.0, text.size().y / 2.0), text, color);
+        response.on_hover_cursor(CursorIcon::PointingHand)
+    }
 }
 
 /// A page's sections: words on a line, the open one underlined.
@@ -98,7 +150,7 @@ pub fn tab(ui: &mut Ui, is_open: bool, label: &str, count: Option<usize>) -> boo
         .painter()
         .layout_no_wrap(label.to_owned(), font, Color32::PLACEHOLDER);
     let count = count.map(|n| {
-        let font = theme::sans(11.0);
+        let font = theme::sans(14.0);
         ui.painter()
             .layout_no_wrap(n.to_string(), font, theme.faint)
     });

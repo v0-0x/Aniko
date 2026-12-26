@@ -103,6 +103,10 @@ pub struct Button<'a> {
     /// Whether only the icon shows: the label is said by a tooltip.
     is_icon: bool,
     is_loading: bool,
+    /// Rounder than usual, and wider or narrower.
+    radius: Option<u8>,
+    width: Option<f32>,
+    icon: f32,
 }
 
 impl<'a> Button<'a> {
@@ -115,6 +119,9 @@ impl<'a> Button<'a> {
             label,
             is_icon: false,
             is_loading: false,
+            radius: None,
+            width: None,
+            icon: 16.0,
         }
     }
 
@@ -147,6 +154,20 @@ impl<'a> Button<'a> {
         }
     }
 
+    pub fn rounded(self, radius: u8) -> Self {
+        let radius = Some(radius);
+        Self { radius, ..self }
+    }
+
+    pub fn wide(self, width: f32) -> Self {
+        let width = Some(width);
+        Self { width, ..self }
+    }
+
+    pub fn icon_size(self, icon: f32) -> Self {
+        Self { icon, ..self }
+    }
+
     /// While it's at it, it turns instead of being clicked.
     pub fn loading(self, is_loading: bool) -> Self {
         Self { is_loading, ..self }
@@ -160,7 +181,7 @@ impl<'a> Button<'a> {
     }
 
     fn paint(self, ui: &mut Ui) -> Response {
-        const ICON: f32 = 16.0;
+        let icon = self.icon;
         let Measures {
             height,
             padding,
@@ -168,6 +189,7 @@ impl<'a> Button<'a> {
             font,
             radius,
         } = self.size.measures();
+        let radius = self.radius.unwrap_or(radius);
         let has_icon = self.symbol.is_some() || self.is_loading;
         let label = if self.is_icon { "" } else { self.label };
         let text = ui.painter().layout_no_wrap(
@@ -177,14 +199,15 @@ impl<'a> Button<'a> {
         );
         let icon_width = match (has_icon, label.is_empty()) {
             (false, _) => 0.0,
-            (true, true) => ICON,
-            (true, false) => ICON + gap,
+            (true, true) => icon,
+            (true, false) => icon + gap,
         };
         let width = if label.is_empty() {
             height
         } else {
             text.size().x + icon_width + 2.0 * padding
         };
+        let width = self.width.unwrap_or(width);
         let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
         let is_enabled = ui.is_enabled();
         let is_chosen = self.look == Look::Chosen;
@@ -197,13 +220,13 @@ impl<'a> Button<'a> {
         painter.rect_filled(rect, radius, colors.ground);
         focus_line(painter, &response);
         let left = if label.is_empty() {
-            rect.center().x - ICON / 2.0
+            rect.center().x - icon / 2.0
         } else {
             rect.left() + padding
         };
-        let center = pos2(left + ICON / 2.0, rect.center().y);
+        let center = pos2(left + icon / 2.0, rect.center().y);
         if self.is_loading {
-            let space = egui::Rect::from_center_size(center, Vec2::splat(ICON));
+            let space = egui::Rect::from_center_size(center, Vec2::splat(icon));
             paint_spinner(painter, space, colors.text);
         } else if let Some(symbol) = self.symbol {
             let paint = if self.is_solid {
@@ -211,7 +234,7 @@ impl<'a> Button<'a> {
             } else {
                 paint_icon
             };
-            paint(painter, center, symbol, ICON, colors.text);
+            paint(painter, center, symbol, icon, colors.text);
         }
         painter.galley(
             pos2(left + icon_width, rect.center().y - text.size().y / 2.0),

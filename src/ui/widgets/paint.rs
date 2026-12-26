@@ -65,6 +65,31 @@ pub fn paint_line(
     rect
 }
 
+/// The same with its middle as high as `at` is.
+pub fn paint_middle(
+    painter: &Painter,
+    at: Pos2,
+    text: &str,
+    font: FontId,
+    color: Color32,
+    width: f32,
+) -> Rect {
+    let galley = fit_text(painter, text, font, color, width, 1);
+    let at = at - vec2(0.0, galley.size().y / 2.0);
+    let rect = Rect::from_min_size(at, galley.size());
+    painter.galley(at, galley, color);
+    rect
+}
+
+/// The same, ending at `at`.
+pub fn paint_ending(painter: &Painter, at: Pos2, text: &str, font: FontId, color: Color32) -> Rect {
+    let galley = painter.layout_no_wrap(text.to_owned(), font, color);
+    let at = at - vec2(galley.size().x, galley.size().y / 2.0);
+    let rect = Rect::from_min_size(at, galley.size());
+    painter.galley(at, galley, color);
+    rect
+}
+
 /// Paints a picture so that it fills `rect`, cut off where its shape differs.
 pub fn paint_picture(
     ui: &Ui,

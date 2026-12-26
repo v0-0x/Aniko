@@ -14,12 +14,12 @@ use egui::{
 use lucide_icons::Icon;
 
 use super::cx::{Cx, Route};
-use super::library_menu::files_menu;
+use super::library_menu::{files_menu, has_own_files};
 use super::plugins;
 use super::theme::{self, RADIUS, Theme};
 use super::widgets::{
-    Button, Hint, Size, badge, colored_badge, context_menu, ease, fit_text, focus_line, menu,
-    menu_choice, menu_item, menu_label, menu_line, paint_icon, paint_line, paint_picture,
+    Button, Hint, Size, badge, colored_badge, context_menu, ease, fit_text, focus_line, inside,
+    menu, menu_choice, menu_item, menu_label, menu_line, paint_icon, paint_line, paint_picture,
     paint_solid,
 };
 use crate::anilist::{ListEntry, Media, MediaKind, Status};
@@ -45,6 +45,8 @@ pub const CONTINUE_WIDTH: f32 = 400.0;
 const INSET: f32 = 14.0;
 /// The space between a picture and the words below it.
 const BELOW: f32 = 10.0;
+/// How large the button of a menu next to the words is.
+const WORDS_MENU: f32 = 32.0;
 
 pub fn poster_height(width: f32) -> f32 {
     width * 1.5 + BELOW + 38.0
@@ -67,6 +69,8 @@ struct Frame {
     picture: Rect,
     /// How much of that it did, 0 to 1.
     lift: f32,
+    /// How far its buttons are from the picture's corner.
+    corner: f32,
 }
 
 impl Frame {
@@ -86,6 +90,7 @@ impl Frame {
             still,
             picture: still.translate(vec2(0.0, -4.0 * lift)),
             lift,
+            corner: if shape > 1.0 { INSET - 2.0 } else { INSET },
         }
     }
 
@@ -143,17 +148,30 @@ impl Frame {
         symbol: Icon,
         label: &str,
     ) -> Option<Response> {
+        let grounds = [191, 217].map(Color32::from_black_alpha);
+        self.colored_button(ui, nth, symbol, label, grounds)
+    }
+
+    /// The same on another ground, which is the second one under the pointer.
+    fn colored_button(
+        &self,
+        ui: &mut Ui,
+        nth: usize,
+        symbol: Icon,
+        label: &str,
+        [ground, lit]: [Color32; 2],
+    ) -> Option<Response> {
         let is_open = Popup::is_id_open(ui.ctx(), self.menu_id(label));
         if self.lift == 0.0 && !is_open {
             return None;
         }
-        let corner = self.picture.right_top() + vec2(2.0 - INSET - nth as f32 * 32.0, INSET - 2.0);
+        let corner = self.picture.right_top() + vec2(-self.corner - nth as f32 * 32.0, self.corner);
         let rect = Align2::RIGHT_TOP.anchor_size(corner, vec2(28.0, 28.0));
         let id = self.response.id.with(label);
         let response = ui.interact(rect, id, Sense::click());
         response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
         let strength = if is_open { 1.0 } else { self.lift };
-        let ground = Color32::from_black_alpha(if response.hovered() { 217 } else { 191 });
+        let ground = if response.hovered() { lit } else { ground };
         let painter = ui.painter();
         painter.rect_filled(rect, RADIUS, ground.gamma_multiply(strength));
         let white = Color32::WHITE.gamma_multiply(strength);
@@ -178,26 +196,25 @@ impl Frame {
         context_menu(&self.response).show(&mut add);
     }
 
+    /// The same with the button next to the words, always there.
+    fn words_menu(&self, ui: &mut Ui, mut add: impl FnMut(&mut Ui)) {
+        let center = self.still.right_bottom() + vec2(-12.0, 22.0);
+        let rect = Rect::from_center_size(center, Vec2::splat(WORDS_MENU));
+        let button = inside(ui, self.response.id.with("more"), rect, |ui| {
+            Button::icon(Icon::Ellipsis, "").size(Size::Small).show(ui)
+        });
+        menu(&button).show(&mut add);
+        context_menu(&self.response).show(&mut add);
+    }
+
+    /// How wide the words are next to that button.
+    fn words_width(&self) -> f32 {
+        self.still.width() - WORDS_MENU - 2.0
+    }
+
     /// Where the words start.
     fn below(&self) -> egui::Pos2 {
         self.still.left_bottom() + vec2(2.0, BELOW)
-    }
-
-    /// Two lines of words there, and how far down the second is.
-    fn paint_words(&self, ui: &Ui, title: &str, facts: &str) {
-        let theme = Theme::of(ui.ctx());
-        let (painter, at) = (ui.painter(), self.below());
-        let width = self.still.width() - 4.0;
-        paint_line(
-            painter,
-            at + vec2(0.0, 2.0),
-            title,
-            theme::medium(13.5),
-            theme.text,
-            width,
-        );
-        let at = at + vec2(0.0, 23.0);
-        paint_line(painter, at, facts, theme::sans(12.0), theme.muted, width);
     }
 }
 
@@ -216,7 +233,8 @@ pub fn shelved_poster(ui: &mut Ui, cx: &mut Cx<'_>, anime: &Shelved, rect: Rect)
     let mine = Mine {
         entry: anime.entry.as_ref(),
         episodes_here: anime.episodes.len(),
-        new_chapters: 0,
+        is_shelved: true,
+        ..Mine::default()
     };
     if poster(ui, cx, &anime.media, mine, None, rect) {
         cx.open_media(&anime.media);
@@ -238,6 +256,8 @@ struct Mine<'a> {
     entry: Option<&'a ListEntry>,
     episodes_here: usize,
     new_chapters: i32,
+    /// It's shown for its files.
+    is_shelved: bool,
 }
 
 impl<'a> Mine<'a> {
@@ -246,6 +266,7 @@ impl<'a> Mine<'a> {
             entry: card.entry.as_ref(),
             episodes_here: card.episodes_here,
             new_chapters: card.new_chapters,
+            is_shelved: false,
         }
     }
 }
@@ -283,8 +304,13 @@ fn poster(
             }
             menu_line(ui);
         }
+        let has_files = media.kind() == MediaKind::Anime && has_own_files(cx, media.id);
+        if has_files && mine.is_shelved {
+            files_menu(ui, cx, media.id);
+            menu_line(ui);
+        }
         status_menu(ui, cx, media, mine.entry);
-        if media.kind() == MediaKind::Anime && !cx.backend.files().files(media.id).is_empty() {
+        if has_files && !mine.is_shelved {
             menu_line(ui);
             files_menu(ui, cx, media.id);
         }
@@ -299,6 +325,7 @@ fn poster_labels(ui: &Ui, frame: &Frame, media: &Media, mine: Mine<'_>) {
         entry,
         episodes_here,
         new_chapters,
+        ..
     } = mine;
     let theme = Theme::of(ui.ctx());
     let painter = ui.painter();
@@ -425,8 +452,11 @@ pub fn status_menu(ui: &mut Ui, cx: &Cx<'_>, media: &Arc<Media>, entry: Option<&
         }
     }
     menu_line(ui);
-    if entry.is_some() && menu_item(ui, Icon::Trash2, "Remove from my list") {
-        cx.backend.move_entry(media, None);
+    if entry.is_some() {
+        if menu_item(ui, Icon::BookmarkX, "Remove from your list") {
+            cx.backend.move_entry(media, None);
+        }
+        menu_line(ui);
     }
     if menu_item(ui, Icon::ExternalLink, "View on AniList") {
         let url = egui::OpenUrl::new_tab(media.address());
