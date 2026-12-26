@@ -9,24 +9,16 @@ repository = "https://github.com/v0-0x/anikorust"
 
 [dependencies]
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
-eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "glow", "links", "system_fonts", "wayland", "x11"] }
-egui = "0.38"
 image = { version = "0.25", default-features = false, features = ["gif", "ico", "jpeg", "png", "webp"] }
-libloading = "0.9"
-notify-rust = { version = "4", default-features = false, features = ["z"] }
 lucide-icons = "1"
 notify = "9"
-raw-window-handle = "0.6"
 regex = "1"
-rfd = "0.18"
 rusqlite = { version = "0.44", features = ["bundled"] }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 strsim = "0.11"
 url = "2"
 tempfile = "3"
-# What egui paints letters with; here it paints the holidays' drawings.
-vello_cpu = { version = "0.4", default-features = false, features = ["std", "u8_pipeline"] }
 ureq = { version = "3", features = ["cookies", "json", "platform-verifier"] }
 roxmltree = "0.21.3"
 librqbit = { version = "9.1.0", default-features = false, features = ["rust-tls"] }
@@ -34,6 +26,7 @@ tokio = { version = "1.55.0", default-features = false, features = ["rt-multi-th
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
 rquickjs = { version = "0.15", features = ["macro"] }
 oxc = { version = "0.146.0", default-features = false, features = ["transformer", "codegen", "semantic"] }
+ecolor = "0.38"
 dom_query = "0.30.1"
 aes = "0.9.4"
 cbc = { version = "0.2.1", features = ["alloc"] }
@@ -46,7 +39,6 @@ gethostname = "1"
 network-interface = "2"
 qrcodegen = "1"
 zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
-ksni = { version = "0.4", features = ["blocking"] }
 wreq = { version = "0.16", default-features = false, features = ["brotli", "cookies", "deflate", "gzip", "stream", "tokio-rt", "zstd"] }
 wreq-util = { version = "0.2", default-features = false, features = ["emulation", "tokio-rt"] }
 rustls-native-certs = "0.8"
@@ -56,6 +48,18 @@ avif-decode = { version = "3", default-features = false }
 avif-parse = "2.1"
 resvg = { version = "0.51", default-features = false }
 tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+
+# The window, and what else only a desktop has: Android's app shows the page.
+[target.'cfg(not(target_os = "android"))'.dependencies]
+eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "glow", "links", "system_fonts", "wayland", "x11"] }
+egui = "0.38"
+libloading = "0.9"
+notify-rust = { version = "4", default-features = false, features = ["z"] }
+raw-window-handle = "0.6"
+rfd = "0.18"
+# What egui paints letters with; here it paints the holidays' drawings.
+vello_cpu = { version = "0.4", default-features = false, features = ["std", "u8_pipeline"] }
+ksni = { version = "0.4", features = ["blocking"] }
 zbus = { version = "5", default-features = false, features = ["blocking-api"] }
 
 [target.'cfg(unix)'.dependencies]
