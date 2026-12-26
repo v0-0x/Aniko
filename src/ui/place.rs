@@ -9,6 +9,10 @@ const KEY: &str = "window";
 const SMALLEST: Vec2 = vec2(900.0, 560.0);
 const FIRST: Vec2 = vec2(1440.0, 900.0);
 
+/// Windows lets a window open below its taskbar; others' desktops keep it off
+/// what's at the edges.
+const TASKBAR: f32 = if cfg!(windows) { 48.0 } else { 0.0 };
+
 /// In points, as if nothing was zoomed: the next window starts like that.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -78,12 +82,21 @@ impl Place {
             return;
         };
         let screen = screen.map(|screen| screen * zoom);
-        if !self.is_checked && screen.is_some() {
+        if !self.is_checked
+            && let Some(screen) = screen
+        {
             self.is_checked = true;
-            if let Some(at) =
-                self.at
-                    .and(centered(self.screen.map(Vec2::from), screen, outer, zoom))
+            let mut outer = outer;
+            if let (false, Some(content), Some(whole)) = (is_maximized, inner, outer.as_mut())
+                && let Some(size) = fitting(content.size() * zoom, whole.size() * zoom, screen)
             {
+                let smallest = SMALLEST.min(size) / zoom;
+                ui.send_viewport_cmd(ViewportCommand::MinInnerSize(smallest));
+                ui.send_viewport_cmd(ViewportCommand::InnerSize(size / zoom));
+                whole.max += size / zoom - content.size();
+            }
+            let before = self.screen.map(Vec2::from);
+            if let Some(at) = self.at.and(centered(before, Some(screen), outer, zoom)) {
                 ui.send_viewport_cmd(ViewportCommand::OuterPosition(at));
             }
         }
@@ -98,6 +111,13 @@ impl Place {
         }
         self.at = outer.map(|rect| (rect.min.to_vec2() * zoom).into());
     }
+}
+
+/// How large what's in a window may be when the whole window is too large for
+/// the screen, or its taskbar would cover some of it.
+fn fitting(content: Vec2, window: Vec2, screen: Vec2) -> Option<Vec2> {
+    let too_much = (window - (screen - vec2(0.0, TASKBAR))).max(Vec2::ZERO);
+    (too_much.max_elem() >= 1.0).then(|| (content - too_much).max(Vec2::splat(100.0)))
 }
 
 /// Where a window goes when the screen isn't the one it was on: that place
@@ -119,6 +139,16 @@ fn centered(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn is_no_larger_than_the_screen() {
+        let screen = vec2(1024.0, 768.0);
+        let content = vec2(1440.0, 900.0);
+        let window = content + vec2(0.0, 30.0);
+        let size = vec2(1024.0, 738.0 - TASKBAR);
+        assert_eq!(fitting(content, window, screen), Some(size));
+        assert_eq!(fitting(size, size, screen), None);
+    }
 
     #[test]
     fn goes_to_the_middle_of_another_screen() {
