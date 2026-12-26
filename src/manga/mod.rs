@@ -6,7 +6,7 @@ mod library;
 mod pairs;
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -545,28 +545,38 @@ impl Page {
     }
 }
 
-/// A chapter's pages: from its file if it was downloaded, whatever provider
-/// it's listed by.
+/// A chapter's pages: from its file if it was downloaded, here or on another
+/// computer, whatever provider it's listed by.
 pub fn pages(
     backend: &Arc<Backend>,
     provider_id: &str,
     id: MediaId,
     chapter: &Chapter,
 ) -> Result<Vec<Page>> {
-    let file = match provider_id {
-        LOCAL => Some(PathBuf::from(&chapter.id)),
-        _ => library(&backend.settings().manga).chapter(id, provider_id, chapter),
-    };
-    if let Some(file) = file {
-        if Host::parse(&file).is_some() {
-            let pages = backend.sharing.manga_pages(backend, &file)?;
-            return Ok(pages.into_iter().map(Page::Shared).collect());
+    if provider_id == LOCAL {
+        return file_pages(backend, Path::new(&chapter.id));
+    }
+    if let Some(file) = library(&backend.settings().manga).chapter(id, provider_id, chapter) {
+        return file_pages(backend, &file);
+    }
+    let shared = backend.sharing.manga_chapters(backend, id);
+    if let Some(volume) = shared.iter().find(|v| v.is(chapter, provider_id)) {
+        match file_pages(backend, &volume.path) {
+            Ok(pages) => return Ok(pages),
+            Err(e) => crate::log!("manga: {e}"),
         }
-        let count = archive::Archive::open(&file)?.page_count();
-        return Ok((0..count).map(|n| Page::File(file.clone(), n)).collect());
     }
     let online = online_pages(backend, provider_id, &chapter.id)?;
     Ok(online.into_iter().map(Page::Online).collect())
+}
+
+fn file_pages(backend: &Arc<Backend>, file: &Path) -> Result<Vec<Page>> {
+    if Host::parse(file).is_some() {
+        let pages = backend.sharing.manga_pages(backend, file)?;
+        return Ok(pages.into_iter().map(Page::Shared).collect());
+    }
+    let count = archive::Archive::open(file)?.page_count();
+    Ok((0..count).map(|n| Page::File(file.to_owned(), n)).collect())
 }
 
 fn online_pages(backend: &Backend, provider_id: &str, chapter: &str) -> Result<Vec<ChapterPage>> {
