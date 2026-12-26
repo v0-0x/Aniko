@@ -1,8 +1,9 @@
 //! Where things go: grids, rows that move sideways, lists.
 
+use egui::scroll_area::ScrollBarVisibility;
 use egui::{
-    Color32, CursorIcon, Pos2, Rect, Response, Role, Sense, Ui, UiBuilder, Vec2, WidgetInfo, pos2,
-    vec2,
+    Color32, CursorIcon, Direction, Pos2, Rect, Response, Role, Sense, Shape, Stroke, Ui,
+    UiBuilder, Vec2, WidgetInfo, pos2, vec2,
 };
 use lucide_icons::Icon;
 
@@ -84,6 +85,16 @@ pub fn grid(
     }
 }
 
+/// Where the arrows that move a row are.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Arrows {
+    /// At its ends, while it's pointed at.
+    AtEnds,
+    /// On the pictures there, whenever there are more: they're as wide as a
+    /// screen for their height.
+    OnPictures,
+}
+
 /// A row of equally large things. Arrows at its ends move it sideways: they're
 /// there while it's pointed at.
 pub fn row(
@@ -91,19 +102,44 @@ pub fn row(
     name: &str,
     count: usize,
     size: Vec2,
+    show: impl FnMut(&mut Ui, usize, Rect),
+) {
+    row_of(ui, name, count, size, (16.0, Arrows::AtEnds), show);
+}
+
+/// The same for episodes to go on with, a little further apart.
+pub fn episode_row(
+    ui: &mut Ui,
+    name: &str,
+    count: usize,
+    size: Vec2,
+    show: impl FnMut(&mut Ui, usize, Rect),
+) {
+    row_of(ui, name, count, size, (20.0, Arrows::OnPictures), show);
+}
+
+fn row_of(
+    ui: &mut Ui,
+    name: &str,
+    count: usize,
+    size: Vec2,
+    (gap, arrows): (f32, Arrows),
     mut show: impl FnMut(&mut Ui, usize, Rect),
 ) {
-    const GAP: f32 = 16.0;
-    /// Room at its ends for what's larger than it was.
+    /// Room around it for what's larger than it was.
     const OVER: f32 = 8.0;
+    let over = match arrows {
+        Arrows::AtEnds => vec2(0.0, OVER),
+        Arrows::OnPictures => vec2(OVER, OVER),
+    };
     let available = ui.available_width();
     let (area, _) = ui.allocate_exact_size(vec2(available, size.y), Sense::hover());
     if !ui.is_rect_visible(area) {
         return;
     }
     let id = ui.scope_id().with(("row", name));
-    let step = size.x + GAP;
-    let furthest = (count as f32 * step - GAP - available).max(0.0);
+    let step = size.x + gap;
+    let furthest = (count as f32 * step - gap - available).max(0.0);
     let offset: f32 = ui.data(|d| d.get_temp(id)).unwrap_or(0.0);
     let time = ui.style().animation_time * 2.0;
     let shown = ui
@@ -111,7 +147,7 @@ pub fn row(
         .animate_value_with_time(id.with("shown"), offset, time);
 
     let mut row = ui.new_child(UiBuilder::new().id_salt(name).max_rect(area));
-    row.set_clip_rect(area.expand(OVER).intersect(ui.clip_rect()));
+    row.set_clip_rect(area.expand2(over).intersect(ui.clip_rect()));
     let arrival = Arrival::of(ui, name);
     let first = ((shown - OVER) / step).max(0.0) as usize;
     let last = (((shown + available + OVER) / step).ceil() as usize).min(count);
@@ -121,25 +157,40 @@ pub fn row(
         arrival.show(&mut row, index, rect, |ui, rect| show(ui, index, rect));
     }
 
-    let is_near = ui.rect_contains_pointer(area.expand2(vec2(24.0, OVER)));
-    let strength = ui.ctx().animate_bool(id.with("near"), is_near);
-    if strength == 0.0 {
-        return;
-    }
-    let y = area.top() + size.y * 0.38;
-    let mut arrow = |x: f32, symbol, label| {
+    let is_near =
+        arrows == Arrows::OnPictures || ui.rect_contains_pointer(area.expand2(vec2(24.0, OVER)));
+    let near = ui.ctx().animate_bool(id.with("near"), is_near);
+    let mut arrow = |has_more: bool, x: f32, symbol, label: &str| {
+        let has_more = ui.ctx().animate_bool(id.with(label), has_more);
+        let strength = near * has_more;
+        if strength == 0.0 {
+            return false;
+        }
         let before = ui.opacity();
         ui.multiply_opacity(strength);
-        let is_clicked = row_arrow(ui, pos2(x, y), symbol, label);
+        let is_clicked = match arrows {
+            Arrows::AtEnds => {
+                let center = pos2(x, area.top() + size.y * 0.38);
+                row_arrow(ui, center, symbol, label)
+            }
+            Arrows::OnPictures => {
+                let center = pos2(x, area.top() + size.x * 9.0 / 32.0);
+                picture_arrow(ui, center, symbol, label)
+            }
+        };
         ui.set_opacity(before);
         is_clicked
     };
-    let page = available * 0.85;
+    let (inset, page) = match arrows {
+        Arrows::AtEnds => (6.0, available * 0.85),
+        Arrows::OnPictures => (24.0, step.max((available / step).floor() * step)),
+    };
     let mut target = offset;
-    if offset > OVER && arrow(area.left() + 6.0, Icon::ChevronLeft, "Back") {
+    let (has_before, has_after) = (offset > 2.0, offset < furthest - 2.0);
+    if arrow(has_before, area.left() + inset, Icon::ChevronLeft, "Back") {
         target -= page;
     }
-    if offset < furthest - OVER && arrow(area.right() - 6.0, Icon::ChevronRight, "More") {
+    if arrow(has_after, area.right() - inset, Icon::ChevronRight, "More") {
         target += page;
     }
     // It stops at the start of one of them.
@@ -149,25 +200,38 @@ pub fn row(
 
 fn row_arrow(ui: &mut Ui, center: Pos2, symbol: Icon, label: &str) -> bool {
     let theme = Theme::of(ui.ctx());
-    round_button(ui, center, 36.0, symbol, label, |hover| {
+    round_button(ui, center, [36.0, 20.0], symbol, label, |hover| {
         let ground = theme.raised.lerp_to_gamma(theme.bright, hover);
         (ground, theme.text)
     })
 }
 
+fn picture_arrow(ui: &mut Ui, center: Pos2, symbol: Icon, label: &str) -> bool {
+    let theme = Theme::of(ui.ctx());
+    let line = Stroke::new(1.0, theme.over_art(0.1));
+    let is_clicked = round_button(ui, center, [40.0, 20.0], symbol, label, |hover| {
+        let ground = theme.under_art(0.6 + 0.2 * hover);
+        (ground, theme.over_art(0.85 + 0.15 * hover))
+    });
+    ui.painter().circle_stroke(center, 19.5, line);
+    is_clicked
+}
+
 /// A round button over artwork.
 pub fn round_arrow(ui: &mut Ui, center: Pos2, symbol: Icon, label: &str) -> bool {
-    round_button(ui, center, 38.0, symbol, label, |hover| {
-        let ground = Color32::from_black_alpha(160 + (60.0 * hover) as u8);
-        (ground, Color32::WHITE)
+    let theme = Theme::of(ui.ctx());
+    round_button(ui, center, [32.0, 16.0], symbol, label, |hover| {
+        let ground = theme.glass().lerp_to_gamma(theme.under_art(0.7), hover);
+        (ground, theme.text)
     })
 }
 
-/// `colors` are those of its ground and its icon.
+/// `sizes` are its own and its icon's, `colors` those of its ground and its
+/// icon.
 fn round_button(
     ui: &mut Ui,
     center: Pos2,
-    size: f32,
+    [size, icon]: [f32; 2],
     symbol: Icon,
     label: &str,
     colors: impl FnOnce(f32) -> (Color32, Color32),
@@ -180,8 +244,91 @@ fn round_button(
     let (ground, color) = colors(hover);
     let painter = ui.painter();
     painter.circle_filled(center, size / 2.0, ground);
-    paint_icon(painter, center, symbol, 20.0, color);
+    paint_icon(painter, center, symbol, icon, color);
     response.on_hover_cursor(CursorIcon::PointingHand).clicked()
+}
+
+/// How far a row of words was moved sideways: whether there are more of them
+/// at its ends, and how far it still has to go.
+#[derive(Clone, Copy, Default, PartialEq)]
+struct Moved {
+    has_before: bool,
+    has_after: bool,
+    by: f32,
+}
+
+/// Words in one line, however many there are. It fades out where there are
+/// more, with an arrow to them.
+pub fn word_row(ui: &mut Ui, name: &str, height: f32, gap: f32, add: impl FnOnce(&mut Ui)) {
+    const ARROW: f32 = 36.0;
+    const FADE: f32 = 48.0;
+    let size = vec2(ui.available_width(), height);
+    let (area, _) = ui.allocate_exact_size(size, Sense::hover());
+    let id = ui.scope_id().with(("words", name));
+    let before: Moved = ui.data(|d| d.get_temp(id)).unwrap_or_default();
+    let mut moved = before;
+    let mut space = area;
+    if before.has_before {
+        space.min.x += ARROW;
+    }
+    if before.has_after {
+        space.max.x -= ARROW;
+    }
+    let shown = inside(ui, name, space, |ui| {
+        let row = egui::ScrollArea::horizontal()
+            .id_salt(name)
+            .scroll_bar_visibility(ScrollBarVisibility::AlwaysHidden);
+        row.show(ui, |ui| {
+            ui.scroll_with_delta(vec2(-std::mem::take(&mut moved.by), 0.0));
+            let layout = egui::Layout::left_to_right(egui::Align::Center);
+            ui.allocate_ui_with_layout(vec2(0.0, height), layout, |ui| {
+                ui.spacing_mut().item_spacing.x = gap;
+                add(ui);
+            });
+        })
+    });
+    let offset = shown.state.clamped_offset().x;
+    moved.has_before = offset > 2.0;
+    moved.has_after = offset + shown.inner_rect.width() < shown.content_size.x - 2.0;
+
+    let ground = Theme::of(ui.ctx()).background;
+    let clear = Color32::TRANSPARENT;
+    let fade = |rect, colors| {
+        let shape = Shape::gradient_rect(rect, Direction::LeftToRight, colors);
+        ui.painter().add(shape);
+    };
+    let page = (space.width() * 0.7).max(200.0);
+    if before.has_before {
+        fade(space.with_max_x(space.left() + FADE), [ground, clear]);
+    }
+    if before.has_after {
+        fade(space.with_min_x(space.right() - FADE), [clear, ground]);
+    }
+    let middle = area.center().y;
+    if before.has_before {
+        let center = pos2(area.left() + 16.0, middle);
+        if word_arrow(ui, center, Icon::ChevronLeft, "Back") {
+            moved.by = -page;
+        }
+    }
+    if before.has_after {
+        let center = pos2(area.right() - 16.0, middle);
+        if word_arrow(ui, center, Icon::ChevronRight, "More") {
+            moved.by = page;
+        }
+    }
+    if moved != before {
+        ui.data_mut(|d| d.insert_temp(id, moved));
+        ui.request_repaint();
+    }
+}
+
+fn word_arrow(ui: &mut Ui, center: Pos2, symbol: Icon, label: &str) -> bool {
+    let theme = Theme::of(ui.ctx());
+    round_button(ui, center, [32.0, 16.0], symbol, label, |hover| {
+        let color = theme.muted.lerp_to_gamma(theme.text, hover);
+        (theme.ink(0.06 * hover), color)
+    })
 }
 
 /// Runs `add` in `rect`, without moving what's laid out around it.

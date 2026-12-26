@@ -22,6 +22,21 @@ impl Theme {
         Stroke::new(1.0, self.thin)
     }
 
+    /// What's on artwork that fades into the page, at some strength.
+    pub fn over_art(self, strength: f32) -> Color32 {
+        self.word(0, 0xff_ff_ff).gamma_multiply(strength)
+    }
+
+    /// What's behind that, darker or lighter than the page.
+    pub fn under_art(self, strength: f32) -> Color32 {
+        self.word(0xff_ff_ff, 0).gamma_multiply(strength)
+    }
+
+    /// The ground of buttons on artwork: the page's, see-through.
+    pub fn glass(self) -> Color32 {
+        self.background.gamma_multiply(0.62)
+    }
+
     /// The theme in use.
     pub fn of(ui: &egui::Context) -> Self {
         Self::applied(ui).unwrap_or_default()
@@ -108,7 +123,8 @@ impl Theme {
         visuals.extreme_bg_color = self.ink(0.12);
         visuals.text_edit_bg_color = Some(Color32::TRANSPARENT);
         visuals.hyperlink_color = self.accent;
-        visuals.weak_text_color = Some(self.muted);
+        visuals.weak_text_color = Some(self.faint);
+        visuals.text_cursor.stroke = Stroke::new(1.0, self.text);
         visuals.selection.bg_fill = self.accent.gamma_multiply(0.45);
         visuals.selection.stroke = Stroke::new(1.0, self.text);
         visuals.slider_trailing_fill = true;
@@ -137,6 +153,7 @@ impl Theme {
 // --- fonts ------------------------------------------------------------------
 
 const MEDIUM: &str = "medium";
+const SEMIBOLD: &str = "semibold";
 const BOLD: &str = "bold";
 const ICONS: &str = "icons";
 const FINE_ICONS: &str = "fine icons";
@@ -153,6 +170,12 @@ pub fn medium(size: f32) -> FontId {
     named(MEDIUM, size)
 }
 
+/// For what stands out without being a title.
+pub fn semibold(size: f32) -> FontId {
+    named(SEMIBOLD, size)
+}
+
+/// For titles.
 pub fn bold(size: f32) -> FontId {
     named(BOLD, size)
 }
@@ -183,6 +206,12 @@ pub fn install_fonts(ui: &egui::Context) {
             INTER,
             weighing(500.0),
             FontFamily::Name(MEDIUM.into()),
+        ),
+        (
+            "Inter Semibold",
+            INTER,
+            weighing(600.0),
+            FontFamily::Name(SEMIBOLD.into()),
         ),
         (
             "Inter Bold",

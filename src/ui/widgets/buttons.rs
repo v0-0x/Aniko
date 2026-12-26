@@ -99,6 +99,8 @@ pub struct Button<'a> {
     symbol: Option<Icon>,
     /// Whether the icon is filled in.
     is_solid: bool,
+    /// Another one after the label.
+    after: Option<Icon>,
     label: &'a str,
     /// Whether only the icon shows: the label is said by a tooltip.
     is_icon: bool,
@@ -112,6 +114,7 @@ impl<'a> Button<'a> {
             size: Size::Usual,
             symbol: None,
             is_solid: false,
+            after: None,
             label,
             is_icon: false,
             is_loading: false,
@@ -145,6 +148,11 @@ impl<'a> Button<'a> {
             is_solid: true,
             ..self.with(symbol)
         }
+    }
+
+    pub fn then(self, symbol: Icon) -> Self {
+        let after = Some(symbol);
+        Self { after, ..self }
     }
 
     /// While it's at it, it turns instead of being clicked.
@@ -183,7 +191,8 @@ impl<'a> Button<'a> {
         let width = if label.is_empty() {
             height
         } else {
-            text.size().x + icon_width + 2.0 * padding
+            let after = self.after.map_or(0.0, |_| gap + ICON);
+            text.size().x + icon_width + after + 2.0 * padding
         };
         let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
         let is_enabled = ui.is_enabled();
@@ -212,6 +221,10 @@ impl<'a> Button<'a> {
                 paint_icon
             };
             paint(painter, center, symbol, ICON, colors.text);
+        }
+        if let Some(symbol) = self.after {
+            let at = rect.right_center() - vec2(padding + ICON / 2.0, 0.0);
+            paint_icon(painter, at, symbol, ICON, colors.text);
         }
         painter.galley(
             pos2(left + icon_width, rect.center().y - text.size().y / 2.0),

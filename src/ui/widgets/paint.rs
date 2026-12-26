@@ -208,6 +208,23 @@ pub fn ease(share: f32) -> f32 {
     1.0 - (1.0 - share.clamp(0.0, 1.0)).powi(4)
 }
 
+/// Where something will be once it's there: it pales and comes back.
+pub fn paint_waiting(ui: &Ui, rect: Rect, radius: impl Into<CornerRadius>) {
+    const TIME: f64 = 1.6;
+    if !ui.is_rect_visible(rect) {
+        return;
+    }
+    let mut strength = 1.0;
+    if ui.style().animation_time > 0.0 {
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(33));
+        let share = ui.input(|i| i.time % TIME / TIME) as f32;
+        strength -= 0.225 * (1.0 - (TAU * share).cos());
+    }
+    let color = Theme::of(ui.ctx()).surface.gamma_multiply(strength);
+    ui.painter().rect_filled(rect, radius, color);
+}
+
 /// Something is under way: most of a ring, turning.
 pub fn spinner(ui: &mut Ui, size: f32) -> Response {
     let color = Theme::of(ui.ctx()).accent;

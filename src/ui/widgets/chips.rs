@@ -44,6 +44,15 @@ fn chips_of<'a, T: PartialEq + Clone + 'a>(
 
 /// One of them.
 pub fn chip(ui: &mut Ui, is_on: bool, name: &str, count: Option<usize>) -> Response {
+    chip_of(ui, is_on, name, count, 12.0)
+}
+
+/// The same with a little more around it, for what a whole page is about.
+pub fn wide_chip(ui: &mut Ui, is_on: bool, name: &str) -> bool {
+    chip_of(ui, is_on, name, None, 14.0).clicked() && !is_on
+}
+
+fn chip_of(ui: &mut Ui, is_on: bool, name: &str, count: Option<usize>, padding: f32) -> Response {
     let theme = Theme::of(ui.ctx());
     let lay_out = |text: String, font| {
         ui.painter()
@@ -52,7 +61,7 @@ pub fn chip(ui: &mut Ui, is_on: bool, name: &str, count: Option<usize>) -> Respo
     let text = lay_out(name.to_owned(), theme::medium(13.0));
     let count = count.map(|n| lay_out(n.to_string(), theme::medium(10.0)));
     let count_width = count.as_ref().map_or(0.0, |count| count.size().x + 6.0);
-    let size = vec2(text.size().x + count_width + 24.0, 32.0);
+    let size = vec2(text.size().x + count_width + 2.0 * padding, 32.0);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     response.widget_info(|| WidgetInfo::selected(Role::Button, true, is_on, name));
     let hover = ui.ctx().animate_bool(response.id, response.hovered());
@@ -65,7 +74,7 @@ pub fn chip(ui: &mut Ui, is_on: bool, name: &str, count: Option<usize>) -> Respo
     } else {
         theme.muted.lerp_to_gamma(theme.text, hover)
     };
-    let at = pos2(rect.left() + 12.0, rect.center().y);
+    let at = pos2(rect.left() + padding, rect.center().y);
     if let Some(count) = count {
         let at = at + vec2(text.size().x + 6.0, -count.size().y / 2.0);
         painter.galley(at, count, if is_on { theme.muted } else { theme.faint });

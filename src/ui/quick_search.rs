@@ -2,26 +2,33 @@
 
 use std::sync::Arc;
 
-use egui::{Align2, Color32, Context, Frame, Id, Key, Margin, Modal, Modifiers, Rect, Sense, vec2};
+use egui::{
+    Align, Align2, Context, CornerRadius, Frame, Id, Key, Layout, Modal, Modifiers, Rect, RichText,
+    Sense, TextEdit, pos2, vec2,
+};
 use lucide_icons::Icon;
 
 use super::cards::format_name;
 use super::cx::{Cx, Route};
 use super::theme::{self, Theme};
 use super::widgets::{
-    choices, failed, line, menu_item, muted, paint_line, paint_picture, text_field,
+    BEHIND, chip, failed, inside, paint_icon, paint_line, paint_picture, scrolled_at, spinner,
+    with_text_menu,
 };
 use crate::anilist::{Media, MediaKind, MediaPage, SearchParams};
 use crate::jobs::Fetch;
 use crate::searches::Query;
-use crate::util::format::count;
 
 /// How long typing has to stop for the search to start, in seconds.
 const PAUSE: f64 = 0.3;
 
 const RESULTS: u32 = 8;
 
-const WIDTH: f32 = 620.0;
+const WIDTH: f32 = 638.0;
+/// Between what's in it and its sides, and in its list.
+const SIDE: f32 = 20.0;
+const LIST_SIDE: f32 = 8.0;
+const RADIUS: u8 = 10;
 
 #[derive(Default)]
 pub struct QuickSearch {
@@ -44,6 +51,7 @@ impl QuickSearch {
             None => Vec::new(),
         };
         let pressed = |key| ui.input_mut(|i| i.consume_key(Modifiers::NONE, key));
+        let before = self.chosen;
         if pressed(Key::ArrowDown) {
             self.chosen += 1;
         }
@@ -51,6 +59,7 @@ impl QuickSearch {
             self.chosen = self.chosen.saturating_sub(1);
         }
         self.chosen = self.chosen.min(found.len().saturating_sub(1));
+        let is_moved = self.chosen != before;
         let is_entered = pressed(Key::Enter);
         let mut opened = found.get(self.chosen).filter(|_| is_entered).cloned();
         // Without anything to open, the search page looks further.
@@ -60,44 +69,46 @@ impl QuickSearch {
         let height = ui.content_rect().height();
         let area = Modal::default_area(Id::unique("quick search"))
             .anchor(Align2::CENTER_TOP, vec2(0.0, height * 0.12));
-        let frame = Frame::popup(&ui.global_style()).inner_margin(Margin::same(14));
+        let frame = Frame::popup(&ui.global_style())
+            .fill(Theme::of(ui).background)
+            .corner_radius(RADIUS)
+            .inner_margin(0);
         let shown = Modal::new(Id::unique("quick search"))
             .area(area)
             .frame(frame)
-            .backdrop_color(Color32::from_black_alpha(170))
+            .backdrop_color(BEHIND)
             .show(ui, |ui| {
                 ui.set_width(WIDTH);
                 ui.spacing_mut().item_spacing.y = 0.0;
-                self.head(ui);
-                ui.add_space(8.0);
-                for (index, media) in found.iter().enumerate() {
-                    let (is_clicked, is_pointed) = row(ui, cx, media, index == self.chosen);
-                    if is_pointed && ui.input(|i| i.pointer.delta() != egui::Vec2::ZERO) {
-                        self.chosen = index;
-                    }
-                    if is_clicked {
-                        opened = Some(Arc::clone(media));
-                    }
-                }
-                if !is_typed {
-                    ui.add_space(6.0);
-                    let keys = if cfg!(target_os = "macos") {
-                        "⌘ K"
-                    } else {
-                        "Ctrl K"
-                    };
-                    muted(
-                        ui,
-                        format!("Type to search AniList · {keys} to open or close"),
-                    );
-                } else if found.is_empty() {
-                    self.say_nothing_found(ui, cx);
-                }
+                self.head(ui, cx);
+                let list = Frame::new().inner_margin(LIST_SIDE);
+                let list = |ui: &mut egui::Ui| {
+                    list.show(ui, |ui| {
+                        ui.set_width(WIDTH - 2.0 * LIST_SIDE);
+                        for (index, media) in found.iter().enumerate() {
+                            let is_chosen = index == self.chosen;
+                            let response = row(ui, cx, media, is_chosen);
+                            if is_chosen && is_moved {
+                                response.scroll_to_me(None);
+                            }
+                            let is_moving = ui.input(|i| i.pointer.delta() != egui::Vec2::ZERO);
+                            if response.hovered() && is_moving {
+                                self.chosen = index;
+                            }
+                            if response.clicked() {
+                                opened = Some(Arc::clone(media));
+                            }
+                        }
+                        if !is_typed {
+                            say_how(ui);
+                        } else if found.is_empty() {
+                            self.say_nothing_found(ui, cx);
+                        }
+                    });
+                };
+                scrolled_at(height * 0.6).show(ui, list);
                 if !text.is_empty() {
-                    ui.add_space(8.0);
-                    ui.separator();
-                    let label = format!("Advanced search for “{text}”");
-                    looks_further |= menu_item(ui, Icon::ArrowRight, &label);
+                    looks_further |= advanced(ui, &text);
                 }
             });
         if looks_further {
@@ -115,37 +126,62 @@ impl QuickSearch {
         opened.is_none() && !shown.should_close()
     }
 
-    fn head(&mut self, ui: &mut egui::Ui) {
-        line(ui, |ui| {
-            let hint = match self.kind {
-                MediaKind::Anime => "Search anime…",
-                MediaKind::Manga => "Search manga…",
-            };
-            let field = text_field(ui, &mut self.text, hint, WIDTH - 200.0);
-            field.request_focus();
-            let kinds = [(MediaKind::Anime, "Anime"), (MediaKind::Manga, "Manga")];
-            choices(ui, &mut self.kind, &kinds);
-            if self.found.is_loading() {
-                ui.spinner();
+    fn head(&mut self, ui: &mut egui::Ui, cx: &Cx<'_>) {
+        const HEIGHT: f32 = 64.0;
+        let theme = Theme::of(ui.ctx());
+        let (rect, _) = ui.allocate_exact_size(vec2(WIDTH, HEIGHT + 1.0), Sense::hover());
+        let painter = ui.painter();
+        painter.hline(rect.x_range(), rect.bottom() - 0.5, theme.line());
+        let space = rect
+            .with_max_y(rect.top() + HEIGHT)
+            .shrink2(vec2(SIDE, 0.0));
+        let at = pos2(space.left() + 10.0, space.center().y + 0.5);
+        paint_icon(painter, at, Icon::Search, 20.0, theme.faint);
+
+        let layout = Layout::right_to_left(Align::Center);
+        let builder = egui::UiBuilder::new().max_rect(space).layout(layout);
+        let mut ui = ui.new_child(builder);
+        ui.spacing_mut().item_spacing.x = 0.0;
+        if cx.settings.manga.enabled {
+            for (kind, name) in [(MediaKind::Manga, "Manga"), (MediaKind::Anime, "Anime")] {
+                if chip(&mut ui, self.kind == kind, name, None).clicked() {
+                    self.kind = kind;
+                }
             }
-        });
+            ui.add_space(12.0);
+        }
+        if self.found.is_loading() {
+            spinner(&mut ui, 16.0);
+            ui.add_space(12.0);
+        }
+        let hint = match self.kind {
+            MediaKind::Anime => "Search anime…",
+            MediaKind::Manga => "Search manga…",
+        };
+        let left = space.left() + 32.0;
+        let width = ui.min_rect().left().min(ui.cursor().right()) - left;
+        let field = TextEdit::singleline(&mut self.text)
+            .font(theme::sans(18.0))
+            .hint_text(RichText::new(hint).font(theme::sans(18.0)))
+            .frame(Frame::NONE)
+            .margin(0)
+            .desired_width(width);
+        let place = Rect::from_min_size(pos2(left, space.center().y - 11.0), vec2(width, 22.0));
+        inside(&mut ui, "field", place, |ui| with_text_menu(ui, field)).request_focus();
     }
 
     fn say_nothing_found(&mut self, ui: &mut egui::Ui, cx: &Cx<'_>) {
-        ui.add_space(6.0);
+        let muted = Theme::of(ui.ctx()).muted;
         let is_waiting = self.found.is_loading() || self.wait_until > 0.0;
         match self.found.error().map(ToString::to_string) {
-            _ if is_waiting => {
-                muted(ui, "Searching…");
-            }
+            // It turns next to what's typed.
+            _ if is_waiting => {}
             Some(why) => {
                 if failed(ui, "Couldn't search AniList", &why, false) {
                     self.start(cx);
                 }
             }
-            None => {
-                muted(ui, "No results");
-            }
+            None => say(ui, RichText::new("No results").color(muted)),
         }
     }
 
@@ -188,37 +224,89 @@ impl QuickSearch {
     }
 }
 
-/// Says whether it was clicked, and whether it's pointed at.
-fn row(ui: &mut egui::Ui, cx: &mut Cx<'_>, media: &Media, is_chosen: bool) -> (bool, bool) {
+fn say(ui: &mut egui::Ui, text: impl Into<egui::WidgetText>) {
+    ui.add_space(24.0);
+    ui.vertical_centered(|ui| ui.label(text));
+    ui.add_space(24.0);
+}
+
+fn say_how(ui: &mut egui::Ui) {
     let theme = Theme::of(ui.ctx());
-    let size = vec2(ui.available_width(), 64.0);
+    let keys = if cfg!(target_os = "macos") {
+        "⌘ K"
+    } else {
+        "Ctrl K"
+    };
+    let mut text = egui::text::LayoutJob::default();
+    let usual = egui::TextFormat::simple(theme::sans(14.0), theme.faint);
+    let strong = egui::TextFormat::simple(theme::medium(12.0), theme.ink(0.8));
+    text.append("Type to search AniList · ", 0.0, usual.clone());
+    text.append(keys, 0.0, strong);
+    text.append(" to toggle", 0.0, usual);
+    say(ui, text);
+}
+
+/// What leads to the search page, with the same words. Says whether to go.
+fn advanced(ui: &mut egui::Ui, text: &str) -> bool {
+    let theme = Theme::of(ui.ctx());
+    let (rect, response) = ui.allocate_exact_size(vec2(WIDTH, 45.0), Sense::click());
+    let label = format!("Advanced search for “{text}”");
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, &label));
+    let hover = ui.ctx().animate_bool(response.id, response.hovered());
+    let painter = ui.painter();
+    let below = CornerRadius {
+        sw: RADIUS,
+        se: RADIUS,
+        ..CornerRadius::ZERO
+    };
+    painter.rect_filled(rect, below, theme.over_art(0.04 * hover));
+    painter.hline(rect.x_range(), rect.top() + 0.5, theme.line());
+    let color = theme.muted.lerp_to_gamma(theme.text, hover);
+    let at = pos2(rect.left() + SIDE, rect.center().y - 8.0);
+    let width = rect.width() - 2.0 * SIDE - 24.0;
+    paint_line(painter, at, &label, theme::sans(14.0), color, width);
+    let at = rect.right_center() - vec2(SIDE + 8.0, 0.0);
+    paint_icon(painter, at, Icon::ArrowRight, 16.0, color);
+    response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .clicked()
+}
+
+fn row(ui: &mut egui::Ui, cx: &mut Cx<'_>, media: &Media, is_chosen: bool) -> egui::Response {
+    const HEIGHT: f32 = 80.0;
+    let theme = Theme::of(ui.ctx());
+    let size = vec2(ui.available_width(), HEIGHT);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let mut end = rect.right() - 8.0;
     if is_chosen {
-        ui.painter()
-            .rect_filled(rect, theme::RADIUS, theme.ink(0.08));
+        let painter = ui.painter();
+        painter.rect_filled(rect, RADIUS, theme.ink(0.07));
+        let at = pos2(end - 8.0, rect.center().y);
+        paint_icon(painter, at, Icon::ArrowRight, 16.0, theme.muted);
+        end -= 32.0;
     }
-    let cover = Rect::from_min_size(rect.min + vec2(8.0, 6.0), vec2(36.0, 52.0));
-    ui.painter().rect_filled(cover, 4.0, theme.surface);
-    paint_picture(ui, cx.images, media.cover(), cover, 4.0, 1.0);
-    let at = cover.right_top() + vec2(14.0, 6.0);
-    let width = rect.right() - at.x - 10.0;
+    let cover = Rect::from_min_size(rect.min + vec2(8.0, 8.0), vec2(44.0, 64.0));
+    ui.painter().rect_filled(cover, 8.0, theme.surface);
+    paint_picture(ui, cx.images, media.cover(), cover, 8.0, 1.0);
+    let at = pos2(cover.right() + 16.0, rect.center().y - 20.0);
+    let width = end - at.x;
     let painter = ui.painter();
     let title = cx.title(media);
-    paint_line(painter, at, title, theme::medium(14.0), theme.text, width);
+    let font = theme::semibold(16.0);
+    paint_line(painter, at, title, font, theme.text, width);
     let mut facts = vec![format_name(&media.format)];
     facts.extend(media.year().map(|year| year.to_string()));
     let unit = match media.kind() {
-        MediaKind::Anime => "episode",
-        MediaKind::Manga => "chapter",
+        MediaKind::Anime => "eps",
+        MediaKind::Manga => "ch",
     };
     let length = media.length().filter(|n| *n > 0);
-    facts.extend(length.map(|n| count(n as usize, unit)));
-    facts.extend(media.average_score.map(|score| format!("{score}%")));
+    facts.extend(length.map(|n| format!("{n} {unit}")));
     let list = cx.backend.anilist.list_of(media.kind());
     let status = list.find(media.id).map(|e| e.status.label(media.kind()));
     facts.extend(status.map(str::to_owned));
     let facts = facts.join(" · ");
-    let at = at + vec2(0.0, 21.0);
-    paint_line(painter, at, &facts, theme::sans(12.5), theme.muted, width);
-    (response.clicked(), response.hovered())
+    let at = at + vec2(0.0, 23.0);
+    paint_line(painter, at, &facts, theme::sans(14.0), theme.muted, width);
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
