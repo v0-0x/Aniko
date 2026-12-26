@@ -1,0 +1,203 @@
+# Tests Sabiko on Windows, and makes its installer and portable zip.
+#
+# These minutes cost twice as much as Linux's: it only runs for commits whose
+# message has [build] in it, or by hand. One with [release] in it also
+# publishes both files as a beta, tagged windows-v0.1.<commits>; with [stable]
+# in it too, for everyone. The newest 10 of each are kept.
+name: Windows
+
+on:
+  push:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish it as a release
+        type: boolean
+        default: false
+      stable:
+        description: For everyone, not only for those who want betas
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      || contains(github.event.head_commit.message, '[build]')
+      || contains(github.event.head_commit.message, '[release]')
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    env:
+      CARGO_TERM_COLOR: never
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      # The version counts the commits.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Pick the version
+        id: version
+        env:
+          MESSAGE: ${{ github.event.head_commit.message }}
+          PUBLISH: ${{ inputs.publish }}
+          STABLE: ${{ inputs.stable }}
+        run: |
+          version="0.1.$(git rev-list --count HEAD)"
+          publish=false stable=false
+          if [ "$PUBLISH" = true ] || [[ $MESSAGE == *'[release]'* ]]; then publish=true; fi
+          if [ "$STABLE" = true ] || [[ $MESSAGE == *'[stable]'* ]]; then stable=true; fi
+          {
+            echo "version=$version"
+            echo "publish=$publish"
+            echo "stable=$stable"
+          } >> "$GITHUB_OUTPUT"
+          # Making it smaller takes long: only for others to download.
+          if [ $publish = false ]; then
+            {
+              echo "CARGO_PROFILE_RELEASE_LTO=off"
+              echo "CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16"
+            } >> "$GITHUB_ENV"
+          fi
+
+      # What's compiled from C, C++ and assembly needs these.
+      - name: Set up the tools
+        shell: pwsh
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          if (-not (Get-Command nasm -ErrorAction SilentlyContinue)) {
+            choco install nasm --yes --no-progress --limit-output
+            "$env:ProgramFiles\NASM" >> $env:GITHUB_PATH
+          }
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) {
+            choco install nsis --yes --no-progress --limit-output
+          }
+          exit 0
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: windows-${{ steps.version.outputs.publish }}-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
+          restore-keys: |
+            windows-${{ steps.version.outputs.publish }}-${{ hashFiles('Cargo.lock') }}-
+            windows-${{ steps.version.outputs.publish }}-
+
+      # What went wrong is also said where it can be read without the log.
+      # The rest is still built after an error, for the next time.
+      - name: Test
+        run: |
+          say() {
+            grep -E "^error|: error|^  *--> src|panicked at|^test .* FAILED" "$1" |
+              grep -v "could not compile" | head -30 | cut -c1-300 | sed 's/^/::error::/'
+          }
+          if ! cargo test --locked --no-run --keep-going > build.txt 2>&1; then
+            tail -80 build.txt
+            say build.txt
+            exit 1
+          fi
+          if ! cargo test --locked --no-fail-fast > test.txt 2>&1; then
+            cat test.txt
+            say test.txt
+            exit 1
+          fi
+          tail -5 test.txt
+
+      # Whether what Sabiko installs for its users is still where it was, and
+      # runs. Others can break that, so it doesn't stop the rest.
+      - name: Install the programs it uses
+        continue-on-error: true
+        timeout-minutes: 15
+        run: |
+          export SABIKO_DATA_DIR="$RUNNER_TEMP\\programs"
+          if ! cargo test --locked installs_what_runs -- --ignored --nocapture > programs.txt 2>&1; then
+            tail -30 programs.txt
+            grep -E -A2 "panicked at" programs.txt | head -5 | cut -c1-300 | sed 's/^/::warning::programs: /'
+            exit 1
+          fi
+
+      - name: Make the installer and the zip
+        shell: pwsh
+        run: packaging/windows/build.ps1
+
+      # The computer has no graphics card: Mesa draws there, for this only.
+      - name: Try it
+        shell: pwsh
+        timeout-minutes: 12
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $mesa = 'https://github.com/pal1000/mesa-dist-win/releases/download/26.3.3/mesa3d-26.3.3-release-msvc.7z'
+          curl.exe --fail --location --silent --show-error --retry 3 --output mesa.7z $mesa
+          if ((Get-FileHash mesa.7z).Hash -ne '13e1eac06eae95235d9fc539479e76249aae620073db2a9f3724c25a4d92f48c') { throw 'Mesa has another checksum' }
+          7z e -y -bso0 -omesa mesa.7z x64/opengl32.dll x64/libgallium_wgl.dll
+          $ffmpeg = "$env:RUNNER_TEMP\programs\bin\ffmpeg.exe"
+          if (-not (Test-Path $ffmpeg)) {
+            choco install ffmpeg --yes --no-progress --limit-output
+            $ffmpeg = 'ffmpeg'
+          }
+          Set-Content subtitles.srt "1`n00:00:00,500 --> 00:00:50,000`nSubtitles are here`n"
+          & $ffmpeg -v error -y -f lavfi -i testsrc2=size=1280x720:rate=24 -f lavfi -i sine=440 -i subtitles.srt `
+            -t 50 -c:v libx264 -pix_fmt yuv420p -c:a aac -c:s srt 'Sabiko test 01.mkv'
+          $setup = Get-Item target\windows\Sabiko-Setup-*.exe
+          packaging/windows/try.ps1 -Setup $setup -Video 'Sabiko test 01.mkv' -Pictures pictures -OpenGL mesa
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-pictures
+          path: pictures
+          if-no-files-found: ignore
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Sabiko-${{ steps.version.outputs.version }}-windows-x64
+          path: target/windows/Sabiko-*
+          compression-level: 0
+          if-no-files-found: ignore
+
+      - name: Publish it
+        if: steps.version.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ steps.version.outputs.version }}
+          STABLE: ${{ steps.version.outputs.stable }}
+        run: |
+          tag="windows-v$VERSION" title="Sabiko $VERSION for Windows" beta=()
+          if [ "$STABLE" = false ]; then
+            title="Sabiko $VERSION beta for Windows" beta=(--prerelease)
+          fi
+          setup="Sabiko-Setup-$VERSION-windows-x64.exe" portable="Sabiko-$VERSION-windows-x64-portable.zip"
+          cat > notes.md <<EOF
+          For Windows 10 and 11, 64-bit.
+
+          **$setup** installs Sabiko for your user, without an administrator. **$portable** needs no installing: unzip it anywhere and open Sabiko.exe. Your library and settings are in \`%APPDATA%\\Sabiko\` with both.
+
+          Sabiko isn't signed (that takes a paid certificate), so Windows may say that it protected your PC. Click **More info**, then **Run anyway**.
+          EOF
+          gh release create "$tag" "target/windows/$setup" "target/windows/$portable" --target "$GITHUB_SHA" \
+            --title "$title" --notes-file notes.md --latest=false "${beta[@]}"
+          for is_beta in true false; do
+            gh release list --limit 200 --json tagName,isPrerelease \
+              --jq ".[] | select(.isPrerelease == $is_beta) | .tagName | select(startswith(\"windows-v\"))" |
+              tr -d '\r' | sort -V -r | tail -n +11 | while read -r old; do
+                gh release delete "$old" --cleanup-tag --yes
+              done
+          done
