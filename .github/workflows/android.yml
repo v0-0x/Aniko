@@ -216,7 +216,7 @@ jobs:
       - name: Set up the emulator
         run: |
           echo "APK=$(ls dist/Sabiko-*.apk)" >> "$GITHUB_ENV"
-          df -h --output=avail . | tail -1
+          df -h . /mnt
           sudo apt-get update -qq
           sudo apt-get install -y -qq ffmpeg > /dev/null
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
@@ -233,7 +233,6 @@ jobs:
             "system-images;android-34;default;x86_64" "system-images;android-22;default;x86_64" > /dev/null
           for version in 22 34; do
             echo no | "$tools/avdmanager" create avd -n android$version -d pixel -k "system-images;android-$version;default;x86_64"
-            echo "disk.dataPartition.size=2G" >> "$ANDROID_AVD_HOME/android$version.avd/config.ini"
           done
           "$ANDROID_HOME/emulator/emulator" -list-avds | grep -x android34
 

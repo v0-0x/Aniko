@@ -6,6 +6,10 @@ set -euo pipefail
 device=$1
 shift
 log=$(mktemp)
+# It would want 7 GB for what's installed.
+settings=$ANDROID_AVD_HOME/$device.avd/config.ini
+sed -i '/^disk.dataPartition.size/d' "$settings"
+echo 'disk.dataPartition.size=2G' >> "$settings"
 emulator -avd "$device" -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect -memory 3072 > "$log" 2>&1 &
 emulator=$!
 end() {
