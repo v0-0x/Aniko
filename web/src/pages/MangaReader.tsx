@@ -6,6 +6,7 @@ import { DarkScope, Dropdown, DropdownContent, DropdownItem, DropdownLabel, Drop
 import { api, qs } from "@/lib/api"
 import { usePersisted } from "@/lib/hooks"
 import { useMangaChapters, useStatus } from "@/lib/queries"
+import { isStrip, lookAt, pairUp, type PageLook } from "@/lib/mangaPairs"
 import { readMangaPosition, saveMangaPosition } from "@/lib/mangaPosition"
 import { toast } from "@/lib/toast"
 import type { MangaPosition, Settings, Status } from "@/lib/types"
@@ -28,23 +29,6 @@ function proxied(p: Page) {
     const h = Object.keys(p.headers ?? {}).length ? btoa(unescape(encodeURIComponent(JSON.stringify(p.headers)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "") : ""
     return `/api/proxy?u=${u}${h ? `&h=${h}` : ""}`
 }
-
-// Pairs pages (their indexes) like a printed book: the first one (the cover)
-// alone, then 2–3, 4–5… or, shifted by one, 1–2, 3–4… A page wider than it is
-// tall is a double spread already and stays alone; pairing goes on after it.
-function pairUp(ids: number[], wide: (i: number) => boolean, cover: boolean) {
-    const out: number[][] = []
-    for (let k = 0; k < ids.length; k += out[out.length - 1].length) {
-        const i = ids[k]
-        const j = ids[k + 1]
-        out.push((k === 0 && cover) || j === undefined || wide(i) || wide(j) ? [i] : [i, j])
-    }
-    return out
-}
-
-// A strip rather than a page: a slice of one (some sites cut pages up), an
-// ad or credits banner, or a webtoon's long image. Width over height.
-const isStrip = (ratio: number) => ratio > 2.5 || ratio < 0.4
 
 // Two pages side by side get too small on a screen taller than it is wide
 // (phones): they are shown one at a time until it is turned or resized.
@@ -131,8 +115,8 @@ export function MangaReader({
     const double = mode === "double" && !narrow
     // The chapter whose pairs are shifted by one.
     const [shifted, setShifted] = useState("")
-    // The pages' width over height once loaded, by image URL.
-    const [ratios, setRatios] = useState<Record<string, number>>({})
+    // What the pages look like once loaded, by image URL.
+    const [looks, setLooks] = useState<Record<string, PageLook>>({})
     // Chapters found to come in strips.
     const [stripChapters, setStripChapters] = useState<string[]>([])
     const marked = useRef<string>("")
@@ -177,25 +161,25 @@ export function MangaReader({
     // banner strips load before whole pages, so the first images to arrive
     // would make a chapter of pages look like one of strips.
     const sample = srcs.slice(0, Math.min(8, total))
-    const sampled = sample.length > 0 && sample.every(src => ratios[src])
-    const inStrips = stripChapters.includes(chapterId) || (sampled && sample.filter(src => isStrip(ratios[src])).length * 2 > sample.length)
+    const sampled = sample.length > 0 && sample.every(src => looks[src])
+    const inStrips = stripChapters.includes(chapterId) || (sampled && sample.filter(src => isStrip(looks[src].ratio)).length * 2 > sample.length)
     useEffect(() => {
         if (inStrips && !stripChapters.includes(chapterId)) setStripChapters(l => [...l, chapterId])
     }, [inStrips, chapterId, stripChapters])
     const view: Mode = inStrips ? "long-strip" : mode
 
-    // The pages on screen together: one, or two side by side. Strips in a
-    // chapter of pages (ad and credits banners) are left out.
-    const ids = srcs.map((_, i) => i).filter(i => !isStrip(ratios[srcs[i]] ?? 1))
-    const spreads = double ? pairUp(ids, i => (ratios[srcs[i]] ?? 0) > 1, shifted !== chapterId) : ids.map(i => [i])
+    // The pages on screen together: one, or two side by side. Ad and
+    // credits banners are left out.
+    const ids = srcs.map((_, i) => i).filter(i => !looks[srcs[i]]?.banner)
+    const spreads = double ? pairUp(ids, i => looks[srcs[i]], rtl, shifted === chapterId) : ids.map(i => [i])
     // The spread with the page, or the next one when it was left out.
     const found = spreads.findIndex(s => s[s.length - 1] >= page)
     const at = found < 0 ? Math.max(0, spreads.length - 1) : found
     const spread = spreads[at] ?? []
     const last = spread[spread.length - 1] ?? -1
     // Pages near the ones on screen stay mounted, hidden: the next ones load
-    // before they are turned to (telling which are double spreads before they
-    // get paired) and turning back is instant. Page images aren't cacheable
+    // before they are turned to (telling how they pair before they are
+    // shown) and turning back is instant. Page images aren't cacheable
     // (the proxy sends no-store): only the element that loaded one shows it
     // without downloading it again. The first pages are mounted too: they
     // tell whether the chapter comes in strips.
@@ -266,7 +250,10 @@ export function MangaReader({
     }
 
     const noteSize = (src: string, img: HTMLImageElement) => {
-        if (img.naturalHeight > 0) setRatios(r => (r[src] ? r : { ...r, [src]: img.naturalWidth / img.naturalHeight }))
+        if (img.naturalHeight > 0 && !looks[src]) {
+            const look = lookAt(img)
+            setLooks(l => ({ ...l, [src]: look }))
+        }
     }
 
     // The buttons show while the mouse moves and fade out while reading.
