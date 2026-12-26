@@ -56,13 +56,20 @@ impl Default for Settings {
             qbittorrent: TorrentClientConfig {
                 port: 8081,
                 username: "admin".into(),
-                executable: "qbittorrent".into(),
+                executable: if cfg!(target_os = "macos") {
+                    "/Applications/qbittorrent.app/Contents/MacOS/qbittorrent"
+                } else {
+                    "qbittorrent"
+                }
+                .into(),
                 ..TorrentClientConfig::default()
             },
             transmission: TorrentClientConfig {
                 port: 9091,
                 executable: if cfg!(windows) {
                     "transmission-qt"
+                } else if cfg!(target_os = "macos") {
+                    "/Applications/Transmission.app/Contents/MacOS/Transmission"
                 } else {
                     "transmission-gtk"
                 }

@@ -33,7 +33,10 @@ pub enum Order {
     SeekBy(f64),
     SeekTo(f64),
     /// In percent.
-    #[cfg_attr(windows, expect(dead_code, reason = "Windows never asks for it"))]
+    #[cfg_attr(
+        not(target_os = "linux"),
+        expect(dead_code, reason = "only Linux asks for it")
+    )]
     SetVolume(f64),
     SetSpeed(f64),
 }
@@ -77,7 +80,10 @@ struct Shared {
     orders: Mutex<Vec<Order>>,
     window: Window,
     outside: Arc<Outside>,
-    #[cfg_attr(windows, expect(dead_code, reason = "Windows only controls the video"))]
+    #[cfg_attr(
+        not(target_os = "linux"),
+        expect(dead_code, reason = "others only control the video")
+    )]
     ask: Box<dyn Fn(Request) + Send + Sync>,
 }
 

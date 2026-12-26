@@ -114,10 +114,9 @@ impl Request {
         (self.episode > 0).then_some((media.id, self.episode))
     }
 
-    /// Whether another computer at home has the video.
+    /// It's another computer's file, so the connection to it can be lost.
     pub fn is_shared(&self) -> bool {
-        self.stream.url.starts_with("http")
-            && (self.source == Source::Local || self.torrent.is_some())
+        (self.source == Source::Local || self.torrent.is_some()) && !self.stream.headers.is_empty()
     }
 
     /// The source after the one that plays.
