@@ -44,7 +44,11 @@ pub fn show(ui: &mut egui::Ui, settings: &mut Settings) {
     setting(
         ui,
         "Size",
-        "How large everything is. Also with Ctrl and + or −.",
+        if cfg!(target_os = "macos") {
+            "How large everything is. Also with ⌘ and + or −."
+        } else {
+            "How large everything is. Also with Ctrl and + or −."
+        },
         |ui| {
             let sizes = [
                 (1.5, "150%"),

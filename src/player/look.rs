@@ -2,6 +2,8 @@
 
 use std::path::PathBuf;
 
+use image::RgbaImage;
+
 use super::session::Player;
 use crate::history;
 use crate::paths;
@@ -11,7 +13,7 @@ use crate::util::{Error, Result};
 
 impl Player {
     /// Saves what's shown as a picture, and says where.
-    pub fn take_screenshot(&self) -> Result<PathBuf> {
+    pub fn take_screenshot(&mut self) -> Result<PathBuf> {
         let Some(request) = self.request() else {
             return Err(Error::new("Nothing is playing."));
         };
@@ -26,9 +28,27 @@ impl Player {
             episode => format!("{anime} {episode} {time}"),
         };
         let path = dir.join(format!("{}.png", file_name(&name)));
-        self.mpv
-            .command(&["screenshot-to-file", &path.to_string_lossy()]);
+        // The mpv in Sabiko's app for macOS can't write pictures.
+        if cfg!(target_os = "macos") {
+            self.mpv.ask_for_picture();
+            self.screenshot = Some(path.clone());
+        } else {
+            self.mpv
+                .command(&["screenshot-to-file", &path.to_string_lossy()]);
+        }
         Ok(path)
+    }
+
+    pub(super) fn save_screenshot(&mut self, picture: Option<RgbaImage>) {
+        let Some(path) = self.screenshot.take() else {
+            return;
+        };
+        self.backend.attempt(move |_| {
+            let picture = picture.ok_or(Error::new("There's no picture to save."))?;
+            picture
+                .save(&path)
+                .map_err(|e| Error(format!("The screenshot couldn't be saved: {e}")))
+        });
     }
 
     /// How the video is being played, as names and values. Asks mpv: not for

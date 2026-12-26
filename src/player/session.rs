@@ -1,6 +1,6 @@
 //! What's playing, and everything that can be done with it.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -124,6 +124,8 @@ pub struct Player {
     pub(super) state: State,
     /// What was skipped just now, until it was told.
     said: Option<SkipKind>,
+    /// Where the picture mpv was asked for goes.
+    pub(super) screenshot: Option<PathBuf>,
 }
 
 impl Player {
@@ -203,6 +205,7 @@ impl Player {
                 volume: settings.playback.volume,
                 ..State::default()
             },
+            screenshot: None,
         })
     }
 
@@ -483,6 +486,7 @@ impl Player {
                     outcome = Some(self.stopped(reason, cause));
                 }
                 Event::Finished | Event::Failed(_) => {}
+                Event::Picture(picture) => self.save_screenshot(picture),
             }
         }
         self.track_progress();

@@ -50,7 +50,7 @@ use egui::{ColorImage, IconData, ViewportBuilder};
 use url::Url;
 
 use backend::Backend;
-use desktop::{Call, IN_BACKGROUND, Instance, LockScreen, Program, Request, Wanted};
+use desktop::{Call, IN_BACKGROUND, Instance, LockScreen, MainThread, Program, Request, Wanted};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     desktop::share_memory();
@@ -113,17 +113,18 @@ fn run(
     in_background: bool,
 ) -> Result<Option<PathBuf>, Box<dyn std::error::Error>> {
     program.show_icons(backend);
+    let mut main_thread = MainThread::new(backend)?;
     let mut has_window = !(in_background && backend.settings().desktop.keep_running);
     loop {
         if has_window {
-            show_window(backend)?;
+            show_window(&mut main_thread, backend)?;
             if backend.is_ending() || !backend.settings().desktop.keep_running {
                 return Ok(None);
             }
             desktop::give_back_memory();
             desktop::say_it_goes_on(backend);
         }
-        let Request::Open(wanted) = backend.requests().wait() else {
+        let Request::Open(wanted) = main_thread.wait()? else {
             return Ok(None);
         };
         if program.was_replaced() && backend.downloads.active_count() == 0 {
@@ -142,14 +143,22 @@ fn run(
 }
 
 /// Shows the window until it's closed.
-fn show_window(backend: &Arc<Backend>) -> Result<(), Box<dyn std::error::Error>> {
+fn show_window(
+    main_thread: &mut MainThread,
+    backend: &Arc<Backend>,
+) -> Result<(), Box<dyn std::error::Error>> {
     let logo = desktop::logo()?;
     let picture =
         ColorImage::from_rgba_unmultiplied([logo.width() as usize, logo.height() as usize], &logo);
-    let icon = IconData {
-        width: logo.width(),
-        height: logo.height(),
-        rgba: logo.into_raw(),
+    // The Dock has a better one, from the app.
+    let icon = if cfg!(target_os = "macos") {
+        IconData::default()
+    } else {
+        IconData {
+            width: logo.width(),
+            height: logo.height(),
+            rgba: logo.into_raw(),
+        }
     };
     let window = ViewportBuilder::default()
         .with_title("Sabiko")
@@ -167,7 +176,7 @@ fn show_window(backend: &Arc<Backend>) -> Result<(), Box<dyn std::error::Error>>
         let app = ui::App::new(cc, backend, picture).map_err(|e| e.to_string())?;
         Ok(Box::new(app) as Box<dyn eframe::App>)
     };
-    eframe::run_native("Sabiko", options, Box::new(start))?;
+    main_thread.show(options, Box::new(start))?;
     Ok(())
 }
 

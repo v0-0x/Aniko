@@ -4,6 +4,7 @@ mod ffi;
 mod look;
 mod mpv;
 pub mod outside;
+mod picture;
 mod preview;
 mod recovery;
 mod render;

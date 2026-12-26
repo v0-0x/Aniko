@@ -5,13 +5,14 @@ pub mod autostart;
 mod awake;
 mod instance;
 mod lock_screen;
+mod main_thread;
 mod media_keys;
 mod program;
 mod tray;
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use crate::anilist::{MediaId, MediaKind};
 use crate::backend::Backend;
@@ -20,6 +21,9 @@ use crate::notifications::{self, News};
 pub use awake::{Awake, Sending};
 pub use instance::{Call, Instance};
 pub use lock_screen::LockScreen;
+pub use main_thread::MainThread;
+#[cfg(target_os = "macos")]
+pub use main_thread::picked_keys;
 pub use media_keys::{MediaKeys, OnAir, Order};
 pub use program::Program;
 pub use tray::Tray;
@@ -85,38 +89,42 @@ impl Window {
             window.request_repaint();
         }
     }
+
+    /// Has it do something, if one is open.
+    #[cfg(target_os = "macos")]
+    pub fn command(&self, command: egui::ViewportCommand) {
+        let window = lock(&self.0).clone();
+        if let Some(window) = window {
+            window.send_viewport_cmd(command);
+        }
+    }
 }
 
 /// Where requests wait: the window looks after each frame, and without one
-/// `main` waits here.
+/// [`MainThread`] waits for them.
 #[derive(Default)]
 pub struct Requests {
     waiting: Mutex<VecDeque<Request>>,
-    came: Condvar,
+    /// Told of each.
+    listener: OnceLock<Box<dyn Fn() + Send + Sync>>,
 }
 
 impl Requests {
     pub fn add(&self, request: Request) {
         lock(&self.waiting).push_back(request);
-        self.came.notify_all();
+        if let Some(listener) = self.listener.get() {
+            listener();
+        }
+    }
+
+    /// Has `listener` told of each request. Only the first one is.
+    pub fn on_new(&self, listener: impl Fn() + Send + Sync + 'static) {
+        // Those that came before wait to be looked at.
+        let _ = self.listener.set(Box::new(listener));
     }
 
     pub fn take(&self) -> Option<Request> {
         lock(&self.waiting).pop_front()
-    }
-
-    /// The next one, whenever it comes.
-    pub fn wait(&self) -> Request {
-        let mut waiting = lock(&self.waiting);
-        loop {
-            if let Some(request) = waiting.pop_front() {
-                return request;
-            }
-            waiting = self
-                .came
-                .wait(waiting)
-                .unwrap_or_else(PoisonError::into_inner);
-        }
     }
 }
 
@@ -152,7 +160,7 @@ mod tests {
         let requests = Requests::default();
         requests.add(Request::Open(None));
         requests.add(Request::Quit);
-        assert_eq!(requests.wait(), Request::Open(None));
+        assert_eq!(requests.take(), Some(Request::Open(None)));
         assert_eq!(requests.take(), Some(Request::Quit));
         assert_eq!(requests.take(), None);
     }
