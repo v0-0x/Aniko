@@ -9,8 +9,8 @@ use egui::text::{CCursor, CCursorRange, LayoutJob};
 use egui::{
     Align, Align2, Color32, ComboBox, CornerRadius, CursorIcon, Direction, FontId, Frame, Galley,
     Id, Layout, Margin, Modal, ModalResponse, Painter, Popup, Pos2, Rect, Response, RichText, Role,
-    Sense, Shape, Stroke, StrokeKind, TextEdit, TextFormat, TextureHandle, Ui, UiBuilder, Vec2,
-    ViewportCommand, WidgetInfo, pos2, vec2,
+    ScrollArea, Sense, Shape, Stroke, StrokeKind, TextEdit, TextFormat, TextureHandle, Ui,
+    UiBuilder, Vec2, ViewportCommand, WidgetInfo, pos2, vec2,
 };
 use lucide_icons::Icon;
 
@@ -663,6 +663,13 @@ pub fn dialog(
             ui.label(RichText::new(title).font(theme::bold(20.0)));
             add(ui);
         })
+}
+
+/// A part of a dialog or a menu that's scrolled once it's higher than that.
+/// They're as high as what's in them, which leaves other ones hardly any room.
+pub fn scrolled_at(height: f32) -> ScrollArea {
+    let area = ScrollArea::vertical().max_height(height);
+    area.min_scrolled_height(height)
 }
 
 /// What there is instead of nothing.

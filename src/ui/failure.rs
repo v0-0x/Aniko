@@ -3,11 +3,13 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use egui::{CentralPanel, Frame, Margin, RichText, ScrollArea, ViewportBuilder, ViewportCommand};
+use egui::{CentralPanel, Frame, Margin, RichText, ViewportBuilder, ViewportCommand};
+
+use crate::desktop::MainThread;
+use crate::paths;
 
 use super::theme::{self, Theme};
-use super::widgets::{Look, button, muted};
-use crate::desktop::MainThread;
+use super::widgets::{Look, button, muted, scrolled_at};
 
 struct Failure {
     reason: String,
@@ -45,8 +47,10 @@ impl eframe::App for Failure {
         CentralPanel::default().frame(frame).show(ui, |ui| {
             ui.label(RichText::new("Sabiko couldn't start").font(theme::bold(20.0)));
             ui.add_space(4.0);
-            ScrollArea::vertical().max_height(130.0).show(ui, |ui| {
+            scrolled_at(130.0).show(ui, |ui| {
                 muted(ui, &self.reason);
+                let place = paths::data_dir().display().to_string();
+                muted(ui, format!("What it keeps is in {place}."));
             });
             ui.add_space(14.0);
             ui.horizontal(|ui| {

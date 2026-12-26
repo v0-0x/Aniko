@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use egui::{Popup, PopupCloseBehavior, ScrollArea, Ui};
+use egui::{Popup, PopupCloseBehavior, Ui};
 use lucide_icons::Icon;
 
 use super::{Sleep, Theater};
@@ -12,7 +12,9 @@ use crate::online::{self, ANI_CLI, Via};
 use crate::player::{Fit, Play, Request, TrackKind};
 use crate::settings::{StreamMode, SubtitleSize};
 use crate::ui::cx::Cx;
-use crate::ui::widgets::{Look, button, menu_choice, menu_item, menu_label, video_button};
+use crate::ui::widgets::{
+    Look, button, menu_choice, menu_item, menu_label, scrolled_at, video_button,
+};
 
 const SPEEDS: [(f64, &str); 7] = [
     (0.5, "0.5"),
@@ -310,8 +312,7 @@ fn menu(opener: &egui::Response, ui: &Ui, add: impl FnOnce(&mut Ui)) {
     popup.show(|ui| {
         // So that it shows there's more.
         ui.spacing_mut().scroll.dormant_handle_opacity = 0.4;
-        let area = ScrollArea::vertical().max_height(height);
-        area.min_scrolled_height(height).show(ui, add);
+        scrolled_at(height).show(ui, add);
     });
 }
 

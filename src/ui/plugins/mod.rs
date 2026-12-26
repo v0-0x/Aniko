@@ -10,13 +10,15 @@ use std::sync::Arc;
 
 use egui::{
     Align2, CursorIcon, Label, OpenUrl, Order, Popup, PopupCloseBehavior, Rect, RectAlign,
-    Response, RichText, Role, ScrollArea, Sense, Ui, Vec2, WidgetInfo, vec2,
+    Response, RichText, Role, Sense, Ui, Vec2, WidgetInfo, vec2,
 };
 use lucide_icons::Icon;
 
 use super::cx::{Action, Cx, Route};
 use super::theme::{self, Theme};
-use super::widgets::{Look, button, icon_button, menu_item, open_mark, paint_icon, paint_picture};
+use super::widgets::{
+    Look, button, icon_button, menu_item, open_mark, paint_icon, paint_picture, scrolled_at,
+};
 use crate::anilist::{Media, MediaKind};
 use crate::backend::Backend;
 use crate::extensions::browser::News;
@@ -345,9 +347,7 @@ fn content(ui: &Ui, cx: &mut Cx<'_>, spot: &Spot<'_>, below: &Response) {
             ui.add(Label::new(name).truncate());
         });
         ui.separator();
-        let area = ScrollArea::vertical()
-            .max_height((window.y - 160.0).max(120.0))
-            .auto_shrink([false, true]);
+        let area = scrolled_at((window.y - 160.0).max(120.0)).auto_shrink([false, true]);
         area.show(ui, |ui| {
             ui.set_min_height(tray.min_height.min(window.y - 160.0));
             egui::Frame::new().inner_margin(4).show(ui, |ui| {

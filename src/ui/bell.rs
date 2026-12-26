@@ -1,12 +1,12 @@
 //! The bell in the bar: what's new, and what happened.
 
-use egui::{Align2, Popup, PopupCloseBehavior, Rect, ScrollArea, Sense, Ui, vec2};
+use egui::{Align2, Popup, PopupCloseBehavior, Rect, Sense, Ui, vec2};
 use lucide_icons::Icon;
 
 use super::cx::{Cx, Route, Section};
 use super::theme::{self, BAD, Theme};
 use super::widgets::{
-    Look, button, fit_text, icon_button, paint_icon, paint_line, paint_picture, tabs,
+    Look, button, fit_text, icon_button, paint_icon, paint_line, paint_picture, scrolled_at, tabs,
 };
 use crate::anilist::MediaKind;
 use crate::notifications::{self, AllNews, List, News, Topic};
@@ -99,8 +99,7 @@ fn show_list(ui: &mut Ui, cx: &mut Cx<'_>, news: &AllNews, list: List, seen: i64
             .text(at, Align2::CENTER_CENTER, "Nothing new", font, theme.muted);
         return;
     }
-    let area = ScrollArea::vertical().max_height(460.0);
-    area.min_scrolled_height(460.0).show(ui, |ui| {
+    scrolled_at(460.0).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         for item in items {
             row(ui, cx, item, item.at > seen);
