@@ -28,6 +28,8 @@ impl Theater {
         if player.state().is_loaded() {
             if let Some(at) = response.interact_pointer_pos() {
                 self.dragged_to = Some(time_at(at));
+            } else if !response.drag_stopped() {
+                self.dragged_to = None;
             }
             if response.drag_stopped() || response.clicked() {
                 player.seek(self.dragged_to.take().unwrap_or_default());

@@ -2,8 +2,9 @@
 //! corner, or in a window of its own that stays above all others.
 
 use egui::{
-    Align, Area, Color32, Context, CursorIcon, Id, Layout, Order, Pos2, Rect, ResizeDirection,
-    Sense, Ui, UiBuilder, Vec2, ViewportBuilder, ViewportCommand, ViewportId, pos2, vec2,
+    Align, Area, Color32, Context, CursorIcon, Id, Layout, Order, PointerState, Pos2, Rect,
+    ResizeDirection, Sense, Ui, UiBuilder, Vec2, ViewportBuilder, ViewportCommand, ViewportId,
+    pos2, vec2,
 };
 use lucide_icons::Icon;
 use serde::{Deserialize, Serialize};
@@ -165,7 +166,9 @@ impl Theater {
         if self.view != View::Floating {
             return;
         }
-        let edge = ui.input(|i| i.pointer.latest_pos().and_then(|at| edge_at(rect, at)));
+        // While it's pressed, where that began counts.
+        let at = ui.input(|i| i.pointer.press_origin().or(i.pointer.latest_pos()));
+        let edge = at.and_then(|at| edge_at(rect, at));
         if let Some((_, cursor)) = edge {
             ui.ctx().set_cursor_icon(cursor);
         }
@@ -174,6 +177,9 @@ impl Theater {
                 Some((direction, _)) => ViewportCommand::BeginResize(direction),
                 None => ViewportCommand::StartDrag,
             });
+            // The desktop has the pointer now, and keeps its release.
+            ui.input_mut(|i| i.pointer = PointerState::default());
+            ui.ctx().stop_dragging();
         }
         if video.double_clicked() {
             return self.enlarge(ui.ctx());
