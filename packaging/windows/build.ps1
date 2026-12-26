@@ -11,6 +11,11 @@ $root = Resolve-Path "$PSScriptRoot\..\.."
 $mpvName = 'mpv-dev-x86_64-20261210-git-afd386480c.7z'
 $mpvUrl = "https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/20261210/$mpvName"
 $mpvSum = '9f7cb0c52e4e1297aa5ab2e33fe59273b81646a8d93b9361042d8d4c875d3af5'
+# They only start with vulkan-1.dll, which comes with the drivers of most
+# graphics cards but not of all: it's in mpv's own release.
+$vulkanName = 'mpv-v0.42.0-x86_64-pc-windows-msvc.zip'
+$vulkanUrl = "https://github.com/mpv-player/mpv/releases/download/v0.42.0/$vulkanName"
+$vulkanSum = '8dd69cbab079086765fa5d873c09513b2834b85d146c1301718a757e8c0595ef'
 
 function Find-Program([string]$name, [string[]]$places) {
     $found = Get-Command $name -ErrorAction SilentlyContinue
@@ -18,6 +23,20 @@ function Find-Program([string]$name, [string[]]$places) {
     $found = Get-Item $places -ErrorAction SilentlyContinue | Sort-Object FullName | Select-Object -Last 1
     if (-not $found) { throw "$name isn't installed" }
     $found.FullName
+}
+
+# Downloads it into the work folder, once, and gives its path.
+function Get-Archive([string]$name, [string]$url, [string]$sum) {
+    $archive = "$work\$name"
+    if (-not (Test-Path $archive)) {
+        curl.exe --fail --location --silent --show-error --retry 3 --output $archive $url
+    }
+    $real = (Get-FileHash -Algorithm SHA256 $archive).Hash
+    if ($real -ne $sum) {
+        Remove-Item $archive
+        throw "$name has another checksum: $real"
+    }
+    $archive
 }
 
 $kits = "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\rc.exe"
@@ -38,16 +57,11 @@ Remove-Item -Recurse -Force $files -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force "$files\licenses" | Out-Null
 
 # libmpv
-$archive = "$work\$mpvName"
-if (-not (Test-Path $archive)) {
-    curl.exe --fail --location --silent --show-error --retry 3 --output $archive $mpvUrl
+& $zip e -y -bso0 "-o$files" (Get-Archive $mpvName $mpvUrl $mpvSum) libmpv-2.dll
+& $zip e -y -bso0 "-o$files" (Get-Archive $vulkanName $vulkanUrl $vulkanSum) vulkan-1.dll
+foreach ($name in 'libmpv-2.dll', 'vulkan-1.dll') {
+    if (-not (Test-Path "$files\$name")) { throw "There's no $name in what was downloaded" }
 }
-$sum = (Get-FileHash -Algorithm SHA256 $archive).Hash
-if ($sum -ne $mpvSum) {
-    Remove-Item $archive
-    throw "$mpvName has another checksum: $sum"
-}
-& $zip e -y -bso0 "-o$files" $archive libmpv-2.dll
 
 # Sabiko, with its icon and version
 $parts = "$($version.Replace('.', ',')),0"

@@ -12,6 +12,31 @@ Unicode true
 !define RUN "Software\Microsoft\Windows\CurrentVersion\Run"
 !define APPROVED "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
 
+!define VIDEO "Software\Classes\Sabiko.Video"
+
+; The kinds of files Sabiko is offered for under "Open with".
+!macro EachKind DO
+  !insertmacro ${DO} ".mkv"
+  !insertmacro ${DO} ".mp4"
+  !insertmacro ${DO} ".m4v"
+  !insertmacro ${DO} ".webm"
+  !insertmacro ${DO} ".avi"
+  !insertmacro ${DO} ".mov"
+  !insertmacro ${DO} ".mpg"
+  !insertmacro ${DO} ".mpeg"
+  !insertmacro ${DO} ".ts"
+  !insertmacro ${DO} ".m2ts"
+  !insertmacro ${DO} ".ogv"
+  !insertmacro ${DO} ".flv"
+  !insertmacro ${DO} ".wmv"
+!macroend
+!macro Offer KIND
+  WriteRegStr HKCU "Software\Classes\${KIND}\OpenWithProgids" "Sabiko.Video" ""
+!macroend
+!macro TakeBack KIND
+  DeleteRegValue HKCU "Software\Classes\${KIND}\OpenWithProgids" "Sabiko.Video"
+!macroend
+
 Name "Sabiko"
 OutFile "${OUT}"
 RequestExecutionLevel user
@@ -78,6 +103,11 @@ Section
   ${If} $0 == ""
     CreateShortcut "$DESKTOP\Sabiko.lnk" "$INSTDIR\Sabiko.exe"
   ${EndIf}
+
+  WriteRegStr HKCU "${VIDEO}" "" "Video"
+  WriteRegStr HKCU "${VIDEO}\DefaultIcon" "" "$INSTDIR\Sabiko.exe,0"
+  WriteRegStr HKCU "${VIDEO}\shell\open\command" "" '"$INSTDIR\Sabiko.exe" "%1"'
+  !insertmacro EachKind Offer
   ; Explorer keeps pictures of icons: it has to look at them again.
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
 
@@ -116,4 +146,7 @@ Section "Uninstall"
   DeleteRegValue HKCU "${APPROVED}" "Sabiko"
   DeleteRegKey HKCU "Software\Classes\AppUserModelId\Sabiko"
   DeleteRegKey HKCU "${UNINSTALL}"
+  DeleteRegKey HKCU "${VIDEO}"
+  !insertmacro EachKind TakeBack
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
 SectionEnd
