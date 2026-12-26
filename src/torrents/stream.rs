@@ -140,6 +140,8 @@ impl Streamer {
         let mut engine = lock(&self.engine);
         if let Some(engine) = engine.take() {
             engine.stop();
+            // Windows keeps folders whose files are open.
+            drop(engine);
             let _ = std::fs::remove_dir_all(&self.dir);
         }
     }

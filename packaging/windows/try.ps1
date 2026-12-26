@@ -120,7 +120,7 @@ if ($sabiko.ExitCode -ne 0) { Stop-Trying "Sabiko ended with $($sabiko.ExitCode)
 
 # Kept running, it starts without its window, and shows and closes it as often
 # as is wanted
-python -c "import json, os, sqlite3; db = sqlite3.connect(os.path.join(os.environ['SABIKO_DATA_DIR'], 'sabiko.db')); db.execute('insert or replace into kv (key, value) values (?, ?)', ('settings', json.dumps({'desktop': {'keep_running': True}}))); db.commit()"
+python -c "import json, os, sqlite3; db = sqlite3.connect(os.path.join(os.environ['SABIKO_DATA_DIR'], 'sabiko.db')); db.execute('insert or replace into kv (key, value) values (?, ?)', ('settings', json.dumps({'desktop': {'keepRunning': True}}))); db.commit()"
 if ($LASTEXITCODE -ne 0) { Stop-Trying "Sabiko's settings couldn't be written" }
 $sabiko = Start-Process $program '--background' -PassThru -RedirectStandardError "$log.2" -RedirectStandardOutput "$log.out"
 $null = $sabiko.Handle
