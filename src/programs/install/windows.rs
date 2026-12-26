@@ -35,7 +35,9 @@ pub fn install(backend: &Backend, program: &'static str) -> Result<()> {
     match program {
         "ani-cli" => ani_cli(work),
         // It's replaced every day: what doesn't match may be the next one's.
-        "ffmpeg" => ffmpeg(work).or_else(|_| ffmpeg(work)),
+        "ffmpeg" => ffmpeg(work)
+            .or_else(|_| ffmpeg(work))
+            .or_else(|e| other_ffmpeg(work).map_err(|_| e)),
         "yt-dlp" => yt_dlp(work),
         "mpv" => mpv(work),
         "GitHub CLI" => github_cli(work),
@@ -67,6 +69,14 @@ fn ffmpeg(work: &Work<'_>) -> Result<()> {
         Some((version[1].parse::<u32>().ok()?, version[2].parse().ok()?))
     })?;
     let archive = work.download(build)?;
+    work.unpack(&archive, &["ffprobe.exe", "ffmpeg.exe"])
+}
+
+/// The builds winget installs, for when the others can't be had.
+fn other_ffmpeg(work: &Work<'_>) -> Result<()> {
+    let release = Release::newest("GyanD/codexffmpeg")?;
+    let name = format!("ffmpeg-{}-essentials_build.zip", release.tag_name);
+    let archive = work.download(release.file(&name)?)?;
     work.unpack(&archive, &["ffprobe.exe", "ffmpeg.exe"])
 }
 
@@ -195,6 +205,7 @@ mod tests {
             let ran = command(&program).arg(argument).output().unwrap();
             assert!(ran.status.success(), "{program:?}");
         }
+        other_ffmpeg(&Work::new(&backend, "ffmpeg").unwrap()).unwrap();
         assert!(answers(&paths::programs_dir().join("mpv.exe")));
         // Also where there's a Git already.
         git(&Work::new(&backend, "ani-cli").unwrap()).unwrap();

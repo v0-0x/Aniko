@@ -74,6 +74,36 @@ function Stop-Trying([string]$why) {
     Stop-Process -Name Sabiko -Force -ErrorAction SilentlyContinue
     exit 1
 }
+# Starts it for a moment, and says how that went.
+function Show-Start([string]$how, [string[]]$arguments) {
+    $given = if ($arguments) { @{ ArgumentList = $arguments } } else { @{} }
+    $one = Start-Process $program @given -PassThru -RedirectStandardError "$log.3" -RedirectStandardOutput "$log.out"
+    $null = $one.Handle
+    $went = if ($one.WaitForExit(8000)) { "ends with $($one.ExitCode)" } else { Stop-Process $one -Force; 'goes on' }
+    Write-Host "::notice::${how}: it $went. $(Get-Content "$log.3" -ErrorAction SilentlyContinue | Select-Object -First 3)"
+}
+# Where in the program it ended, by Microsoft's debugger.
+function Show-Cause {
+    Show-Start 'only serving' 'serve', '--port', '47931'
+    if ($OpenGL) {
+        Get-ChildItem $OpenGL -Filter *.dll | ForEach-Object { Remove-Item "$folder\$($_.Name)" }
+        Show-Start 'with the OpenGL of Windows'
+        Copy-Item "$OpenGL\*.dll" $folder
+    }
+    $debugger = "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64\cdb.exe"
+    if (-not (Test-Path $debugger)) { Write-Host '::notice::there is no debugger here'; return }
+    Set-Content "$Pictures\debug.txt" @'
+bu ntdll!RtlExitUserProcess "k 60;q"
+g
+.lastevent
+k 60
+q
+'@
+    $symbols = Resolve-Path "$PSScriptRoot\..\..\target\release"
+    $one = Start-Process $debugger "-y `"$symbols;$symbols\deps`" -cf `"$Pictures\debug.txt`" `"$program`"" -PassThru -NoNewWindow -RedirectStandardOutput "$Pictures\debugger.txt"
+    if (-not $one.WaitForExit(60000)) { Stop-Process $one -Force }
+    Get-Content "$Pictures\debugger.txt" | Select-Object -Last 70 | ForEach-Object { Write-Host $_ }
+}
 function Wait-Until([int]$seconds, [scriptblock]$check) {
     foreach ($n in 1..($seconds * 2)) {
         if (& $check) { return $true }
@@ -98,7 +128,10 @@ $sabiko = Start-Process $program -PassThru -RedirectStandardError $log -Redirect
 $null = $sabiko.Handle
 $has = { $sabiko.HasExited -or [Screen]::WindowOf($sabiko.Id) -ne [IntPtr]::Zero }
 $null = Wait-Until 40 $has
-if ($sabiko.HasExited) { Stop-Trying "Sabiko ended by itself with $($sabiko.ExitCode)" }
+if ($sabiko.HasExited) {
+    Show-Cause
+    Stop-Trying "Sabiko ended by itself with $($sabiko.ExitCode)"
+}
 if ([Screen]::WindowOf($sabiko.Id) -eq [IntPtr]::Zero) { Stop-Trying 'Sabiko has no window' }
 Start-Sleep 8
 Save-Picture 'window'

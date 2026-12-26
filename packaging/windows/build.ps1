@@ -1,6 +1,7 @@
 # Builds Sabiko for Windows: the installer and the portable zip, in -Out.
 # Needs Rust, a C++ compiler with CMake, NASM, 7-Zip and NSIS.
-param([string]$Out = "$PSScriptRoot\..\..\target\windows")
+# -Symbols has a debugger say what the functions are called.
+param([string]$Out = "$PSScriptRoot\..\..\target\windows", [switch]$Symbols)
 
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
@@ -71,7 +72,8 @@ $sdk = Split-Path (Split-Path $rc)
 $include = $sdk -replace '\\bin\\', '\Include\'
 & $rc /nologo /i $work /i "$include\um" /i "$include\shared" /fo $resources "$PSScriptRoot\sabiko.rc"
 Push-Location $root
-cargo rustc --release --locked --bin sabiko -- -C "link-arg=$resources"
+$strip = if ($Symbols) { 'none' } else { 'symbols' }
+cargo rustc --release --locked --bin sabiko -- -C "link-arg=$resources" -C "strip=$strip"
 Pop-Location
 $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { "$root\target" }
 Copy-Item "$target\release\sabiko.exe" "$files\Sabiko.exe"

@@ -161,7 +161,7 @@ jobs:
         id: app
         if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
         shell: pwsh
-        run: packaging/windows/build.ps1
+        run: packaging/windows/build.ps1 -Symbols:$${{ steps.version.outputs.publish != 'true' }}
 
       # The computer has no graphics card: Mesa draws there, for this only.
       - name: Try it
