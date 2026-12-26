@@ -5,6 +5,8 @@
 <p align="center">An anime app for Arch Linux, Windows, macOS and Android TV (Fire TV): your AniList, your local library, ani-cli streaming, torrents and an extension marketplace — in one app that only ever talks to your own computer and home network.</p>
 
 <p align="center"><img src="docs/screenshots/home.jpg" width="49%" alt="Aniko's Home page"> <img src="docs/screenshots/anime.jpg" width="49%" alt="An anime's page"></p>
+<p align="center"><img src="docs/screenshots/player.jpg" width="49%" alt="The player"> <img src="docs/screenshots/manga.jpg" width="49%" alt="The manga reader, two pages side by side"></p>
+<p align="center"><sub>The shows and the manga in these pictures are made up.</sub></p>
 
 <p align="center">Aniko was called <b>Kumo</b> before 2.0.37: see <a href="#from-kumo">From Kumo</a>.</p>
 
@@ -27,7 +29,7 @@
 - In-app player plays any file: direct play when the browser can, otherwise ffmpeg **remuxes or transcodes on the fly** (VA-API / NVENC / QSV supported). Embedded and external subtitles (ASS/SRT/VTT) and audio-track switching are supported.
 - **Resume exactly where you stopped**: the position is saved every few seconds, in both players.
 - **Remembers your audio and subtitle track per anime.** Pick "Japanese + English Full Subs" once and every next episode opens with the same tracks, matched by language and title, so it works even when the track order changes.
-- Auto skip openings, endings, recaps and the next episode's preview (AniSkip), an **Up next** card in the ending, auto play next, Start over, "Continue watching" row, now-playing bar for mpv.
+- Auto skip openings, endings, recaps and the next episode's preview (AniSkip), marked on the seek bar, an **Up next** card in the ending, auto play next, Start over, "Continue watching" row, now-playing bar for mpv.
 - **Previews on the seek bar** (also where Left/Right go on a TV), and **subtitles your way**: size, background and position for each device, timing moved with z / x (kept per anime).
 - **Picture in picture** in the desktop app (p): the episode goes on in a small window on top of the others, with Aniko's controls, subtitles and Up next, while you use Aniko or anything else; its button brings it back to the big player where it's at.
 - Progress syncs to AniList automatically after an episode passes the completion threshold you set.
@@ -51,25 +53,25 @@
 
 **AniList**
 - Log in with AniList (client `13985`). The desktop window captures the token automatically, or you can paste it.
-- Lists, progress, status, scores, rewatches; discover, search with filters, airing schedule.
+- Lists, progress, status, scores, rewatches; discover (anime and manga, with picks from what you watched last), search with filters, saved and recent searches, airing schedule.
 - Works without an account too: your list is stored locally.
-- When AniList can't be reached, your changes are kept and sent once it answers again.
+- When AniList can't be reached, your changes are kept and sent once it answers again. **Offline mode** (the menu under your picture) stops using the internet altogether and works from what's on the device.
 - Your **profile**: numbers, favourites, what you're watching, and who you follow.
 
 **Extensions & plugins**
 - Built-in browser for the **[extension marketplace](https://raw.githubusercontent.com/Bas1874/Seanime-Marketplace/refs/heads/main/Marketplace/Main.json)** (any compatible index URL works): install, update, configure and uninstall.
 - Runs **online-streaming, torrent and manga providers** in a sandboxed JavaScript runtime with the APIs marketplace extensions use (`fetch`, `LoadDoc`, `CryptoJS`, `$store`, `$storage`, `$habari`, user config…).
 - **UI plugins**: trays, anime-page buttons, webviews, toasts, storage, AniList access, `$ui.register`, `ctx.state/effect/fieldRef`, … All 15 most-starred marketplace plugins load. Plugins that rewrite the app's own pages (`ctx.dom`) or need file/command access only partly work, because Aniko deliberately doesn't allow either.
-- **Manga** reader (long strip, single pages or two-page spreads, LTR / RTL) using manga provider extensions, and **manga downloads**: chapters as `.cbz` files on this device or your mediaserver, read offline.
+- **Manga** reader (long strip, single pages or two pages side by side, paired as in the printed book, LTR / RTL) using manga provider extensions; **Continue reading** on Home opens a manga where you stopped and counts its new chapters. **Manga downloads**: chapters as `.cbz` files on this device or your mediaserver, read offline.
 
 **Your anime**
-- **Alerts** when a new episode of what you're watching airs, or episodes are ready to watch (a download or a torrent finished): in Aniko, or as the system's notifications.
+- **Alerts** when a new episode of what you're watching airs, or episodes are ready to watch (a download or a torrent finished): in Aniko, or as the system's notifications. The **bell** at the top keeps them, with new manga chapters and what Aniko did (downloads, scans, updates).
 - **Right-click menus** on anime, episodes and list rows (downloads, torrents, playlists, the schedule, library tools…); on a TV the remote's Menu key opens them.
-- **What should I watch?** (the dice on Home) picks an anime from your list. **Stats**: your anime in numbers, and what you watched month by month.
+- **What should I watch?** (the dice on Home) picks an anime from your list. **Stats**: your anime in numbers, what you watched month by month, and your **year in review**.
 - **Parental controls** per device, set from your computer or the server: 18+, genres, single titles or only chosen anime, behind a PIN, with what the device watched.
 - **Backup and restore** (Settings › App & data): settings, watch history, list, choices, matches, auto downloader rules and extensions as one file; restoring merges with what's there.
 
-**Extras**: can keep running in the tray (or the Dock) when its window is closed, so streaming to other devices and downloads go on, and start in the background when you log in (Settings › App & data, both off unless you turn them on); updates itself from the Home page, Discord rich presence (local IPC), **color themes**, each one ink on one ground (Black, White, Graphite, Paper, Phosphor, Amber, Ice, Rose; White and Paper are light) and accent colours, **holiday themes** that come on by themselves in their month, each with its own colours, decorations and animation (Halloween's moon, cobweb and bats in October, Christmas lights and snow in December, Valentine's hearts in February, a cherry branch and falling petals in April, summer lanterns and fireflies in August, New Year's fireworks), or always one, or none — all switched from **Themes** in the sidebar (or Settings › Appearance), spoiler blur, Ctrl+K quick search, server logs and cache viewer.
+**Extras**: can keep running in the tray (or the Dock) when its window is closed, so streaming to other devices and downloads go on, and start in the background when you log in (Settings › App & data, both off unless you turn them on); updates itself from the Home page, Discord rich presence (local IPC), **color themes**, each one ink on one ground (Black, White, Graphite, Paper, Phosphor, Amber, Ice, Rose; White and Paper are light) and accent colours, **holiday themes** that come on by themselves in their month, each with its own colours, decorations and animation (Halloween's moon, cobweb and bats in October, Christmas lights and snow in December, Valentine's hearts in February, a cherry branch and falling petals in April, summer lanterns and fireflies in August, New Year's fireworks), or always one, or none — all switched from **Themes**, the palette at the top right (or Settings › Appearance), spoiler blur, Ctrl+K quick search, server logs and cache viewer.
 
 ## Closed network by design
 
