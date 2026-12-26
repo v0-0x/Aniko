@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::anilist::MediaId;
 use crate::db::{Db, to_json};
+use crate::desktop::Window;
 use crate::settings::StreamMode;
 use crate::util::Result;
 
@@ -116,14 +117,14 @@ impl State {
 
 pub struct Downloads {
     db: Arc<Db>,
-    ui: egui::Context,
+    window: Window,
     state: Mutex<State>,
     changed: Condvar,
 }
 
 impl Downloads {
     /// Those that the app's end interrupted start again.
-    pub fn new(db: Arc<Db>, ui: egui::Context) -> Self {
+    pub fn new(db: Arc<Db>, window: Window) -> Self {
         let mut downloads = load(&db).unwrap_or_else(|e| {
             eprintln!("downloads: {e}");
             Vec::new()
@@ -133,7 +134,7 @@ impl Downloads {
         }
         Self {
             db,
-            ui,
+            window,
             state: Mutex::new(State {
                 downloads,
                 ..State::default()
@@ -260,7 +261,7 @@ impl Downloads {
             && let Some(download) = state.get(&run.download.id)
         {
             change(download);
-            self.ui.request_repaint();
+            self.window.redraw();
         }
     }
 
@@ -308,7 +309,7 @@ impl Downloads {
 
     fn announce(&self) {
         self.changed.notify_all();
-        self.ui.request_repaint();
+        self.window.redraw();
     }
 
     fn keep(&self, download: &Download) {
@@ -351,7 +352,7 @@ mod tests {
     }
 
     fn open(db: &Arc<Db>) -> Downloads {
-        Downloads::new(Arc::clone(db), egui::Context::default())
+        Downloads::new(Arc::clone(db), Window::default())
     }
 
     #[test]

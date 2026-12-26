@@ -1,0 +1,33 @@
+//! Sabiko as a program of the desktop.
+
+use lucide_icons::Icon;
+
+use super::{setting, toggle};
+use crate::desktop::{Request, autostart};
+use crate::settings::Settings;
+use crate::ui::cx::Cx;
+use crate::ui::widgets::{Look, button};
+
+pub fn show(ui: &mut egui::Ui, cx: &Cx<'_>, settings: &mut Settings) {
+    let keeps_running = &mut settings.desktop.keep_running;
+    let help = "Downloads and the auto downloader go on without the window. An icon in the tray opens and quits Sabiko.";
+    toggle(ui, "Keep running when closed", help, keeps_running);
+    let was_on = autostart::is_on();
+    let mut is_on = was_on;
+    let help = if *keeps_running {
+        "In the tray, without its window."
+    } else {
+        "With its window, unless it keeps running when closed."
+    };
+    toggle(ui, "Start when I log in", help, &mut is_on);
+    if is_on != was_on {
+        cx.backend.attempt(move |_| autostart::set(is_on));
+    }
+    if *keeps_running {
+        setting(ui, "Quit", "Ends Sabiko, not only its window.", |ui| {
+            if button(ui, Look::Word, Some(Icon::Power), "Quit Sabiko").clicked() {
+                cx.backend.ask(Request::Quit);
+            }
+        });
+    }
+}

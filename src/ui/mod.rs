@@ -10,14 +10,18 @@ mod holiday;
 mod login;
 mod media_picker;
 mod pages;
+mod place;
 mod quick_search;
 mod theater;
 mod theme;
 mod toasts;
+mod updates;
 mod watch_picker;
+mod whats_new;
 mod widgets;
 
-use std::process::Command;
+pub use place::Place as WindowPlace;
+
 use std::sync::Arc;
 
 use egui::{
@@ -25,24 +29,27 @@ use egui::{
     ViewportCommand,
 };
 
+use crate::anilist::{MediaId, MediaKind};
 use crate::backend::Backend;
+use crate::desktop::Request;
 use crate::images::Images;
 use crate::jobs::Task;
 use crate::paths;
 use crate::player::Graphics;
 use crate::util::Result;
-use crate::util::process::detach;
 use crate::views::{self, Home};
 
 use add_to_playlist::AddToPlaylist;
 use bar::Bar;
 use cx::{Action, Cx, Page, Route};
 use login::Login;
+use place::Place;
 use quick_search::QuickSearch;
 use theater::Theater;
 use theme::Theme;
 use toasts::Toasts;
 use watch_picker::WatchPicker;
+use whats_new::WhatsNew;
 
 /// How many pages back it's possible to go.
 const HISTORY: usize = 30;
@@ -93,18 +100,25 @@ pub struct App {
     add_to_playlist: Option<AddToPlaylist>,
     quick_search: Option<QuickSearch>,
     watch_picker: Option<WatchPicker>,
+    news: Option<WhatsNew>,
+    place: Place,
 }
 
 impl App {
-    pub fn new(cc: &eframe::CreationContext<'_>, logo: ColorImage) -> Result<Self> {
+    /// The window, with the page of an anime or manga if one is given.
+    pub fn new(
+        cc: &eframe::CreationContext<'_>,
+        backend: Arc<Backend>,
+        logo: ColorImage,
+        media: Option<(MediaKind, MediaId)>,
+    ) -> Result<Self> {
         let ui = &cc.egui_ctx;
+        backend.window().set(Some(ui.clone()));
         theme::install_fonts(ui);
-        let backend = Backend::open(ui.clone())?;
-        backend.start();
         let cache = paths::image_cache_dir();
         paths::create_private_dir(&cache)?;
         let mut app = Self {
-            images: Images::new(cache, ui.clone()),
+            images: Images::new(cache, backend.window().clone()),
             moves: true,
             logo: ui.load_texture("logo", logo, TextureOptions::LINEAR),
             visits: Vec::new(),
@@ -116,9 +130,12 @@ impl App {
             add_to_playlist: None,
             quick_search: None,
             watch_picker: None,
+            news: WhatsNew::unseen(&backend.db, backend.was_used()),
+            place: Place::load(&backend.db),
             backend,
         };
         app.open(Route::Home);
+        app.open_media(media);
         Ok(app)
     }
 
@@ -132,6 +149,35 @@ impl App {
             page: pages::open(&route),
             route,
         });
+    }
+
+    fn open_media(&mut self, media: Option<(MediaKind, MediaId)>) {
+        match media {
+            Some((MediaKind::Anime, id)) => self.open(Route::Anime(id)),
+            Some((MediaKind::Manga, id)) => self.open(Route::MangaEntry(id)),
+            None => {}
+        }
+    }
+
+    /// Does what's asked of Sabiko from outside this window.
+    fn answer(&mut self, ui: &egui::Context, request: Request) {
+        match request {
+            Request::Open(media) => {
+                if media.is_some() {
+                    self.theater.make_small(ui);
+                }
+                self.open_media(media);
+                ui.send_viewport_cmd(ViewportCommand::Minimized(false));
+                ui.send_viewport_cmd(ViewportCommand::Focus);
+                // Where a window can't come to the front by itself (Wayland).
+                let attention = egui::UserAttentionType::Informational;
+                ui.send_viewport_cmd(ViewportCommand::RequestUserAttention(attention));
+            }
+            Request::Quit => {
+                self.backend.quit();
+                ui.send_viewport_cmd(ViewportCommand::Close);
+            }
+        }
     }
 
     fn back(&mut self, ui: &egui::Context) {
@@ -157,6 +203,7 @@ impl App {
             Action::AddToPlaylist(items) => {
                 self.add_to_playlist = Some(AddToPlaylist::new(&self.backend, items));
             }
+            Action::ShowNews => self.news = Some(WhatsNew::all()),
             Action::PickAnime => self.watch_picker = Some(WatchPicker::default()),
         }
     }
@@ -181,8 +228,12 @@ impl eframe::App for App {
         self.mine.update(&self.backend);
         self.theater.tell_discord(&self.backend);
         if self.backend.is_restarting() {
-            ui.send_viewport_cmd(egui::ViewportCommand::Close);
+            ui.send_viewport_cmd(ViewportCommand::Close);
         }
+        while let Some(request) = self.backend.requests().take() {
+            self.answer(ui, request);
+        }
+        self.place.update(ui);
         self.toasts.add(ui, self.backend.take_notices());
         let settings = self.backend.settings();
         let holiday = settings.ui.holiday.now();
@@ -251,6 +302,10 @@ impl eframe::App for App {
             .take_if(|picker| !picker.show(ui.ctx(), &mut cx));
         self.quick_search
             .take_if(|search| !search.show(ui.ctx(), &mut cx));
+        if !self.theater.is_full() {
+            let db = &self.backend.db;
+            self.news.take_if(|news| !news.show(ui.ctx(), db));
+        }
         // Above the player's buttons.
         let bottom = if self.theater.is_full() { 90.0 } else { 20.0 };
         self.toasts.show(ui.ctx(), bottom);
@@ -265,15 +320,11 @@ impl eframe::App for App {
     }
 
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
-        self.backend.downloads.close();
+        self.backend.window().set(None);
+        self.backend.notifications.set_in_front(false);
         self.backend.torrents.streamer.stop();
-        if self.backend.is_restarting() {
-            let program = std::env::current_exe();
-            let started = program.and_then(|program| detach(&mut Command::new(program)));
-            if let Err(e) = started {
-                eprintln!("Sabiko couldn't start again: {e}");
-            }
-        }
+        self.backend.discord.show(None);
+        self.place.save(&self.backend.db);
     }
 
     fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {

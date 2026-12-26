@@ -67,25 +67,40 @@ const ENTRY_FIELDS: &str = "id mediaId status progress score(format: POINT_100) 
 pub struct SearchParams {
     #[serde(rename = "type")]
     pub kind: MediaKind,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub search: Option<String>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub genres: Vec<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub season: Option<&'static str>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    pub genres_not: Vec<String>,
+    pub tags: Vec<String>,
+    pub tags_not: Vec<String>,
+    pub season: Option<String>,
     pub season_year: Option<i32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub format: Option<&'static str>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub status: Option<&'static str>,
-    pub sort: Vec<&'static str>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    pub formats: Vec<String>,
+    pub statuses: Vec<String>,
+    pub country: Option<String>,
+    pub sources: Vec<String>,
+    pub start_after: Option<i32>,
+    pub start_before: Option<i32>,
+    pub score_above: Option<i32>,
+    pub episodes_above: Option<i32>,
+    pub episodes_below: Option<i32>,
+    pub chapters_above: Option<i32>,
+    pub chapters_below: Option<i32>,
+    pub on_list: Option<bool>,
+    pub sort: Vec<String>,
     pub is_adult: Option<bool>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub ids: Vec<MediaId>,
     pub page: u32,
     pub per_page: u32,
+}
+
+/// Something a title is about, finer than a genre.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Tag {
+    pub name: String,
+    pub description: String,
+    pub category: String,
+    pub is_adult: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -122,6 +137,15 @@ impl RawCollection {
             .filter(|l| !l.is_custom_list)
             .flat_map(|l| l.entries)
     }
+}
+
+/// Variables without those that aren't set: AniList takes `null` for one, and
+/// an empty list for none of them.
+fn set_only(mut variables: Value) -> Value {
+    if let Some(variables) = variables.as_object_mut() {
+        variables.retain(|_, v| !v.is_null() && v.as_array().is_none_or(|all| !all.is_empty()));
+    }
+    variables
 }
 
 /// Runs queries, as the account of `token` when there's one.
@@ -179,19 +203,33 @@ impl Client {
     pub fn search(&self, params: &SearchParams) -> ApiResult<MediaPage> {
         self.query(
             &format!(
-                "query ($type: MediaType, $page: Int, $perPage: Int, $search: String, $genres: [String], $season: MediaSeason,
-                        $seasonYear: Int, $format: MediaFormat, $status: MediaStatus, $sort: [MediaSort],
+                "query ($type: MediaType, $page: Int, $perPage: Int, $search: String, $genres: [String], $genresNot: [String],
+                        $tags: [String], $tagsNot: [String], $season: MediaSeason, $seasonYear: Int, $formats: [MediaFormat],
+                        $statuses: [MediaStatus], $country: CountryCode, $sources: [MediaSource], $startAfter: FuzzyDateInt,
+                        $startBefore: FuzzyDateInt, $scoreAbove: Int, $episodesAbove: Int, $episodesBelow: Int,
+                        $chaptersAbove: Int, $chaptersBelow: Int, $onList: Boolean, $sort: [MediaSort],
                         $isAdult: Boolean, $ids: [Int]) {{
                     Page(page: $page, perPage: $perPage) {{
                         pageInfo {{ hasNextPage }}
-                        media(type: $type, search: $search, genre_in: $genres, season: $season,
-                              seasonYear: $seasonYear, format: $format, status: $status, sort: $sort,
+                        media(type: $type, search: $search, genre_in: $genres, genre_not_in: $genresNot, tag_in: $tags,
+                              tag_not_in: $tagsNot, season: $season, seasonYear: $seasonYear, format_in: $formats,
+                              status_in: $statuses, countryOfOrigin: $country, source_in: $sources,
+                              startDate_greater: $startAfter, startDate_lesser: $startBefore,
+                              averageScore_greater: $scoreAbove, episodes_greater: $episodesAbove,
+                              episodes_lesser: $episodesBelow, chapters_greater: $chaptersAbove,
+                              chapters_lesser: $chaptersBelow, onList: $onList, sort: $sort,
                               isAdult: $isAdult, id_in: $ids) {{ {MEDIA_FIELDS} }}
                     }}
                 }}"
             ),
-            json!(params),
+            set_only(json!(params)),
         )
+    }
+
+    /// Every tag there is.
+    pub fn tags(&self) -> ApiResult<Vec<Tag>> {
+        let query = "{ MediaTagCollection { name description category isAdult } }";
+        self.query(query, Value::Null)
     }
 
     /// Anime with what's related to them, only as far as [`Media`]'s id.

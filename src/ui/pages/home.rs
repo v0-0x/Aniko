@@ -12,6 +12,7 @@ use crate::settings::HomeRow;
 use crate::ui::cards::{self, CONTINUE_WIDTH};
 use crate::ui::cx::{Action, Cx, Page, Route};
 use crate::ui::theme::{self, Theme};
+use crate::ui::updates;
 use crate::ui::widgets::{
     self, Look, PAGE_MARGIN, backdrop, button, fit_text, grid, heading, icon_button, loading,
     muted, progress_line, round_arrow, row,
@@ -46,6 +47,7 @@ impl Page for HomePage {
         };
         egui::Frame::new().inner_margin(margin).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 12.0;
+            updates::banner(ui, cx);
             if mine.lists.is_empty() && mine.library.is_empty() && mine.manga.is_empty() {
                 welcome(ui, cx);
             }

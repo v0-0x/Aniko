@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::anilist::{AiringEpisode, ListEntry, MediaId, MediaKind, Status};
 use crate::backend::Backend;
 use crate::db::Db;
+use crate::desktop::Request;
 use crate::manga;
 use crate::util::format::count;
 use crate::util::unix_now;
@@ -123,7 +124,7 @@ pub fn record(backend: &Backend, news: News, is_said: bool) {
     }
     backend.changed();
     if is_said {
-        say(backend, &news.title, &news.text);
+        say(backend, &news);
     }
 }
 
@@ -245,7 +246,13 @@ fn look_for_episodes(backend: &Backend) {
             format!("Episodes {first}–{last} are out.")
         };
         if backend.settings().notify.new_episodes {
-            say(backend, entry.media.title(language), &text);
+            let news = News {
+                title: entry.media.title(language).to_owned(),
+                text,
+                media: Some((MediaKind::Anime, entry.media_id)),
+                ..News::default()
+            };
+            say(backend, &news);
         }
     }
 }
@@ -292,20 +299,32 @@ fn untold<'e>(
     untold
 }
 
-/// Says something on the desktop, unless the user sees the window.
-fn say(backend: &Backend, title: &str, text: &str) {
+/// Says something on the desktop, unless the user sees the window. A click
+/// on it shows the window, and what it's about.
+pub fn say(backend: &Backend, news: &News) {
     if backend.notifications.is_in_front.load(Ordering::Relaxed) {
         return;
     }
     let shown = notify_rust::Notification::new()
         .appname("Sabiko")
         .icon("sabiko")
-        .summary(title)
-        .body(text)
+        .summary(&news.title)
+        .body(&news.text)
+        .action("default", "Open")
         .show();
-    if let Err(e) = shown {
-        eprintln!("notifications: {e}");
-    }
+    let shown = match shown {
+        Ok(shown) => shown,
+        Err(e) => return eprintln!("notifications: {e}"),
+    };
+    let ask = backend.asker();
+    let request = Request::Open(news.media);
+    thread::spawn(move || {
+        shown.wait_for_action(|action| {
+            if action == "default" {
+                ask(request);
+            }
+        });
+    });
 }
 
 #[cfg(test)]

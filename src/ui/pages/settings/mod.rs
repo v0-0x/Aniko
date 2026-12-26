@@ -1,6 +1,7 @@
 //! Settings. A change is saved as it's made.
 
 mod backup;
+mod desktop;
 mod downloads;
 mod extensions;
 mod manga;
@@ -20,6 +21,7 @@ use crate::settings::{
 };
 use crate::ui::cx::{Action, Cx, Page};
 use crate::ui::theme::{self, THEMES, Theme};
+use crate::ui::updates;
 use crate::ui::widgets::{
     Look, button, choices, heading, icon, icon_button, list_row, muted, page_title, rows,
     secret_field, switch, tabs, text_field,
@@ -37,8 +39,10 @@ enum Section {
     Extensions,
     Notifications,
     Appearance,
+    Desktop,
     Account,
     Backup,
+    About,
 }
 
 #[derive(Default)]
@@ -65,8 +69,10 @@ impl Page for SettingsPage {
                 (Section::Extensions, "Extensions", None),
                 (Section::Notifications, "Notifications", None),
                 (Section::Appearance, "Appearance", None),
+                (Section::Desktop, "Desktop app", None),
                 (Section::Account, "Account", None),
                 (Section::Backup, "Backup", None),
+                (Section::About, "Updates", None),
             ];
             tabs(ui, &mut self.section, &sections);
             ui.add_space(16.0);
@@ -80,7 +86,9 @@ impl Page for SettingsPage {
                 Section::Extensions => extensions::show(ui, &mut settings),
                 Section::Notifications => notifications(ui, &mut settings.notify),
                 Section::Appearance => appearance(ui, &mut settings),
+                Section::Desktop => desktop::show(ui, cx, &mut settings),
                 Section::Account => account(ui, cx, &mut settings),
+                Section::About => updates::about(ui, cx, &mut settings),
                 Section::Backup => self.backup.show(ui, cx),
             }
         });
@@ -91,7 +99,7 @@ impl Page for SettingsPage {
 }
 
 /// A setting: its name and what it does at the left, how it's set at the right.
-fn setting(ui: &mut egui::Ui, name: &str, help: &str, add: impl FnOnce(&mut egui::Ui)) {
+pub fn setting(ui: &mut egui::Ui, name: &str, help: &str, add: impl FnOnce(&mut egui::Ui)) {
     ui.horizontal(|ui| {
         let width = ui.available_width();
         ui.vertical(|ui| {
@@ -501,6 +509,4 @@ fn account(ui: &mut egui::Ui, cx: &mut Cx<'_>, settings: &mut Settings) {
     }
     let help = "Nothing goes to the internet: what's on this computer still plays, and your progress goes to AniList later.";
     toggle(ui, "Offline mode", help, &mut settings.offline);
-    let version = concat!("Sabiko ", env!("CARGO_PKG_VERSION"), " beta");
-    setting(ui, "Version", version, |_| {});
 }

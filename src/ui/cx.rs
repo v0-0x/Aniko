@@ -56,6 +56,8 @@ pub enum Action {
     AddToPlaylist(Vec<Item>),
     /// Picks an anime to watch.
     PickAnime,
+    /// Shows what's new in Sabiko.
+    ShowNews,
 }
 
 pub struct Cx<'a> {

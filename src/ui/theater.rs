@@ -112,6 +112,14 @@ impl Theater {
         self.moved_at = ui.input(|i| i.time);
     }
 
+    /// Out of the way, for a page that's to be seen.
+    pub fn make_small(&mut self, ui: &Context) {
+        if self.is_full() {
+            self.view = View::Mini;
+            ui.send_viewport_cmd(ViewportCommand::Fullscreen(false));
+        }
+    }
+
     fn close(&mut self, ui: &Context) {
         if let Some(player) = &mut self.player {
             player.stop();

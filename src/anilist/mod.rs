@@ -5,7 +5,7 @@ mod progress;
 mod service;
 mod types;
 
-pub use client::{MediaPage, SearchParams};
+pub use client::{MediaPage, SearchParams, Tag};
 pub use service::{AniList, Discover};
 pub use types::{
     AiringEpisode, Collection, EntryUpdate, Linked, ListEntry, Media, MediaId, MediaKind, Status,

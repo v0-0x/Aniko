@@ -16,6 +16,8 @@ optdepends=(
     'qbittorrent: torrent client (enable its Web UI)'
     'transmission-cli: another torrent client'
     'xdg-desktop-portal: choosing library folders'
+    'polkit: installing updates from inside Sabiko'
+    'github-cli: updates while the repository is private'
 )
 provides=('sabiko')
 conflicts=('sabiko')
@@ -24,13 +26,18 @@ options=('!lto' '!debug')
 
 _root="$(realpath "${startdir}/../..")"
 
+# Which commit this is: an update from inside Sabiko says so, as what it
+# downloads has no .git.
+_commit="${SABIKO_COMMIT:-$(git -C "${_root}" rev-parse HEAD 2>/dev/null)}"
+_version="${SABIKO_VERSION:-0.1.$(git -C "${_root}" rev-list --count HEAD 2>/dev/null)}"
+
 pkgver() {
-    cd "${_root}"
-    printf '0.1.0.r%s.g%s' "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+    printf '%s' "${_version%.}"
 }
 
 build() {
     cd "${_root}"
+    export SABIKO_COMMIT="${_commit}" SABIKO_VERSION="${_version}"
     cargo build --release --locked --target-dir "${srcdir}/target"
 }
 

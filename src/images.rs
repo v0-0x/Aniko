@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use egui::{ColorImage, TextureHandle, TextureOptions};
 use image::imageops::FilterType;
 
+use crate::desktop::Window;
 use crate::jobs::{Pool, Task};
 use crate::util::{Result, http};
 
@@ -57,10 +58,10 @@ pub struct Images {
 }
 
 impl Images {
-    pub fn new(dir: PathBuf, ui: egui::Context) -> Self {
+    pub fn new(dir: PathBuf, window: Window) -> Self {
         Self {
             dir,
-            pool: Pool::new("images", WORKERS, ui),
+            pool: Pool::new("images", WORKERS, window),
             entries: HashMap::new(),
             frame: 0,
         }

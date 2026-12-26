@@ -29,6 +29,8 @@ pub struct Settings {
     pub extensions: ExtensionSettings,
     pub notify: NotifySettings,
     pub discord: DiscordSettings,
+    pub desktop: DesktopSettings,
+    pub updates: UpdateSettings,
     /// Nothing goes to the internet.
     pub offline: bool,
     pub ui: UiSettings,
@@ -57,6 +59,8 @@ impl Default for Settings {
             extensions: ExtensionSettings::default(),
             notify: NotifySettings::default(),
             discord: DiscordSettings::default(),
+            desktop: DesktopSettings::default(),
+            updates: UpdateSettings::default(),
             offline: false,
             ui: UiSettings::default(),
         }
@@ -447,6 +451,26 @@ pub enum CardSize {
     Large,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct UpdateSettings {
+    pub beta: bool,
+}
+
+impl Default for UpdateSettings {
+    fn default() -> Self {
+        // Until there's a stable version, betas are all there is.
+        Self { beta: true }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct DesktopSettings {
+    /// Go on in the tray once the window is closed.
+    pub keep_running: bool,
+}
+
 /// A theme for a time of the year.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -640,6 +664,10 @@ pub enum TitleLanguage {
 impl Settings {
     pub fn load(db: &Db) -> Self {
         db.get_kv::<Self>(KEY).unwrap_or_default().sanitized()
+    }
+
+    pub fn are_saved(db: &Db) -> bool {
+        db.get_kv::<serde_json::Value>(KEY).is_some()
     }
 
     pub fn save(&self, db: &Db) -> Result<()> {

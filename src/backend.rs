@@ -8,6 +8,7 @@ use std::thread;
 use crate::anicli::AniCli;
 use crate::anilist::{AniList, EntryUpdate, Media, MediaId, SearchParams};
 use crate::db::Db;
+use crate::desktop::{Request, Requests, Tray, Window};
 use crate::discord::Discord;
 use crate::downloads::{self, Downloads};
 use crate::extensions::{self, Extensions};
@@ -20,6 +21,7 @@ use crate::notifications::{self, News, Notifications};
 use crate::player::TrackStore;
 use crate::settings::Settings;
 use crate::torrents::{self, Torrents};
+use crate::updates::{self, Updates};
 use crate::util::format::{count, file_size};
 use crate::util::{Error, Result, http};
 use crate::{import, paths};
@@ -54,8 +56,11 @@ pub struct Backend {
     pub torrents: Torrents,
     pub notifications: Notifications,
     pub discord: Discord,
+    pub updates: Updates,
     /// Sabiko is to start again: it closes, and does so then.
     restarts: AtomicBool,
+    is_quitting: AtomicBool,
+    tray: Mutex<Option<Tray>>,
     settings: RwLock<Arc<Settings>>,
     files: RwLock<Arc<Index>>,
     /// Goes up with every change to the list, library or history: what was
@@ -65,7 +70,8 @@ pub struct Backend {
     watcher: Mutex<Option<Watcher>>,
     notices: Mutex<Vec<Notice>>,
     pool: Pool,
-    ui: egui::Context,
+    window: Window,
+    requests: Arc<Requests>,
 }
 
 #[derive(Default)]
@@ -88,9 +94,9 @@ fn replace<T>(lock: &RwLock<Arc<T>>, value: T) {
 }
 
 impl Backend {
-    pub fn open(ui: egui::Context) -> Result<Arc<Self>> {
+    pub fn open() -> Result<Arc<Self>> {
         let dir = paths::data_dir();
-        paths::create_private_dir(&dir)?;
+        let window = Window::default();
         let db = Arc::new(Db::open(&dir.join("sabiko.db"))?);
         let mut notices = Vec::new();
         if let Some(aniko) = paths::aniko_db() {
@@ -116,23 +122,27 @@ impl Backend {
             history: History::new(Arc::clone(&db)),
             tracks: TrackStore::new(Arc::clone(&db)),
             anicli: AniCli::new(dir.join("ani-cli")),
-            downloads: Arc::new(Downloads::new(Arc::clone(&db), ui.clone())),
+            downloads: Arc::new(Downloads::new(Arc::clone(&db), window.clone())),
             extensions: Extensions::new(Arc::clone(&db)),
             manga_downloads: MangaDownloads::default(),
             torrents: Torrents::new(dir.join("streams")),
             notifications: Notifications::default(),
             discord: Discord::default(),
+            updates: Updates::default(),
             restarts: AtomicBool::new(false),
+            is_quitting: AtomicBool::new(false),
+            tray: Mutex::default(),
             settings: RwLock::new(Arc::new(settings)),
             files: RwLock::new(Arc::new(files)),
             revision: AtomicU64::new(1),
             scan: Mutex::default(),
             watcher: Mutex::default(),
             notices: Mutex::new(notices),
-            pool: Pool::new("worker", WORKERS, ui.clone()),
+            pool: Pool::new("worker", WORKERS, window.clone()),
             library,
             db,
-            ui,
+            window,
+            requests: Arc::default(),
         }))
     }
 
@@ -144,9 +154,11 @@ impl Backend {
         } else {
             self.watch_folders();
         }
+        self.update_tray();
         downloads::start(self);
         torrents::start(self);
         notifications::start(self);
+        updates::start(self);
         if self.settings().extensions.auto_update {
             self.run(|b| extensions::update_all(b));
         }
@@ -178,6 +190,55 @@ impl Backend {
         self.run(move |b| b.report(job(b)).is_some())
     }
 
+    /// The window that's open, for who draws it.
+    pub fn window(&self) -> &Window {
+        &self.window
+    }
+
+    /// What was asked of Sabiko from outside its window.
+    pub fn requests(&self) -> &Requests {
+        &self.requests
+    }
+
+    pub fn ask(&self, request: Request) {
+        self.asker()(request);
+    }
+
+    /// The same for who has no link to this.
+    pub fn asker(&self) -> impl Fn(Request) + Send + Sync + use<> {
+        let (requests, window) = (Arc::clone(&self.requests), self.window.clone());
+        move |request| {
+            requests.add(request);
+            window.redraw();
+        }
+    }
+
+    /// Shows the icon in the tray, or takes it away.
+    fn update_tray(self: &Arc<Self>) {
+        self.run(|b| {
+            let mut tray = lock(&b.tray);
+            if !b.settings().desktop.keep_running {
+                *tray = None;
+            } else if tray.is_none() {
+                *tray = Tray::show(b);
+            }
+        });
+    }
+
+    /// Whether Sabiko was used on this computer before.
+    pub fn was_used(&self) -> bool {
+        self.anilist.viewer().is_some() || Settings::are_saved(&self.db)
+    }
+
+    /// Ends Sabiko, also if it's to keep running without its window.
+    pub fn quit(&self) {
+        self.is_quitting.store(true, Ordering::Release);
+    }
+
+    pub fn is_ending(&self) -> bool {
+        self.is_quitting.load(Ordering::Acquire) || self.is_restarting()
+    }
+
     pub fn restart(&self) {
         self.restarts.store(true, Ordering::Release);
         self.redraw();
@@ -196,12 +257,12 @@ impl Backend {
     /// Says that what's shown is out of date.
     pub fn changed(&self) {
         self.revision.fetch_add(1, Ordering::AcqRel);
-        self.ui.request_repaint();
+        self.window.redraw();
     }
 
     /// Draws the window again: something small in it changed.
     pub fn redraw(&self) {
-        self.ui.request_repaint();
+        self.window.redraw();
     }
 
     pub fn notify(&self, kind: NoticeKind, text: impl Into<String>) {
@@ -209,7 +270,7 @@ impl Backend {
             kind,
             text: text.into(),
         });
-        self.ui.request_repaint();
+        self.window.redraw();
     }
 
     fn report<T>(&self, result: Result<T>) -> Option<T> {
@@ -245,6 +306,12 @@ impl Backend {
             self.scan(false);
         } else if library.auto_refresh != old.library.auto_refresh {
             self.watch_folders();
+        }
+        if old.desktop.keep_running != self.settings().desktop.keep_running {
+            self.update_tray();
+        }
+        if old.updates != self.settings().updates {
+            self.run(|b| updates::check(b));
         }
         if old.offline && !self.settings().offline {
             // What was changed meanwhile goes to AniList.
@@ -307,7 +374,7 @@ impl Backend {
             full,
             |progress| {
                 lock(&self.scan).progress = Some(progress);
-                self.ui.request_repaint();
+                self.window.redraw();
             },
         );
         match result {
@@ -549,7 +616,7 @@ impl Catalogue for OnAniList<'_> {
     fn search(&self, title: &str) -> Option<Vec<Arc<Media>>> {
         let params = SearchParams {
             search: Some(title.to_owned()),
-            sort: vec!["SEARCH_MATCH"],
+            sort: vec!["SEARCH_MATCH".into()],
             page: 1,
             per_page: 10,
             ..SearchParams::default()

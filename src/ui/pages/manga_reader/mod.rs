@@ -126,7 +126,7 @@ impl MangaReaderPage {
             && let Some(pages) = self.pages.get()
         {
             self.open = Some(Open {
-                sheets: Sheets::new(ui.ctx(), pages.clone()),
+                sheets: Sheets::new(ui.ctx(), cx.backend.window().clone(), pages.clone()),
                 strip: None,
                 is_read: false,
                 saved: None,

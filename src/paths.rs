@@ -14,6 +14,13 @@ pub fn image_cache_dir() -> PathBuf {
     data_dir().join("images")
 }
 
+/// What Sabiko can make again, large things among it.
+pub fn cache_dir() -> PathBuf {
+    env_dir("XDG_CACHE_HOME")
+        .unwrap_or_else(|| home().join(".cache"))
+        .join("sabiko")
+}
+
 /// The database of the Electron Aniko on this computer, if there is one.
 pub fn aniko_db() -> Option<PathBuf> {
     let dir = env_dir("ANIKO_DATA_DIR").unwrap_or_else(|| app_data("aniko", "Aniko"));
@@ -24,6 +31,11 @@ pub fn home() -> PathBuf {
     env_dir("HOME")
         .or_else(|| env_dir("USERPROFILE"))
         .unwrap_or_else(|| PathBuf::from("."))
+}
+
+/// Where programs keep their settings.
+pub fn config_dir() -> PathBuf {
+    env_dir("XDG_CONFIG_HOME").unwrap_or_else(|| home().join(".config"))
 }
 
 /// Where the user's pictures go.

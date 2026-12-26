@@ -1,0 +1,146 @@
+//! Sabiko as a program of the desktop: it runs once, may go on without its
+//! window, has an icon in the tray, and may start with the computer.
+
+pub mod autostart;
+mod instance;
+mod tray;
+
+use std::collections::VecDeque;
+use std::path::Path;
+use std::process::Command;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+
+use crate::anilist::{MediaId, MediaKind};
+use crate::backend::Backend;
+use crate::notifications::{self, News};
+
+pub use instance::Instance;
+pub use tray::Tray;
+
+/// Starts Sabiko without its window, if it's to keep running without one.
+pub const IN_BACKGROUND: &str = "--background";
+
+const LOGO: &[u8] = include_bytes!("../../packaging/icons/sabiko-128.png");
+
+/// That the user was told Sabiko goes on without its window.
+const TOLD: &str = "desktop:told";
+
+pub fn logo() -> image::ImageResult<image::RgbaImage> {
+    Ok(image::load_from_memory(LOGO)?.into_rgba8())
+}
+
+/// Says, the first time, that closing the window didn't end Sabiko.
+pub fn say_it_goes_on(backend: &Backend) {
+    if backend.db.get_kv::<bool>(TOLD).is_some() {
+        return;
+    }
+    let news = News {
+        title: "Sabiko keeps running".to_owned(),
+        text: "Open or quit it from its icon in the tray. Starting it again brings its window back too.".to_owned(),
+        ..News::default()
+    };
+    notifications::say(backend, &news);
+    if let Err(e) = backend.db.set_kv(TOLD, &true) {
+        eprintln!("desktop: {e}");
+    }
+}
+
+/// What's asked of the running Sabiko, from outside its window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Request {
+    /// Show the window, maybe with the page of an anime or manga.
+    Open(Option<(MediaKind, MediaId)>),
+    Quit,
+}
+
+/// The window that's open now, if one is. All copies are of the same.
+#[derive(Clone, Default)]
+pub struct Window(Arc<Mutex<Option<egui::Context>>>);
+
+impl Window {
+    pub fn set(&self, window: Option<egui::Context>) {
+        *lock(&self.0) = window;
+    }
+
+    /// Draws it again.
+    pub fn redraw(&self) {
+        // Not while the lock is held: egui has locks of its own.
+        let window = lock(&self.0).clone();
+        if let Some(window) = window {
+            window.request_repaint();
+        }
+    }
+}
+
+/// Where requests wait: the window looks after each frame, and without one
+/// `main` waits here.
+#[derive(Default)]
+pub struct Requests {
+    waiting: Mutex<VecDeque<Request>>,
+    came: Condvar,
+}
+
+impl Requests {
+    pub fn add(&self, request: Request) {
+        lock(&self.waiting).push_back(request);
+        self.came.notify_all();
+    }
+
+    pub fn take(&self) -> Option<Request> {
+        lock(&self.waiting).pop_front()
+    }
+
+    /// The next one, whenever it comes.
+    pub fn wait(&self) -> Request {
+        let mut waiting = lock(&self.waiting);
+        loop {
+            if let Some(request) = waiting.pop_front() {
+                return request;
+            }
+            waiting = self
+                .came
+                .wait(waiting)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Gives what the window took back to the system, which `free` alone doesn't.
+pub fn give_back_memory() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    // SAFETY: only has the allocator let go of what nobody uses.
+    unsafe {
+        libc::malloc_trim(0);
+    }
+}
+
+/// Becomes the Sabiko that's installed now, a newer one maybe.
+pub fn start_again(program: &Path) -> std::io::Error {
+    let mut command = Command::new(program);
+    #[cfg(unix)]
+    return std::os::unix::process::CommandExt::exec(&mut command);
+    #[cfg(not(unix))]
+    match crate::util::process::detach(&mut command) {
+        Ok(()) => std::process::exit(0),
+        Err(e) => e,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn requests_come_in_order() {
+        let requests = Requests::default();
+        requests.add(Request::Open(None));
+        requests.add(Request::Quit);
+        assert_eq!(requests.wait(), Request::Open(None));
+        assert_eq!(requests.take(), Some(Request::Quit));
+        assert_eq!(requests.take(), None);
+    }
+}

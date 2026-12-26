@@ -10,6 +10,7 @@ use egui::{
 use image::RgbaImage;
 use image::imageops::FilterType;
 
+use crate::desktop::Window;
 use crate::jobs::{Pool, Task};
 use crate::manga::{Page, PageLook};
 use crate::util::{Error, Result};
@@ -55,7 +56,7 @@ pub struct Sheets {
 }
 
 impl Sheets {
-    pub fn new(ui: &egui::Context, pages: Vec<Page>) -> Self {
+    pub fn new(ui: &egui::Context, window: Window, pages: Vec<Page>) -> Self {
         let sheet = |page| Sheet {
             page,
             bytes: None,
@@ -64,7 +65,7 @@ impl Sheets {
         };
         Self {
             sheets: pages.into_iter().map(sheet).collect(),
-            pool: Pool::new("pages", WORKERS, ui.clone()),
+            pool: Pool::new("pages", WORKERS, window),
             max_side: ui.input(|i| i.max_texture_side),
         }
     }

@@ -12,7 +12,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
 
-use super::client::{ApiError, Client, MediaPage, RawCollection, SearchParams};
+use super::client::{ApiError, Client, MediaPage, RawCollection, SearchParams, Tag};
 use super::progress;
 use super::types::{
     AiringEpisode, Collection, EntryUpdate, Link, Linked, ListEntry, Media, MediaId, MediaKind,
@@ -600,7 +600,7 @@ impl AniList {
         for chunk in missing.chunks(BATCH) {
             let params = SearchParams {
                 ids: chunk.to_vec(),
-                sort: vec!["ID"],
+                sort: vec!["ID".into()],
                 page: 1,
                 per_page: BATCH as u32,
                 ..SearchParams::default()
@@ -689,11 +689,11 @@ impl AniList {
         if let Some(discover) = self.db.cached(DISCOVER) {
             return Ok(discover);
         }
-        let row = |season: Option<(&'static str, i32)>, sort| {
+        let row = |season: Option<(&'static str, i32)>, sort: &str| {
             let params = SearchParams {
-                season: season.map(|s| s.0),
+                season: season.map(|s| s.0.to_owned()),
                 season_year: season.map(|s| s.1),
-                sort: vec![sort],
+                sort: vec![String::from(sort)],
                 is_adult: Some(false),
                 page: 1,
                 per_page: 20,
@@ -719,6 +719,21 @@ impl AniList {
             self.remember(row);
         }
         Ok(discover)
+    }
+
+    /// Every tag there is; they hardly change.
+    pub fn tags(&self) -> Result<Vec<Tag>> {
+        const KEY: &str = "tags";
+        if let Some(tags) = self.db.cached(KEY) {
+            return Ok(tags);
+        }
+        match self.client().tags() {
+            Ok(tags) => {
+                self.db.cache(KEY, &tags, 7 * DAY);
+                Ok(tags)
+            }
+            Err(e) => self.db.cached_stale(KEY).ok_or_else(|| e.into()),
+        }
     }
 
     pub fn schedule(&self, start: i64, end: i64) -> Result<Vec<AiringEpisode>> {

@@ -90,7 +90,7 @@ impl MediaPicker {
         self.searched = Some(text.to_owned());
         let params = SearchParams {
             search: Some(text.to_owned()),
-            sort: vec!["SEARCH_MATCH"],
+            sort: vec!["SEARCH_MATCH".into()],
             page: 1,
             per_page: 20,
             ..SearchParams::default()

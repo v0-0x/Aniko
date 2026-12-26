@@ -112,6 +112,8 @@ pub fn import_once(db: &Db, aniko_db: &Path) -> Result<bool> {
                 },
                 playback: here.playback,
                 ani_cli: here.ani_cli,
+                desktop: here.desktop,
+                updates: here.updates,
                 ui: here.ui,
                 ..aniko
             };

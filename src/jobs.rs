@@ -4,6 +4,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 
+use crate::desktop::Window;
 use crate::util::{Error, Result};
 
 type Job = Box<dyn FnOnce() + Send>;
@@ -11,11 +12,11 @@ type Job = Box<dyn FnOnce() + Send>;
 /// A few threads that take jobs in turn.
 pub struct Pool {
     jobs: Sender<Job>,
-    ui: egui::Context,
+    window: Window,
 }
 
 impl Pool {
-    pub fn new(name: &str, threads: usize, ui: egui::Context) -> Self {
+    pub fn new(name: &str, threads: usize, window: Window) -> Self {
         let (jobs, queue) = mpsc::channel::<Job>();
         let queue = Arc::new(Mutex::new(queue));
         for _ in 0..threads {
@@ -29,18 +30,18 @@ impl Pool {
                 eprintln!("{name}: {e}");
             }
         }
-        Self { jobs, ui }
+        Self { jobs, window }
     }
 
     /// Does a job, and has the window drawn once it's done.
     pub fn run<T: Send + 'static>(&self, job: impl FnOnce() -> T + Send + 'static) -> Task<T> {
         let (sender, result) = mpsc::sync_channel(1);
-        let ui = self.ui.clone();
+        let window = self.window.clone();
         // Fails only without threads, and then nothing ever comes of it.
         let _ = self.jobs.send(Box::new(move || {
             // Nobody may be waiting any more.
             let _ = sender.send(job());
-            ui.request_repaint();
+            window.redraw();
         }));
         Task { result }
     }
@@ -136,7 +137,7 @@ mod tests {
 
     #[test]
     fn keeps_the_old_value_when_fetching_fails() {
-        let pool = Pool::new("test", 2, egui::Context::default());
+        let pool = Pool::new("test", 2, Window::default());
         let mut fetch = Fetch::default();
         fetch.start(pool.run(|| Ok(1)));
         assert!(fetch.is_loading());

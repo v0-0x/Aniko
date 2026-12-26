@@ -128,7 +128,7 @@ impl QuickSearch {
             let params = SearchParams {
                 kind,
                 search: Some(text),
-                sort: vec!["SEARCH_MATCH"],
+                sort: vec!["SEARCH_MATCH".into()],
                 is_adult: cx.settings.ui.hide_adult.then_some(false),
                 page: 1,
                 per_page: RESULTS,

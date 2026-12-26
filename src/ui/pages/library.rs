@@ -202,7 +202,7 @@ impl MatchDialog {
         }
         let params = SearchParams {
             search: Some(text),
-            sort: vec!["SEARCH_MATCH"],
+            sort: vec!["SEARCH_MATCH".into()],
             page: 1,
             per_page: 12,
             ..SearchParams::default()
