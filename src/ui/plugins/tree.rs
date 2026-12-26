@@ -24,6 +24,8 @@ use crate::ui::widgets::{
 
 /// How long after the last key a text is told to the plugin, in seconds.
 const PAUSE: f64 = 0.25;
+/// What takes the rest of a row has at least this width.
+const LEAST_WIDTH: f32 = 40.0;
 /// How wide fields are next to other things.
 const FIELD_WIDTH: f32 = 180.0;
 const HTML_HEIGHT: f32 = 320.0;
@@ -294,46 +296,60 @@ impl Tree<'_> {
         place: Place,
         id: Id,
     ) {
-        let known = id.with("others");
-        let others: Option<f32> = ui.data(|d| d.get_temp(known));
+        // How wide each is with all the room it wants, while it says the same.
+        let known = id.with("widths");
+        let said = Id::unique(words(items));
+        let widths = ui
+            .data(|d| d.get_temp::<(Id, Vec<f32>)>(known))
+            .filter(|(of, widths)| *of == said && widths.len() == items.len())
+            .map(|(_, widths)| widths);
         let all = ui.available_width();
-        let left = all - others.unwrap_or(0.0) - gap * items.len().saturating_sub(1) as f32;
-        let growing = items.iter().filter(|item| item.style.is_growing).count();
-        let mut taken = 0.0;
+        let growing = items.iter().filter(|item| item.style.is_growing).count() as f32;
+        let room = all - gap * items.len().saturating_sub(1) as f32;
+        let limit = widths.as_ref().map_or(f32::INFINITY, |widths| {
+            widest(widths, room - growing * LEAST_WIDTH)
+        });
+        let taken = widths.iter().flatten().map(|width| width.min(limit));
+        let left = (room - taken.sum::<f32>()).max(0.0);
+        let mut measured = Vec::new();
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
             let mut space = match place {
-                Place::Center if growing == 0 => left / 2.0,
-                Place::End if growing == 0 => left,
+                Place::Center if growing == 0.0 => left / 2.0,
+                Place::End if growing == 0.0 => left,
                 _ => 0.0,
             };
             for (index, item) in items.iter().enumerate() {
                 if index > 0 {
                     space += gap;
-                    if place == Place::Between && growing == 0 {
+                    if place == Place::Between && growing == 0.0 {
                         space += left / (items.len() - 1) as f32;
                     }
                 }
-                ui.add_space(space.max(0.0));
+                ui.add_space(space);
                 space = 0.0;
-                let width = item
-                    .style
-                    .is_growing
-                    .then(|| (left / growing as f32).max(40.0));
-                let id = id.with(index);
+                let before = widths.as_ref().map(|widths| widths[index]);
                 let shown = ui.scope(|ui| {
-                    if let Some(width) = width {
-                        ui.set_width(width);
+                    if item.style.is_growing {
+                        ui.set_width((left / growing).max(LEAST_WIDTH));
+                    } else {
+                        ui.set_max_width(limit.min(all));
                     }
-                    self.node(ui, cx, item, id);
+                    self.node(ui, cx, item, id.with(index));
                 });
-                if width.is_none() {
-                    taken += shown.response.rect.width();
-                }
+                measured.push(match before {
+                    _ if item.style.is_growing => 0.0,
+                    Some(before) if before > limit => before,
+                    _ => shown.response.rect.width(),
+                });
             }
         });
-        if others.is_none_or(|others| (others - taken).abs() > 0.5) {
-            ui.data_mut(|d| d.insert_temp(known, taken));
+        let is_same = widths.is_some_and(|widths| {
+            let mut both = widths.iter().zip(&measured);
+            both.all(|(before, now)| (before - now).abs() <= 0.5)
+        });
+        if !is_same {
+            ui.data_mut(|d| d.insert_temp(known, (said, measured)));
             ui.ctx().request_discard("how wide a plugin's row is");
         }
     }
@@ -753,4 +769,32 @@ fn picture_shape(ui: &Ui, cx: &mut Cx<'_>, url: &str, rect: Rect, radius: f32) -
     let shape =
         egui::epaint::RectShape::filled(rect, radius, Color32::WHITE.gamma_multiply(arrived));
     Some(shape.with_texture(texture.id(), part).into())
+}
+
+/// How wide things may be so that all of them fit: the widest give way.
+fn widest(widths: &[f32], room: f32) -> f32 {
+    let mut sorted = widths.to_vec();
+    sorted.sort_by(f32::total_cmp);
+    let mut left = room.max(0.0);
+    for (index, width) in sorted.iter().enumerate() {
+        let share = left / (sorted.len() - index) as f32;
+        if *width > share {
+            return share.max(LEAST_WIDTH);
+        }
+        left -= width;
+    }
+    f32::INFINITY
+}
+
+#[cfg(test)]
+mod tests {
+    use super::widest;
+
+    #[test]
+    fn the_widest_give_way() {
+        assert_eq!(widest(&[50.0, 60.0], 200.0), f32::INFINITY);
+        assert_eq!(widest(&[50.0, 400.0], 200.0), 150.0);
+        assert_eq!(widest(&[300.0, 50.0, 400.0], 250.0), 100.0);
+        assert_eq!(widest(&[], 200.0), f32::INFINITY);
+    }
 }
