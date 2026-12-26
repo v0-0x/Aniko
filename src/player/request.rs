@@ -82,10 +82,10 @@ pub struct Request {
     pub source: Source,
     /// Its address may be a file's path.
     pub stream: Stream,
-    /// More subtitles, from files that mpv doesn't find by itself.
-    pub subtitles: Vec<PathBuf>,
     /// Everything it can be watched from online, that stream among it.
     pub sources: Vec<Stream>,
+    /// More subtitles, from files that mpv doesn't find by itself.
+    pub subtitles: Vec<PathBuf>,
     /// Where to start, in seconds.
     pub start: f64,
     /// Where it's from online, and the language it was asked for in.
@@ -262,8 +262,8 @@ fn from_file(backend: &Backend, file: &LocalFile) -> Result<Request> {
         title,
         source: Source::Local,
         stream: playable.stream,
-        subtitles: playable.subtitles,
         sources: Vec::new(),
+        subtitles: playable.subtitles,
         start: resume_at(backend, file.media_id, file.episode),
         via: online::via_for(backend, file.media_id),
         torrent: None,
@@ -331,8 +331,8 @@ fn from_torrent(
         episode,
         source: Source::Online,
         stream,
-        subtitles: Vec::new(),
         sources: Vec::new(),
+        subtitles: Vec::new(),
         start: resume_at(backend, id, episode),
         via: online::via_for(backend, id),
         torrent: Some(TorrentPlay {

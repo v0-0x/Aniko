@@ -124,8 +124,8 @@ const VIRTUAL: &[&str] = &[
     "ppp",
     "bluetooth",
     "vethernet",
-    "virtualbox",
     "vmware",
+    "virtualbox",
     "openvpn",
 ];
 
