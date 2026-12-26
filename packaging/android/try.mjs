@@ -192,14 +192,18 @@ async function main() {
   await until("The page stayed empty on a TV", 60, () => page.isThere("main *"));
   await page.ask("Page.enable");
   await page.ask("Page.addScriptToEvaluateOnNewDocument", {
+    // The app's functions only come after this has run.
     source: `{
-      const real = window.SabikoApp, tv = { isTv: () => true };
+      let real;
+      const tv = { isTv: () => true };
       for (const name of ["hasVideo", "video", "videoFacts", "install", "fillScreen"]) tv[name] = (...given) => real[name](...given);
-      Object.defineProperty(window, "SabikoApp", { value: tv });
+      Object.defineProperty(window, "SabikoApp", { get: () => real && tv, set: (app) => (real = app) });
     }`,
   });
   await page.run(`void (location.href = "/")`);
-  await wait(8);
+  await wait(3);
+  await until("The page doesn't take it for a TV", 30, () => page.run("Boolean(document.querySelector('main *')) && SabikoApp.isTv()"));
+  await wait(5);
   press("DPAD_DOWN", "DPAD_DOWN");
   await wait(1);
   picture("tv-first");
