@@ -146,7 +146,7 @@ function online(make) {
     computer().then((found) => {
       version.textContent = found.aniCli || "";
       const program = found.programs.find((one) => one.name === "ani-cli");
-      if (program && !program.isInstalled) fill(help, howToGet(program));
+      if (program && !program.isInstalled) fill(help, howToGet(program, () => make.redraw({})));
     }, () => {});
   }
   return [

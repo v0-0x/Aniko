@@ -34,6 +34,7 @@ pub fn routes() -> Router<Arc<Backend>> {
         .route("/api/computer/autostart", post(start_at_login))
         .route("/api/computer/open", post(open))
         .route("/api/programs/missing", get(missing).delete(hide_missing))
+        .route("/api/programs/install", get(installing).post(install))
 }
 
 #[derive(Deserialize)]
@@ -94,7 +95,7 @@ async fn folders(
     .await
 }
 
-fn describe(program: &Program, is_installed: bool) -> Value {
+fn describe(b: &Backend, program: &Program, is_installed: bool) -> Value {
     json!({
         "name": program.name,
         "about": program.about,
@@ -102,6 +103,8 @@ fn describe(program: &Program, is_installed: bool) -> Value {
         // What installs it here, or else the page that says how.
         "command": program.install_command(),
         "page": program.page,
+        "canInstall": program.can_install(),
+        "progress": b.installer.progress(program.name),
     })
 }
 
@@ -109,7 +112,7 @@ async fn computer(State(backend): Of, Extension(caller): Extension<Caller>) -> A
     only_here(caller)?;
     json(backend, |b| {
         let settings = b.settings();
-        let programs = programs::ALL.map(|p| describe(&p, p.is_installed(&settings)));
+        let programs = programs::ALL.map(|p| describe(b, &p, p.is_installed(&settings)));
         Ok(json!({
             "programs": programs,
             "aniCli": AniCli::version(&settings.ani_cli),
@@ -175,9 +178,51 @@ async fn missing(State(backend): Of, Extension(caller): Extension<Caller>) -> An
     only_here(caller)?;
     json(backend, |b| {
         let missing = programs::missing(b);
-        Ok(missing.iter().map(|p| describe(p, false)).collect())
+        Ok(missing.iter().map(|p| describe(b, p, false)).collect())
     })
     .await
+}
+
+#[derive(Deserialize)]
+struct Named {
+    name: String,
+}
+
+impl Named {
+    fn find(&self) -> Result<Program> {
+        let mut all = programs::ALL.into_iter();
+        let found = all.find(|program| program.name == self.name);
+        found.ok_or_else(|| Error::new("Sabiko doesn't use such a program."))
+    }
+}
+
+/// How far installing a program is.
+async fn installing(
+    State(backend): Of,
+    Extension(caller): Extension<Caller>,
+    Query(which): Query<Named>,
+) -> Answer<Json<Value>> {
+    only_here(caller)?;
+    json(backend, move |b| {
+        let program = which.find()?;
+        Ok(describe(b, &program, program.is_installed(&b.settings())))
+    })
+    .await
+}
+
+async fn install(
+    State(backend): Of,
+    Extension(caller): Extension<Caller>,
+    Json(which): Json<Named>,
+) -> Answer<Json<()>> {
+    only_here(caller)?;
+    let program = which.find()?;
+    if !program.can_install() {
+        let text = format!("Sabiko can't install {} on this computer.", program.name);
+        return Err(Error(text).into());
+    }
+    programs::install(&backend, [program.name]);
+    Ok(Json(()))
 }
 
 /// Home doesn't say that these are missing again.

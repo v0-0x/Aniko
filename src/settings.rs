@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use crate::anilist::{MediaKind, Status};
 use crate::db::Db;
-use crate::util::Result;
+use crate::util::{Result, files};
 
 const KEY: &str = "settings";
 
@@ -128,6 +128,18 @@ impl Default for LibrarySettings {
     }
 }
 
+impl LibrarySettings {
+    /// Adds a folder, unless it's one of them already, maybe by another path.
+    pub fn add_folder(&mut self, folder: PathBuf) -> bool {
+        let is_same = |other: &PathBuf| *other == folder || files::is_same(other, &folder);
+        let is_new = !self.folders.iter().any(is_same);
+        if is_new {
+            self.folders.push(folder);
+        }
+        is_new
+    }
+}
+
 /// Where videos play.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -194,8 +206,25 @@ pub enum HwAccel {
 }
 
 impl HwAccel {
+    const NAMES: [(Self, &str); 7] = [
+        (Self::Off, "None (processor)"),
+        (Self::Vaapi, "VA-API (AMD, Intel)"),
+        (Self::Nvenc, "NVENC (Nvidia)"),
+        (Self::Qsv, "Quick Sync (Intel)"),
+        (Self::Amf, "AMF (AMD)"),
+        (Self::Videotoolbox, "VideoToolbox"),
+        (Self::V4l2m2m, "V4L2 (Raspberry Pi)"),
+    ];
+
+    /// Those to choose from on this system with their names, and the `chosen`.
+    pub fn choices(chosen: Self) -> Vec<(Self, &'static str)> {
+        let all = Self::NAMES.into_iter();
+        all.filter(|(kind, _)| kind.is_here() || *kind == chosen)
+            .collect()
+    }
+
     /// Whether this system can have it.
-    pub fn is_here(self) -> bool {
+    fn is_here(self) -> bool {
         match self {
             Self::Vaapi | Self::V4l2m2m => cfg!(target_os = "linux"),
             Self::Amf => cfg!(windows),

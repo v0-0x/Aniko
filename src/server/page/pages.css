@@ -530,6 +530,14 @@ input[type="color"] {
   fill: #000;
 }
 
+.how {
+  margin-bottom: 1rem;
+}
+
+.how .progress {
+  max-width: 26rem;
+}
+
 .command {
   display: flex;
   align-items: center;

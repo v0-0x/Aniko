@@ -178,20 +178,7 @@ impl NetworkSection {
         });
         let help = "Your graphics card converts it, if it can. It's faster and quieter.";
         setting(ui, "Hardware acceleration", help, |ui| {
-            let kinds = [
-                (HwAccel::Off, "None (processor)"),
-                (HwAccel::Vaapi, "VA-API (AMD, Intel)"),
-                (HwAccel::Nvenc, "NVENC (Nvidia)"),
-                (HwAccel::Qsv, "Quick Sync (Intel)"),
-                (HwAccel::Amf, "AMF (AMD)"),
-                (HwAccel::Videotoolbox, "VideoToolbox"),
-                (HwAccel::V4l2m2m, "V4L2 (Raspberry Pi)"),
-            ];
-            let chosen = transcode.hw_accel;
-            let kinds = kinds.into_iter();
-            let kinds: Vec<_> = kinds
-                .filter(|(kind, _)| kind.is_here() || *kind == chosen)
-                .collect();
+            let kinds = HwAccel::choices(transcode.hw_accel);
             dropdown(ui, "hardware", &mut transcode.hw_accel, &kinds);
         });
         if transcode.hw_accel == HwAccel::Vaapi {

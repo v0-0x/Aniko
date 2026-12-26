@@ -12,13 +12,15 @@ mod system;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 
+use serde::Serialize;
 pub use system::can_install;
 
 use crate::backend::{Backend, NoticeKind};
 use crate::util::{Result, http};
 
 /// How far installing a program is.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Progress {
     pub message: String,
     /// 0 to 1, if it's known.

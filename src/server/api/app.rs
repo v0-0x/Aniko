@@ -107,6 +107,7 @@ async fn app(State(backend): Of, Extension(caller): Extension<Caller>) -> Answer
         Ok(json!({
             "version": env!("CARGO_PKG_VERSION"),
             "isHere": caller.is_here(),
+            "system": std::env::consts::OS,
             "viewer": viewer.map(|v| json!({
                 "name": v.name,
                 "avatar": v.avatar.large,

@@ -8,6 +8,7 @@ use super::{Input, ffmpeg, output};
 use crate::library::is_subtitles;
 use crate::settings::TranscodeSettings;
 use crate::util::process::Running;
+use crate::util::text::composed;
 use crate::util::{Error, Result};
 
 /// All of a file is read for them.
@@ -29,6 +30,7 @@ pub fn external_subtitles(video: &Path) -> Vec<External> {
         return Vec::new();
     };
     let stem = stem.to_string_lossy();
+    let stem = composed(&stem);
     let Ok(files) = dir.read_dir() else {
         return Vec::new();
     };
@@ -38,7 +40,7 @@ pub fn external_subtitles(video: &Path) -> Vec<External> {
         .filter(|file| file.file_type().is_ok_and(|kind| kind.is_file()))
         .filter_map(|file| {
             let (path, name) = (file.path(), file.file_name().into_string().ok()?);
-            let own = path.file_stem()?.to_str()?;
+            let own = composed(path.file_stem()?.to_str()?);
             let rest = own.strip_prefix(&*stem)?.trim_matches([' ', '.', '-', '_']);
             let lang = rest.to_owned();
             is_subtitles(&path).then_some(External { lang, path, name })

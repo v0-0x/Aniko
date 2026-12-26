@@ -17,7 +17,7 @@ use crate::server::guard::Caller;
 use crate::server::home;
 use crate::server::reply::{Answer, Failure, json, only_here};
 use crate::server::transcode;
-use crate::settings::Settings;
+use crate::settings::{HwAccel, Settings};
 use crate::util::Error;
 use crate::{online, torrents};
 
@@ -238,6 +238,7 @@ async fn show(State(backend): Of, Extension(caller): Extension<Caller>) -> Answe
             "settings": shown(&settings, caller.is_here()),
             "homeRows": home_rows,
             "qualities": QUALITIES,
+            "hardware": HwAccel::choices(settings.transcode.hw_accel),
             "downloadDir": download_dir(&settings.library),
             "onlineProviders": named(online::providers(b)),
             "torrentProviders": named(torrents::providers(b)),
