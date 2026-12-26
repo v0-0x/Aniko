@@ -7,7 +7,9 @@ pkgdesc="Anime library with AniList and a built-in mpv player: Aniko rebuilt in 
 arch=('x86_64' 'aarch64')
 url="https://github.com/v0-0x/anikorust"
 license=('GPL-3.0-or-later')
-depends=('mpv' 'libglvnd' 'hicolor-icon-theme' 'xdg-utils')
+# The window loads its libraries for X11 and Wayland once it runs.
+depends=('mpv' 'libglvnd' 'hicolor-icon-theme' 'xdg-utils' 'gcc-libs'
+    'libx11' 'libxcursor' 'libxi' 'libxkbcommon' 'libxkbcommon-x11' 'libxrender' 'wayland')
 makedepends=('cargo' 'clang' 'cmake' 'nasm')
 optdepends=(
     'ani-cli: watching online'
