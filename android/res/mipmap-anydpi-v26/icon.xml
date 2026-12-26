@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The icon in each launcher's own shape, or in one color. Before Android 8
+     it's the pictures. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/accent" />
+    <foreground android:drawable="@drawable/icon_front" />
+    <monochrome android:drawable="@drawable/icon_line" />
+</adaptive-icon>
