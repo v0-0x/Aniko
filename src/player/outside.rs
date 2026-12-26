@@ -17,11 +17,11 @@ use serde_json::{Value, json};
 use super::request::{Request, prepare};
 use super::session::{header_list, read_tracks};
 use super::tracker::Tracker;
-use super::tracks::{self, SubChoice, Track, TrackKind, TrackPrefs};
+use super::tracks::{self, SubChoice, Track, TrackKind};
 use crate::aniskip::{self, Skip};
 use crate::backend::{Backend, NoticeKind};
 use crate::jobs::Task;
-use crate::settings::{Settings, StreamMode};
+use crate::settings::Settings;
 use crate::util::process::{Running, find_program};
 use crate::util::{Error, Result};
 
@@ -63,11 +63,12 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// How an mpv ended.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum End {
     /// It played all of the file.
     Finished,
     Closed,
+    Failed(String),
 }
 
 impl Outside {
@@ -75,7 +76,7 @@ impl Outside {
         lock(&self.playing).as_ref().map(|p| p.now.clone())
     }
 
-    fn command(&self, command: Value) {
+    pub fn command(&self, command: Value) {
         if let Some(playing) = lock(&self.playing).as_mut() {
             send(&mut playing.commands, command);
         }
@@ -115,15 +116,23 @@ pub fn play(backend: &Arc<Backend>, request: Request) {
                 return;
             }
             let after = request.next.clone();
+            let after = after.filter(|n| n.starts_by_itself(&backend.settings().playback));
+            let other = request.next_source().cloned();
+            let other = other.map(|source| request.at(source, request.start));
             match run(&backend, request) {
-                Ok(End::Finished) if backend.settings().playback.auto_play_next => {
+                Ok(End::Failed(_)) if other.is_some() => next = other,
+                Ok(End::Failed(reason)) => {
+                    let text = format!("mpv couldn't play it: {reason}");
+                    backend.notify(NoticeKind::Error, text);
+                }
+                Ok(End::Finished) => {
                     let prepared = after.map(|after| prepare(&backend, &after.play));
                     match prepared.transpose() {
                         Ok(request) => next = request,
                         Err(e) => backend.notify(NoticeKind::Error, e.to_string()),
                     }
                 }
-                Ok(_) => {}
+                Ok(End::Closed) => {}
                 Err(e) => backend.notify(NoticeKind::Error, e.to_string()),
             }
         }
@@ -260,6 +269,7 @@ struct Event {
     name: String,
     data: Value,
     reason: String,
+    file_error: String,
 }
 
 struct Follower<'a> {
@@ -312,15 +322,17 @@ impl<'a> Follower<'a> {
                 "end-file" => {
                     // Its tracks are gone, which isn't a choice.
                     self.picked = None;
-                    if event.reason == "eof" {
-                        end = End::Finished;
+                    match event.reason.as_str() {
+                        "eof" => end = End::Finished,
+                        "error" => end = End::Failed(event.file_error),
+                        _ => {}
                     }
                 }
                 "property-change" => self.changed(&event.name, &event.data),
                 _ => {}
             }
         }
-        self.ended(end);
+        self.ended(&end);
         end
     }
 
@@ -375,13 +387,7 @@ impl<'a> Follower<'a> {
     }
 
     fn choose_tracks(&self) {
-        let settings = self.backend.settings();
-        let prefs = match &self.request.media {
-            Some(media) if settings.playback.remember_tracks => self.backend.tracks.get(media.id),
-            _ => TrackPrefs::default(),
-        };
-        let is_dub = self.request.via.mode == StreamMode::Dub;
-        let choice = tracks::choose(&self.tracks, &prefs, is_dub, &settings.playback);
+        let choice = tracks::choose_for(self.backend, &self.request, &self.tracks);
         if let Some(id) = choice.audio {
             self.command(json!(["set_property", "aid", id]));
         }
@@ -461,14 +467,14 @@ impl<'a> Follower<'a> {
         });
         if let Some(skip) = due.filter(|skip| !self.skipped.contains(&skip.start)) {
             self.command(json!(["seek", skip.end, "absolute+exact"]));
-            let text = format!("Skipped the {}", skip.kind.label());
+            let text = format!("Skipped {}", skip.kind.name().to_lowercase());
             self.command(json!(["show-text", text, 2000]));
             self.skipped.push(skip.start);
         }
     }
 
-    fn ended(&mut self, end: End) {
-        if end == End::Finished
+    fn ended(&mut self, end: &End) {
+        if *end == End::Finished
             && let Some((id, episode)) = self.request.tracked()
         {
             self.position = self.duration;

@@ -146,6 +146,9 @@ impl MangaDownloads {
     }
 }
 
+/// No more chapters are taken in at once: a site could list any number.
+const MOST_AT_ONCE: usize = 2000;
+
 /// The number is part of the file's name, and comes from the site.
 fn is_named_safely(chapter: &Chapter) -> bool {
     let text = &chapter.chapter;
@@ -162,6 +165,7 @@ pub fn download(
 ) -> usize {
     let here = library(&backend.settings().manga).chapters(id);
     chapters.retain(|chapter| !here.iter().any(|volume| volume.is(chapter, provider)));
+    chapters.truncate(MOST_AT_ONCE);
     let downloads = &backend.manga_downloads;
     let added = downloads.add(id, provider, chapters);
     let is_running = std::mem::replace(&mut downloads.queue().is_running, true);

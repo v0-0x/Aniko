@@ -80,8 +80,8 @@ pub fn show(ui: &Context, cx: &mut Cx<'_>) {
                 if icon_button(ui, symbol, label).clicked() {
                     outside.toggle_pause();
                 }
-                if icon_button(ui, Icon::Redo2, "10 seconds on").clicked() {
-                    outside.seek_by(10.0);
+                if icon_button(ui, Icon::Redo2, "85 seconds on, past an opening").clicked() {
+                    outside.seek_by(85.0);
                 }
                 ui.add_space(8.0);
                 let at = format!("{} / {}", clock(now.position), clock(now.duration));

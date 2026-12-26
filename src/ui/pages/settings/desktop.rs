@@ -25,7 +25,10 @@ pub fn show(ui: &mut egui::Ui, cx: &Cx<'_>, settings: &mut Settings) {
     if is_on != was_on {
         cx.backend.attempt(move |_| autostart::set(is_on));
     }
-    if *keeps_running {
+    let frees = &mut settings.desktop.free_when_locked;
+    let help = "After 5 minutes locked. Not while a video plays.";
+    toggle(ui, "Free memory while the computer is locked", help, frees);
+    if settings.desktop.keep_running {
         setting(ui, "Quit", "Ends Sabiko, not only its window.", |ui| {
             if button(ui, Look::Word, Some(Icon::Power), "Quit Sabiko").clicked() {
                 cx.backend.ask(Request::Quit);

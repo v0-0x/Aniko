@@ -20,12 +20,12 @@ pub enum SkipKind {
 }
 
 impl SkipKind {
-    pub fn label(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
-            Self::Opening => "opening",
-            Self::Ending => "ending",
-            Self::Recap => "recap",
-            Self::Preview => "preview",
+            Self::Opening => "Opening",
+            Self::Ending => "Ending",
+            Self::Recap => "Recap",
+            Self::Preview => "Preview",
         }
     }
 

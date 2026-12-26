@@ -17,7 +17,7 @@ use crate::aniskip::{self, Skip};
 use crate::backend::Backend;
 use crate::online::Via;
 use crate::player::tracker::Tracker;
-use crate::player::tracks::{self, SubChoice, Track, TrackPrefs};
+use crate::player::tracks::{self, SubChoice, Track};
 use crate::player::{Play, Request, TorrentPlay, TrackKind, delay_key};
 use crate::playlists;
 use crate::providers::TorrentResult;
@@ -292,6 +292,7 @@ impl Video {
             lang: stream.lang.clone(),
             title: stream.title.clone(),
             codec: stream.codec.clone(),
+            channels: stream.channels,
             forced: stream.is_forced,
             selected: stream.is_default,
         };
@@ -306,6 +307,7 @@ impl Video {
                 id: (subtitles.len() + index) as i64 + 1,
                 kind: TrackKind::Sub,
                 codec: extension.to_lowercase(),
+                channels: 0,
                 title: if lang.is_empty() { name } else { String::new() },
                 lang,
                 forced: false,
@@ -369,13 +371,7 @@ impl Video {
 
     /// The tracks to play, by what's remembered for the anime and preferred.
     pub fn choice(&self, backend: &Backend, tracks: &[Track]) -> tracks::Choice {
-        let settings = &backend.settings().playback;
-        let prefs = match &self.request.media {
-            Some(media) if settings.remember_tracks => backend.tracks.get(media.id),
-            _ => TrackPrefs::default(),
-        };
-        let is_dub = self.request.via.mode == StreamMode::Dub;
-        tracks::choose(tracks, &prefs, is_dub, settings)
+        tracks::choose_for(backend, &self.request, tracks)
     }
 
     /// Remembers a track chosen by hand for the anime's next episodes.
