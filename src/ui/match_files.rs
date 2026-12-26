@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use egui::{Context, DragValue, RichText, ScrollArea, Sense, pos2, vec2};
+use egui::{Context, DragValue, RichText, Sense, pos2, vec2};
 use lucide_icons::Icon;
 
 use super::cx::Cx;
@@ -10,7 +10,7 @@ use super::dialogs::Dialog;
 use super::folder_picker::FolderPicker;
 use super::media_picker::{MediaPicker, Picked, paint_media};
 use super::theme::{self, Theme};
-use super::widgets::{Look, button, choices, dialog, line, muted, paint_line};
+use super::widgets::{Look, button, choices, dialog, line, muted, paint_line, scrolled_at};
 use crate::anilist::Media;
 use crate::library::{Kind, LocalFile, Numbering, natural_order};
 use crate::util::format::count;
@@ -174,7 +174,7 @@ impl Confirm {
         const HEIGHT: f32 = 28.0;
         let theme = Theme::of(ui.ctx());
         let total = self.media.episodes.unwrap_or(0);
-        let area = ScrollArea::vertical().max_height(9.0 * HEIGHT);
+        let area = scrolled_at(9.0 * HEIGHT);
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             area.show_rows(ui, HEIGHT, files.len(), |ui, seen| {

@@ -19,18 +19,31 @@ type GetProcAddress = Arc<dyn Fn(&CStr) -> *const c_void + Send + Sync>;
 pub struct Graphics {
     pub gl: Arc<glow::Context>,
     get_proc_address: GetProcAddress,
+    /// For decoding on the graphics card, if there is one.
     display: Option<RawDisplayHandle>,
 }
 
 impl Graphics {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Result<Self> {
         let missing = || Error::new("The window has no OpenGL.");
+        let gl = cc.gl.clone().ok_or_else(missing)?;
+        let display = cc.display_handle().ok().map(|d| d.as_raw());
         Ok(Self {
-            gl: cc.gl.clone().ok_or_else(missing)?,
             get_proc_address: cc.get_proc_address.clone().ok_or_else(missing)?,
-            display: cc.display_handle().ok().map(|d| d.as_raw()),
+            // Looking for a graphics card where there's none can crash libva.
+            display: display.filter(|_| !is_software(&gl)),
+            gl,
         })
     }
+}
+
+/// Whether the processor draws, like in a virtual machine.
+fn is_software(gl: &glow::Context) -> bool {
+    // SAFETY: the window's OpenGL is current while it's made.
+    let renderer = unsafe { gl.get_parameter_string(glow::RENDERER) };
+    ["llvmpipe", "softpipe", "swrast"]
+        .iter()
+        .any(|name| renderer.contains(name))
 }
 
 /// The picture mpv draws to.

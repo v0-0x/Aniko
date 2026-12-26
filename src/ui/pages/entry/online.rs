@@ -21,7 +21,7 @@ use crate::ui::download_missing::queue;
 use crate::ui::programs_notice;
 use crate::ui::widgets::{
     Look, button, choices, dialog, empty, grid, line, loading, menu_choice, menu_item, menu_label,
-    muted, text_field,
+    muted, scrolled_at, text_field,
 };
 use crate::util::format::count;
 use crate::views::{EntryView, EpisodeView};
@@ -268,24 +268,22 @@ impl OnlineTab {
                 search.found.start(cx.backend.run(find));
             }
             ui.add_space(8.0);
-            egui::ScrollArea::vertical()
-                .max_height(320.0)
-                .show(ui, |ui| {
-                    if search.found.is_loading() {
-                        ui.spinner();
-                    } else if let Some(e) = search.found.error() {
-                        muted(ui, e.to_string());
-                    } else if let Some(choices) = search.found.get() {
-                        if choices.is_empty() {
-                            muted(ui, "Nothing found.");
-                        }
-                        for choice in choices {
-                            if menu_item(ui, None, &choice_label(choice)) {
-                                picked = Some(choice.clone());
-                            }
+            scrolled_at(320.0).show(ui, |ui| {
+                if search.found.is_loading() {
+                    ui.spinner();
+                } else if let Some(e) = search.found.error() {
+                    muted(ui, e.to_string());
+                } else if let Some(choices) = search.found.get() {
+                    if choices.is_empty() {
+                        muted(ui, "Nothing found.");
+                    }
+                    for choice in choices {
+                        if menu_item(ui, None, &choice_label(choice)) {
+                            picked = Some(choice.clone());
                         }
                     }
-                });
+                }
+            });
         });
         let via = search.via.clone();
         if response.should_close() || picked.is_some() {
