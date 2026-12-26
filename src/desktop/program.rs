@@ -2,9 +2,10 @@
 //! having the desktop see its icon.
 
 use std::env;
+use std::ffi::OsStr;
 use std::fs::{self, Metadata};
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
 use crate::backend::Backend;
@@ -60,9 +61,12 @@ impl Program {
 
     /// Becomes the Sabiko that's installed now, a newer one maybe. Only
     /// returns when that didn't work.
-    pub fn start_again(&self, file: Option<&Path>) -> io::Error {
+    pub fn start_again<A: AsRef<OsStr>>(
+        &self,
+        arguments: impl IntoIterator<Item = A>,
+    ) -> io::Error {
         let mut command = Command::new(&self.path);
-        command.args(file);
+        command.args(arguments);
         #[cfg(unix)]
         return std::os::unix::process::CommandExt::exec(&mut command);
         #[cfg(not(unix))]

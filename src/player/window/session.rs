@@ -8,12 +8,12 @@ use egui::TextureId;
 use serde::Deserialize;
 
 use super::mpv::{Event, Format, Mpv, Value};
-use super::recovery::{Cause, Stop};
+use crate::player::recovery::{Cause, Stop};
 use super::render::{Graphics, Renderer};
-use super::request::Request;
-use super::source::Source;
-use super::tracker::Tracker;
-use super::tracks::{self, SubChoice, Track, TrackKind};
+use crate::player::request::Request;
+use crate::player::Source;
+use crate::player::tracker::Tracker;
+use crate::player::tracks::{self, SubChoice, Track, TrackKind, delay_key, header_list, read_tracks};
 use crate::anilist::MediaId;
 use crate::aniskip::{self, Skip, SkipKind};
 use crate::backend::Backend;
@@ -663,11 +663,6 @@ fn read_chapters(json: &str) -> Vec<Chapter> {
     serde_json::from_str(json).unwrap_or_default()
 }
 
-/// Where an anime's subtitle delay is kept.
-pub fn delay_key(id: MediaId) -> String {
-    format!("sub-delay:{id}")
-}
-
 /// What mpv calls a volume. Below 100 it's as loud as it sounds; above, twice
 /// as many percent are twice the signal, for which mpv takes the cube root.
 fn loudness(volume: f64) -> f64 {
@@ -678,40 +673,9 @@ fn loudness(volume: f64) -> f64 {
     }
 }
 
-pub(super) fn read_tracks(json: &str) -> Vec<Track> {
-    serde_json::from_str(json).unwrap_or_else(|e| {
-        crate::log!("tracks: {e}");
-        Vec::new()
-    })
-}
-
 impl Drop for Player {
     fn drop(&mut self) {
         self.save_position();
         self.save_volume();
-    }
-}
-
-/// Headers as mpv's lists are written: with commas between them, and those of
-/// their own behind a backslash.
-pub(super) fn header_list(headers: &Headers) -> String {
-    let fields = headers
-        .iter()
-        .map(|(name, value)| format!("{name}: {value}").replace(',', "\\,"));
-    fields.collect::<Vec<_>>().join(",")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn writes_headers_as_mpv_reads_them() {
-        let headers = [("Accept", "a,b"), ("Referer", "https://example.com")];
-        let headers = headers.map(|(name, value)| (name.to_owned(), value.to_owned()));
-        assert_eq!(
-            header_list(&headers.into()),
-            r"Accept: a\,b,Referer: https://example.com"
-        );
     }
 }

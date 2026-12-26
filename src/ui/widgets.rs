@@ -15,7 +15,7 @@ use egui::{
 use lucide_icons::Icon;
 
 use super::theme::{self, RADIUS, Theme};
-use crate::images::Images;
+use crate::ui::images::Images;
 
 /// Space between a page's content and the window's edge.
 pub const PAGE_MARGIN: f32 = 40.0;

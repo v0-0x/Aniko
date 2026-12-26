@@ -314,7 +314,7 @@ impl Backend {
 
     pub fn restart(&self) {
         self.restarts.store(true, Ordering::Release);
-        self.redraw();
+        self.ask(Request::Quit);
     }
 
     pub fn is_restarting(&self) -> bool {

@@ -14,7 +14,7 @@ mod videos;
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use axum::Router;
 use tokio::net::TcpListener;
@@ -101,7 +101,18 @@ impl Drop for Listening {
     }
 }
 
+/// How it's served without a window, whatever the settings say: the page is
+/// there then, as nothing else is.
+#[derive(Default)]
+pub struct Alone {
+    pub port: Option<u16>,
+    pub lan: bool,
+    /// What everyone at this computer has to show then.
+    pub key: Option<String>,
+}
+
 pub struct Server {
+    alone: OnceLock<Alone>,
     listening: Mutex<Option<Listening>>,
     /// Why it isn't, although it should.
     trouble: Mutex<Option<String>>,
@@ -126,6 +137,7 @@ impl Server {
         // What's there is from an earlier run.
         let _ = std::fs::remove_dir_all(&dir);
         Self {
+            alone: OnceLock::new(),
             listening: Mutex::default(),
             trouble: Mutex::default(),
             own_key: login::random_key().unwrap_or_default(),
@@ -138,10 +150,40 @@ impl Server {
         }
     }
 
+    /// To be called before anything is served.
+    pub fn stand_alone(&self, alone: Alone) {
+        // Only the first counts.
+        let _ = self.alone.set(alone);
+    }
+
+    /// The settings to serve by.
+    fn settings(&self, backend: &Backend) -> Arc<Settings> {
+        let settings = backend.settings();
+        let Some(alone) = self.alone.get() else {
+            return settings;
+        };
+        let mut settings = Settings::clone(&settings);
+        let server = &mut settings.server;
+        server.web_ui = true;
+        server.allow_lan |= alone.lan;
+        server.port = alone.port.unwrap_or(server.port);
+        Arc::new(settings)
+    }
+
+    /// Whether other programs of this computer have to show that they're
+    /// Sabiko's: its other apps are strangers on a phone or TV.
+    fn needs_key(&self) -> bool {
+        self.key_given().is_some()
+    }
+
+    fn key_given(&self) -> Option<&str> {
+        self.alone.get()?.key.as_deref()
+    }
+
     /// Listens where the settings say now, or nowhere.
     pub fn follow(&self, backend: &Arc<Backend>) {
         let mut listening = lock(&self.listening);
-        let wanted = wanted(&backend.settings());
+        let wanted = wanted(&self.settings(backend));
         let before = listening.as_ref().map(|l| l.address);
         if before == wanted {
             return;
@@ -177,11 +219,12 @@ impl Server {
     }
 
     fn own_key(&self) -> &str {
-        &self.own_key
+        self.key_given().unwrap_or(&self.own_key)
     }
 
     fn is_own_key(&self, shown: &str) -> bool {
-        !self.own_key.is_empty() && !shown.is_empty() && login::is_same(shown, &self.own_key)
+        let key = self.own_key();
+        !key.is_empty() && !shown.is_empty() && login::is_same(shown, key)
     }
 
     /// What devices that gave the password have. `None` only if there can't

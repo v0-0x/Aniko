@@ -70,19 +70,22 @@ pub enum Wanted {
 
 /// The window that's open now, if one is. All copies are of the same.
 #[derive(Clone, Default)]
-pub struct Window(Arc<Mutex<Option<egui::Context>>>);
+pub struct Window(Arc<Mutex<Option<Redraw>>>);
+
+/// Has the window drawn again.
+type Redraw = Arc<dyn Fn() + Send + Sync>;
 
 impl Window {
-    pub fn set(&self, window: Option<egui::Context>) {
-        *lock(&self.0) = window;
+    pub fn set(&self, redraw: Option<Redraw>) {
+        *lock(&self.0) = redraw;
     }
 
     /// Draws it again.
     pub fn redraw(&self) {
         // Not while the lock is held: egui has locks of its own.
-        let window = lock(&self.0).clone();
-        if let Some(window) = window {
-            window.request_repaint();
+        let redraw = lock(&self.0).clone();
+        if let Some(redraw) = redraw {
+            redraw();
         }
     }
 }

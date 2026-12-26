@@ -6,7 +6,7 @@ use super::dialogs::Question;
 use super::plugins::Plugins;
 use crate::anilist::{Media, MediaKind};
 use crate::backend::Backend;
-use crate::images::Images;
+use crate::ui::images::Images;
 use crate::library::{LocalFile, Missing};
 use crate::player::{Once, Play};
 use crate::playlists::Item;

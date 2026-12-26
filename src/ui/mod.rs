@@ -14,6 +14,7 @@ mod failure;
 mod folder_choice;
 mod folder_picker;
 mod holiday;
+mod images;
 mod library_menu;
 mod login;
 mod match_files;
@@ -51,7 +52,7 @@ use crate::anilist::MediaKind;
 use crate::backend::{Backend, NoticeKind};
 use crate::desktop::{self, Awake, Request, Wanted};
 use crate::extensions::browser;
-use crate::images::Images;
+use crate::ui::images::Images;
 use crate::jobs::Task;
 use crate::library::is_video;
 use crate::paths;
@@ -144,7 +145,9 @@ impl App {
         logo: ColorImage,
     ) -> Result<Self> {
         let ui = &cc.egui_ctx;
-        backend.window().set(Some(ui.clone()));
+        let window = ui.clone();
+        let redraw = move || window.request_repaint();
+        backend.window().set(Some(Arc::new(redraw)));
         theme::install_fonts(ui);
         // Kept with the settings instead.
         ui.options_mut(|o| o.zoom_with_keyboard = false);

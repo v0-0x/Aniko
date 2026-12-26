@@ -12,6 +12,7 @@ use crate::anilist::MediaId;
 use crate::backend::Backend;
 use crate::db::Db;
 use crate::history::Source;
+use crate::providers::Headers;
 use crate::settings::{PlaybackSettings, StreamMode};
 use crate::util::{Result, unix_now};
 
@@ -418,6 +419,27 @@ impl TrackStore {
     }
 }
 
+/// Where an anime's subtitle delay is kept.
+pub fn delay_key(id: MediaId) -> String {
+    format!("sub-delay:{id}")
+}
+
+pub(super) fn read_tracks(json: &str) -> Vec<Track> {
+    serde_json::from_str(json).unwrap_or_else(|e| {
+        crate::log!("tracks: {e}");
+        Vec::new()
+    })
+}
+
+/// Headers as mpv's lists are written: with commas between them, and those of
+/// their own behind a backslash.
+pub(super) fn header_list(headers: &Headers) -> String {
+    let fields = headers
+        .iter()
+        .map(|(name, value)| format!("{name}: {value}").replace(',', "\\,"));
+    fields.collect::<Vec<_>>().join(",")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -445,6 +467,16 @@ mod tests {
             track(2, Sub, "eng", "Full Subtitles"),
             track(3, Sub, "ger", ""),
         ]
+    }
+
+    #[test]
+    fn writes_headers_as_mpv_reads_them() {
+        let headers = [("Accept", "a,b"), ("Referer", "https://example.com")];
+        let headers = headers.map(|(name, value)| (name.to_owned(), value.to_owned()));
+        assert_eq!(
+            header_list(&headers.into()),
+            r"Accept: a\,b,Referer: https://example.com"
+        );
     }
 
     #[test]
