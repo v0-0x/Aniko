@@ -6,7 +6,7 @@ set -euo pipefail
 device=$1
 shift
 log=$(mktemp)
-emulator -avd "$device" -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 > "$log" 2>&1 &
+emulator -avd "$device" -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect -memory 3072 > "$log" 2>&1 &
 emulator=$!
 end() {
     adb emu kill > /dev/null 2>&1 || true
@@ -22,7 +22,7 @@ for _ in $(seq 120); do
 done
 if [ -z "${is_on:-}" ]; then
     echo "::error::$device doesn't start"
-    tail -20 "$log" | cut -c1-300 | sed 's/^/::notice::/'
+    tail -40 "$log" | cut -c1-300 | sed 's/^/::notice::/'
     exit 1
 fi
 sleep 5

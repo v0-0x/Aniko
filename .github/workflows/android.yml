@@ -1,5 +1,6 @@
 # Makes Sabiko's app for Android, one file for TVs, phones and tablets of
-# every kind, and tries it in an emulator.
+# every kind, and tries it in an emulator. By hand it can also try one that an
+# earlier run made, which takes minutes.
 #
 # It only runs for commits whose message has [build] in it (or [build
 # android], for this alone), or by hand. One with [release] in it also
@@ -25,9 +26,12 @@ on:
         description: For everyone, not only for those who want betas
         type: boolean
         default: false
+      run:
+        description: Only try the app that the run with this number made
+        type: string
 
 permissions:
-  contents: write
+  contents: read
 
 # A push that doesn't build anything has a queue of its own, as it would take
 # the place of a build that waits.
@@ -42,12 +46,16 @@ concurrency:
 jobs:
   android:
     if: >-
-      github.event_name == 'workflow_dispatch'
+      github.event_name == 'workflow_dispatch' && !inputs.run
       || contains(github.event.head_commit.message, '[build]')
       || contains(github.event.head_commit.message, '[build android]')
       || contains(github.event.head_commit.message, '[release]')
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      publish: ${{ steps.version.outputs.publish }}
+      stable: ${{ steps.version.outputs.stable }}
     env:
       CARGO_TERM_COLOR: never
       CARGO_INCREMENTAL: 0
@@ -71,9 +79,9 @@ jobs:
           if [ "$PUBLISH" = true ] || [[ $MESSAGE == *'[release]'* ]]; then publish=true; fi
           if [ "$STABLE" = true ] || [[ $MESSAGE == *'[stable]'* ]]; then stable=true; fi
           {
+            echo "version=$version"
             echo "publish=$publish"
             echo "stable=$stable"
-            echo "name=Sabiko-$version-android"
           } >> "$GITHUB_OUTPUT"
           {
             echo "SABIKO_VERSION=$version"
@@ -92,7 +100,7 @@ jobs:
       - name: Set up Rust and the tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq ffmpeg nasm > /dev/null
+          sudo apt-get install -y -qq nasm > /dev/null
           rustup toolchain install stable --profile minimal \
             --target aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
           rustup default stable
@@ -178,16 +186,39 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ steps.version.outputs.name }}
+          name: Sabiko-${{ steps.version.outputs.version }}-android
           path: dist/Sabiko-*.apk
           compression-level: 0
 
-      # What was compiled is in the app and the cache by now, and the emulator's
-      # systems wouldn't fit next to it.
+  # On a computer of its own: the emulator's systems wouldn't fit next to what
+  # was compiled.
+  try:
+    needs: android
+    if: ${{ !cancelled() && (needs.android.result == 'success' || inputs.run) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Sabiko-*-android
+          merge-multiple: true
+          path: dist
+          run-id: ${{ inputs.run || github.run_id }}
+          github-token: ${{ github.token }}
+
       - name: Set up the emulator
         run: |
-          cargo clean --quiet
+          echo "APK=$(ls dist/Sabiko-*.apk)" >> "$GITHUB_ENV"
           df -h --output=avail . | tail -1
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg > /dev/null
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
@@ -202,6 +233,7 @@ jobs:
             "system-images;android-34;default;x86_64" "system-images;android-22;default;x86_64" > /dev/null
           for version in 22 34; do
             echo no | "$tools/avdmanager" create avd -n android$version -d pixel -k "system-images;android-$version;default;x86_64"
+            echo "disk.dataPartition.size=2G" >> "$ANDROID_AVD_HOME/android$version.avd/config.ini"
           done
           "$ANDROID_HOME/emulator/emulator" -list-avds | grep -x android34
 
@@ -243,13 +275,28 @@ jobs:
           path: pictures
           if-no-files-found: ignore
 
+  publish:
+    needs: [android, try]
+    if: needs.android.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Sabiko-*-android
+          merge-multiple: true
+          path: dist
+
       - name: Publish it
-        if: steps.version.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          STABLE: ${{ steps.version.outputs.stable }}
+          SABIKO_VERSION: ${{ needs.android.outputs.version }}
+          STABLE: ${{ needs.android.outputs.stable }}
         run: |
+          APK=dist/Sabiko-$SABIKO_VERSION-android.apk
           tag="android-v$SABIKO_VERSION" title="Sabiko $SABIKO_VERSION for Android" beta=()
           if [ "$STABLE" = false ]; then
             title="Sabiko $SABIKO_VERSION beta for Android" beta=(--prerelease)
