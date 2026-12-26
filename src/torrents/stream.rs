@@ -17,6 +17,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeek, AsyncSeekExt};
 use tokio::runtime::Runtime;
 use tokio::sync::Notify;
 
+use super::serve::Served;
 use crate::library::{self, Kind};
 use crate::player::Source;
 use crate::util::http::check_online;
@@ -117,6 +118,12 @@ impl Streamer {
     pub fn reader(&self, url: &str) -> Option<Reader> {
         let engine = Arc::clone(lock(&self.engine).as_ref()?);
         engine.reader(url)
+    }
+
+    /// Serves the same at an address other programs can read.
+    pub fn serve(self: &Arc<Self>, url: &str) -> Result<Served> {
+        let (streamer, url) = (Arc::clone(self), url.to_owned());
+        Served::start(Box::new(move || Some(Arc::new(streamer.reader(&url)?))))
     }
 
     /// Never waits, unlike the others.

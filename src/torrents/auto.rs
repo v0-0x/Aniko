@@ -253,6 +253,11 @@ impl Search {
             // Every release would match nothing.
             return Err(Error::new("the rule has no title to look for"));
         }
+        if rule.episode_type == Wanted::Recent && backend.anilist.list().entries().is_empty() {
+            // It may not have been loaded yet: without it, episodes watched
+            // before would look new.
+            backend.anilist.refresh_lists()?;
+        }
         let entry = backend.anilist.list().find(rule.media_id).cloned();
         let mut text = search_words(&title);
         if let [group] = rule.release_groups.as_slice() {

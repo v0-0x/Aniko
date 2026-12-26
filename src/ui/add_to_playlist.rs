@@ -31,14 +31,14 @@ impl AddToPlaylist {
     /// Says whether it stays open.
     pub fn show(&mut self, ui: &Context, cx: &Cx<'_>) -> bool {
         let what = match self.items.as_slice() {
-            [item] => format!("Episode {}", item.episode),
+            [item] => format!("episode {}", item.episode),
             items => count(items.len(), "episode"),
         };
         let db = &cx.backend.db;
         let mut added: Option<Result<Playlist>> = None;
         let title = "Add to playlist";
         let shown = dialog(ui, "add to playlist", title, 380.0, |ui| {
-            muted(ui, &*what);
+            muted(ui, format!("For {what}."));
             egui::ScrollArea::vertical()
                 .max_height(320.0)
                 .show(ui, |ui| {
@@ -68,7 +68,7 @@ impl AddToPlaylist {
         });
         match &added {
             Some(Ok(list)) => {
-                let text = format!("Added to {}", list.name);
+                let text = format!("Added {what} to {}", list.name);
                 cx.backend.notify(NoticeKind::Success, text);
             }
             Some(Err(e)) => cx.backend.notify(NoticeKind::Error, e.to_string()),

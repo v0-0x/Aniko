@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use super::*;
 use crate::db::Db;
-use crate::library::{Host, Kind};
+use crate::library::Kind;
 use crate::settings::Settings;
 
 /// A computer with its library in `dir`.
@@ -32,7 +32,8 @@ fn computer(name: &str, dir: &Path) -> Arc<Backend> {
     let b = Backend::open_in(dir).unwrap();
     b.server.follow(&b);
     let notices = b.take_notices();
-    assert!(notices.is_empty(), "{notices:?}");
+    let texts: Vec<_> = notices.into_iter().map(|n| n.text).collect();
+    assert!(texts.is_empty(), "{texts:?}");
     b
 }
 
@@ -50,7 +51,7 @@ fn add_video(b: &Backend, name: &str, id: i64, episode: i32) -> PathBuf {
         kind: Kind::Main,
         ..LocalFile::default()
     };
-    b.add_file(&file).unwrap();
+    b.save_files(&[file]).unwrap();
     path
 }
 

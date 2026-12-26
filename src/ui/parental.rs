@@ -8,6 +8,7 @@ use egui::{Context, Key, Rect, RichText, ScrollArea, Ui, vec2};
 use lucide_icons::Icon;
 
 use super::cx::Cx;
+use super::dialogs::Dialog;
 use super::media_picker::{MediaPicker, Picked};
 use super::theme::{self, Theme};
 use super::widgets::{
@@ -129,20 +130,20 @@ pub struct ParentalDialog {
 }
 
 impl ParentalDialog {
-    pub fn new(cx: &Cx<'_>, id: &str, name: &str) -> Self {
-        let rules = cx.backend.sharing.rules_of(id);
+    pub fn new(backend: &Arc<Backend>, id: String, name: String) -> Self {
+        let rules = backend.sharing.rules_of(&id);
         let mut known = Fetch::default();
-        let device = id.to_owned();
+        let device = id.clone();
         let ids: Vec<_> = rules
             .allowed
             .iter()
             .chain(&rules.blocked)
             .copied()
             .collect();
-        known.start(cx.backend.run(move |b| look_up(b, &device, ids)));
+        known.start(backend.run(move |b| look_up(b, &device, ids)));
         Self {
-            id: id.to_owned(),
-            name: name.to_owned(),
+            id,
+            name,
             was_on: rules.is_active(),
             had_pin: !rules.pin.is_empty(),
             rules,
@@ -154,9 +155,10 @@ impl ParentalDialog {
             saving: None,
         }
     }
+}
 
-    /// Says whether it stays open.
-    pub fn show(&mut self, ui: &Context, cx: &Cx<'_>) -> bool {
+impl Dialog for ParentalDialog {
+    fn show(&mut self, ui: &Context, cx: &mut Cx<'_>) -> bool {
         self.known.poll();
         if let Some(is_saved) = self.saving.as_ref().and_then(Task::take) {
             self.saving = None;
@@ -219,7 +221,9 @@ impl ParentalDialog {
         });
         !is_done && !shown.should_close()
     }
+}
 
+impl ParentalDialog {
     fn pick(&mut self, list: List, id: MediaId) {
         let ids = match list {
             List::Allowed => &mut self.rules.allowed,

@@ -92,6 +92,13 @@ impl Outside {
     pub fn stop(&self) {
         self.command(json!(["quit"]));
     }
+
+    /// Stops it for something else, and gives that a number.
+    pub fn give_way(&self) -> u64 {
+        let number = self.asked.fetch_add(1, Ordering::SeqCst) + 1;
+        self.stop();
+        number
+    }
 }
 
 /// Plays something there, instead of what's playing there now, and then what
@@ -100,8 +107,7 @@ pub fn play(backend: &Arc<Backend>, request: Request) {
     let backend = Arc::clone(backend);
     thread::spawn(move || {
         let outside = &backend.outside;
-        let number = outside.asked.fetch_add(1, Ordering::SeqCst) + 1;
-        outside.stop();
+        let number = outside.give_way();
         let _turn = lock(&outside.turn);
         let mut next = Some(request);
         while let Some(request) = next.take() {
@@ -121,11 +127,20 @@ pub fn play(backend: &Arc<Backend>, request: Request) {
                 Err(e) => backend.notify(NoticeKind::Error, e.to_string()),
             }
         }
+        if outside.asked.load(Ordering::SeqCst) == number {
+            backend.torrents.streamer.stop();
+        }
     });
 }
 
 /// The arguments mpv is started with.
-fn arguments(settings: &Settings, request: &Request, title: &str, socket: &Path) -> Vec<String> {
+fn arguments(
+    settings: &Settings,
+    request: &Request,
+    url: &str,
+    title: &str,
+    socket: &Path,
+) -> Vec<String> {
     let playback = &settings.playback;
     let mut arguments = vec![
         format!("--input-ipc-server={}", socket.display()),
@@ -154,7 +169,7 @@ fn arguments(settings: &Settings, request: &Request, title: &str, socket: &Path)
         arguments.push("--fs".to_owned());
     }
     arguments.extend(settings.mpv.extra_args.split_whitespace().map(String::from));
-    arguments.extend(["--".to_owned(), stream.url.clone()]);
+    arguments.extend(["--".to_owned(), url.to_owned()]);
     arguments
 }
 
@@ -174,9 +189,16 @@ fn run(backend: &Arc<Backend>, request: Request) -> Result<End> {
     let dir = tempfile::Builder::new().prefix("sabiko-mpv").tempdir()?;
     let socket: PathBuf = dir.path().join("socket");
     let title = title(&request, &settings);
+    let torrent = request.torrent.as_ref();
+    let served = torrent.map(|_| backend.torrents.streamer.serve(&request.stream.url));
+    let served = served.transpose()?;
+    let url = match &served {
+        Some(served) => served.address(),
+        None => request.stream.url.clone(),
+    };
     let mut command = Command::new(program);
     command
-        .args(arguments(&settings, &request, &title, &socket))
+        .args(arguments(&settings, &request, &url, &title, &socket))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());

@@ -2,14 +2,21 @@
 //! AniList links them.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::fs;
+use std::path::PathBuf;
 use std::sync::Arc;
 
+use chrono::{DateTime, SecondsFormat, Utc};
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 
 use crate::anilist::{Linked, Media, MediaId};
 use crate::backend::Backend;
 use crate::db::Db;
+use crate::paths;
 use crate::removed::{Kept, changed_after};
+use crate::settings::TitleLanguage;
+use crate::updates::VERSION;
 use crate::util::{Error, Result};
 
 /// The most anime a franchise is followed to.
@@ -135,6 +142,48 @@ pub fn find(backend: &Backend, id: MediaId, refresh: bool) -> Result<WatchOrder>
         apply(&mut order, &edit);
     }
     Ok(order)
+}
+
+/// Writes down the order that's found and the user's own, for a report that
+/// it's wrong. Gives the file's folder.
+pub fn save_report(backend: &Backend, id: MediaId, edit: &Edit, note: &str) -> Result<PathBuf> {
+    let order = build(id, |ids| backend.anilist.links(ids, false))?;
+    let folder = paths::data_dir().join("watch-order-reports");
+    fs::create_dir_all(&folder)?;
+    let now = Utc::now();
+    let name = format!("{}-{}.json", order.key, now.format("%Y%m%d-%H%M%S"));
+    let report = report(&order, id, edit, note, now);
+    fs::write(folder.join(name), format!("{report:#}"))?;
+    Ok(folder)
+}
+
+fn report(order: &WatchOrder, id: MediaId, edit: &Edit, note: &str, at: DateTime<Utc>) -> Value {
+    const LONGEST_NOTE: usize = 4000;
+    let line = |entry: &Entry| {
+        json!({
+            "id": entry.media.id,
+            "title": entry.media.title(TitleLanguage::Romaji),
+            "kind": match entry.part {
+                Part::Story => "",
+                Part::SideStory => "side",
+                Part::Recap => "recap",
+                Part::SpinOff | Part::Alternative => "extra",
+            },
+            "byDate": entry.is_by_date,
+            "conflict": entry.is_unsure,
+        })
+    };
+    let lines = |entries: &[Entry]| -> Vec<Value> { entries.iter().map(line).collect() };
+    json!({
+        "sabiko": VERSION,
+        "at": at.to_rfc3339_opts(SecondsFormat::Secs, true),
+        "key": order.key,
+        "animeId": id,
+        "note": note.trim().chars().take(LONGEST_NOTE).collect::<String>(),
+        "story": lines(&order.story),
+        "release": lines(&order.release),
+        "edit": edit,
+    })
 }
 
 impl WatchOrder {
@@ -423,6 +472,25 @@ mod tests {
             (wanted.map(|n| (n.media.id, n.clone())).collect(), Ok(()))
         };
         build(root, fetch).unwrap()
+    }
+
+    #[test]
+    fn reports_the_order_found_and_the_users_own() {
+        let all = [
+            node(1, 2000, "TV", &[(2, "SEQUEL")]),
+            node(2, 2002, "TV", &[(1, "PREQUEL")]),
+        ];
+        let edit = Edit {
+            order: vec![2, 1],
+            hidden: vec![1],
+        };
+        let at = DateTime::from_timestamp(0, 0).unwrap();
+        let report = report(&order_from(2, &all), 2, &edit, " Wrong ", at);
+        assert_eq!(report["key"], 1);
+        assert_eq!(report["at"], "1970-01-01T00:00:00Z");
+        assert_eq!(report["note"], "Wrong");
+        assert_eq!(report["story"][1]["id"], 2);
+        assert_eq!(report["edit"]["order"], json!([2, 1]));
     }
 
     fn ids(entries: &[Entry]) -> Vec<MediaId> {

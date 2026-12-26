@@ -7,6 +7,7 @@ use egui::{Context, ScrollArea, Ui, vec2};
 use lucide_icons::Icon;
 
 use super::cx::Cx;
+use super::dialogs::Dialog;
 use super::theme::{BAD, Theme};
 use super::widgets::{
     Look, button, dialog, dropdown, heading, icon_button, line, list_row, muted, name_and_facts,
@@ -31,26 +32,30 @@ pub struct UploadDialog {
 }
 
 impl UploadDialog {
-    pub fn new(cx: &Cx<'_>, host: &str) -> Self {
+    /// To a computer's library, or that of the first that takes files.
+    pub fn new(backend: &Arc<Backend>, host: Option<String>) -> Self {
+        let first = || backend.sharing.takers().into_iter().next();
+        let host = host.or_else(|| first().map(|(host, _)| host.id));
         let mut dialog = Self {
-            host: host.to_owned(),
+            host: host.unwrap_or_default(),
             folders: Fetch::default(),
             folder: "0".to_owned(),
             items: Vec::new(),
             choosing: None,
         };
-        dialog.look(cx);
+        dialog.look(backend);
         dialog
     }
 
-    fn look(&mut self, cx: &Cx<'_>) {
+    fn look(&mut self, backend: &Arc<Backend>) {
         let host = self.host.clone();
         let look = move |b: &Arc<Backend>| b.sharing.folders_on(b, &host);
-        self.folders.start(cx.backend.run(look));
+        self.folders.start(backend.run(look));
     }
+}
 
-    /// Says whether it stays open.
-    pub fn show(&mut self, ui: &Context, cx: &Cx<'_>) -> bool {
+impl Dialog for UploadDialog {
+    fn show(&mut self, ui: &Context, cx: &mut Cx<'_>) -> bool {
         self.folders.poll();
         if let Some(found) = self.choosing.as_ref().and_then(Task::take) {
             self.choosing = None;
@@ -92,19 +97,20 @@ impl UploadDialog {
         });
         !is_done && !shown.should_close()
     }
+}
 
+impl UploadDialog {
     fn targets(&mut self, ui: &mut Ui, cx: &Cx<'_>, is_running: bool) {
-        let devices = cx.backend.sharing.devices(cx.backend);
-        let hosts: Vec<_> = devices.iter().filter(|d| d.takes_downloads).collect();
+        let takers = cx.backend.sharing.takers();
         let before = self.host.clone();
         ui.add_enabled_ui(!is_running, |ui| {
             line(ui, |ui| {
                 muted(ui, "To");
-                let options: Vec<_> = hosts
-                    .iter()
-                    .map(|d| {
-                        let off = if d.is_online { "" } else { " (not on)" };
-                        (d.id.clone(), format!("{}{off}", d.name))
+                let options: Vec<_> = takers
+                    .into_iter()
+                    .map(|(host, is_online)| {
+                        let off = if is_online { "" } else { " (not on)" };
+                        (host.id, format!("{}{off}", host.name))
                     })
                     .collect();
                 dropdown(ui, "upload to", &mut self.host, &options);
@@ -135,7 +141,7 @@ impl UploadDialog {
         });
         if self.host != before {
             self.folder = "0".to_owned();
-            self.look(cx);
+            self.look(cx.backend);
         }
     }
 

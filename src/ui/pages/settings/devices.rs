@@ -11,14 +11,14 @@ use crate::backend::NoticeKind;
 use crate::jobs::Task;
 use crate::settings::{Settings, SharingSettings};
 use crate::share::{Device, Grant, VERSION};
-use crate::ui::cx::Cx;
+use crate::ui::cx::{Action, Cx};
 use crate::ui::devices::{Around, wake};
-use crate::ui::parental::{ParentalDialog, ParentalHere};
+use crate::ui::dialogs::Question;
+use crate::ui::parental::ParentalHere;
 use crate::ui::theme::Theme;
-use crate::ui::upload::UploadDialog;
 use crate::ui::widgets::{
-    Look, button, dialog, dropdown, heading, icon_button, line, list_row, muted, name_and_facts,
-    rows, switch, text_field,
+    Look, button, dropdown, heading, icon_button, line, list_row, muted, name_and_facts, rows,
+    switch, text_field,
 };
 use crate::util::format::{ago, count, time_of_day};
 
@@ -34,13 +34,6 @@ pub struct DevicesSection {
     address: String,
     /// The one that's being added by its address, or a hub given something.
     working: Option<Task<bool>>,
-    dialog: Option<Dialog>,
-}
-
-enum Dialog {
-    Parental(Box<ParentalDialog>),
-    Upload(UploadDialog),
-    Remove(Device),
 }
 
 /// What's asked for on the page.
@@ -51,7 +44,8 @@ enum Act {
     UseAccount(bool),
     SendEverything,
     GiveLogin,
-    Open(Dialog),
+    /// Asks something over the page.
+    Ask(Action),
 }
 
 impl DevicesSection {
@@ -88,10 +82,9 @@ impl DevicesSection {
         };
         let name = "Keep this computer awake";
         toggle(ui, name, help, &mut sharing.keep_awake);
-        self.show_dialog(ui.ctx(), cx);
     }
 
-    fn devices(&mut self, ui: &mut Ui, cx: &Cx<'_>, devices: &[Device]) {
+    fn devices(&mut self, ui: &mut Ui, cx: &mut Cx<'_>, devices: &[Device]) {
         ui.add_space(12.0);
         heading(ui, "Devices on this network", None);
         let sharing = &cx.backend.sharing;
@@ -144,7 +137,8 @@ impl DevicesSection {
         let facts = facts(device);
         let (row, rect) = list_row(ui, 62.0, 400.0, |ui| {
             if !device.is_online && icon_button(ui, Icon::X, "Remove").clicked() {
-                act = Some(Act::Open(Dialog::Remove(device.clone())));
+                let question = Question::RemoveDevice(device.id.clone(), device.name.clone());
+                act = Some(Act::Ask(Action::Ask(question)));
             }
             if !device.is_hub {
                 let mut is_shared = device.is_allowed;
@@ -169,8 +163,7 @@ impl DevicesSection {
             if device.takes_downloads
                 && button(ui, Look::Word, Some(Icon::Upload), "Upload").clicked()
             {
-                let dialog = UploadDialog::new(cx, &device.id);
-                act = Some(Act::Open(Dialog::Upload(dialog)));
+                act = Some(Act::Ask(Action::Upload(Some(device.id.clone()))));
             }
         });
         let theme = Theme::of(ui.ctx());
@@ -230,8 +223,8 @@ impl DevicesSection {
             setting_row(ui, "Parental controls", help, |ui| {
                 let label = if device.has_rules { "Change" } else { "Set up" };
                 if button(ui, Look::Word, Some(Icon::ShieldCheck), label).clicked() {
-                    let dialog = Box::new(ParentalDialog::new(cx, &device.id, &device.name));
-                    act = Some(Act::Open(Dialog::Parental(dialog)));
+                    let (id, name) = (device.id.clone(), device.name.clone());
+                    act = Some(Act::Ask(Action::Control(id, name)));
                 }
                 if device.has_rules {
                     ui.label(RichText::new("On").size(13.0).color(theme_good(ui)));
@@ -309,7 +302,7 @@ impl DevicesSection {
         act
     }
 
-    fn act(&mut self, cx: &Cx<'_>, device: Device, act: Act) {
+    fn act(&mut self, cx: &mut Cx<'_>, device: Device, act: Act) {
         let Device { id, name, .. } = device.clone();
         match act {
             Act::Grant(grant, is_given) => {
@@ -348,7 +341,7 @@ impl DevicesSection {
                     Ok(())
                 }));
             }
-            Act::Open(dialog) => self.dialog = Some(dialog),
+            Act::Ask(action) => cx.actions.push(action),
         }
     }
 
@@ -370,45 +363,10 @@ impl DevicesSection {
             }
         });
     }
-
-    fn show_dialog(&mut self, ui: &egui::Context, cx: &Cx<'_>) {
-        let stays = match &mut self.dialog {
-            Some(Dialog::Parental(dialog)) => dialog.show(ui, cx),
-            Some(Dialog::Upload(dialog)) => dialog.show(ui, cx),
-            Some(Dialog::Remove(device)) => remove(ui, cx, device),
-            None => return,
-        };
-        if !stays {
-            self.dialog = None;
-            self.around.look_again();
-        }
-    }
 }
 
 fn theme_good(ui: &Ui) -> egui::Color32 {
     Theme::of(ui.ctx()).good()
-}
-
-/// Asks whether to forget a device. Says whether it stays open.
-fn remove(ui: &egui::Context, cx: &Cx<'_>, device: &Device) -> bool {
-    let mut is_done = false;
-    let title = format!("Remove {}?", device.name);
-    let shown = dialog(ui, "remove device", &title, 420.0, |ui| {
-        muted(
-            ui,
-            "What it may have is forgotten too. It's back on this list when it's back on the network.",
-        );
-        ui.add_space(12.0);
-        line(ui, |ui| {
-            if button(ui, Look::Filled, None, "Remove").clicked() {
-                let id = device.id.clone();
-                cx.backend.run(move |b| b.sharing.forget(b, &id));
-                is_done = true;
-            }
-            is_done |= button(ui, Look::Word, None, "Cancel").clicked();
-        });
-    });
-    !is_done && !shown.should_close()
 }
 
 fn sharing_settings(ui: &mut Ui, cx: &Cx<'_>, sharing: &mut SharingSettings, has_hub: bool) {

@@ -14,6 +14,7 @@ use crate::ui::widgets::{
     Look, button, empty, heading, icon_button, loading, menu_item, muted, page_title, paint_line,
     paint_picture, progress_line,
 };
+use crate::util::process::open_folder;
 
 /// How often the computer that downloads go to is asked, in seconds.
 const EVERY: f64 = 2.0;
@@ -251,6 +252,12 @@ fn row(ui: &mut egui::Ui, cx: &mut Cx<'_>, download: &Download, acts: &[Act]) ->
     Popup::context_menu(&row).show(|ui| {
         if menu_item(ui, Icon::Info, "The anime's page") {
             cx.open(Route::Anime(download.media_id));
+        }
+        if download.status == Status::Completed
+            && let Some(folder) = download.path.parent()
+            && menu_item(ui, Icon::FolderOpen, "Open folder")
+        {
+            cx.backend.report(open_folder(folder));
         }
         for option in acts {
             let (symbol, label) = option.look();

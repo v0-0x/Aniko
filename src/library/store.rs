@@ -7,7 +7,6 @@ use std::sync::Arc;
 use rusqlite::{Connection, Row, params};
 
 use super::{Kind, LocalFile};
-use crate::anilist::MediaId;
 use crate::db::{Db, to_json};
 use crate::util::Result;
 
@@ -83,60 +82,26 @@ impl Store {
         Ok(())
     }
 
-    /// Adds a file, or replaces what's known of it.
-    pub fn add(&self, file: &LocalFile) -> Result<()> {
+    /// Adds files, or replaces what's known of them.
+    pub fn save(&self, files: &[LocalFile]) -> Result<()> {
         let all = "UPDATE SET size = excluded.size, mod_time = excluded.mod_time,
                        parsed = excluded.parsed, media_id = excluded.media_id,
                        episode = excluded.episode, aired_episode = excluded.aired_episode,
                        kind = excluded.kind, locked = excluded.locked,
                        ignored = excluded.ignored, match_score = excluded.match_score";
-        insert(&self.db.conn(), file, all)?;
+        let mut conn = self.db.conn();
+        let tx = conn.transaction()?;
+        for file in files {
+            insert(&tx, file, all)?;
+        }
+        tx.commit()?;
         Ok(())
-    }
-
-    /// Matches files to an anime by hand, or to none (`media_id` 0) to have
-    /// the next scan match them again.
-    pub fn set_match(&self, paths: &[PathBuf], media_id: MediaId) -> Result<()> {
-        let locked = media_id != 0;
-        self.for_each(
-            paths,
-            "UPDATE local_files
-             SET media_id = ?2, locked = ?3, match_score = ?3,
-                 episode = CASE WHEN aired_episode > 0 THEN aired_episode
-                                WHEN kind = 'main' AND ?3 THEN 1 ELSE 0 END
-             WHERE path = ?1",
-            |stmt, path| stmt.execute(params![path, media_id, locked]),
-        )
     }
 
     /// Forgets a file that isn't in the library any more.
     pub fn forget(&self, path: &Path) -> Result<()> {
         let sql = "DELETE FROM local_files WHERE path = ?1";
         self.db.conn().execute(sql, [path_text(path)])?;
-        Ok(())
-    }
-
-    /// Leaves files out of the library, on the disk as they are.
-    pub fn ignore(&self, paths: &[PathBuf]) -> Result<()> {
-        self.for_each(
-            paths,
-            "UPDATE local_files SET ignored = 1 WHERE path = ?1",
-            |stmt, path| stmt.execute([path]),
-        )
-    }
-
-    fn for_each(
-        &self,
-        paths: &[PathBuf],
-        sql: &str,
-        run: impl Fn(&mut rusqlite::CachedStatement<'_>, String) -> rusqlite::Result<usize>,
-    ) -> Result<()> {
-        let mut conn = self.db.conn();
-        let tx = conn.transaction()?;
-        for path in paths {
-            run(&mut tx.prepare_cached(sql)?, path_text(path))?;
-        }
-        tx.commit()?;
         Ok(())
     }
 }
@@ -192,6 +157,7 @@ fn path_text(path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::anilist::MediaId;
 
     fn file(path: &str, media_id: MediaId) -> LocalFile {
         LocalFile {
@@ -217,7 +183,7 @@ mod tests {
             .into_iter()
             .map(|f| (f.path.clone(), f))
             .collect();
-        store.set_match(&["/a".into()], 9).unwrap();
+        store.save(&[file("/a", 0).matched(9, 4)]).unwrap();
         store
             .save_scanned(&[file("/a", 5), file("/b", 5)], &before, &[])
             .unwrap();

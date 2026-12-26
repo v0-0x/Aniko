@@ -107,6 +107,18 @@ impl AniCli {
         find_program(&settings.path).is_some()
     }
 
+    /// The script's version, as it says itself.
+    pub fn version(settings: &AniCliSettings) -> Option<String> {
+        let script = fs::read_to_string(find_program(&settings.path)?).ok()?;
+        let line = |line: &str| {
+            line.trim()
+                .strip_prefix("version_number=")
+                .map(str::to_owned)
+        };
+        let version = script.lines().find_map(line)?;
+        Some(version.trim_matches(['"', '\'']).to_owned())
+    }
+
     /// What `ani-cli` finds for a title.
     pub fn search(
         &self,

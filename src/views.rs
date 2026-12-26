@@ -14,6 +14,7 @@ use crate::library::{Index, Kind, LocalFile};
 use crate::manga;
 use crate::notifications::{self, AllNews};
 use crate::settings::TitleLanguage;
+use crate::shelf::Shelf;
 use crate::util::text::first_non_empty;
 use crate::util::{Result, unix_now};
 
@@ -55,6 +56,8 @@ pub struct Home {
     pub lists: HashMap<Status, Vec<Card>>,
     /// Anime with files here, with or without being on the list.
     pub library: Vec<Card>,
+    /// The same with what's on the disk.
+    pub shelf: Arc<Shelf>,
     /// Manga by status.
     pub manga: HashMap<Status, Vec<Card>>,
     pub news: AllNews,
@@ -118,10 +121,15 @@ pub fn home(backend: &Backend) -> Home {
         sort_by_activity(cards, language);
     }
     sort_by_activity(&mut library, language);
+    let shelved = library
+        .iter()
+        .map(|c| (Arc::clone(&c.media), c.entry.clone()));
+    let shelf = Arc::new(Shelf::new(shelved, &files));
     Home {
         to_continue: to_continue(backend, &list, &files, &history),
         lists,
         library,
+        shelf,
         manga: manga_lists(backend, language),
         news: notifications::all(backend),
     }
@@ -303,6 +311,8 @@ pub struct EpisodeView {
     pub tag: Option<Tag>,
     /// How much of it was watched, 0 to 1, while it's not done.
     pub progress: f32,
+    /// Where to go on in it, in seconds.
+    pub resume_at: f64,
 }
 
 /// An anime's page.
@@ -370,6 +380,7 @@ pub fn entry(backend: &Backend, media: Arc<Media>, info: &Episodes) -> EntryView
                 has_aired: file.is_some() || has_aired(number),
                 tag: None,
                 progress: watched.map_or(0.0, |w| w.share() as f32),
+                resume_at: watched.map_or(0.0, |w| w.resume_at()),
                 file,
             }
         })

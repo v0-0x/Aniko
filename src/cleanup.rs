@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use crate::anilist::{ListEntry, MediaId, Status};
 use crate::backend::Backend;
 use crate::library::trash::{self, Item};
-use crate::library::{Index, Kind, LocalFile};
+use crate::library::{Kind, LocalFile, Source};
 
 /// A file of an episode that was watched.
 #[derive(Debug, Clone)]
@@ -40,8 +40,7 @@ pub struct Overview {
 pub fn overview(backend: &Backend) -> Overview {
     let settings = backend.settings();
     // What's on other computers takes no room here.
-    let files = backend.files();
-    let index = Index::new(files.all().filter(|f| f.host.is_none()).cloned());
+    let index = backend.files().of(&Source::Here);
     let list = backend.anilist.list();
     let titles = backend
         .anilist

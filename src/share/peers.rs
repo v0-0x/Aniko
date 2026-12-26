@@ -424,6 +424,13 @@ impl Peers {
         }
     }
 
+    pub fn host(&self, peer: &Peer) -> Host {
+        Host {
+            name: self.name_of(peer),
+            id: peer.id.clone(),
+        }
+    }
+
     pub fn known(&self, id: &str) -> Result<&Peer> {
         self.get(id)
             .ok_or_else(|| Error::new("That computer isn't known any more."))

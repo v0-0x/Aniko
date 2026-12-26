@@ -43,7 +43,7 @@ use crate::anilist::MediaId;
 use crate::backend::Backend;
 use crate::db::Db;
 use crate::history::Entry;
-use crate::library::LocalFile;
+use crate::library::{Host, LocalFile};
 use crate::util::{Error, Result};
 
 use call::Target;
@@ -235,6 +235,28 @@ impl Sharing {
             .filter_map(|peer| peer.files.as_ref())
             .flat_map(|(_, files)| files.iter().filter(|f| f.media_id > 0).cloned())
             .collect()
+    }
+
+    /// The computers whose files are in the library.
+    pub fn hosts(&self) -> Vec<Host> {
+        let peers = lock(&self.peers);
+        let has_files = |p: &&Peer| p.files.as_ref().is_some_and(|(_, f)| !f.is_empty());
+        let shared = peers.iter().filter(|p| p.known.shares).filter(has_files);
+        let mut hosts: Vec<_> = shared.map(|peer| peers.host(peer)).collect();
+        hosts.sort();
+        hosts
+    }
+
+    /// Those that take files for their library, and whether they're on.
+    pub fn takers(&self) -> Vec<(Host, bool)> {
+        let now = Instant::now();
+        let peers = lock(&self.peers);
+        let takers = peers.iter();
+        let takers = takers.filter(|p| p.known.shares && p.known.takes_downloads);
+        let takers = takers.map(|peer| (peers.host(peer), peer.is_online(now)));
+        let mut takers: Vec<_> = takers.collect();
+        takers.sort();
+        takers
     }
 
     // --- going on ---------------------------------------------------------------

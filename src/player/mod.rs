@@ -13,7 +13,7 @@ mod tracks;
 
 pub use preview::Previews;
 pub use render::Graphics;
-pub use request::{Next, Play, Request, TorrentPlay, prepare};
+pub use request::{Next, Once, Play, Request, TorrentPlay, prepare};
 pub use session::{Outcome, Player, State};
 pub use source::Source;
-pub use tracks::{TrackKind, TrackStore};
+pub use tracks::{TrackKind, TrackStore, dual_audio};

@@ -1,6 +1,9 @@
 //! The anime on this computer.
 
+pub mod folders;
 mod matcher;
+mod missing;
+mod numbering;
 mod parse;
 mod scanner;
 mod store;
@@ -8,14 +11,18 @@ pub mod trash;
 mod watcher;
 
 use std::collections::HashMap;
+use std::fs::Metadata;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
 use crate::anilist::MediaId;
+use crate::util::text::first_non_empty;
 
 pub use matcher::Catalogue;
+pub use missing::Missing;
+pub use numbering::{Numbering, natural_order};
 pub use parse::{
     Parsed, Release, SUBTITLE_EXTENSIONS, is_subtitles, is_video, parse, parse_release,
 };
@@ -54,10 +61,10 @@ impl Kind {
 }
 
 /// Another computer at home, whose library is shown with this one's.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Host {
-    pub id: String,
     pub name: String,
+    pub id: String,
 }
 
 impl Host {
@@ -101,6 +108,37 @@ pub struct LocalFile {
 }
 
 impl LocalFile {
+    /// A file as it's found, not matched to anything yet.
+    pub fn found(path: PathBuf, meta: &Metadata, folders: &[PathBuf]) -> Self {
+        let parsed = parse(&path, folders);
+        Self {
+            path,
+            size: meta.len() as i64,
+            mod_time: scanner::modified(meta),
+            episode: parsed.episode.max(0),
+            kind: parsed.kind,
+            parsed,
+            ..Self::default()
+        }
+    }
+
+    /// The same file once it's matched by hand.
+    pub fn matched(self, id: MediaId, episode: i32) -> Self {
+        Self {
+            media_id: id,
+            episode,
+            locked: true,
+            ignored: false,
+            match_score: 1.0,
+            ..self
+        }
+    }
+
+    /// The title it goes by, for looking its anime up.
+    pub fn title(&self) -> &str {
+        first_non_empty([&*self.parsed.folder_title, &self.parsed.title])
+    }
+
     pub fn name(&self) -> String {
         if let Some((_, there)) = Host::parse(&self.path) {
             // Its system may separate folders otherwise than this one's.
@@ -127,18 +165,42 @@ impl LocalFile {
     }
 }
 
+/// Whose files are looked at.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub enum Source {
+    #[default]
+    All,
+    Here,
+    /// The id of a computer that shares its library.
+    Host(String),
+}
+
+impl Source {
+    pub fn has(&self, file: &LocalFile) -> bool {
+        match (self, &file.host) {
+            (Self::All, _) | (Self::Here, None) => true,
+            (Self::Host(id), Some(host)) => *id == host.id,
+            _ => false,
+        }
+    }
+}
+
 /// Every file of the library, by anime.
 #[derive(Debug, Default)]
 pub struct Index {
     by_media: HashMap<MediaId, Vec<LocalFile>>,
     pub unmatched: Vec<LocalFile>,
+    /// Those the user left out of the library.
+    pub ignored: Vec<LocalFile>,
 }
 
 impl Index {
     pub fn new(files: impl IntoIterator<Item = LocalFile>) -> Self {
         let mut index = Self::default();
-        for file in files.into_iter().filter(|f| !f.ignored) {
-            if file.media_id == 0 {
+        for file in files {
+            if file.ignored {
+                index.ignored.push(file);
+            } else if file.media_id == 0 {
                 index.unmatched.push(file);
             } else {
                 index.by_media.entry(file.media_id).or_default().push(file);
@@ -154,6 +216,11 @@ impl Index {
         self.by_media.get(&id).map_or(&[], Vec::as_slice)
     }
 
+    /// Every file but the ignored.
+    pub fn all(&self) -> impl Iterator<Item = &LocalFile> {
+        self.by_media.values().flatten().chain(&self.unmatched)
+    }
+
     pub fn media_ids(&self) -> impl Iterator<Item = MediaId> {
         self.by_media.keys().copied()
     }
@@ -166,8 +233,14 @@ impl Index {
             .reduce(|best, f| if f.is_better_than(best) { f } else { best })
     }
 
-    pub fn all(&self) -> impl Iterator<Item = &LocalFile> {
-        self.by_media.values().flatten().chain(&self.unmatched)
+    /// Those of an anime that are on this computer.
+    pub fn own(&self, id: MediaId) -> impl Iterator<Item = &LocalFile> {
+        self.files(id).iter().filter(|f| f.host.is_none())
+    }
+
+    /// What comes from one of the libraries only.
+    pub fn of(&self, source: &Source) -> Self {
+        Self::new(self.all().filter(|f| source.has(f)).cloned())
     }
 
     pub fn find(&self, path: &Path) -> Option<&LocalFile> {

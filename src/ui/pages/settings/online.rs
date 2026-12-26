@@ -2,9 +2,12 @@
 
 use super::{committed_field, looking, setting, toggle};
 use crate::anicli::AniCli;
+use crate::downloads::QUALITIES;
 use crate::online;
+use crate::programs;
 use crate::settings::{Settings, StreamMode};
 use crate::ui::cx::Cx;
+use crate::ui::programs_notice::how_to_get;
 use crate::ui::widgets::{badge_word, choices, dropdown, muted};
 
 pub fn show(ui: &mut egui::Ui, cx: &Cx<'_>, settings: &mut Settings) {
@@ -26,14 +29,7 @@ pub fn show(ui: &mut egui::Ui, cx: &Cx<'_>, settings: &mut Settings) {
         choices(ui, &mut ani_cli.default_mode, &modes);
     });
     setting(ui, "Quality", "", |ui| {
-        let qualities = [
-            ("best", "Best"),
-            ("1080", "1080p"),
-            ("720", "720p"),
-            ("480", "480p"),
-            ("worst", "Worst"),
-        ];
-        let qualities = qualities.map(|(quality, name)| (quality.to_owned(), name));
+        let qualities = QUALITIES.map(|(quality, name)| (quality.to_owned(), name));
         dropdown(ui, "quality", &mut ani_cli.quality, &qualities);
     });
     looking::part(ui, "ani-cli");
@@ -41,11 +37,18 @@ pub fn show(ui: &mut egui::Ui, cx: &Cx<'_>, settings: &mut Settings) {
     setting(ui, "ani-cli", help, |ui| {
         committed_field(ui, "ani-cli", &mut ani_cli.path, "ani-cli", 220.0, false);
         let is_installed = AniCli::is_installed(ani_cli);
-        match cx.backend.sharing.ani_cli_from(cx.backend) {
-            Some(host) if !is_installed => {
-                muted(ui, format!("Uses {host}'s"));
-            }
-            _ => badge_word(ui, is_installed),
+        let version = ui.data_mut(|d| {
+            let id = egui::Id::unique(("ani-cli version", &ani_cli.path));
+            d.get_temp_mut_or_insert_with(id, || AniCli::version(ani_cli))
+                .clone()
+        });
+        match (version, cx.backend.sharing.ani_cli_from(cx.backend)) {
+            (Some(version), _) => _ = muted(ui, version),
+            (None, Some(host)) if !is_installed => _ = muted(ui, format!("Uses {host}'s")),
+            (None, _) => badge_word(ui, is_installed),
         }
     });
+    if !AniCli::is_installed(ani_cli) && looking::shows(ui, "ani-cli install") {
+        how_to_get(ui, &programs::ANI_CLI);
+    }
 }
