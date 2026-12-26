@@ -5,7 +5,7 @@ use std::cmp::Ordering;
 use std::rc::Rc;
 use std::time::Duration;
 
-use egui::{Frame, Margin, Ui};
+use egui::Ui;
 use lucide_icons::Icon;
 
 use super::cx::Cx;
@@ -24,6 +24,8 @@ const PUT_AWAY: &str = "share:notes-put-away";
 #[derive(Default)]
 pub struct Around {
     devices: Rc<Vec<Device>>,
+    /// The notes that were put away.
+    put_away: Rc<Vec<String>>,
     /// When they're to be looked at again.
     again: f64,
 }
@@ -37,6 +39,7 @@ impl Around {
         if now >= self.again {
             self.again = now + AGAIN;
             self.devices = Rc::new(cx.backend.sharing.devices(cx.backend));
+            self.put_away = Rc::new(cx.backend.db.get_kv(PUT_AWAY).unwrap_or_default());
         }
         let left = Duration::from_secs_f64((self.again - now).max(0.0));
         ui.ctx().request_repaint_after(left);
@@ -139,7 +142,7 @@ pub fn notes(ui: &mut Ui, cx: &Cx<'_>, around: &mut Around) {
     if devices.is_empty() {
         return;
     }
-    let put_away: Vec<String> = cx.backend.db.get_kv(PUT_AWAY).unwrap_or_default();
+    let put_away = Rc::clone(&around.put_away);
     let library = &cx.settings.library;
     let has_library = !library.off && !library.folders.is_empty();
     let notes: Vec<_> = devices
@@ -149,22 +152,15 @@ pub fn notes(ui: &mut Ui, cx: &Cx<'_>, around: &mut Around) {
     if notes.is_empty() {
         return;
     }
-    let theme = Theme::of(ui.ctx());
-    Frame::new()
-        .fill(theme.surface)
-        .corner_radius(10.0)
-        .inner_margin(Margin::symmetric(20, 6))
-        .show(ui, |ui| {
-            rows(ui, |ui| {
-                for (device, note) in &notes {
-                    ui.push_id(&device.id, |ui| {
-                        if show_note(ui, cx, device, note, &put_away) {
-                            around.look_again();
-                        }
-                    });
+    rows(ui, |ui| {
+        for (device, note) in &notes {
+            ui.push_id(&device.id, |ui| {
+                if show_note(ui, cx, device, note, &put_away) {
+                    around.look_again();
                 }
             });
-        });
+        }
+    });
     ui.add_space(14.0);
 }
 
@@ -184,7 +180,7 @@ fn show_note(ui: &mut Ui, cx: &Cx<'_>, device: &Device, note: &Note, put_away: &
                 Question::Share => "Share my library",
                 Question::Use => "Use it",
             };
-            let answer = if button(ui, Look::Filled, None, yes).clicked() {
+            let answer = if button(ui, Look::Word, Some(Icon::Check), yes).clicked() {
                 Some(true)
             } else if button(ui, Look::Word, None, "Not now").clicked() {
                 Some(false)

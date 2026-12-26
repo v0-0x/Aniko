@@ -639,12 +639,26 @@ impl Drop for Player {
     }
 }
 
-/// Headers as mpv's lists are written: each with its length before it, so
-/// that they can have commas.
+/// Headers as mpv's lists are written: with commas between them, and those of
+/// their own behind a backslash.
 pub(super) fn header_list(headers: &Headers) -> String {
-    let fields = headers.iter().map(|(name, value)| {
-        let field = format!("{name}: {value}");
-        format!("%{}%{field}", field.len())
-    });
+    let fields = headers
+        .iter()
+        .map(|(name, value)| format!("{name}: {value}").replace(',', "\\,"));
     fields.collect::<Vec<_>>().join(",")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn writes_headers_as_mpv_reads_them() {
+        let headers = [("Accept", "a,b"), ("Referer", "https://example.com")];
+        let headers = headers.map(|(name, value)| (name.to_owned(), value.to_owned()));
+        assert_eq!(
+            header_list(&headers.into()),
+            r"Accept: a\,b,Referer: https://example.com"
+        );
+    }
 }
