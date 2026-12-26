@@ -13,7 +13,6 @@ eframe = { version = "0.38", default-features = false, features = ["accesskit", 
 egui = "0.38"
 image = { version = "0.25", default-features = false, features = ["gif", "ico", "jpeg", "png", "webp"] }
 libloading = "0.9"
-notify-rust = { version = "4", default-features = false, features = ["z"] }
 lucide-icons = "1"
 notify = "9"
 raw-window-handle = "0.6"
@@ -46,7 +45,6 @@ gethostname = "1"
 network-interface = "2"
 qrcodegen = "1"
 zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
-ksni = { version = "0.4", features = ["blocking"] }
 wreq = { version = "0.16", default-features = false, features = ["brotli", "cookies", "deflate", "gzip", "stream", "tokio-rt", "zstd"] }
 wreq-util = { version = "0.2", default-features = false, features = ["emulation", "tokio-rt"] }
 rustls-native-certs = "0.8"
@@ -56,16 +54,38 @@ avif-decode = { version = "3", default-features = false }
 avif-parse = "2.1"
 resvg = { version = "0.51", default-features = false }
 tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
-zbus = { version = "5", default-features = false, features = ["blocking-api"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+ksni = { version = "0.4", features = ["blocking"] }
+notify-rust = { version = "4", default-features = false, features = ["z"] }
 # Not used here: its feature gives the window a title bar on GNOME, which
 # doesn't draw one itself.
-[target.'cfg(target_os = "linux")'.dependencies]
 winit = { version = "0.30", default-features = false, features = ["wayland-csd-adwaita"] }
+zbus = { version = "5", default-features = false, features = ["blocking-api"] }
 
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+tray-icon = { version = "0.29", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
+tauri-winrt-notification = "0.8"
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_IO",
+    "Win32_System_JobObjects",
+    "Win32_System_Pipes",
+    "Win32_System_Power",
+    "Win32_System_Registry",
+    "Win32_System_SystemServices",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
 
 # Egui and image decoding are too slow to use unoptimized.
 [profile.dev.package."*"]

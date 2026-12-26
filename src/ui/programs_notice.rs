@@ -5,9 +5,9 @@ use lucide_icons::Icon;
 
 use super::cx::Cx;
 use super::theme::{self, Theme};
-use super::widgets::{Look, button, empty, icon, icon_button, line, muted};
+use super::widgets::{Look, button, empty, icon, icon_button, line, muted, progress_line};
 use crate::jobs::Fetch;
-use crate::programs::{self, Program};
+use crate::programs::{self, Program, Progress};
 
 /// The names of those the user doesn't want to hear of.
 const HIDDEN: &str = "programs-notice-hidden";
@@ -17,6 +17,8 @@ const HIDDEN: &str = "programs-notice-hidden";
 pub struct ProgramsNotice {
     /// Those that aren't there, unless hidden.
     missing: Fetch<Vec<Program>>,
+    /// Whether some are being installed: then they're looked for again after.
+    is_installing: bool,
 }
 
 impl ProgramsNotice {
@@ -24,7 +26,9 @@ impl ProgramsNotice {
         if !cx.settings.online_stream.enabled {
             return;
         }
-        if self.missing.is_idle() {
+        let is_installing = cx.backend.installer.is_working();
+        let was_installing = std::mem::replace(&mut self.is_installing, is_installing);
+        if self.missing.is_idle() || (was_installing && !is_installing) {
             self.look(cx);
         }
         self.missing.poll();
@@ -41,12 +45,19 @@ impl ProgramsNotice {
             let text = format!("{} {verb} installed", names.join(" and "));
             ui.label(RichText::new(text).font(theme::medium(15.0)));
             ui.add_space(8.0);
+            let can_install = missing.iter().all(Program::can_install);
+            if missing.len() > 1 && can_install && !is_installing {
+                let label = "Install missing programs";
+                if button(ui, Look::Filled, Some(Icon::Download), label).clicked() {
+                    programs::install(cx.backend, missing.iter().map(|p| p.name));
+                }
+            }
             looks = button(ui, Look::Word, Some(Icon::RefreshCw), "Check again").clicked();
             hides = icon_button(ui, Icon::X, "Don't show this again").clicked();
         });
         for program in missing {
             muted(ui, format!("{}: {}", program.name, program.about));
-            how_to_get(ui, program);
+            how_to_get(ui, cx, program);
         }
         if hides {
             let is_saved = cx.backend.db.set_kv(HIDDEN, &names.join(","));
@@ -73,19 +84,36 @@ impl ProgramsNotice {
     }
 }
 
-/// In place of what can't be there without it. Says whether to check again.
-pub fn needed(ui: &mut egui::Ui, program: &Program, text: &str) -> bool {
+/// In place of what can't be there without it. Says whether to check again,
+/// also once it's there.
+pub fn needed(ui: &mut egui::Ui, cx: &Cx<'_>, program: &Program, text: &str) -> bool {
     let title = format!("{} isn't installed", program.name);
     empty(ui, Icon::Wrench, &title, text);
-    ui.vertical_centered(|ui| {
-        ui.allocate_ui(egui::vec2(460.0, 40.0), |ui| how_to_get(ui, program));
+    let checks = ui.vertical_centered(|ui| {
+        ui.allocate_ui(egui::vec2(460.0, 40.0), |ui| how_to_get(ui, cx, program));
         button(ui, Look::Word, Some(Icon::RefreshCw), "Check again").clicked()
-    })
-    .inner
+    });
+    checks.inner || program.is_installed(cx.settings)
 }
 
-/// The command that installs it here, or the page that says how.
-pub fn how_to_get(ui: &mut egui::Ui, program: &Program) {
+/// Installs it here, or has the command for that, or the page that says how.
+pub fn how_to_get(ui: &mut egui::Ui, cx: &Cx<'_>, program: &Program) {
+    let progress = cx.backend.installer.progress(program.name);
+    if let Some(progress) = progress.as_ref().filter(|p| !p.has_failed) {
+        return installing(ui, progress);
+    }
+    if program.can_install() {
+        let label = if let Some(failed) = &progress {
+            muted(ui, &failed.message);
+            "Try again"
+        } else {
+            "Install"
+        };
+        if button(ui, Look::Word, Some(Icon::Download), label).clicked() {
+            programs::install(cx.backend, [program.name]);
+        }
+        return;
+    }
     ui.horizontal(|ui| match program.install_command() {
         Some(command) => {
             if icon_button(ui, Icon::Copy, "Copy the command").clicked() {
@@ -98,5 +126,15 @@ pub fn how_to_get(ui: &mut egui::Ui, program: &Program) {
                 ui.ctx().open_url(egui::OpenUrl::new_tab(program.page));
             }
         }
+    });
+}
+
+fn installing(ui: &mut egui::Ui, progress: &Progress) {
+    ui.vertical(|ui| {
+        ui.set_width(260.0);
+        muted(ui, &progress.message);
+        let size = egui::vec2(ui.available_width(), 4.0);
+        let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+        progress_line(ui.painter(), rect, progress.done.unwrap_or_default());
     });
 }

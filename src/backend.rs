@@ -26,6 +26,7 @@ use crate::manga::{self, MangaDownloads};
 use crate::notifications::{self, News, Notifications, Topic};
 use crate::player::TrackStore;
 use crate::player::outside::Outside;
+use crate::programs::Installer;
 use crate::server::Server;
 use crate::settings::Settings;
 use crate::torrents::{self, Torrents};
@@ -90,6 +91,7 @@ pub struct Backend {
     pub outside: Outside,
     pub awake: Awake,
     pub updates: Updates,
+    pub installer: Installer,
     pub server: Server,
     /// Sabiko is to start again: it closes, and does so then.
     restarts: AtomicBool,
@@ -169,6 +171,7 @@ impl Backend {
             outside: Outside::default(),
             awake: Awake::default(),
             updates: Updates::default(),
+            installer: Installer::default(),
             server: Server::new(dir.join("converted")),
             restarts: AtomicBool::new(false),
             is_quitting: AtomicBool::new(false),

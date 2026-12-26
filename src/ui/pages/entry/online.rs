@@ -82,7 +82,7 @@ impl OnlineTab {
         self.search_dialog(ui, cx, media);
         if self.lacks_ani_cli {
             let text = "Sabiko watches and downloads from its sites with it.";
-            if programs_notice::needed(ui, &programs::ANI_CLI, text) {
+            if programs_notice::needed(ui, cx, &programs::ANI_CLI, text) {
                 self.find(cx, media, via, false);
             }
             return;

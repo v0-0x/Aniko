@@ -1,11 +1,11 @@
-//! The icon in the tray, while Sabiko keeps running without its window.
+//! The icon as Linux desktops know it: something they ask over D-Bus.
 
 use ksni::blocking::{Handle, TrayMethods};
 use ksni::menu::StandardItem;
 use ksni::{Icon, MenuItem, ToolTip};
 
-use super::Request;
 use crate::backend::Backend;
+use crate::desktop::{self, Request};
 
 /// The icon, there as long as this lives.
 pub struct Tray(Handle<Menu>);
@@ -18,7 +18,7 @@ struct Menu {
 impl Tray {
     /// Also without a tray: a desktop's may start after Sabiko.
     pub fn show(backend: &Backend) -> Option<Self> {
-        let logo = super::logo().ok()?;
+        let logo = desktop::logo().ok()?;
         let menu = Menu {
             ask: Box::new(backend.asker()),
             icon: Icon {

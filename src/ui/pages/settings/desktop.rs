@@ -39,7 +39,7 @@ pub fn show(ui: &mut egui::Ui, cx: &Cx<'_>, settings: &mut Settings) {
             let is_found = program.is_installed(settings);
             badge_word(ui, is_found);
             if !is_found {
-                how_to_get(ui, program);
+                how_to_get(ui, cx, program);
             }
         });
     }

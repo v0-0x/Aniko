@@ -1,9 +1,16 @@
 //! Sabiko runs once for each data folder: starting it again shows the window
 //! of the one that's running.
 
+#[cfg_attr(unix, path = "unix.rs")]
+#[cfg_attr(windows, path = "windows.rs")]
+mod system;
+
 use std::fs::{File, TryLockError};
 use std::path::Path;
 
+use system::Calls;
+
+use super::Request;
 use crate::backend::Backend;
 
 const LOCK: &str = "running.lock";
@@ -11,8 +18,7 @@ const LOCK: &str = "running.lock";
 /// This Sabiko is the one that runs, as long as this lives.
 pub struct Instance {
     _lock: File,
-    #[cfg(unix)]
-    calls: Option<std::os::unix::net::UnixListener>,
+    calls: Option<Calls>,
 }
 
 impl Instance {
@@ -28,7 +34,7 @@ impl Instance {
             Ok(()) => {}
             Err(TryLockError::WouldBlock) => {
                 if opens {
-                    call(dir);
+                    system::call(dir);
                 }
                 return Ok(None);
             }
@@ -36,65 +42,20 @@ impl Instance {
         }
         Ok(Some(Self {
             _lock: lock,
-            #[cfg(unix)]
-            calls: listen(dir)
+            calls: Calls::listen(dir)
                 .inspect_err(|e| crate::log!("starting Sabiko again won't show its window: {e}"))
                 .ok(),
         }))
     }
 
     /// Shows the window when Sabiko is started again.
-    #[cfg(unix)]
     pub fn answer(&mut self, backend: &Backend) {
         let Some(calls) = self.calls.take() else {
             return;
         };
         let ask = backend.asker();
-        std::thread::spawn(move || {
-            for call in calls.incoming() {
-                if call.is_ok() {
-                    ask(super::Request::Open(None));
-                }
-            }
-        });
+        std::thread::spawn(move || calls.answer(|| ask(Request::Open(None))));
     }
-
-    #[cfg(not(unix))]
-    pub fn answer(&mut self, _: &Backend) {}
-}
-
-#[cfg(unix)]
-const SOCKET: &str = "running.sock";
-
-#[cfg(unix)]
-fn listen(dir: &Path) -> std::io::Result<std::os::unix::net::UnixListener> {
-    let socket = dir.join(SOCKET);
-    // One left behind: whoever listened there doesn't have the lock any more.
-    match std::fs::remove_file(&socket) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
-        _ => {}
-    }
-    std::os::unix::net::UnixListener::bind(socket)
-}
-
-/// Asks the Sabiko that runs to show its window.
-#[cfg(unix)]
-fn call(dir: &Path) {
-    use std::os::unix::net::UnixStream;
-    use std::time::Duration;
-    // It may have started just now, and not listen yet.
-    for _ in 0..20 {
-        if UnixStream::connect(dir.join(SOCKET)).is_ok() {
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    }
-    crate::log!("Sabiko runs already, but doesn't answer");
-}
-
-#[cfg(not(unix))]
-fn call(_: &Path) {
-    crate::log!("Sabiko runs already");
 }
 
 #[cfg(test)]

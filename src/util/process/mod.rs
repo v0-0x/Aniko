@@ -1,18 +1,35 @@
 //! Running other programs.
 
+#[cfg_attr(unix, path = "unix.rs")]
+#[cfg_attr(windows, path = "windows.rs")]
+mod system;
+
 use std::env;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use system::Group;
+
 /// How long a program gets to clean up once it's asked to stop.
 const GRACE: Duration = Duration::from_secs(5);
 
-/// A program given by its path, or by a name in `PATH` or where scripts
+/// A program given by its path, or by a name in `PATH` or where programs
 /// usually are (a desktop session's `PATH` is often shorter than a shell's).
 pub fn find_program(name: &str) -> Option<PathBuf> {
+    let name = name.trim();
+    let suffix = env::consts::EXE_SUFFIX;
+    if name.is_empty() || name.to_lowercase().ends_with(suffix) {
+        find_file(name)
+    } else {
+        find_file(&format!("{name}{suffix}"))
+    }
+}
+
+/// The same for a file with just that name.
+pub fn find_file(name: &str) -> Option<PathBuf> {
     let name = name.trim();
     if name.is_empty() {
         return None;
@@ -24,12 +41,10 @@ pub fn find_program(name: &str) -> Option<PathBuf> {
         return Some(PathBuf::from(name)).filter(|p| p.is_file());
     }
     let path = env::var_os("PATH").unwrap_or_default();
-    let usual = ["/usr/local/bin", "/opt/homebrew/bin"].map(PathBuf::from);
-    env::split_paths(&path)
-        .chain([crate::paths::home().join(".local/bin")])
-        .chain(usual)
-        .map(|dir| dir.join(format!("{name}{}", env::consts::EXE_SUFFIX)))
-        .find(|p| p.is_file())
+    let find = |dirs: &mut dyn Iterator<Item = PathBuf>| {
+        dirs.map(|dir| dir.join(name)).find(|p| p.is_file())
+    };
+    find(&mut env::split_paths(&path)).or_else(|| find(&mut system::usual_folders().into_iter()))
 }
 
 /// `PATH` with a folder before all others.
@@ -39,33 +54,28 @@ pub fn path_with(first: &Path) -> OsString {
     env::join_paths(dirs).unwrap_or(path)
 }
 
-/// Has a program stop when Sabiko is killed, and can't stop it any more.
-#[cfg(target_os = "linux")]
-fn end_with_parent(command: &mut Command) {
-    let ask = || {
-        // SAFETY: only sets what this process is sent when its parent ends.
-        unsafe { libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) };
-        Ok(())
-    };
-    // SAFETY: `ask` only makes a system call, which is fine after a fork.
-    unsafe { std::os::unix::process::CommandExt::pre_exec(command, ask) };
+/// A program to run without it opening a window for what it prints.
+pub fn command(program: impl AsRef<OsStr>) -> Command {
+    let mut command = Command::new(program);
+    system::hide(&mut command);
+    command
 }
 
 /// A program that's running, with all it started itself.
-pub struct Running(Child);
+pub struct Running {
+    child: Child,
+    group: Group,
+}
 
 impl Running {
     pub fn start(command: &mut Command) -> std::io::Result<Self> {
         // A group of its own, so that stopping it stops what it started too.
-        #[cfg(unix)]
-        std::os::unix::process::CommandExt::process_group(command, 0);
-        #[cfg(target_os = "linux")]
-        end_with_parent(command);
-        command.spawn().map(Self)
+        let (child, group) = Group::start(command)?;
+        Ok(Self { child, group })
     }
 
     pub fn child(&mut self) -> &mut Child {
-        &mut self.0
+        &mut self.child
     }
 
     /// Waits for it to end, or stops it once `should_stop` says so. `None`
@@ -75,7 +85,7 @@ impl Running {
         mut should_stop: impl FnMut() -> bool,
     ) -> std::io::Result<Option<ExitStatus>> {
         loop {
-            if let Some(status) = self.0.try_wait()? {
+            if let Some(status) = self.child.try_wait()? {
                 return Ok(Some(status));
             }
             if should_stop() {
@@ -87,42 +97,24 @@ impl Running {
     }
 
     /// Has it wait, or go on.
-    #[cfg(unix)]
     pub fn pause(&self, is_paused: bool) {
-        self.signal(if is_paused {
-            libc::SIGSTOP
-        } else {
-            libc::SIGCONT
-        });
+        self.group.pause(is_paused);
     }
 
     /// Asks it to stop, and makes it after a while.
     pub fn stop(&mut self) {
-        #[cfg(unix)]
-        {
-            self.signal(libc::SIGTERM);
-            // One that's paused wouldn't hear it.
-            self.signal(libc::SIGCONT);
+        if self.group.ask_to_stop() {
             let asked = Instant::now();
             while asked.elapsed() < GRACE {
-                if !matches!(self.0.try_wait(), Ok(None)) {
+                if !matches!(self.child.try_wait(), Ok(None)) {
                     return;
                 }
                 thread::sleep(Duration::from_millis(20));
             }
-            self.signal(libc::SIGKILL);
         }
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
-
-    #[cfg(unix)]
-    fn signal(&self, signal: i32) {
-        if let Ok(group) = i32::try_from(self.0.id()) {
-            // SAFETY: only sends a signal, to the group made in `start`, whose
-            // leader hasn't been waited for: its id can't be another's.
-            unsafe { libc::kill(-group, signal) };
-        }
+        self.group.kill();
+        let _ = self.child.kill();
+        let _ = self.child.wait();
     }
 }
 
@@ -132,8 +124,7 @@ pub fn detach(command: &mut Command) -> std::io::Result<()> {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    #[cfg(unix)]
-    std::os::unix::process::CommandExt::process_group(command, 0);
+    system::set_apart(command);
     let mut child = command.spawn()?;
     // Someone has to take note of its end.
     thread::spawn(move || child.wait());
@@ -142,13 +133,6 @@ pub fn detach(command: &mut Command) -> std::io::Result<()> {
 
 /// Shows a folder in the system's file manager.
 pub fn open_folder(folder: &Path) -> crate::util::Result<()> {
-    let program = if cfg!(windows) {
-        "explorer"
-    } else if cfg!(target_os = "macos") {
-        "open"
-    } else {
-        "xdg-open"
-    };
-    detach(Command::new(program).arg(folder))
+    system::open(folder)
         .map_err(|e| crate::util::Error(format!("The folder couldn't be opened: {e}")))
 }

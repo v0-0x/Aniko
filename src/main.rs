@@ -1,5 +1,8 @@
 //! Sabiko: Aniko rebuilt as one native program.
 
+// Without a terminal's window behind its own.
+#![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
+
 mod anicli;
 mod anilist;
 mod aniskip;
@@ -52,6 +55,10 @@ use backend::Backend;
 use desktop::{IN_BACKGROUND, Instance, Request};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    start().inspect_err(|e| desktop::say_it_failed(&e.to_string()))
+}
+
+fn start() -> Result<(), Box<dyn std::error::Error>> {
     // Now, as an update puts another file in its place.
     let program = env::current_exe()?;
     let in_background = env::args().any(|arg| arg == IN_BACKGROUND);

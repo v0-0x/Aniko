@@ -60,7 +60,12 @@ impl Default for Settings {
             },
             transmission: TorrentClientConfig {
                 port: 9091,
-                executable: "transmission-gtk".into(),
+                executable: if cfg!(windows) {
+                    "transmission-qt"
+                } else {
+                    "transmission-gtk"
+                }
+                .into(),
                 ..TorrentClientConfig::default()
             },
             manga: MangaSettings::default(),
@@ -173,8 +178,24 @@ pub enum HwAccel {
     Vaapi,
     Nvenc,
     Qsv,
+    /// AMD's, on Windows.
+    Amf,
+    Videotoolbox,
     /// A Raspberry Pi's.
     V4l2m2m,
+}
+
+impl HwAccel {
+    /// Whether this system can have it.
+    pub fn is_here(self) -> bool {
+        match self {
+            Self::Vaapi | Self::V4l2m2m => cfg!(target_os = "linux"),
+            Self::Amf => cfg!(windows),
+            Self::Videotoolbox => cfg!(target_os = "macos"),
+            Self::Nvenc | Self::Qsv => cfg!(not(target_os = "macos")),
+            Self::Off => true,
+        }
+    }
 }
 
 /// How videos are converted for what can't play them as they are.

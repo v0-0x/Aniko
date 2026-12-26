@@ -1,8 +1,16 @@
 //! The programs Sabiko uses of what's on the computer, and how to get those
 //! that aren't.
 
-use std::sync::LazyLock;
+#[cfg_attr(target_os = "linux", path = "linux.rs")]
+#[cfg_attr(target_os = "macos", path = "macos.rs")]
+#[cfg_attr(windows, path = "windows.rs")]
+mod system;
 
+mod install;
+
+pub use install::{Installer, Progress, install};
+
+use crate::anicli::AniCli;
 use crate::settings::Settings;
 use crate::util::process::find_program;
 
@@ -48,7 +56,7 @@ pub const ALL: [Program; 5] = [
 impl Program {
     pub fn is_installed(&self, settings: &Settings) -> bool {
         let command = match self.name {
-            "ani-cli" => &settings.ani_cli.path,
+            "ani-cli" => return AniCli::is_installed(&settings.ani_cli),
             "mpv" => &settings.mpv.path,
             "GitHub CLI" => "gh",
             name => name,
@@ -56,31 +64,13 @@ impl Program {
         find_program(command).is_some()
     }
 
+    /// Whether Sabiko can install it here.
+    pub fn can_install(&self) -> bool {
+        install::can_install(self.name)
+    }
+
     /// What installs it here, if this system's packages have it.
     pub fn install_command(&self) -> Option<String> {
-        let tool = (*PACKAGE_TOOL)?;
-        let package = match (self.name, tool) {
-            ("GitHub CLI", "pacman" | "paru" | "yay") => "github-cli",
-            ("GitHub CLI", _) => "gh",
-            ("ffmpeg", "dnf") => "ffmpeg-free",
-            (name, _) => name,
-        };
-        Some(match (package, tool) {
-            // It's in the AUR.
-            ("ani-cli", "pacman") => return None,
-            ("ani-cli", "dnf") => {
-                "sudo dnf copr enable derisis13/ani-cli && sudo dnf install ani-cli".to_owned()
-            }
-            (_, "pacman") => format!("sudo pacman -S {package}"),
-            (_, "paru" | "yay") => format!("{tool} -S {package}"),
-            (_, "brew") => format!("brew install {package}"),
-            _ => format!("sudo {tool} install {package}"),
-        })
+        system::install_command(self.name)
     }
 }
-
-/// What this system's packages are installed with.
-static PACKAGE_TOOL: LazyLock<Option<&'static str>> = LazyLock::new(|| {
-    let mut known = ["paru", "yay", "pacman", "apt", "dnf", "brew"].into_iter();
-    known.find(|tool| find_program(tool).is_some())
-});

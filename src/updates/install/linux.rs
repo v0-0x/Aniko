@@ -1,7 +1,7 @@
 //! Builds a new version as an Arch package, and installs it.
 
-use std::fs::{self, File};
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::fs;
+use std::io::{self, BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
 use std::sync::LazyLock;
@@ -10,13 +10,19 @@ use std::time::{Duration, Instant};
 
 use regex::Regex;
 
-use super::github::GitHub;
-use super::{Stage, Version, change, log};
+use super::{Channel, download, step};
 use crate::backend::Backend;
 use crate::paths;
-use crate::util::format::file_size;
+use crate::updates::github::GitHub;
+use crate::updates::{Stage, Version, change, log};
 use crate::util::process::{Running, find_program};
 use crate::util::{Error, Result};
+
+pub const CHANNEL: Channel = Channel {
+    tags: "v",
+    builds_betas: true,
+    is_file: |_| false,
+};
 
 /// Where the package installs Sabiko: only that copy updates itself.
 const PACKAGED: &str = "/usr/bin/sabiko";
@@ -43,6 +49,9 @@ pub fn is_possible() -> Result<&'static str, String> {
     )
 }
 
+/// The package leaves nothing behind.
+pub fn clean_up() {}
+
 pub fn install(backend: &Backend, version: &Version) -> Result<()> {
     let dir = paths::cache_dir().join("update");
     let failed = |what: &str| {
@@ -58,7 +67,7 @@ pub fn install(backend: &Backend, version: &Version) -> Result<()> {
         fs::create_dir_all(dir).map_err(failed("There's no room to build it"))?;
     }
     let archive = dir.join("source.tar.gz");
-    download(backend, version, &archive)?;
+    download(backend, &archive, || GitHub::new().source(&version.commit))?;
     unpack(&archive, &source)?;
     let built = build(backend, version, &source, &packages);
     // Large, and of no more use.
@@ -67,38 +76,6 @@ pub fn install(backend: &Backend, version: &Version) -> Result<()> {
     match built? {
         Some(package) => install_package(backend, version, &package),
         None => Ok(()),
-    }
-}
-
-fn step(backend: &Backend, stage: Stage, progress: Option<f32>, message: impl Into<String>) {
-    let message = message.into();
-    change(backend, |status| {
-        status.stage = stage;
-        status.progress = progress;
-        status.message = message;
-    });
-}
-
-fn download(backend: &Backend, version: &Version, archive: &Path) -> Result<()> {
-    let couldnt = |e: String| Error(format!("The new version couldn't be downloaded. {e}"));
-    let mut response = GitHub::new()
-        .source(&version.commit)
-        .map_err(|e| couldnt(e.explain().0))?;
-    let size = response.body().content_length();
-    let mut body = response.body_mut().as_reader();
-    let mut file = File::create(archive)?;
-    let mut buffer = vec![0; 256 << 10];
-    let mut done = 0;
-    loop {
-        let read = body.read(&mut buffer).map_err(|e| couldnt(e.to_string()))?;
-        if read == 0 {
-            return Ok(());
-        }
-        file.write_all(&buffer[..read])?;
-        done += read as u64;
-        let progress = size.map(|size| done as f32 / size.max(1) as f32);
-        let message = format!("Downloading… {}", file_size(done.cast_signed()));
-        step(backend, Stage::Downloading, progress, message);
     }
 }
 

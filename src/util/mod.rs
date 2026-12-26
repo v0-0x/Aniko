@@ -1,11 +1,17 @@
 //! Small helpers shared across the app.
 
+#[cfg(not(target_os = "linux"))]
+pub mod checksum;
+pub mod files;
 pub mod format;
 pub mod http;
 pub mod log;
 pub mod picture;
 pub mod process;
+pub mod socket;
 pub mod text;
+#[cfg(windows)]
+pub mod windows;
 
 use std::time::{SystemTime, UNIX_EPOCH};
 

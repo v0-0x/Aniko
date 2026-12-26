@@ -1,34 +1,35 @@
-//! Starting with the computer: a file in the desktop's autostart folder.
+//! A file in the desktop's autostart folder.
 
 use std::path::{Path, PathBuf};
 use std::{env, fs, io};
 
-use super::IN_BACKGROUND;
+use crate::desktop::IN_BACKGROUND;
 use crate::paths;
-use crate::util::{Error, Result};
 
 fn file() -> PathBuf {
-    paths::config_dir().join("autostart/sabiko.desktop")
+    let config = env::var_os("XDG_CONFIG_HOME").filter(|dir| !dir.is_empty());
+    config
+        .map_or_else(|| paths::home().join(".config"), PathBuf::from)
+        .join("autostart/sabiko.desktop")
 }
 
 pub fn is_on() -> bool {
     file().is_file()
 }
 
-pub fn set(on: bool) -> Result<()> {
-    let failed = |e: io::Error| Error(format!("Starting at login couldn't be changed: {e}"));
+pub fn set(on: bool) -> io::Result<()> {
     let file = file();
     if !on {
         return match fs::remove_file(file) {
-            Err(e) if e.kind() != io::ErrorKind::NotFound => Err(failed(e)),
+            Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
             _ => Ok(()),
         };
     }
     if let Some(dir) = file.parent() {
-        fs::create_dir_all(dir).map_err(failed)?;
+        fs::create_dir_all(dir)?;
     }
-    let program = env::current_exe().map_err(failed)?;
-    fs::write(file, entry(&program)).map_err(failed)
+    let program = env::current_exe()?;
+    fs::write(file, entry(&program))
 }
 
 fn entry(program: &Path) -> String {

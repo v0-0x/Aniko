@@ -1,13 +1,15 @@
 //! What's being watched, on the user's Discord profile: said to the Discord
 //! app on this computer, over its socket.
 
-use std::io::{self, Read, Write};
+use std::io::{Read, Write};
+use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::Duration;
 
 use serde_json::{Value, json};
 
+use crate::util::socket::{self, Socket};
 use crate::util::{Error, Result, unix_now};
 
 /// Discord takes a few changes in a row, then none for a while.
@@ -18,6 +20,9 @@ const AGAIN: Duration = Duration::from_secs(20);
 
 /// How long it's left alone when it isn't running.
 const RETRY: Duration = Duration::from_secs(30);
+
+/// How long Discord gets to answer.
+const PATIENCE: Duration = Duration::from_secs(3);
 
 const HELLO: u32 = 0;
 const COMMAND: u32 = 1;
@@ -201,7 +206,7 @@ impl Connection {
     fn open(application: &str) -> Result<Self> {
         let hello = json!({ "v": 1, "client_id": application });
         for path in socket_paths() {
-            let Ok(mut socket) = connect(&path) else {
+            let Ok(mut socket) = socket::connect(&path, Some(PATIENCE)) else {
                 continue;
             };
             ask(&mut socket, HELLO, &hello)?;
@@ -265,21 +270,9 @@ fn ask(socket: &mut (impl Read + Write), kind: u32, message: &Value) -> Result<(
     Ok(())
 }
 
-#[cfg(unix)]
-type Socket = std::os::unix::net::UnixStream;
-
-#[cfg(unix)]
-fn connect(path: &str) -> io::Result<Socket> {
-    let socket = Socket::connect(path)?;
-    let patience = Some(Duration::from_secs(3));
-    socket.set_read_timeout(patience)?;
-    socket.set_write_timeout(patience)?;
-    Ok(socket)
-}
-
 /// Where Discord may listen: itself, or as a Flatpak or Snap, and Vesktop.
 #[cfg(unix)]
-fn socket_paths() -> impl Iterator<Item = String> {
+fn socket_paths() -> impl Iterator<Item = PathBuf> {
     let mut folders = Vec::new();
     if let Ok(run) = std::env::var("XDG_RUNTIME_DIR") {
         let within = [
@@ -294,23 +287,12 @@ fn socket_paths() -> impl Iterator<Item = String> {
     folders.push("/tmp".to_owned());
     folders
         .into_iter()
-        .flat_map(|folder| (0..10).map(move |n| format!("{folder}/discord-ipc-{n}")))
+        .flat_map(|folder| (0..10).map(move |n| format!("{folder}/discord-ipc-{n}").into()))
 }
 
 #[cfg(windows)]
-type Socket = std::fs::File;
-
-#[cfg(windows)]
-fn connect(path: &str) -> io::Result<Socket> {
-    std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(path)
-}
-
-#[cfg(windows)]
-fn socket_paths() -> impl Iterator<Item = String> {
-    (0..10).map(|n| format!(r"\\.\pipe\discord-ipc-{n}"))
+fn socket_paths() -> impl Iterator<Item = PathBuf> {
+    (0..10).map(|n| format!(r"\\.\pipe\discord-ipc-{n}").into())
 }
 
 #[cfg(all(test, unix))]
