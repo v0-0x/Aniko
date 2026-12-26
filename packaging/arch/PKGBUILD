@@ -15,6 +15,7 @@ optdepends=(
     'ffmpeg: downloading episodes without yt-dlp'
     'qbittorrent: torrent client (enable its Web UI)'
     'transmission-cli: another torrent client'
+    'chromium: extensions that need a browser'
     'xdg-desktop-portal: choosing library folders'
     'polkit: installing updates from inside Sabiko'
     'github-cli: updates while the repository is private'
