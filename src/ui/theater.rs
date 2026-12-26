@@ -118,9 +118,17 @@ impl Theater {
                 player.forget_torrent();
             }
         }
+        if self.is_torrent {
+            // Only one is downloaded at a time.
+            backend.outside.give_way();
+        }
         self.preparing = Some(backend.run(move |b| prepare(b, &play)));
         // It may turn out to be for an mpv of its own.
         let playback = &backend.settings().playback;
+        if self.is_torrent && playback.stream_screen == Screen::Mpv {
+            let text = "Opening the torrent in mpv. That can take a minute.";
+            backend.notify(NoticeKind::Success, text);
+        }
         let is_for_here = [playback.screen, playback.stream_screen] == [Screen::Here; 2];
         if self.view == View::Closed && is_for_here {
             self.view = View::Full;
@@ -137,9 +145,16 @@ impl Theater {
     }
 
     fn close(&mut self, ui: &Context) {
+        if let Some(player) = &self.player {
+            player.forget_torrent();
+        }
+        self.leave(ui);
+    }
+
+    /// Closes, but keeps what's downloaded from a torrent.
+    fn leave(&mut self, ui: &Context) {
         if let Some(player) = &mut self.player {
             player.stop();
-            player.forget_torrent();
         }
         self.preparing = None;
         self.view = View::Closed;
@@ -156,11 +171,11 @@ impl Theater {
             self.preparing = None;
             match result {
                 Ok(request) if plays_outside(&backend.settings().playback, &request) => {
-                    self.close(ui);
+                    self.leave(ui);
                     return outside::play(backend, request);
                 }
                 Ok(request) => {
-                    backend.outside.stop();
+                    backend.outside.give_way();
                     if self.view == View::Closed {
                         self.view = View::Full;
                     }
@@ -885,8 +900,7 @@ impl Theater {
                 player.seek(0.0);
             }
             wants_screenshot = menu_item(ui, Icon::Camera, "Screenshot (Shift+S)");
-            let is_torrent = player.request().is_some_and(|r| r.torrent.is_some());
-            goes_outside = !is_torrent && menu_item(ui, Icon::ExternalLink, "Go on in mpv");
+            goes_outside = menu_item(ui, Icon::ExternalLink, "Go on in mpv");
             let playback = &mut settings.playback;
             if menu_choice(ui, playback.volume_boost, "Volume up to 300%") {
                 playback.volume_boost ^= true;
@@ -918,7 +932,7 @@ impl Theater {
             })
         });
         if let Some(request) = request {
-            self.close(ui);
+            self.leave(ui);
             outside::play(backend, request);
         }
     }
@@ -1006,17 +1020,16 @@ impl Theater {
     }
 }
 
-/// How the torrent that's played is doing, in words.
-/// Whether the user wants it in an mpv of its own. What's downloaded from a
-/// torrent while it plays only Sabiko can read.
+/// Whether the user wants it in an mpv of its own.
 fn plays_outside(settings: &PlaybackSettings, request: &Request) -> bool {
     let screen = match request.source {
         Source::Local => settings.screen,
         Source::Online => settings.stream_screen,
     };
-    (screen == Screen::Mpv) != request.is_elsewhere && request.torrent.is_none()
+    (screen == Screen::Mpv) != request.is_elsewhere
 }
 
+/// How the torrent that's played is doing, in words.
 fn torrent_status(status: Option<Status>) -> String {
     match status {
         None => "Finding out what's in the torrent".to_owned(),
