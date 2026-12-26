@@ -198,7 +198,7 @@ jobs:
           test -x "$ffmpeg" || { brew install --quiet ffmpeg; ffmpeg=ffmpeg; }
           printf '1\n00:00:00,500 --> 00:00:40,000\nSubtitles are here\n' > subtitles.srt
           "$ffmpeg" -v error -y -f lavfi -i testsrc2=size=1280x720:rate=24 -f lavfi -i sine=440 -i subtitles.srt \
-            -t 40 -c:v libx264 -pix_fmt yuv420p -c:a aac -c:s srt "Sabiko test 01.mkv"
+            -t 40 -c:v libx264 -pix_fmt yuv420p -c:a aac -c:s srt -metadata:s:s:0 language=eng "Sabiko test 01.mkv"
           packaging/macos/try.sh "$APP" "Sabiko test 01.mkv" pictures
 
       # Small ones, for those who can read the log but not download files.

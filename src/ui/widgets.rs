@@ -351,8 +351,9 @@ pub fn choices<T: PartialEq + Clone>(ui: &mut Ui, chosen: &mut T, options: &[(T,
 /// A page's sections: words on a line, the open one underlined.
 pub fn tabs<T: PartialEq + Copy>(ui: &mut Ui, open: &mut T, options: &[(T, &str, Option<usize>)]) {
     let theme = Theme::of(ui.ctx());
-    let row = ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 24.0;
+    // In two rows where the window is too narrow for one.
+    let row = ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(24.0, 0.0);
         for (option, label, count) in options {
             if tab(ui, open == option, label, *count) {
                 *open = *option;

@@ -44,7 +44,7 @@ use std::time::Duration;
 
 use egui::{
     ColorImage, Event, Key, KeyboardShortcut, Modifiers, PointerButton, ScrollArea, TextureHandle,
-    TextureOptions, ViewportCommand,
+    TextureOptions, UiBuilder, ViewportCommand,
 };
 
 use crate::anilist::MediaKind;
@@ -446,7 +446,10 @@ impl eframe::App for App {
                 };
                 let below = window.with_min_y(window.top() + widgets::BAR_HEIGHT);
                 holiday::paint_garland(ui.painter(), below, self.holiday, holiday_moves);
-                goes_back = bar.show(ui, &mut cx);
+                // A page that's too wide doesn't take the bar with it.
+                let within = UiBuilder::new().max_rect(window);
+                let shown = ui.scope_builder(within, |ui| bar.show(ui, &mut cx));
+                goes_back = shown.inner;
             }
         }
         if holiday_moves {

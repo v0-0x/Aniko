@@ -49,6 +49,9 @@ struct Chosen {
 /// How far the rows reach up over the art.
 const OVERLAP: f32 = 80.0;
 
+/// Room for the buttons in the corner, where there's no art behind them.
+const BUTTONS: f32 = 36.0;
+
 #[derive(Default)]
 pub struct HomePage {
     /// Which of what's to go on with the banner shows.
@@ -90,6 +93,10 @@ impl Page for HomePage {
         };
         egui::Frame::new().inner_margin(margin).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 12.0;
+            if to_continue.is_empty() {
+                // The buttons at the top are there.
+                ui.add_space(BUTTONS);
+            }
             updates::banner(ui, cx);
             devices::notes(ui, cx, &mut self.around);
             plugins::slot(ui, cx, "after-home-screen-toolbar");
@@ -443,14 +450,14 @@ fn banner_words(ui: &mut egui::Ui, cx: &mut Cx<'_>, item: &ContinueItem) {
 
 /// What there is before there's anything to watch.
 fn welcome(ui: &mut egui::Ui, cx: &mut Cx<'_>) {
-    ui.add_space(OVERLAP);
+    ui.add_space(OVERLAP - BUTTONS);
     ui.label(RichText::new("Welcome to Sabiko").font(theme::bold(42.0)));
     muted(ui, "Three quick steps, in any order.");
     ui.add_space(18.0);
     let is_logged_in = cx.backend.anilist.viewer().is_some();
     let has_folder = !cx.settings.library.folders.is_empty();
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 18.0;
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = Vec2::splat(18.0);
         let text = "Your lists, progress and scores. Optional.";
         if step(
             ui,
@@ -497,7 +504,10 @@ fn step(
     is_done: bool,
 ) -> bool {
     let theme = Theme::of(ui.ctx());
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(340.0, 170.0), Sense::hover());
+    // All three next to each other, as long as there's room to read them.
+    let gap = ui.spacing().item_spacing.x;
+    let width = ((ui.max_rect().width() - 2.0 * gap) / 3.0).clamp(250.0, 340.0);
+    let (rect, _) = ui.allocate_exact_size(vec2(width.floor(), 206.0), Sense::hover());
     let painter = ui.painter();
     painter.rect_stroke(rect, 12.0, theme.line(), egui::StrokeKind::Inside);
     widgets::inside(ui, name, rect.shrink(20.0), |ui| {

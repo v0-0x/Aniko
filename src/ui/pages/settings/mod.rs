@@ -88,7 +88,7 @@ impl Page for SettingsPage {
     fn show(&mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>) {
         let mut settings = cx.settings.clone();
         content(ui, |ui| {
-            ui.set_max_width(1040.0);
+            ui.set_max_width(ui.available_width().min(1040.0));
             ui.horizontal(|ui| {
                 page_title(ui, "Settings");
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
