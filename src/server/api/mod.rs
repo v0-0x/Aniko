@@ -2,6 +2,7 @@
 
 mod anime;
 mod app;
+mod auto;
 mod browse;
 mod cards;
 mod manga;
@@ -9,6 +10,7 @@ mod online;
 mod pictures;
 mod playlists;
 mod settings;
+mod stats;
 mod torrents;
 mod video;
 
@@ -28,8 +30,10 @@ pub fn routes() -> Router<Arc<Backend>> {
         .merge(anime::routes())
         .merge(online::routes())
         .merge(torrents::routes())
+        .merge(auto::routes())
         .merge(manga::routes())
         .merge(playlists::routes())
+        .merge(stats::routes())
         .merge(settings::routes())
         .merge(pictures::routes())
         .merge(video::routes())

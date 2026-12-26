@@ -127,7 +127,8 @@ export function posters(items) {
 /** A row that scrolls sideways, with arrows for a mouse. */
 export function row(title, items, make, count) {
   if (!items.length) return null;
-  const line = el("div.row", null, items.map(make));
+  const cards = items.map(make);
+  const line = el("div.row", { class: cards[0].classList.contains("episode") ? "wide" : "" }, cards);
   const by = (way) => () =>
     line.scrollBy({ left: way * line.clientWidth * 0.85, behavior: "smooth" });
   const arrows = el(

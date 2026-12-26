@@ -11,6 +11,8 @@ import { anime } from "./anime.js";
 import { manga, mangaList } from "./manga.js";
 import { reader } from "./reader.js";
 import { downloads, news, playlist, playlists, torrentList } from "./mine.js";
+import { auto } from "./auto.js";
+import { stats, year } from "./stats.js";
 import { settings } from "./settings.js";
 import { player } from "./player.js";
 import { startRemote } from "./remote.js";
@@ -34,6 +36,9 @@ const ROUTES = {
   playlists: [playlists, "playlists"],
   playlist: [playlist, "playlists"],
   news: [news, "news"],
+  auto: [auto, "auto"],
+  stats: [stats, "stats"],
+  year: [year, "stats"],
   settings: [settings, "settings"],
   play: [player, null],
 };
@@ -88,7 +93,10 @@ function account(anchor) {
       attempt(() => api("anilist/logout", null)).then(() => dispatchEvent(new Event("changed")));
     items.push({ icon: "logout", label: "Log out", act: leave });
   }
-  items.push({ icon: "settings", label: "Settings", act: () => go("/settings") });
+  items.push(
+    { icon: "chart", label: "Stats", act: () => go("/stats") },
+    { icon: "settings", label: "Settings", act: () => go("/settings") },
+  );
   menu(anchor, items);
 }
 
@@ -107,6 +115,8 @@ function bars(open) {
           act: () => go("/" + path),
         }))
         .concat([
+          { icon: "rss", label: "Auto downloader", act: () => go("/auto") },
+          { icon: "chart", label: "Stats", act: () => go("/stats") },
           { icon: "bell", label: "News", detail: newShows + newSystem || null, act: () => go("/news") },
           { icon: "settings", label: "Settings", act: () => go("/settings") },
         ]),

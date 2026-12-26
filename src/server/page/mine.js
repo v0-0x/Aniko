@@ -151,6 +151,7 @@ export async function torrentList(root) {
                 update();
               }),
               word("plus", "Add a link", add),
+              word("rss", "Auto downloader", () => go("/auto")),
             ),
             seen.length ? el("div.lines.rows", null, seen.map(line)) : empty("magnet", "No torrents", "Send one from an anime's page, under Torrents."),
           ];

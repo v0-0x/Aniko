@@ -85,6 +85,7 @@ export function picture(url, props) {
   image.addEventListener("error", () => {
     // Sites may give it to a browser and not to a program.
     if (!isHere && !image.src.startsWith("https://")) image.src = url.replace(/^http:/, "https:");
+    else if (image.isConnected) image.replaceWith(el("span.picture", props));
   });
   image.src = address(url);
   return image;

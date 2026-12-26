@@ -171,7 +171,7 @@ export async function manga(root, [id]) {
     dialog("Download chapters", (box, close) => {
       let which = "unread";
       const [from, to] = [field("First", "", null, { class: "short" }), field("Last", "", null, { class: "short" })];
-      const range = el("div.controls", { hidden: true }, from, "to", to);
+      const range = el("div.controls", { hidden: true }, from, el("span", null, "to"), to);
       const wanted = () => {
         const inside = (c) =>
           c.chapter && (!from.value || Number(c.chapter) >= Number(from.value)) && (!to.value || Number(c.chapter) <= Number(to.value));

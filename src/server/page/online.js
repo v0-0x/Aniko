@@ -104,7 +104,7 @@ export function online(media, known) {
       const language = found.mode === "dub" ? "dubbed" : "subtitled";
       box.append(
         el("p", null, `To your library, ${language}.`),
-        el("div.controls", null, "From", from, "to", to),
+        el("div.controls", null, el("span", null, "From"), from, el("span", null, "to"), to),
         choices(QUALITIES, quality, (chosen) => (quality = chosen)),
         el("footer", null, go, word(null, "Cancel", close)),
       );

@@ -43,7 +43,11 @@ export async function settings(root, params, asked) {
       const style = (key, value) => change("playback", "subtitles", Object.assign({}, subtitles, { [key]: value }));
       return [
         onOff("playback", "autoUpdateProgress", "Keep your list up to date", "Episodes count as watched once you've seen enough of them."),
-        pick("playback", "completionThreshold", "Counts as watched", "How much of an episode that is.", [0.7, 0.75, 0.8, 0.85, 0.9, 0.95].map((n) => [n, Math.round(n * 100) + "%"])),
+        line("Counts as watched", "How much of an episode that is.", select(
+          [50, 60, 70, 75, 80, 85, 90, 95].map((n) => [n, n + "%"]),
+          Math.round(settings.playback.completionThreshold * 100),
+          (value) => change("playback", "completionThreshold", value / 100),
+        )),
         onOff("playback", "resumePlayback", "Resume where you stopped"),
         onOff("playback", "autoPlayNext", "Play the next episode by itself"),
         onOff("playback", "skipFiller", "Skip filler", "Go from one episode to the next that isn't filler."),

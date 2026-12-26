@@ -151,8 +151,8 @@ class Theater {
       "div.player.active",
       null,
       this.video,
-      this.subBox,
       el("div.shade"),
+      this.subBox,
       el("div.middle", null, this.spinner, this.bigPlay),
       this.said,
       this.stats,
@@ -589,7 +589,7 @@ class Theater {
       const quality = video.getVideoPlaybackQuality ? video.getVideoPlaybackQuality() : {};
       const ways = { direct: "As it is", remux: "Packed anew", transcode: "Converted" };
       const lines = [
-        ways[source.shown] + (info.reason ? `: ${info.reason}` : ""),
+        ways[source.shown] + (info.reason && source.shown === info.method ? `: ${info.reason}` : ""),
         info.video && `${info.video.width}×${info.video.height} ${info.video.format}`,
         `Shown ${video.videoWidth}×${video.videoHeight}, at ${this.speed}×`,
         `Loaded ${Math.max(0, source.loaded - source.at).toFixed(0)} s ahead`,
@@ -751,8 +751,8 @@ class Theater {
   report(isStopped, hasEnded) {
     const { at, duration } = this.source;
     if (!duration || this.source.wanted != null || (!isStopped && this.video.paused)) return;
-    if (hasEnded) this.hasReported = true;
-    else if (this.hasEnded) return;
+    // It's been said that it ended.
+    if (this.hasEnded && !hasEnded) return;
     const body = JSON.stringify({ position: at, duration, is_stopped: isStopped, has_ended: Boolean(hasEnded) });
     const headers = { "Content-Type": "application/json" };
     fetch("/api/" + this.source.path("progress"), { method: "POST", keepalive: true, headers, body }).catch(() => {});

@@ -43,7 +43,8 @@ export function torrents(media, known, wanted) {
       show(found);
     } catch (e) {
       if (mine !== turn) return;
-      showControls([]);
+      const all = await api("settings").catch(() => ({ torrentProviders: [] }));
+      showControls(all.torrentProviders);
       fill(results, empty("info", "Couldn't search for torrents", e.message, word("refresh", "Try again", find)));
     }
   };
@@ -67,10 +68,10 @@ export function torrents(media, known, wanted) {
         "div.controls",
         null,
         select(names, ask.provider, change("provider")),
-        "Episode",
+        el("span", null, "Episode"),
         episode,
+        el("span", null, "Batch"),
         toggle(ask.batch, "Batch", change("batch")),
-        "Batch",
         choices(resolutions, ask.resolution, change("resolution")),
       ),
       el("div.controls", null, field("Or search for something else", ask.text, change("text"), { class: "narrow" }), word("search", "Search", find)),

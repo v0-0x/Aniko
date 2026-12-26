@@ -110,9 +110,9 @@ pub fn decide(probe: &Probe, mode: TranscodeMode, audio: usize, caps: &Caps) -> 
     // Browsers have no choice of tracks: a file with several is packed with
     // the one that's wanted.
     if opens && probe.audio.len() <= 1 {
-        return because(Method::Direct, "this device plays the file as it is");
+        return because(Method::Direct, "this device plays it");
     }
-    because(Method::Remux, "packed anew, without losing anything")
+    because(Method::Remux, "nothing is lost")
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -391,9 +391,11 @@ impl Plan {
             // It tells how to decode its video only with the first picture.
             flags.push_str("+delay_moov");
         }
-        ["-movflags", &flags, "-f", "mp4", "pipe:1"]
-            .map(String::from)
-            .to_vec()
+        // Players start once they have a piece, and keyframes can be far
+        // apart: a second's worth is enough.
+        let pieces = ["-frag_duration", "1000000"];
+        let kind = ["-movflags", &flags, "-f", "mp4", "pipe:1"];
+        pieces.into_iter().chain(kind).map(String::from).collect()
     }
 
     /// The arguments for parts and a list of them in the folder `dir`.

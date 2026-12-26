@@ -9,6 +9,7 @@ mod extensions;
 mod library;
 pub mod looking;
 mod manga;
+mod network;
 mod online;
 mod playback;
 mod torrents;
@@ -41,13 +42,14 @@ enum Section {
     Extensions,
     Appearance,
     Desktop,
+    Network,
     Account,
     Data,
     Updates,
 }
 
 /// The sections, each with its name and other words it's looked for by.
-const SECTIONS: [(Section, &str, &str); 12] = [
+const SECTIONS: [(Section, &str, &str); 13] = [
     (Section::Library, "Library", "scan files"),
     (Section::Playback, "Playback", "player video"),
     (Section::Online, "Watching online", "streaming ani-cli"),
@@ -61,6 +63,11 @@ const SECTIONS: [(Section, &str, &str); 12] = [
     (Section::Extensions, "Extensions", "marketplace plugins"),
     (Section::Appearance, "Appearance", "ui look"),
     (Section::Desktop, "Desktop app", "programs install"),
+    (
+        Section::Network,
+        "Network",
+        "web page browser phone tv transcoding ffmpeg",
+    ),
     (Section::Account, "Account", "login notifications alerts"),
     (Section::Data, "Data", "backup cache logs"),
     (Section::Updates, "Updates", "version about beta"),
@@ -72,6 +79,7 @@ pub struct SettingsPage {
     /// What's being looked for in all of them.
     looked_for: String,
     data: data::DataSection,
+    network: network::NetworkSection,
 }
 
 impl Page for SettingsPage {
@@ -128,6 +136,7 @@ impl SettingsPage {
             Section::Extensions => extensions::show(ui, cx, settings),
             Section::Appearance => appearance::show(ui, settings),
             Section::Desktop => desktop::show(ui, cx, settings),
+            Section::Network => self.network.show(ui, cx, settings),
             Section::Account => {
                 account(ui, cx, settings);
                 notifications(ui, settings);

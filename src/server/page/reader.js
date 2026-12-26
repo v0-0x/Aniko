@@ -92,7 +92,7 @@ export async function reader(root, [id, provider, chapterId]) {
   let zoom = Number(localStorage.getItem("reader-zoom")) || 1;
   const shifted = {};
 
-  const stage = el("div.sheets");
+  const stage = el("div.leaves");
   const title = el("span.title");
   const count = el("span.count");
   const line = el("u");
@@ -101,7 +101,10 @@ export async function reader(root, [id, provider, chapterId]) {
   fill(root, box);
 
   const chapter = () => chapters[at.chapter];
-  const name = (c) => [c.chapter && `Chapter ${c.chapter}`, c.title].filter(Boolean).join(" · ") || "Special";
+  const name = (c) => {
+    const isInTitle = c.chapter && c.title && c.title.includes(c.chapter);
+    return [!isInTitle && c.chapter && `Chapter ${c.chapter}`, c.title].filter(Boolean).join(" · ") || "Special";
+  };
 
   // --- the buttons ---
 
@@ -303,7 +306,7 @@ export async function reader(root, [id, provider, chapterId]) {
           if (wasUnknown && isStill && mode === "double" && JSON.stringify(spreads()) !== JSON.stringify(all)) showSpread();
         });
       });
-    fill(stage, pages.map((p) => el("span.sheet", { class: sheets[p].look ? "" : "wait" }, sheets[p].image)));
+    fill(stage, pages.map((p) => el("span.leaf", { class: sheets[p].look ? "" : "wait" }, sheets[p].image)));
     pages.forEach((p, i) => load(sheets[p]).then(() => stage.children[i] && stage.children[i].classList.remove("wait")));
     keepPlace(spread[0], index === all.length - 1);
     // A phone's memory doesn't hold a whole volume.
@@ -327,7 +330,7 @@ export async function reader(root, [id, provider, chapterId]) {
 
   const showStrip = () => {
     const places = sheets.map((sheet, i) => {
-      const box = el("span.sheet.wait", { "data-page": i });
+      const box = el("span.leaf.wait", { "data-page": i });
       if (sheet.look) box.style.minHeight = "0";
       return box;
     });
@@ -358,7 +361,7 @@ export async function reader(root, [id, provider, chapterId]) {
   const onScroll = () => {
     if (!box.classList.contains("long") || !sheets.length) return;
     const middle = stage.scrollTop + stage.clientHeight / 2;
-    const places = Array.from(stage.querySelectorAll(".sheet"));
+    const places = Array.from(stage.querySelectorAll(".leaf"));
     const page = Math.max(0, places.findIndex((p) => p.offsetTop + p.offsetHeight > middle));
     const last = places[places.length - 1];
     const isAtEnd = last && !last.classList.contains("wait") && last.offsetTop + last.offsetHeight <= stage.scrollTop + stage.clientHeight + 40;

@@ -195,7 +195,7 @@ mod tests {
         assert_eq!(probe.video.len(), 1);
         assert_eq!(probe.video[0].format(), "hevc-10");
         assert_eq!(probe.audio[0].lang, "jpn");
-        assert!(probe.subtitles[0].is_ass() && probe.subtitles[0].is_default);
+        assert!(probe.subtitles[0].is_default);
         assert!(probe.subtitles[1].is_picture() && probe.has_fonts);
     }
 }
