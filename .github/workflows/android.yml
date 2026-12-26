@@ -187,6 +187,10 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+          # The tools don't agree on where devices are, unless they're told.
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
           tools="$ANDROID_HOME/cmdline-tools/latest/bin"
           echo "$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$tools" | tr : '\n' >> "$GITHUB_PATH"
           (yes || true) | "$tools/sdkmanager" --licenses > /dev/null
@@ -195,6 +199,7 @@ jobs:
           for version in 22 34; do
             echo no | "$tools/avdmanager" create avd -n android$version -d pixel -k "system-images;android-$version;default;x86_64"
           done
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -x android34
 
       - name: Try it
         timeout-minutes: 15
