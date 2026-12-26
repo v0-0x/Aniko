@@ -40,6 +40,8 @@ pub struct Tray {
 pub struct Button {
     pub id: String,
     pub place: String,
+    /// "anime" or "manga", when it's not for both.
+    pub only_for: String,
     pub label: String,
     pub hint: String,
     pub is_disabled: bool,
@@ -87,6 +89,7 @@ impl Shown {
         let button = |button: &Value| Button {
             id: text(button, "id"),
             place: text(button, "kind"),
+            only_for: text(button, "for"),
             label: text(button, "label"),
             hint: text(button, "tooltipText"),
             is_disabled: is_true(&button["disabled"]),

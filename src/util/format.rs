@@ -91,6 +91,7 @@ pub fn thousands(n: i64) -> String {
 
 /// Numbers in order, those in a row together: "1–4, 7".
 pub fn ranges(numbers: &[i32]) -> String {
+    const MOST: usize = 8;
     let mut parts: Vec<(i32, i32)> = Vec::new();
     for number in numbers {
         match parts.last_mut() {
@@ -105,7 +106,14 @@ pub fn ranges(numbers: &[i32]) -> String {
             format!("{first}–{last}")
         }
     });
-    parts.collect::<Vec<_>>().join(", ")
+    let mut parts: Vec<_> = parts.collect();
+    let more = parts.len().saturating_sub(MOST);
+    parts.truncate(MOST);
+    let mut text = parts.join(", ");
+    if more > 0 {
+        text += &format!(" and {more} more");
+    }
+    text
 }
 
 /// `1 file`, `2 files`.

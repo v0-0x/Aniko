@@ -61,8 +61,8 @@ fn decode_svg(bytes: &[u8]) -> Result<DynamicImage, String> {
     picture.ok_or_else(|| "it can't be drawn".to_owned())
 }
 
-fn decode_avif(mut bytes: &[u8]) -> Result<DynamicImage, String> {
-    let about = AvifData::from_reader(&mut bytes).map_err(|e| e.to_string())?;
+fn decode_avif(bytes: &[u8]) -> Result<DynamicImage, String> {
+    let about = AvifData::from_reader(&mut &*bytes).map_err(|e| e.to_string())?;
     let size = about.primary_item_metadata().map_err(|e| e.to_string())?;
     let (width, height) = (size.max_frame_width.get(), size.max_frame_height.get());
     if u64::from(width) * u64::from(height) > MAX_PIXELS {

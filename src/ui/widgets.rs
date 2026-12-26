@@ -113,11 +113,16 @@ pub fn backdrop(ui: &Ui, images: &mut Images, url: &str, rect: Rect, strength: f
 
 /// How much of something is done, 0 to 1.
 pub fn progress_line(painter: &Painter, rect: Rect, share: f32) {
+    share_line(painter, rect, share, Theme::of(painter.ctx()).accent);
+}
+
+/// The same in a color of its own.
+pub fn share_line(painter: &Painter, rect: Rect, share: f32, color: Color32) {
     let theme = Theme::of(painter.ctx());
     let radius = rect.height() / 2.0;
     painter.rect_filled(rect, radius, theme.ink(0.2));
     let done = rect.with_max_x(rect.left() + rect.width() * share.clamp(0.0, 1.0));
-    painter.rect_filled(done, radius, theme.accent);
+    painter.rect_filled(done, radius, color);
 }
 
 /// A label on a picture, one of its corners at `at`.
@@ -607,11 +612,35 @@ pub fn list_row(
     let builder = UiBuilder::new()
         .max_rect(buttons)
         .layout(egui::Layout::right_to_left(egui::Align::Center));
-    ui.scope_builder(builder, |ui| {
-        ui.spacing_mut().item_spacing.x = 2.0;
-        add_buttons(ui);
-    });
+    // Not a scope: that would move where the next row goes.
+    let mut ui = ui.new_child(builder);
+    ui.spacing_mut().item_spacing.x = 2.0;
+    add_buttons(&mut ui);
     (response, rect.with_max_x(buttons.left() - 12.0))
+}
+
+/// Passes over a row that can't be seen. Says whether it did.
+pub fn is_unseen(ui: &mut Ui, height: f32) -> bool {
+    let size = vec2(ui.available_width(), height);
+    let is_unseen = !ui.is_rect_visible(Rect::from_min_size(ui.cursor().min, size));
+    if is_unseen {
+        ui.allocate_space(size);
+    }
+    is_unseen
+}
+
+/// Any number of rows as high as each other, of which only those that can be
+/// seen are made.
+pub fn seen_rows(ui: &mut Ui, height: f32, count: usize, mut show: impl FnMut(&mut Ui, usize)) {
+    let size = vec2(ui.available_width(), height * count as f32);
+    let (area, _) = ui.allocate_exact_size(size, Sense::hover());
+    let seen = ui.clip_rect();
+    let row_at = |y: f32| ((y - area.top()) / height).max(0.0) as usize;
+    for index in row_at(seen.top())..(row_at(seen.bottom()) + 1).min(count) {
+        let top = area.top() + index as f32 * height;
+        let row = Rect::from_min_size(pos2(area.left(), top), vec2(size.x, height));
+        inside(ui, ("row", index), row, |ui| show(ui, index));
+    }
 }
 
 /// What something is and more about it, on two lines in the middle of `rect`.

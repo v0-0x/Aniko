@@ -28,6 +28,8 @@ type Running = Arc<Vec<Arc<Plugin>>>;
 
 /// How wide an icon in the bar is.
 const ICON: f32 = 35.0;
+/// What plugins call the menus of cards.
+const CARD: &str = "media-card-context";
 
 /// What's open of the plugins.
 #[derive(Default)]
@@ -445,8 +447,17 @@ pub fn buttons(ui: &mut Ui, cx: &Cx<'_>, media: &Media) {
 
 /// The same in its menu.
 pub fn menu_items(ui: &mut Ui, cx: &Cx<'_>, media: &Media) {
+    items(ui, cx, media, "page-dropdown");
+}
+
+/// The same in the menu of its card.
+pub fn card_items(ui: &mut Ui, cx: &Cx<'_>, media: &Media) {
+    items(ui, cx, media, CARD);
+}
+
+fn items(ui: &mut Ui, cx: &Cx<'_>, media: &Media, place: &'static str) {
     for (plugin, shown) in all(cx) {
-        for one in placed(&shown, "page-dropdown", media) {
+        for one in placed(&shown, place, media) {
             if !one.is_disabled && menu_item(ui, Icon::Puzzle, &one.label) {
                 press(&plugin, one, media);
             }
@@ -459,11 +470,14 @@ fn placed<'a>(
     place: &'static str,
     media: &Media,
 ) -> impl Iterator<Item = &'a Button> {
-    let kind = match media.kind() {
-        MediaKind::Anime => "anime",
-        MediaKind::Manga => "manga",
+    let (kind, other) = match media.kind() {
+        MediaKind::Anime => ("anime", "manga"),
+        MediaKind::Manga => ("manga", "anime"),
     };
     let is_here = move |one: &&Button| {
+        if one.place == CARD {
+            return place == CARD && one.only_for != other;
+        }
         let rest = one.place.strip_prefix(kind);
         rest.and_then(|rest| rest.strip_prefix('-')) == Some(place)
     };

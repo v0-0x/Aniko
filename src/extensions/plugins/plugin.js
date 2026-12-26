@@ -61,9 +61,9 @@
                     badge: tray.number,
                     tree: treeOf(tray),
                 })),
-                actions: actions.filter(action => action.isMounted).map(({ id, kind, props }) => ({ id, kind, ...props })),
+                actions: actions.filter(action => action.isMounted).map(({ id, kind, props }) => ({ ...props, id, kind })),
                 modals: modals.filter(modal => modal.isOpen).map(modalOf),
-                webviews: webviews.map(({ id, options, hidden, content }) => ({ id, ...options, hidden, html: htmlOf(content) })),
+                webviews: webviews.map(({ id, options, hidden, content }) => ({ ...options, id, hidden, html: htmlOf(content) })),
             }),
         )
     }

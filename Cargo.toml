@@ -65,6 +65,11 @@ winit = { version = "0.30", default-features = false, features = ["wayland-csd-a
 [profile.dev.package."*"]
 opt-level = 2
 
+# It would stop at a broken picture instead of saying so, as it does in a release.
+[profile.dev.package.avif-parse]
+opt-level = 2
+debug-assertions = false
+
 [profile.release]
 codegen-units = 1
 lto = "fat"

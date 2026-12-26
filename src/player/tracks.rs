@@ -1,5 +1,7 @@
 //! Which audio and subtitle track a file plays with.
 
+mod probe;
+
 use std::sync::Arc;
 
 use rusqlite::params;
@@ -9,6 +11,8 @@ use crate::anilist::MediaId;
 use crate::db::Db;
 use crate::settings::{PlaybackSettings, StreamMode};
 use crate::util::{Result, unix_now};
+
+pub use probe::dual_audio;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]

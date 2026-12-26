@@ -12,7 +12,7 @@ pub fn of(route: &Route) -> (&'static str, Value) {
         Route::Home => "/",
         Route::Search | Route::SearchManga | Route::Genre(..) => "/search",
         Route::Discover => "/discover",
-        Route::Library | Route::Cleanup => "/library",
+        Route::Library | Route::LibraryTools(_) => "/library",
         Route::Lists => "/lists",
         Route::Schedule => "/schedule",
         Route::Settings => "/settings",
@@ -24,7 +24,9 @@ pub fn of(route: &Route) -> (&'static str, Value) {
         Route::Stats => "/stats",
         Route::Year(_) => "/year",
         Route::Manga => "/manga",
-        Route::Anime(id) => return ("/entry", json!({ "id": id.to_string() })),
+        Route::Anime(id) | Route::AnimeTorrents(id, _) => {
+            return ("/entry", json!({ "id": id.to_string() }));
+        }
         Route::MangaEntry(id) => return ("/manga/entry", json!({ "id": id.to_string() })),
         Route::MangaReader(id, _) => return ("/manga/read", json!({ "id": id.to_string() })),
         Route::Plugin { plugin, page } => {
