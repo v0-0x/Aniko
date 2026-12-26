@@ -5,6 +5,7 @@ use lucide_icons::Icon;
 
 use super::show::{shade, share_at, torrent_status};
 use super::{Theater, is_fullscreen, toggle_fullscreen};
+use crate::player::Play;
 use crate::ui::cx::Cx;
 use crate::ui::theme;
 use crate::ui::widgets::{paint_line, video_button};
@@ -19,19 +20,7 @@ impl Theater {
             Color32::from_black_alpha(190),
             Color32::TRANSPARENT,
         );
-        let request = self.request();
-        let (name, mut detail) =
-            request.map_or_else(Default::default, |request| match &request.media {
-                Some(media) if request.episode > 0 => {
-                    let mut detail = format!("Episode {}", request.episode);
-                    if !request.title.is_empty() && request.title != detail {
-                        detail += &format!(" · {}", request.title);
-                    }
-                    (cx.title(media).to_owned(), detail)
-                }
-                Some(media) => (cx.title(media).to_owned(), request.title.clone()),
-                None => (request.title.clone(), String::new()),
-            });
+        let (name, mut detail) = self.names(cx);
         let row = rect.shrink2(vec2(18.0, 14.0)).with_max_y(rect.top() + 58.0);
         ui.scope_builder(UiBuilder::new().max_rect(row), |ui| {
             if video_button(ui, Icon::ArrowLeft, 20.0, "Close (q)").clicked() {
@@ -49,6 +38,34 @@ impl Theater {
         let at = at + vec2(0.0, 21.0);
         let faint = Color32::from_white_alpha(170);
         paint_line(painter, at, &detail, theme::sans(13.0), faint, width);
+    }
+
+    /// The anime and the episode; what was asked for until there's more to
+    /// tell.
+    fn names(&self, cx: &Cx<'_>) -> (String, String) {
+        let Some(request) = self.request() else {
+            let (id, episode) = match self.asked {
+                Some(Play::Episode(id, episode))
+                | Some(Play::Online(id, episode, _))
+                | Some(Play::Torrent(id, episode, _)) => (id, episode),
+                _ => return Default::default(),
+            };
+            let media = cx.backend.anilist.known_media(id);
+            let name = media.map_or_else(String::new, |media| cx.title(&media).to_owned());
+            return (name, format!("Episode {episode}"));
+        };
+        let Some(media) = &request.media else {
+            return (request.title.clone(), String::new());
+        };
+        let mut detail = request.title.clone();
+        if request.episode > 0 {
+            let number = format!("Episode {}", request.episode);
+            detail = match detail.as_str() {
+                title if title.is_empty() || title == number => number,
+                title => format!("{number} · {title}"),
+            };
+        }
+        (cx.title(media).to_owned(), detail)
     }
 
     pub(super) fn bottom(&mut self, ui: &mut Ui, screen: Rect, cx: &Cx<'_>) {

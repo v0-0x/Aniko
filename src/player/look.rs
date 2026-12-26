@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use super::session::Player;
 use crate::history;
 use crate::paths;
-use crate::util::format::clock;
+use crate::util::format::{clock, count};
 use crate::util::text::file_name;
 use crate::util::{Error, Result};
 
@@ -62,9 +62,9 @@ impl Player {
             (
                 "Audio",
                 format!(
-                    "{} · {} channels · {} Hz",
+                    "{} · {} · {} Hz",
                     text("audio-codec-name"),
-                    number("audio-params/channel-count"),
+                    count(number("audio-params/channel-count") as usize, "channel"),
                     number("audio-params/samplerate")
                 ),
             ),
