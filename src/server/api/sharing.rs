@@ -66,6 +66,7 @@ async fn show(State(backend): Of) -> Answer<Json<Value>> {
             "name": sharing.name(b),
             "addresses": sharing.addresses(b),
             "isKeptAwake": sharing.is_kept_awake(),
+            "downloadTo": b.settings().sharing.download_to,
             "isLoggedIn": b.account() != 0,
             "listsSynced": synced.map(|(at, with)| json!({"at": at, "with": with})),
             "controls": sharing.controls().as_ref().map(describe_controls),
@@ -75,11 +76,14 @@ async fn show(State(backend): Of) -> Answer<Json<Value>> {
     .await
 }
 
-/// What Home says about some of them.
-async fn notes(State(backend): Of) -> Answer<Json<Value>> {
-    json(backend, |b| {
+/// What Home says about some of them. What's to be decided is only asked at
+/// this computer.
+async fn notes(State(backend): Of, Extension(caller): Extension<Caller>) -> Answer<Json<Value>> {
+    json(backend, move |b| {
         let notes = b.sharing.notes(b, &b.sharing.devices(b));
-        let notes = notes.iter().map(|(device, note)| {
+        let notes = notes.iter();
+        let notes = notes.filter(|(_, note)| caller.is_here() || *note == Note::Asleep);
+        let notes = notes.map(|(device, note)| {
             let (title, text) = note.text(device);
             json!({
                 "id": device.id,

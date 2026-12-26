@@ -46,7 +46,8 @@ export function parentalControls({ id, name }, done) {
     } catch (e) {
       return fill(panel, el("p.bad", null, e.message));
     }
-    const { rules } = found;
+    // Lists without anything in them aren't sent.
+    const rules = Object.assign({ genres: [], blocked: [], allowed: [] }, found.rules);
     const pin = { new: "", isRemoved: false };
     let tab = "rules";
 
@@ -66,7 +67,7 @@ export function parentalControls({ id, name }, done) {
       };
       const isRules = tab === "rules";
       fill(nav, tabs([["rules", "What it may watch"], ["watched", "What it watched", found.watched.length || null]], tab, choose));
-      fill(panel, isRules ? theRules(found, pin, show) : watched(found));
+      fill(panel, isRules ? theRules(Object.assign({}, found, { rules }), pin, show) : watched(found));
       fill(
         foot,
         isRules && filled(null, "Save", save(false)),
@@ -131,7 +132,9 @@ function theRules({ rules, genres, media, hasPin }, pin, show) {
     pin.new = "";
     show();
   };
-  return [
+  return el(
+    "div.rules",
+    null,
     choice("noAdult", "Block 18+ anime", "Hides and blocks adult anime and manga, Hentai, Ecchi, and anything AniList tags as sexual content."),
     heading("Blocked genres"),
     el("p", null, "Anime with any of these are blocked."),
@@ -144,7 +147,7 @@ function theRules({ rules, genres, media, hasPin }, pin, show) {
     heading("PIN on the device"),
     el("p", null, "Lifts the controls there, in its Settings › Devices. This computer sets them again while it's reachable."),
     el("div.controls", null, typed, hasPin && word(null, pin.isRemoved ? "Keep the PIN" : "Remove the PIN", turnPin)),
-  ];
+  );
 }
 
 function watched({ isOn, watched: all, media }) {

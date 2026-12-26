@@ -140,7 +140,7 @@ const HERE: &[Section] = &[
     ("anilist", &["clientId"]),
     ("discord", &["clientId"]),
     ("updates", &["beta"]),
-    ("desktop", &["keepRunning"]),
+    ("desktop", &["keepRunning", "freeWhenLocked"]),
     (
         "sharing",
         &[

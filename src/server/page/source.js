@@ -260,6 +260,14 @@ export class Source {
     return true;
   }
 
+  /** Converts it all, for a video that plays but not right. */
+  convert() {
+    const { at } = this;
+    this.isDirect = false;
+    this.method = "transcode";
+    this.load(at);
+  }
+
   failed() {
     const error = this.video.error;
     if (!error || !this.video.getAttribute("src")) return;

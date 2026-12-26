@@ -99,6 +99,7 @@ export function desktop(make) {
   return [
     make.onOff("desktop", "keepRunning", "Keep running when closed", "Downloads and the auto downloader go on without the window, and so does this page. An icon in the tray opens and quits Sabiko.", true),
     make.line("Start when I log in", text, start),
+    make.onOff("desktop", "freeWhenLocked", "Free memory while the computer is locked", "After 5 minutes locked. Not while a video plays."),
     heading("Programs"),
     el("p.note", null, "What Sabiko uses of what's on this computer."),
     programs,

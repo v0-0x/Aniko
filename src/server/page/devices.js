@@ -74,7 +74,7 @@ export function devices(make) {
   /** What the settings around the list depend on. */
   const facts = () => {
     const all = found.devices.map((one) => [one.id, one.name, one.takesDownloads, one.isHub]);
-    return JSON.stringify([found.isOn, found.name, found.controls, found.listsSynced, found.isKeptAwake, all]);
+    return JSON.stringify([found.isOn, found.name, found.controls, found.listsSynced, found.isKeptAwake, found.downloadTo, all]);
   };
   const update = async () => {
     found = await api("sharing");
@@ -131,15 +131,15 @@ function settings({ onOff, typed, now }, found) {
 }
 
 /** Where what's downloaded from here goes. */
-function goesTo({ pick, now }, { devices: all }) {
-  const chosen = now("sharing", "downloadTo");
+function goesTo({ line, change }, { devices: all, downloadTo: chosen }) {
   const hosts = all.filter((one) => one.takesDownloads || one.id === chosen).map((one) => [one.id, one.name]);
   if (!hosts.length && !chosen) return null;
   if (!hosts.length) hosts.push([chosen, "A device that's gone"]);
   const [name, text, none] = app
     ? ["Downloads go to", "Episodes and torrents. That computer also plays torrents for this device.", "Nowhere"]
     : ["Downloads from this computer go to", "Episodes, torrents and what the auto downloader takes.", "This computer"];
-  return pick("sharing", "downloadTo", name, text, [["", none]].concat(hosts));
+  const choose = (id) => change("sharing", "downloadTo", id);
+  return line(name, text, select([["", none]].concat(hosts), chosen, choose));
 }
 
 function byAddress(line, update) {

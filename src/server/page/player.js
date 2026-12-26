@@ -14,6 +14,9 @@ import { keepTorrent, torrentOf } from "./torrents.js";
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 
 /** What's to be played, from the page's address. */
+/** What can be played here: anything by the app's player. */
+const playable = () => (hasOwnPlayer ? "native" : caps());
+
 function wantedOf([kind, first, second, provider, mode]) {
   const [id, episode] = [Number(first), Number(second)];
   switch (kind) {
@@ -46,15 +49,24 @@ export async function player(root, params) {
   const wanted = wantedOf(params);
   const text = wanted.kind === "torrent" ? "Getting the video from other people. That may take a minute." : null;
   fill(root, el("div.player.active", null, iconButton("back", "Back", () => history.back()), loading(), text && el("p.said", null, text)));
-  const info = await api("play", { play: wanted, caps: hasOwnPlayer ? "native" : caps() });
+  const info = await api("play", { play: wanted, caps: playable() });
   if (!root.isConnected) return {};
-  const theater = new Theater(root, info, wanted);
+  let theater = null;
+  /** Another source of the same is another video. */
+  const show = (info) => {
+    const speed = theater ? theater.speed : 1;
+    if (theater) theater.close();
+    fill(root);
+    theater = new Theater(root, info, wanted, show);
+    theater.speed = speed;
+  };
+  show(info);
   return { leave: () => theater.close() };
 }
 
 class Theater {
-  constructor(root, info, wanted) {
-    Object.assign(this, { root, info, wanted });
+  constructor(root, info, wanted, change) {
+    Object.assign(this, { root, info, wanted, change });
     this.settings = state.app.playback;
     this.skips = [];
     this.skipped = new Set();
@@ -98,7 +110,7 @@ class Theater {
     }
     this.source.load(at);
     if (chosen) this.setSub(chosen, true);
-    if (at > 0) this.sayResumed(at);
+    if (at > 0 && !info.isChanged) this.sayResumed(at);
     if (this.settings.stats) this.showStats(true);
     this.beat = setInterval(() => this.report(false), 5000);
     this.frame = requestAnimationFrame(() => this.draw());
@@ -298,7 +310,26 @@ class Theater {
     fill(this.said, text && el("p", null, text), more);
   }
 
+  /** Goes on from another of the places it can be watched from. */
+  async choose(source) {
+    const asked = { source, at: this.source.at, caps: playable() };
+    try {
+      const info = await api(this.source.path("source"), asked);
+      if (!this.isShut) this.change(Object.assign(info, { isChanged: true }));
+    } catch (e) {
+      this.sayFailed(e);
+    }
+  }
+
   fail(error) {
+    const { sources, source } = this.info;
+    const next = source == null ? null : sources[source + 1];
+    if (next == null) return this.sayFailed(error);
+    toast(`That source doesn't work. Trying ${next || "the next"}…`, true);
+    return this.choose(source + 1);
+  }
+
+  sayFailed(error) {
     this.wait(false);
     this.box.classList.add("active", "failed");
     const again = () => {
@@ -602,16 +633,37 @@ class Theater {
   // --- more -----------------------------------------------------------------------------------------------
 
   showOptions(anchor) {
-    const canNot = this.info.from === "list" || this.source.isDirect;
+    const { from, sources, source } = this.info;
+    const canNot = from === "list" || this.source.isDirect;
+    const canConvert = !this.isNative && ["file", "shared", "torrent"].includes(from) && this.source.shown !== "transcode";
+    const { volumeBoost } = this.settings;
     const software = toggle(inSoftware.get(), "Convert without the graphics card", (isOn) => this.source.setSoftware(isOn));
     menu(anchor, [
       { heading: "Speed" },
       choices(SPEEDS.map((s) => [s, s + "×"]), this.speed, (speed) => this.setSpeed(speed)),
+      sources.length > 1 && { heading: "Source" },
+    ].concat(sources.length > 1 ? sources.map((name, i) => ({ label: name || `Source ${i + 1}`, isOn: i === source, act: () => this.choose(i) })) : [], [
       { heading: "Video" },
+      { icon: "previous", label: "Start over", act: () => this.seek(0) },
+      state.app.isHere && !app && { icon: "open", label: "Go on in mpv", act: () => this.goOutside() },
+      { label: "Volume up to 300%", isOn: volumeBoost, act: () => this.boost(!volumeBoost) },
       { label: "How it plays", isOn: !this.stats.hidden, act: () => this.showStats(this.stats.hidden) },
       !this.isNative && { icon: "picture", label: "Save a screenshot", act: () => this.screenshot() },
+      canConvert && { icon: "refresh", label: "Doesn't play right? Convert the video", act: () => this.source.convert() },
       !canNot && el("label.line", null, "Grey or no picture? Convert it without the graphics card", software),
-    ]);
+    ]));
+  }
+
+  async boost(isOn) {
+    if (!(await attempt(() => api("settings", { playback: { volumeBoost: isOn } })))) return;
+    this.settings.volumeBoost = isOn;
+    this.volume.max = isOn ? 300 : 100;
+    this.setVolume(this.level, this.video.muted);
+  }
+
+  /** In an mpv with a window of its own, on this computer. */
+  async goOutside() {
+    if (await attempt(() => api(this.source.path("mpv"), { at: this.source.at }))) this.back();
   }
 
   showStats(isShown) {
