@@ -411,6 +411,12 @@ svg.icon {
   color: var(--text);
 }
 
+.word.open:not(.on):not(.select),
+.symbol.open:not(.on) {
+  background-color: rgba(var(--ink), 0.08);
+  color: var(--text);
+}
+
 .word.not {
   background-color: rgba(var(--ink), 0.12);
   color: var(--bad);
@@ -597,6 +603,26 @@ input[type="checkbox"] {
   accent-color: var(--accent);
 }
 
+input[type="radio"] {
+  width: 13px;
+  height: 13px;
+  accent-color: var(--accent);
+}
+
+.radios > label {
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
+
+.radios > label + label {
+  margin-top: 8px;
+}
+
+.radios input {
+  margin-right: 10px;
+}
+
 .switch {
   position: relative;
   display: inline-block;
@@ -732,6 +758,10 @@ input[type="checkbox"] {
   transition: color 0.16s var(--ease);
 }
 
+.tabs button:last-child {
+  margin-right: 0;
+}
+
 .tabs button:hover,
 .tabs .on {
   color: var(--text);
@@ -820,6 +850,23 @@ input[type="checkbox"] {
 .card {
   border: 1px solid var(--thin);
   border-radius: 12px;
+}
+
+/* A line across the page that says what's missing. */
+.notice {
+  display: flex;
+  align-items: center;
+  margin-bottom: 32px;
+  padding: 8px 0;
+  border: solid var(--thin);
+  border-width: 1px 0;
+  color: var(--muted);
+}
+
+.notice > p {
+  flex: 1;
+  min-width: 0;
+  margin: 0 12px;
 }
 
 /* A word in its tone. */
@@ -1339,6 +1386,10 @@ input[type="checkbox"] {
   width: 768px;
 }
 
+.dialog.narrow {
+  width: 420px;
+}
+
 .dialog.side {
   position: absolute;
   top: 0;
@@ -1362,6 +1413,10 @@ input[type="checkbox"] {
   display: block;
   margin: 0;
   font-size: 18px;
+}
+
+.dialog > header p {
+  margin-top: 4px;
 }
 
 .dialog > header .symbol {

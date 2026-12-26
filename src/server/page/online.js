@@ -1,93 +1,91 @@
 // Watching an anime online: where, in which language, and its episodes there.
 
 import {
-  api, attempt, choices, dialog, el, empty, field, fill, filled, grid, loading, menu, plural, query, select,
-  state, word,
+  api, attempt, clock, dialog, el, empty, field, fill, filled, go, grid, iconButton, menu, plural, query, select,
+  signed, state, word,
 } from "./ui.js";
 import { addToPlaylist, episodeCard } from "./cards.js";
 
-const QUALITIES = [
-  ["best", "Best"],
-  ["1080", "1080p"],
-  ["720", "720p"],
-  ["480", "480p"],
-  ["worst", "Smallest"],
-];
+const QUALITIES = [["best", "Best"], ["1080", "1080p"], ["720", "720p"], ["480", "480p"], ["worst", "Smallest"]];
 
-const label = (choice) =>
-  choice.episodes > 0 ? `${choice.title} (${plural(choice.episodes, "episode")})` : choice.title;
+/** Subtitled or dubbed. */
+function languages(mode, onchange) {
+  const one = (id, name) =>
+    word(null, name, () => id !== mode && onchange(id), { class: id === mode ? "on" : "quiet", "aria-pressed": String(id === mode) });
+  return el("span.languages", null, one("sub", "Sub"), one("dub", "Dub"));
+}
+
+const waiting = () => el("div.episodes", null, [1, 2, 3, 4, 5, 6].map(() => el("span.still.waiting")));
 
 export function online(media, known) {
-  const box = el("div", null, loading());
+  const box = el("div.files", null, waiting());
   let found = null;
 
   /** Looks where it was watched last, or where `via` says. */
   const find = async (via, refresh) => {
-    fill(box, loading());
+    fill(box, found && controls(true), waiting());
     try {
       found = await api(`online/${media.id}` + query(Object.assign({ refresh: refresh || null }, via)));
       show();
     } catch (e) {
-      fill(box, empty("info", "Couldn't look online", e.message, word("refresh", "Try again", () => find(via))));
+      fill(box, empty("alert", "Couldn't load episodes", e.message, word(null, "Try again", () => find(via))));
     }
   };
   const via = () => ({ provider: found.provider, mode: found.mode });
-  const choose = (choice) =>
-    attempt(async () => {
-      await api(`online/${media.id}/choose`, Object.assign({ choice }, via()));
-      await find(via());
-    });
 
   const byHand = () =>
-    dialog("Which one is it?", (box, close) => {
-      const list = el("div.lines.tall");
-      const search = async (text) => {
-        fill(list, loading());
+    dialog("Pick the right anime", (box, close) => {
+      const list = el("div.found");
+      const input = field("Search…", media.title);
+      let { mode } = found;
+      const choose = (choice) => async () => {
+        close();
+        const asks = { provider: found.provider, mode };
+        const isDone = await attempt(() => api(`online/${media.id}/choose`, Object.assign({ choice }, asks)), `Now using “${choice.title}”`);
+        if (isDone) await find(asks);
+      };
+      const line = (choice) => el("button", { onclick: choose(choice) }, el("b", null, choice.title), choice.episodes > 0 && el("em", null, `${choice.episodes} eps`));
+      const say = (text) => fill(list, el("p", null, text));
+      const search = async () => {
+        fill(list, el("div.loading", null, el("i.spinner")));
         try {
-          const all = await api(`online/${media.id}/search` + query(Object.assign({ text }, via())));
-          const pick = (choice) => () => {
-            close();
-            choose(choice);
-          };
-          fill(list, all.length ? all.map((c) => word(null, label(c), pick(c))) : "Nothing found.");
+          const all = await api(`online/${media.id}/search` + query({ provider: found.provider, mode, text: input.value }));
+          if (all.length) fill(list, all.map(line));
+          else say("Nothing found");
         } catch (e) {
-          fill(list, e.message);
+          say(e.message);
         }
       };
-      box.append(field("A title", media.title, search), list);
-      search(media.title);
+      const top = el("div.one-row");
+      const draw = () =>
+        fill(
+          top,
+          signed("search", input),
+          languages(mode, (chosen) => {
+            mode = chosen;
+            say("Search to see results");
+            draw();
+          }),
+          filled(null, "Search", search),
+        );
+      input.addEventListener("keydown", (e) => e.key === "Enter" && search());
+      draw();
+      box.append(top, list);
+      if (found.choices && found.choices.length) fill(list, found.choices.map(line));
+      else say("Search to see results");
     });
 
-  const source = (e) =>
-    menu(
-      e.currentTarget,
-      [found.choices && found.choices.length > 0 && { heading: "Found there" }]
-        .concat(
-          (found.choices || []).map((choice) => ({
-            label: label(choice),
-            isOn: choice.title === found.title,
-            act: () => choose(choice),
-          })),
-        )
-        .concat([
-          { icon: "search", label: "Look for it by hand…", act: byHand },
-          { icon: "refresh", label: "Look again", act: () => find(via(), true) },
-        ]),
-    );
-
   const queue = (episodes, quality) =>
-    attempt(
-      () => api("downloads", Object.assign({ id: media.id, episodes, quality }, via())),
-      "Downloading " + plural(episodes.length, "episode"),
-    );
+    attempt(() => api("downloads", Object.assign({ id: media.id, episodes, quality }, via())), `Downloading ${plural(episodes.length, "episode")}`);
 
-  const download = () =>
-    dialog("Download episodes", (box, close) => {
-      const numbers = found.episodes.map((e) => e.number);
+  const download = () => {
+    const about = `Saved to your library folder (${found.mode}).`;
+    dialog(["Download episodes", about], (box, close) => {
+      const numbers = found.episodes.map((episode) => episode.number);
       const [first, last] = [Math.min(...numbers), Math.max(...numbers)];
       const progress = media.entry ? media.entry.progress : 0;
       const start = Math.min(last, Math.max(first, progress + 1));
-      const number = (value, name) => field(name, value, null, { type: "number", min: first, max: last, class: "short" });
+      const number = (value, name) => field(name, value, null, { type: "number", min: first, max: last });
       const [from, to] = [number(start, "From"), number(last, "To")];
       let { quality } = state.app;
       const wanted = () => numbers.filter((n) => n >= Number(from.value) && n <= Number(to.value));
@@ -101,49 +99,67 @@ export function online(media, known) {
       };
       go.append("");
       [from, to].forEach((input) => input.addEventListener("input", count));
-      const language = found.mode === "dub" ? "dubbed" : "subtitled";
+      const named = (name, control) => el("div.asked", null, el("b", null, name), control);
       box.append(
-        el("p", null, `To your library, ${language}.`),
-        el("div.controls", null, el("span", null, "From"), from, el("span", null, "to"), to),
-        choices(QUALITIES, quality, (chosen) => (quality = chosen)),
-        el("footer", null, go, word(null, "Cancel", close)),
+        el("div.thirds", null, named("From", from), named("To", to), named("Quality", select(QUALITIES, quality, (chosen) => (quality = chosen)))),
+        el("footer", null, go, word(null, "Cancel", close, { class: "quiet" })),
       );
       count();
     });
+  };
+
+  const controls = (isLooking) => {
+    const providers = found.providers.map((one) => [one.id, one.id === "ani-cli" ? "ani-cli (built-in)" : one.name]);
+    const has = found.episodes && found.episodes.length > 0;
+    const note = found.title && `Matched ${found.title}`;
+    const more = (e) =>
+      menu(e.currentTarget, [
+        note && { heading: note },
+        note && "line",
+        { icon: "refresh", label: "Refresh episode list", act: () => find(via(), true) },
+        { icon: "wand", label: found.title ? "Change match" : "Find manually", act: byHand },
+        { icon: "download", label: "Download episodes", isOff: !has, act: download },
+      ]);
+    return el(
+      "div.source",
+      null,
+      select(providers, found.provider, (provider) => find({ provider, mode: found.mode })),
+      languages(found.mode, (mode) => find({ provider: found.provider, mode })),
+      el("p", null, found.isUnsure && el("b.warning", null, "Low match · "), note),
+      iconButton("download", "Download episodes", download, { disabled: !has }),
+      isLooking ? el("span.symbol", null, el("i.spinner")) : iconButton("more", "More", more),
+    );
+  };
+
+  const card = ({ number, title }) => {
+    const same = known.episodes.find((episode) => episode.number === number);
+    const isWatched = media.entry ? number <= media.entry.progress : false;
+    const episode = Object.assign({ number, title: "", isWatched, hasAired: true, progress: 0, resumeAt: 0 }, same);
+    episode.title = episode.title || title;
+    episode.image = episode.image || media.banner || media.cover;
+    const address = `/play/online/${media.id}/${number}/${encodeURIComponent(found.provider)}/${found.mode}`;
+    const item = (one) => Object.assign({ id: media.id, episode: one.number }, via());
+    const rest = found.episodes.filter((one) => one.number >= number);
+    return episodeCard(media, episode, {
+      address: "#" + address,
+      facts: [found.mode === "dub" ? "Dub" : "Sub", episode.resumeAt > 0 && `at ${clock(episode.resumeAt)}`],
+      onDownload: () => queue([number]),
+      items: [
+        { icon: "play", label: episode.resumeAt > 0 ? "Resume" : "Play", act: () => go(address) },
+        { icon: "listPlus", label: "Add to playlist…", act: () => addToPlaylist([item(episode)]) },
+        rest.length > 1 && { icon: "listEnd", label: "Add the rest of the season…", act: () => addToPlaylist(rest.map(item)) },
+        { icon: "download", label: "Download", act: () => queue([number]) },
+      ],
+    });
+  };
 
   const show = () => {
-    const providers = found.providers.map((p) => [p.id, p.name]);
-    const name = (providers.find((p) => p[0] === found.provider) || ["", found.provider])[1];
     const episodes = found.episodes || [];
-    const title = found.title ? found.title + (found.isUnsure ? "?" : "") : "Choose what it is";
-    const controls = el(
-      "div.controls",
-      null,
-      providers.length > 1 && select(providers, found.provider, (provider) => find({ provider, mode: found.mode })),
-      choices([["sub", "Subtitled"], ["dub", "Dubbed"]], found.mode, (mode) => find({ provider: found.provider, mode })),
-      !found.error && word("link", title, source),
-      episodes.length > 0 && word("download", "Download…", download),
-    );
-    if (found.error) {
-      const again = word("refresh", "Try again", () => find(via()));
-      return fill(box, controls, empty("info", "Couldn't look online", found.error, again));
-    }
-    if (!episodes.length) {
-      return fill(box, controls, empty("search", "Not found online", `${name} has nothing enough like it.`, filled("search", "Look for it by hand", byHand)));
-    }
-    const card = ({ number, title }) => {
-      const same = known.episodes.find((e) => e.number === number);
-      const isWatched = media.entry ? number <= media.entry.progress : false;
-      const episode = Object.assign({ number, title: "", isWatched, hasAired: true, progress: 0 }, same);
-      episode.title = episode.title || title;
-      const address = `#/play/online/${media.id}/${number}/${encodeURIComponent(found.provider)}/${found.mode}`;
-      const item = Object.assign({ id: media.id, episode: number }, via());
-      return episodeCard(media, episode, address, [
-        { icon: "download", label: "Download", act: () => queue([number]) },
-        { icon: "playlist", label: "Add to a playlist", act: () => addToPlaylist([item]) },
-      ]);
-    };
-    fill(box, controls, grid("episodes", episodes, card));
+    const name = (found.providers.find((one) => one.id === found.provider) || { name: found.provider }).name;
+    const instead = found.error
+      ? empty("alert", "Couldn't load episodes", found.error, word(null, "Try again", () => find(via())))
+      : empty("search", "No match found", `Nothing on ${name}${found.mode === "dub" ? " in dub" : ""}.`, filled(null, "Search manually", byHand));
+    fill(box, controls(), episodes.length ? grid("episodes", episodes, card) : instead);
   };
   find({});
   return box;

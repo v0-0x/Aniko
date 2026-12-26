@@ -277,16 +277,17 @@ function overlay(box, back, onclose) {
 }
 
 /**
- * `make` gets what's inside of the dialog and how to close it. With `kind`
- * it's another size.
+ * `make` gets what's inside of the dialog and how to close it. `named` is its
+ * title, or that and a sentence about it. With `kind` it's another size.
  */
-export function dialog(title, make, onclose, kind) {
+export function dialog(named, make, onclose, kind) {
+  const [title, about] = [].concat(named);
   const box = el("div.dialog", { role: "dialog", "aria-modal": "true", "aria-label": title, class: kind });
   const back = el("div.back.dim", null, box);
   const close = overlay(box, back, onclose);
   const shut = iconButton("close", "Close", close, { title: null });
   const body = el("div.body");
-  box.append(el("header", null, el("h2", null, title), shut), body);
+  box.append(el("header", null, el("div", null, el("h2", null, title), about && el("p", null, about)), shut), body);
   make(body, close);
   const first = box.querySelector("input, .filled, [autofocus]") || shut;
   first.focus({ preventScroll: true });
@@ -459,6 +460,17 @@ export function choices(options, value, onchange) {
   return box;
 }
 
+/** The same as lines with a dot before each. */
+export function radios(options, value, onchange, props) {
+  const group = "radio-" + Math.random();
+  const line = ([option, name]) => {
+    const input = el("input", { type: "radio", name: group, checked: option === value });
+    input.addEventListener("change", () => onchange(option));
+    return el("label", null, input, el("span", null, name));
+  };
+  return el("div.radios", props, options.map(line));
+}
+
 /** A button that shows what's chosen, and a menu to choose from. */
 export function select(options, value, onchange, props) {
   const name = (of) => (options.find((o) => o[0] === of) || ["", String(of || "")])[1];
@@ -578,7 +590,7 @@ export function size(bytes) {
     [2 ** 20, "MB"],
     [1024, "KB"],
   ].find(([unit], i) => bytes >= unit || i === 3);
-  return (bytes / unit).toFixed(unit >= 2 ** 30 ? 1 : 0) + " " + name;
+  return (bytes / unit).toFixed(unit >= 2 ** 20 ? 1 : 0) + " " + name;
 }
 
 /** Seconds as `1:02:03`. */

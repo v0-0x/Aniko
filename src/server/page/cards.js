@@ -2,7 +2,7 @@
 
 import {
   api, attempt, clock, countdown, dialog, el, field, filled, filledIcon, grid, heading, icon, iconButton, menu,
-  offer, onHold, picture, plural, sentence, signed, state, toast, word,
+  fill, offer, onHold, picture, plural, sentence, signed, state, word,
 } from "./ui.js";
 
 import { mediaItems } from "./plugins.js";
@@ -58,15 +58,16 @@ async function move(media, status) {
   if (isDone) dispatchEvent(new Event("changed"));
 }
 
-/** What a menu has to put something on a list. */
-export function statusItems(media) {
+/** What a menu has to put something on a list, or off it: the last of them. */
+export function statusItems(media, removal) {
   const entry = media.entry;
   const items = STATUSES.map((status) => ({
     label: statusName(status, isManga(media)),
     isOn: Boolean(entry) && entry.status === status,
     act: () => move(media, status),
   }));
-  if (entry) items.push("line", { icon: "bookmarkX", label: "Remove from your list", act: () => move(media, null) });
+  const act = () => move(media, null);
+  if (entry) items.push("line", Object.assign({ icon: "bookmarkX", label: "Remove from your list", act }, removal));
   return items;
 }
 
@@ -133,7 +134,7 @@ export function poster(media, detail, more) {
   const fresh = newCount(media);
   const next = media.next && media.next.at > now() ? media.next : null;
   const progress = progressOf(media);
-  const facts = detail || [formatName(media.format), media.year].filter(Boolean).join(" · ");
+  const facts = detail || [formatName(media.format), !isManga(media) && media.year].filter(Boolean).join(" · ");
   const card = el(
     "a.poster",
     { href: address(media) },
@@ -280,77 +281,103 @@ export function continueCard(item, onshow) {
   return box;
 }
 
+/** What's under an episode: how long it is, when it aired, and `facts`. */
+const factsLine = (facts) => el("em", null, el("span", null, facts.filter(Boolean).join(" · ")));
+
 /**
- * An episode. `play` is its address in the page if it can be played, and
- * `more` what else its menu has.
+ * An episode. `address` is where it can be played, if it can; `facts` and
+ * `items` are what else is said of it and in its menu.
  */
-export function episodeCard(media, episode, play, more) {
-  const { number, isWatched } = episode;
+export function episodeCard(media, episode, { address, facts, items, onDownload }) {
+  const { number, isWatched, hasAired } = episode;
+  const isMovie = media.format === "MOVIE";
   const isHidden = state.app.blursUnwatched && !isWatched;
-  const name = isHidden || !episode.title ? "" : episode.title;
+  const name = isMovie ? media.title : isHidden ? "" : episode.title;
   const tag = { filler: "Filler", recap: "Recap" }[episode.tag];
-  const when = episode.date && !episode.hasAired ? "Airs " + episode.date : episode.date;
   const mark = () => (isWatched ? update(media, { progress: number - 1 }) : finished(media, number));
   const still = el(
     "span.still",
-    { class: [isHidden && "hidden", isWatched && "watched", play && "can"].filter(Boolean).join(" ") },
+    { class: [isHidden && "hidden", isWatched && "watched", address && "can"].filter(Boolean).join(" ") },
     numbered(episode.image, number),
-    play && el("i.go", null, filledIcon("play")),
+    address && el("i.go", null, filledIcon("play")),
     tag && el("b.on-picture.tag", { class: episode.tag }, tag),
     progressLine(episode.progress),
   );
   const card = el(
-    play ? "a.episode" : "div.episode",
-    play ? { href: play } : { class: "missing" },
+    address ? "a.episode" : "div.episode",
+    address ? { href: address } : { class: hasAired ? "" : "missing" },
     still,
-    el("strong", null, isWatched && el("i.icon", { "aria-label": "Watched" }, icon("check").textContent), el("em", null, `Ep ${number}`), el("span", null, name)),
-    el("em", null, el("span", null, [episode.runtime && episode.runtime + "m", when].filter(Boolean).join(" · "))),
+    el("strong", null, isWatched && el("i.icon", { "aria-label": "Watched" }, icon("check").textContent), !isMovie && el("em", null, `Ep ${number}`), el("span", null, name)),
+    factsLine([episode.runtime && episode.runtime + "m", episode.date].concat(facts)),
   );
   if (episode.summary && !isHidden) card.title = episode.summary;
   const label = isWatched ? "Mark as unwatched" : "Mark as watched";
-  const items = [{ icon: isWatched ? "eyeOff" : "check", label, act: mark }];
-  const show = (anchor) => menu(anchor, items.concat(more || []));
+  const all = items.concat({ icon: "checks", label: isWatched ? label : `${label} (and everything before)`, act: mark });
+  const show = (anchor) => menu(anchor, all);
   onHold(card, show);
   return el(
     "div.item",
     null,
     card,
-    el("div.on-still", null, iconButton(isWatched ? "checks" : "check", label, mark, { class: isWatched ? "done" : "", tabindex: "-1" })),
-    iconButton("more", `More for episode ${number}`, (e) => show(e.currentTarget), { class: "about-it" }),
+    (hasAired || address) &&
+      el(
+        "div.on-still",
+        null,
+        iconButton(isWatched ? "checks" : "check", label, mark, { class: isWatched ? "done" : "", tabindex: "-1" }),
+        onDownload && iconButton("download", "Download", onDownload, { tabindex: "-1" }),
+      ),
+    iconButton("more", null, (e) => show(e.currentTarget), { class: "about-it", "aria-label": `More for episode ${number}` }),
   );
+}
+
+/** A special, an opening or the like. */
+export function extraCard(media, file, facts) {
+  const address = "/play/file/" + encodeURIComponent(file.path);
+  const card = el(
+    "a.episode",
+    { href: "#" + address },
+    el("span.still.can", null, numbered(media.banner || media.cover, 0), el("i.go", null, filledIcon("play"))),
+    el("strong", null, el("span", null, file.name.replace(/\.[^.]+$/, ""))),
+    factsLine([file.isExtra ? "Opening / ending" : "Special"].concat(facts)),
+  );
+  const show = (anchor) => menu(anchor, [{ heading: file.name }, { icon: "play", label: "Play", act: () => (location.hash = address) }]);
+  onHold(card, show);
+  return el("div.item", null, card, iconButton("more", null, (e) => show(e.currentTarget), { class: "about-it", "aria-label": "More" }));
 }
 
 // --- playlists --------------------------------------------------------------------------------
 
 /** Asks for the playlist to put episodes in: `[{ id, episode, provider, mode }]`. */
 export function addToPlaylist(episodes) {
-  dialog("Add to a playlist", async (box, close) => {
-    const list = el("div.lines", null, el("i.spinner"));
-    const name = field("A new playlist", "", null, { maxlength: 100 });
+  const what = episodes.length === 1 ? `Episode ${episodes[0].episode}` : plural(episodes.length, "episode");
+  const make = (box, close) => {
+    const list = el("div.found", null, el("p", null, "Loading…"));
+    const name = field("New playlist", "", null, { maxlength: 100 });
     const finish = async (act, to) => {
-      if (await attempt(act, `Added ${plural(episodes.length, "episode")} to ${to}`)) close();
+      if (await attempt(act, `Added ${what} to ${to}`)) close();
     };
     const create = () => {
       const text = name.value.trim();
       if (text) finish(() => api("playlists", { name: text, episodes }), text);
     };
+    const go = filled("listPlus", "Create", create, { disabled: true });
+    name.addEventListener("input", () => (go.disabled = !name.value.trim()));
     name.addEventListener("keydown", (e) => e.key === "Enter" && create());
-    box.append(list, el("footer", null, name, filled("plus", "Create", create)));
-    try {
-      const all = await api("playlists");
-      list.textContent = "";
-      all.forEach((one) =>
-        list.append(
-          word("playlist", `${one.name} · ${one.items.length}`, () =>
-            finish(() => api(`playlists/${one.id}/items`, episodes), one.name),
-          ),
-        ),
+    box.append(list, el("div.one-row.last", null, name, go));
+    const line = (one) =>
+      el(
+        "button",
+        { onclick: () => finish(() => api(`playlists/${one.id}/items`, episodes), one.name) },
+        icon("playlist"),
+        el("b", null, one.name),
+        el("em", null, plural(one.items.length, "episode")),
       );
-    } catch (e) {
-      list.textContent = "";
-      toast(e.message, true);
-    }
-  });
+    api("playlists").then(
+      (all) => fill(list, all.map(line)),
+      (e) => fill(list, el("p.bad", null, e.message)),
+    );
+  };
+  dialog(["Add to playlist", what], make, null, "narrow");
 }
 
 /** Looks for an anime by its title. `act` gets the one that's chosen. */

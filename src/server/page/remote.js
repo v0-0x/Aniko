@@ -65,7 +65,7 @@ export function move(key, scope) {
   }
   if (!next) return false;
   next.focus({ preventScroll: true });
-  next.scrollIntoView({ block: "center", inline: "nearest", behavior: document.body.classList.contains("still") ? "auto" : "smooth" });
+  next.scrollIntoView({ block: "center", inline: "nearest", behavior: document.body.classList.contains("calm") ? "auto" : "smooth" });
   return true;
 }
 

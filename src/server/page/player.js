@@ -13,10 +13,10 @@ import { keepTorrent, torrentOf } from "./torrents.js";
 
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 
-/** What's to be played, from the page's address. */
 /** What can be played here: anything by the app's player. */
 const playable = () => (hasOwnPlayer ? "native" : caps());
 
+/** What's to be played, from the page's address. */
 function wantedOf([kind, first, second, provider, mode]) {
   const [id, episode] = [Number(first), Number(second)];
   switch (kind) {
@@ -45,12 +45,13 @@ function addressOf(play) {
 /** The next one takes this one's place: going back leaves the player. */
 const goTo = (play) => location.replace(addressOf(play));
 
-export async function player(root, params) {
+export async function player(root, params, asked) {
   const wanted = wantedOf(params);
   const text = wanted.kind === "torrent" ? "Getting the video from other people. That may take a minute." : null;
   fill(root, el("div.player.active", null, iconButton("back", "Back", () => history.back()), loading(), text && el("p.said", null, text)));
   const info = await api("play", { play: wanted, caps: playable() });
   if (!root.isConnected) return {};
+  if (asked.get("start")) info.start = Number(asked.get("start"));
   let theater = null;
   /** Another source of the same is another video. */
   const show = (info) => {

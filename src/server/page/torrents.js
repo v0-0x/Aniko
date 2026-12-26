@@ -2,9 +2,11 @@
 // client.
 
 import {
-  ago, api, attempt, choices, el, empty, field, fill, filled, go, iconButton, loading, menu, plural, query,
-  select, size, state, toast, toggle, word,
+  ago, api, attempt, el, empty, field, fill, filled, go, iconButton, loading, menu, onHold, plural, query, select,
+  signed, size, state, toast, toggle, word,
 } from "./ui.js";
+
+const RESOLUTIONS = [["", "Any"], ["2160", "2160p"], ["1080", "1080p"], ["720", "720p"], ["480", "480p"]];
 
 /** What's played of an anime: a torrent is too long for an address. */
 export function torrentOf(id) {
@@ -28,13 +30,12 @@ export function torrents(media, known, wanted) {
   };
   let ticked = [];
   let turn = 0;
-  const controls = el("div");
-  const results = el("div", null, loading());
-  const box = el("div", null, controls, results);
+  const [controls, top, results] = [el("div.source.for-torrents"), el("div"), el("div", null, loading())];
 
   const find = async () => {
     const mine = (turn += 1);
     ticked = [];
+    fill(top);
     fill(results, loading());
     try {
       const found = await api(`anime/${media.id}/torrents` + query(ask));
@@ -45,60 +46,53 @@ export function torrents(media, known, wanted) {
       if (mine !== turn) return;
       const all = await api("settings").catch(() => ({ torrentProviders: [] }));
       showControls(all.torrentProviders);
-      fill(results, empty("info", "Couldn't search for torrents", e.message, word("refresh", "Try again", find)));
+      fill(results, empty("alert", "Couldn't search for torrents", e.message, word("refresh", "Try again", find)));
     }
-  };
-  const change = (name) => (value) => {
-    ask[name] = value;
-    find();
   };
 
   const showControls = (providers) => {
-    const names = [["all", "All providers"]].concat(providers.map((p) => [p.id, p.name]));
-    const episode = field("Episode", ask.episode, (n) => change("episode")(Math.max(1, Number(n) || 1)), {
-      type: "number",
-      min: 1,
-      class: "short",
-      disabled: ask.batch,
-    });
-    const resolutions = [["", "Any"], ["2160", "2160p"], ["1080", "1080p"], ["720", "720p"]];
+    const names = [["all", `All providers${providers.length ? ` (${providers.length})` : ""}`]].concat(providers.map((one) => [one.id, one.name]));
+    const episode = field("Episode", ask.episode, null, { type: "number", min: 1, title: "Episode", disabled: ask.batch });
+    episode.addEventListener("input", () => (ask.episode = Math.max(1, Number(episode.value) || 1)));
+    const text = field("Custom query", ask.text);
+    text.addEventListener("input", () => (ask.text = text.value));
+    text.addEventListener("keydown", (e) => e.key === "Enter" && find());
     fill(
       controls,
+      select(names, ask.provider, (provider) => (ask.provider = provider)),
+      el("span.with-sign.of-episode", null, el("small", null, "Ep"), episode),
+      select(RESOLUTIONS, ask.resolution, (resolution) => (ask.resolution = resolution), { class: "short" }),
       el(
-        "div.controls",
+        "label.batch",
         null,
-        select(names, ask.provider, change("provider")),
-        el("span", null, "Episode"),
-        episode,
-        el("span", null, "Batch"),
-        toggle(ask.batch, "Batch", change("batch")),
-        choices(resolutions, ask.resolution, change("resolution")),
+        toggle(ask.batch, "Batch", (batch) => {
+          ask.batch = batch;
+          episode.disabled = batch;
+        }),
+        "Batch",
       ),
-      el("div.controls", null, field("Or search for something else", ask.text, change("text"), { class: "narrow" }), word("search", "Search", find)),
+      signed("search", text),
+      filled("search", "Search", find),
     );
   };
+  showControls([]);
 
   const send = (all) =>
-    attempt(
-      () => api(`anime/${media.id}/torrents`, all.map((t) => t.result)),
-      `Sent ${plural(all.length, "torrent")} to the torrent client`,
-    );
+    attempt(() => api(`anime/${media.id}/torrents`, all.map((one) => one.result)), `Sent ${plural(all.length, "torrent")} to the torrent client`);
   const play = ({ result }) => {
     const number = result.episodeNumber || ask.episode;
-    const episode = media.format === "MOVIE" ? 1 : number;
     keepTorrent(media.id, { result, episodes: [] });
-    go(`/play/torrent/${media.id}/${episode}`);
+    go(`/play/torrent/${media.id}/${media.format === "MOVIE" ? 1 : number}`);
   };
 
-  const line = (one, names, top) => {
+  const line = (one, providers) => {
     const { result } = one;
-    const name = (names.find((p) => p.id === result.provider) || {}).name;
+    const name = (providers.find((provider) => provider.id === result.provider) || {}).name;
     const about = [
-      `${result.seeders} seeding, ${result.leechers} getting it`,
       ask.provider === "all" && name,
       result.releaseGroup,
       result.resolution,
-      result.isBatch ? "Batch" : result.episodeNumber && `Episode ${result.episodeNumber}`,
+      result.isBatch ? "Batch" : result.episodeNumber > 0 && `Ep ${result.episodeNumber}`,
       result.dub && "Dual audio",
       result.trusted && "Trusted",
       result.confirmed && "Confirmed",
@@ -106,56 +100,52 @@ export function torrents(media, known, wanted) {
       result.remake && "Remake",
       result.size > 0 && size(result.size),
       one.published && ago(one.published),
-    ];
-    const tick = el("input", { type: "checkbox", "aria-label": result.name });
-    tick.addEventListener("change", () => {
-      ticked = ticked.filter((t) => t !== one).concat(tick.checked ? [one] : []);
-      top();
-    });
+    ].filter(Boolean);
+    const tick = el("input", { type: "checkbox", "aria-label": `Select ${result.name}` });
     const copy = async () => {
-      if (await attempt(() => navigator.clipboard.writeText(one.magnet))) toast("Copied");
+      if (await attempt(() => navigator.clipboard.writeText(one.magnet))) toast("Magnet link copied");
     };
-    const more = (e) =>
-      menu(
-        e.currentTarget,
-        [
-          one.hasMagnet && { icon: "play", label: "Play without downloading", act: () => play(one) },
-          { icon: "download", label: "Send to the torrent client", act: () => send([one]) },
-          result.link && /^https?:/.test(result.link) && {
-            icon: "open",
-            label: "Open its page",
-            act: () => window.open(result.link, "_blank", "noopener"),
-          },
-          // Browsers only copy for pages of this computer or with https.
-          one.hasMagnet && navigator.clipboard && { icon: "copy", label: "Copy the magnet link", act: copy },
-        ],
-      );
-    const seeds = result.seeders >= 20 ? "good" : result.seeders > 0 ? "some" : "none";
-    return el(
+    const items = [
+      one.hasMagnet && { icon: "play", label: "Stream", act: () => play(one) },
+      result.link && /^https?:/.test(result.link) && { icon: "open", label: "Open page", act: () => window.open(result.link, "_blank", "noopener") },
+      // Browsers only copy for pages of this computer or with https.
+      one.hasMagnet && navigator.clipboard && { icon: "copy", label: "Copy magnet", act: copy },
+    ].filter(Boolean);
+    const tone = result.seeders > 20 ? "good" : result.seeders > 0 ? "warning" : "bad";
+    const row = el(
       "div.line",
       null,
-      el("label", null, tick, el("span", { class: "seeds " + seeds }, el("strong", null, result.name), el("em", null, about.filter(Boolean).join(" · ")))),
-      one.hasMagnet && iconButton("play", "Play it", () => play(one)),
-      iconButton("download", "Send to the torrent client", () => send([one])),
-      iconButton("more", "More", more),
+      el(
+        "label",
+        null,
+        tick,
+        el(
+          "span",
+          null,
+          el("strong", { title: result.name }, result.name),
+          el("em", null, el("b", { class: tone }, String(result.seeders)), el("i", null, `/${result.leechers} seeding`), about.length > 0 && ` · ${about.join(" · ")}`),
+        ),
+      ),
+      word(null, "Download", () => send([one]), { class: "small" }),
+      items.length > 0 && iconButton("more", null, (e) => menu(e.currentTarget, items), { class: "small", "aria-label": `More for ${result.name}` }),
     );
+    tick.addEventListener("change", () => {
+      ticked = ticked.filter((other) => other !== one).concat(tick.checked ? [one] : []);
+      row.classList.toggle("current", tick.checked);
+      showTop();
+    });
+    if (items.length) onHold(row, (at) => menu(at, items));
+    return row;
   };
 
-  const show = ({ found, providers }) => {
-    if (!found.length) {
-      return fill(results, empty("magnet", "No torrents found", "Try another episode, any resolution, or your own words."));
-    }
-    const top = el("div.controls.top");
-    const showTop = () =>
-      fill(
-        top,
-        ticked.length
-          ? filled("download", `Send ${ticked.length} to the torrent client`, () => send(ticked))
-          : el("em", null, `${found.length} found`),
-      );
-    showTop();
-    return fill(results, top, el("div.lines.rows", null, found.map((one) => line(one, providers, showTop))));
-  };
+  const showTop = () =>
+    fill(
+      top,
+      ticked.length > 0 &&
+        el("div.ticked", null, el("b", null, `${ticked.length} selected`), filled("intoTray", "Send to the torrent client", () => send(ticked), { class: "small" })),
+    );
+  const show = ({ found, providers }) =>
+    fill(results, found.length ? el("div.lines.rows.torrents", null, found.map((one) => line(one, providers))) : empty("magnet", "No torrents found"));
   find();
-  return box;
+  return el("div.files", null, controls, top, results);
 }

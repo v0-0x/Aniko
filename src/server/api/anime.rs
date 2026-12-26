@@ -10,17 +10,17 @@ use serde_json::{Value, json};
 
 use super::Of;
 use super::cards::Cards;
-use crate::anilist::{EntryUpdate, Media, MediaId, MediaKind, Status};
+use crate::anilist::{EntryUpdate, FuzzyDate, Media, MediaId, MediaKind, Status};
 use crate::backend::Backend;
 use crate::episodes;
 use crate::filler::{self, Filler};
 use crate::languages;
-use crate::library::{Kind, Missing};
+use crate::library::{Kind, LocalFile, Missing};
 use crate::player::dual_audio;
 use crate::server::reply::{Answer, json};
 use crate::settings::StreamMode;
 use crate::util::Result;
-use crate::util::format::{plain_text, sentence};
+use crate::util::format::{plain_text, sentence, thousands};
 use crate::views::{self, EpisodeView};
 use crate::watch_order::{self, Edit, Entry, WatchOrder};
 
@@ -67,31 +67,30 @@ async fn media(
 }
 
 fn describe(cards: &Cards, media: &Media) -> Value {
+    /// Of AniList's charts and of its tags, at most.
+    const RANKINGS: usize = 4;
+    const TAGS: usize = 18;
+
     let studios = media.studios.nodes.iter().map(|studio| &*studio.name);
-    let studios: Vec<_> = studios.collect();
-    let date = media.start_date;
-    let started = match (date.year, date.month, date.day) {
-        (Some(year), Some(month), Some(day)) => format!("{year}-{month:02}-{day:02}"),
-        (Some(year), ..) => year.to_string(),
-        _ => String::new(),
-    };
     let length = media.duration.map(|minutes| format!("{minutes} minutes"));
-    let is_manga = media.kind() == MediaKind::Manga;
-    let mut facts = vec![
-        ("Studio", studios.join(", ")),
+    let popularity = match media.popularity {
+        0 => String::new(),
+        people => thousands(people),
+    };
+    let facts = [
         ("Source", sentence(&media.source)),
+        ("Aired", aired(media.start_date, media.end_date)),
+        ("Popularity", popularity),
+        ("Studio", studios.collect::<Vec<_>>().join(", ")),
         ("Episode length", length.unwrap_or_default()),
-        (
-            if is_manga {
-                "Started"
-            } else {
-                "Started airing"
-            },
-            started,
-        ),
-        ("On people's lists", media.popularity.to_string()),
     ];
-    facts.retain(|(_, value)| !value.is_empty());
+    let rankings = media.rankings.iter().take(RANKINGS).map(|ranking| {
+        let year = ranking.year.map(|year| year.to_string());
+        let when = [sentence(&ranking.season), year.unwrap_or_default()];
+        let text = format!("#{} {} {}", ranking.rank, ranking.context, when.join(" "));
+        text.split_whitespace().collect::<Vec<_>>().join(" ")
+    });
+    let tags = media.tags.iter().filter(|tag| !tag.is_media_spoiler);
     let related = media.relations.edges.iter().filter_map(|edge| {
         let mut card = cards.of(edge.node.as_ref()?);
         card["relation"] = sentence(&edge.relation_type).into();
@@ -100,21 +99,35 @@ fn describe(cards: &Cards, media: &Media) -> Value {
     let similar = media.recommendations.nodes.iter();
     let similar = similar.filter_map(|n| n.media_recommendation.as_ref());
     let characters = media.characters.edges.iter().map(|edge| {
+        let voice = edge.voice_actors.first();
         json!({
             "name": edge.node.name.full,
             "image": edge.node.image.large,
             "role": sentence(&edge.role),
-            "voice": edge.voice_actors.first().map(|voice| &voice.name.full),
+            "voice": voice.map(|voice| json!({"name": voice.name.full, "image": voice.image.large})),
         })
     });
+    let trailer = media.trailer.as_ref();
     let mut all = cards.of(media);
     all["description"] = plain_text(&media.description).into();
     all["facts"] = json!(facts);
+    all["rankings"] = rankings.collect();
+    all["tags"] = json!(tags.take(TAGS).collect::<Vec<_>>());
     all["malId"] = json!(media.id_mal);
     all["related"] = related.collect();
     all["similar"] = cards.all(similar).into();
     all["characters"] = characters.collect();
+    all["trailer"] =
+        json!(trailer.and_then(|t| Some(json!({"url": t.address()?, "image": t.thumbnail}))));
     all
+}
+
+/// From when to when, like `2023-09-29 → 2024-03-22`.
+fn aired(start: FuzzyDate, end: FuzzyDate) -> String {
+    let days = [start, end].into_iter().filter_map(FuzzyDate::day);
+    days.map(|day| day.to_string())
+        .collect::<Vec<_>>()
+        .join(" → ")
 }
 
 pub fn describe_episode(episode: &EpisodeView) -> Value {
@@ -129,6 +142,19 @@ pub fn describe_episode(episode: &EpisodeView) -> Value {
         "isWatched": episode.is_watched,
         "hasAired": episode.has_aired,
         "progress": episode.progress,
+        "resumeAt": episode.resume_at,
+        "file": episode.file.as_ref().map(describe_file),
+    })
+}
+
+fn describe_file(file: &LocalFile) -> Value {
+    json!({
+        "name": file.name(),
+        "path": file.path,
+        "size": file.size,
+        "resolution": file.parsed.resolution,
+        "host": file.host.as_ref().map(|host| &host.name),
+        "isExtra": file.kind == Kind::Extra,
     })
 }
 
@@ -139,15 +165,11 @@ async fn episode_list(State(backend): Of, Path(id): Path<MediaId>) -> Answer<Jso
         let info = episodes::fetch(&b.db, id);
         let info = info.or_else(|e| episodes::known(&b.db, id).ok_or(e));
         let view = views::entry(b, media, &info.unwrap_or_default());
-        let others = view.others.iter();
-        let others = others.map(|file| json!({"name": file.name(), "path": file.path}));
         Ok(json!({
-            // Like "here", or on which other computers.
-            "where": view.whereabouts(),
             "hasOwn": b.files().own(id).next().is_some(),
             "gaps": Missing::of(&view.media, &b.files().episodes(id)).gaps,
             "episodes": view.episodes.iter().map(describe_episode).collect::<Vec<_>>(),
-            "others": others.collect::<Vec<_>>(),
+            "others": view.others.iter().map(describe_file).collect::<Vec<_>>(),
             "next": view.next,
         }))
     })
