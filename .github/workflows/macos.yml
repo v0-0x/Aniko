@@ -63,9 +63,11 @@ jobs:
           publish=false stable=false
           if [ "$PUBLISH" = true ] || [[ $MESSAGE == *'[release]'* ]]; then publish=true; fi
           if [ "$STABLE" = true ] || [[ $MESSAGE == *'[stable]'* ]]; then stable=true; fi
+          kind=universal
+          if [ $publish = false ]; then kind=arm64-try; fi
           {
             echo "version=$version"
-            echo "name=Sabiko-$version-macos-universal"
+            echo "name=Sabiko-$version-macos-$kind"
             echo "publish=$publish"
             echo "stable=$stable"
           } >> "$GITHUB_OUTPUT"
