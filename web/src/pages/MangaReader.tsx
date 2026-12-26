@@ -434,8 +434,8 @@ export function MangaReader({
                     </div>
                 )}
                 {ready && view !== "long-strip" && spread.length > 0 && (
-                    // The pages fill the window, whole: each of a pair gets
-                    // half of it, against the other one. Right to left, the
+                    // The pages fill the window, whole: a pair shares it by
+                    // their shapes, so both are as tall, against each other. Right to left, the
                     // first page of a pair is on the right. The sides turn
                     // pages; the middle shows or hides the buttons.
                     <div
@@ -456,6 +456,7 @@ export function MangaReader({
                             {mounted.map(i => {
                                 const src = srcs[i]
                                 const slot = spread.indexOf(i)
+                                const ratio = (n: number) => looks[srcs[n]]?.ratio ?? 0.7
                                 return (
                                     <img
                                         key={src}
@@ -463,9 +464,10 @@ export function MangaReader({
                                         alt=""
                                         draggable={false}
                                         onLoad={e => noteSize(src, e.currentTarget)}
+                                        style={spread.length === 2 ? { width: `${(ratio(i) / (ratio(spread[0]) + ratio(spread[1]))) * 100}%` } : undefined}
                                         className={cn(
                                             "object-contain",
-                                            slot < 0 ? "hidden" : spread.length === 2 ? "h-full w-1/2" : "size-full",
+                                            slot < 0 ? "hidden" : spread.length === 2 ? "h-full" : "size-full",
                                             spread.length === 2 && slot >= 0 && ((slot === 0) !== rtl ? "object-right" : "object-left"),
                                         )}
                                     />
