@@ -52,7 +52,7 @@ impl ProgramsNotice {
             let text = format!("{} {verb} installed", names.join(" and "));
             ui.label(RichText::new(text).font(theme::medium(15.0)));
             ui.add_space(8.0);
-            let can_install = missing.iter().all(Program::can_install);
+            let can_install = missing.iter().all(|p| p.can_install());
             if missing.len() > 1 && can_install && !is_installing {
                 let label = "Install missing programs";
                 if button(ui, Look::Filled, Some(Icon::Download), label).clicked() {
@@ -62,7 +62,7 @@ impl ProgramsNotice {
             looks = button(ui, Look::Word, Some(Icon::RefreshCw), "Check again").clicked();
             hides = icon_button(ui, Icon::X, "Don't show this again").clicked();
         });
-        for program in missing {
+        for program in &missing {
             muted(ui, format!("{}: {}", program.name, program.about));
             how_to_get(ui, cx, program);
         }

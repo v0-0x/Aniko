@@ -82,8 +82,8 @@ impl Program {
 /// The names of those the user doesn't want to hear of.
 const HIDDEN: &str = "programs-notice-hidden";
 
-fn names(programs: &[Program]) -> String {
-    let names: Vec<_> = programs.iter().map(|p| p.name).collect();
+fn names<'p>(programs: impl IntoIterator<Item = &'p Program>) -> String {
+    let names: Vec<_> = programs.into_iter().map(|p| p.name).collect();
     names.join(",")
 }
 
@@ -107,6 +107,6 @@ pub fn missing(backend: &Backend) -> Vec<Program> {
 }
 
 /// Doesn't say that these are missing again.
-pub fn hide(db: &Db, missing: &[Program]) -> Result<()> {
+pub fn hide<'p>(db: &Db, missing: impl IntoIterator<Item = &'p Program>) -> Result<()> {
     db.set_kv(HIDDEN, &names(missing))
 }

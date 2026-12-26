@@ -52,12 +52,12 @@ use crate::anilist::MediaKind;
 use crate::backend::{Backend, NoticeKind};
 use crate::desktop::{self, Awake, Request, Wanted};
 use crate::extensions::browser;
-use crate::ui::images::Images;
 use crate::jobs::Task;
 use crate::library::is_video;
 use crate::paths;
 use crate::player::{Graphics, Play};
 use crate::settings::Holiday;
+use crate::ui::images::Images;
 use crate::util::Result;
 use crate::views::{self, Home};
 

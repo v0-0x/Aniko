@@ -76,6 +76,10 @@ notify-rust = { version = "4", default-features = false, features = ["z"] }
 winit = { version = "0.30", default-features = false, features = ["wayland-csd-adwaita"] }
 zbus = { version = "5", default-features = false, features = ["blocking-api"] }
 
+[target.'cfg(target_os = "android")'.dependencies]
+# It has no bindings for Android ready.
+rquickjs = { version = "0.15", features = ["bindgen"] }
+
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 tray-icon = { version = "0.29", default-features = false }
 

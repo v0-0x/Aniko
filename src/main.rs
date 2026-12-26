@@ -20,6 +20,7 @@ mod extensions;
 mod filler;
 mod folders;
 mod history;
+mod holidays;
 mod images;
 mod import;
 mod jobs;

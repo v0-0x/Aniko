@@ -228,7 +228,9 @@ pub async fn check(
     let server = &backend.server;
     let is_ours = server.is_own_key(asked.header(OWN_KEY))
         || !asked.is_from_other_site()
-            && asked.cookie(KEY_COOKIE).is_some_and(|c| server.is_own_key(c));
+            && asked
+                .cookie(KEY_COOKIE)
+                .is_some_and(|c| server.is_own_key(c));
     let checked = if asked.from.is_loopback() && is_ours {
         Ok(Caller::Here(asked.from))
     } else {

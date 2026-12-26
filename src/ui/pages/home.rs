@@ -8,7 +8,6 @@ use lucide_icons::Icon;
 use serde::{Deserialize, Serialize};
 
 use super::hero;
-use crate::anilist::Status;
 use crate::backend::NoticeKind;
 use crate::jobs::Task;
 use crate::player::Play;

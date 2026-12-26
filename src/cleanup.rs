@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use crate::anilist::{ListEntry, MediaId, Status};
 use crate::backend::Backend;
-use crate::library::trash::{self, Item};
+use crate::library::trash::Item;
 use crate::library::{Kind, LocalFile, Source};
 use crate::util::files;
 

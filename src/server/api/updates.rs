@@ -37,6 +37,7 @@ fn address(route: &Route) -> Option<String> {
         Section::Extensions => "extensions",
         Section::Appearance => "look",
         Section::Desktop => "desktop",
+        Section::Devices => "devices",
         Section::Network => "network",
         Section::Account => "account",
         Section::Data => "data",

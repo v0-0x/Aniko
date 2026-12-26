@@ -6,12 +6,12 @@ use super::dialogs::Question;
 use super::plugins::Plugins;
 use crate::anilist::{Media, MediaKind};
 use crate::backend::Backend;
-use crate::ui::images::Images;
 use crate::library::{LocalFile, Missing};
 use crate::player::{Once, Play};
 use crate::playlists::Item;
 pub use crate::routes::{Route, Section, ToolsTab};
 use crate::settings::Settings;
+use crate::ui::images::Images;
 use crate::views::Home;
 
 /// Something for the window to do once the page is drawn.

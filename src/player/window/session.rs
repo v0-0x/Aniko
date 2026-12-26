@@ -8,18 +8,18 @@ use egui::TextureId;
 use serde::Deserialize;
 
 use super::mpv::{Event, Format, Mpv, Value};
-use crate::player::recovery::{Cause, Stop};
 use super::render::{Graphics, Renderer};
-use crate::player::request::Request;
-use crate::player::Source;
-use crate::player::tracker::Tracker;
-use crate::player::tracks::{self, SubChoice, Track, TrackKind, delay_key, header_list, read_tracks};
-use crate::anilist::MediaId;
 use crate::aniskip::{self, Skip, SkipKind};
 use crate::backend::Backend;
 use crate::history;
 use crate::jobs::Task;
-use crate::providers::Headers;
+use crate::player::Source;
+use crate::player::recovery::{Cause, Stop};
+use crate::player::request::Request;
+use crate::player::tracker::Tracker;
+use crate::player::tracks::{
+    self, SubChoice, Track, TrackKind, delay_key, header_list, read_tracks,
+};
 use crate::settings::{SubtitleBackground, SubtitlePosition, SubtitleStyle};
 use crate::torrents::stream;
 use crate::util::Result;
