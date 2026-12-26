@@ -278,8 +278,9 @@ impl LibraryPage {
         if facts.is_empty() && unknown == 0 && unmatched == 0 {
             return;
         }
-        ui.horizontal(|ui| {
-            ui.spacing_mut().interact_size.y = 20.0;
+        let size = vec2(ui.available_width(), 20.0);
+        let layout = egui::Layout::left_to_right(egui::Align::Center);
+        ui.allocate_ui_with_layout(size, layout, |ui| {
             ui.spacing_mut().item_spacing.x = 16.0;
             if !facts.is_empty() {
                 ui.label(RichText::new(facts.join(" · ")).color(theme.muted));
@@ -386,7 +387,7 @@ fn newest(ui: &mut egui::Ui, cx: &mut Cx<'_>, shelf: &Shelf) {
     if shelf.new.is_empty() {
         return;
     }
-    plain_heading(ui, "Recently added");
+    plain_heading(ui, "Recently added", "");
     ui.add_space(12.0);
     let size = vec2(300.0, cards::episode_height(300.0));
     row(ui, "new", shelf.new.len(), size, |ui, i, rect| {

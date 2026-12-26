@@ -65,6 +65,24 @@ pub fn paint_line(
     rect
 }
 
+/// The same in the middle of a line as high as `height`, whose corner is at
+/// `at`.
+pub fn paint_in_line(
+    painter: &Painter,
+    at: Pos2,
+    height: f32,
+    text: &str,
+    font: FontId,
+    color: Color32,
+    width: f32,
+) -> Rect {
+    let galley = fit_text(painter, text, font, color, width, 1);
+    let rect = Rect::from_min_size(at, vec2(galley.size().x, height));
+    let at = at + vec2(0.0, ((height - galley.size().y) / 2.0).floor());
+    painter.galley(at, galley, color);
+    rect
+}
+
 /// The same with its middle as high as `at` is.
 pub fn paint_middle(
     painter: &Painter,
@@ -88,6 +106,23 @@ pub fn paint_ending(painter: &Painter, at: Pos2, text: &str, font: FontId, color
     let rect = Rect::from_min_size(at, galley.size());
     painter.galley(at, galley, color);
     rect
+}
+
+/// Where something will be once it's there: it pales and comes back.
+pub fn paint_waiting(ui: &Ui, rect: Rect, radius: impl Into<CornerRadius>) {
+    const TIME: f64 = 1.6;
+    if !ui.is_rect_visible(rect) {
+        return;
+    }
+    let mut strength = 1.0;
+    if ui.style().animation_time > 0.0 {
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(33));
+        let share = ui.input(|i| i.time % TIME / TIME) as f32;
+        strength -= 0.225 * (1.0 - (TAU * share).cos());
+    }
+    let color = Theme::of(ui.ctx()).surface.gamma_multiply(strength);
+    ui.painter().rect_filled(rect, radius, color);
 }
 
 /// Paints a picture so that it fills `rect`, cut off where its shape differs.
@@ -134,13 +169,17 @@ pub fn backdrop(ui: &Ui, images: &mut Images, url: &str, rect: Rect, strength: f
             [ground(from), ground(to)],
         ));
     };
-    let middle = rect.center().y;
+    let (middle, bottom) = (rect.center().y, rect.bottom() - rect.height() * 0.2);
     // A little past the edge: a sliver of picture would show there.
     let lower = Rect::from_min_max(pos2(rect.left(), middle), rect.max + vec2(0.0, 1.0));
-    fade(rect.with_max_y(middle), Direction::TopDown, 0.05, 0.5);
-    fade(lower, Direction::TopDown, 0.5, 1.0);
-    let left = rect.with_max_x(rect.left() + rect.width() * 0.6);
-    fade(left, Direction::LeftToRight, 0.85, 0.0);
+    // The picture itself ends softly too.
+    fade(lower.with_min_y(bottom), Direction::TopDown, 0.0, 1.0);
+    fade(rect.with_max_y(middle), Direction::TopDown, 0.1, 0.75);
+    fade(lower, Direction::TopDown, 0.75, 1.0);
+    let center = rect.center().x;
+    let sideways = Direction::LeftToRight;
+    fade(rect.with_max_x(center), sideways, 0.9, 0.3);
+    fade(rect.with_min_x(center), sideways, 0.3, 0.0);
 }
 
 /// How much of something is done, 0 to 1.

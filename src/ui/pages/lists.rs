@@ -22,7 +22,6 @@ const ORDERS: [(Order, &str); 4] = [
 /// How round the corners of the menu's button are.
 const ROUNDER: u8 = 10;
 
-#[derive(Default)]
 pub struct ListsPage {
     kind: MediaKind,
     status: Status,
@@ -36,8 +35,15 @@ impl ListsPage {
         Self {
             kind,
             status,
-            ..Self::default()
+            filter: String::new(),
+            order: Order::default(),
         }
+    }
+}
+
+impl Default for ListsPage {
+    fn default() -> Self {
+        Self::at(MediaKind::Anime, Status::Current)
     }
 }
 
@@ -47,8 +53,7 @@ impl Page for ListsPage {
             let has_manga = cx.settings.manga.enabled;
             page_title_with(ui, "My lists", |ui| {
                 if has_manga {
-                    // From the right.
-                    let kinds = [(MediaKind::Manga, "Manga"), (MediaKind::Anime, "Anime")];
+                    let kinds = [(MediaKind::Anime, "Anime"), (MediaKind::Manga, "Manga")];
                     choices(ui, &mut self.kind, &kinds);
                 }
             });

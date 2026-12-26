@@ -12,7 +12,7 @@ use lucide_icons::Icon;
 
 use files::{FilesTab, Leave};
 use online::OnlineTab;
-use order::OrderTab;
+use order::Order;
 use torrents::TorrentsTab;
 
 use super::media_head::{Head, over_art, set_progress};
@@ -26,9 +26,8 @@ use crate::player::Play;
 use crate::playlists::Item;
 use crate::ui::cards::EpisodeAction;
 use crate::ui::cx::{Action, Cx, Page};
-use crate::ui::library_menu::open_folder;
 use crate::ui::plugins;
-use crate::ui::widgets::{Look, button, empty, loading, menu_item, tabs};
+use crate::ui::widgets::{Button, Look, Size, empty, loading, menu_item, tabs};
 use crate::views::{self, EntryView, EpisodeView, Tag};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,7 +35,6 @@ enum Tab {
     Library,
     Online,
     Torrents,
-    Order,
     Details,
 }
 
@@ -53,7 +51,7 @@ pub struct EntryPage {
     tab: Option<Tab>,
     online: OnlineTab,
     torrents: TorrentsTab,
-    order: OrderTab,
+    order: Order,
     files: FilesTab,
     head: Head,
 }
@@ -71,7 +69,7 @@ impl EntryPage {
             tab: None,
             online: OnlineTab::default(),
             torrents: TorrentsTab::default(),
-            order: OrderTab::default(),
+            order: Order::default(),
             files: FilesTab::default(),
             head: Head::default(),
         }
@@ -176,7 +174,6 @@ impl EntryPage {
         over_art(ui, cx, &view.media, |ui, cx| {
             self.head(ui, cx, view);
             ui.add_space(24.0);
-
             let here =
                 view.episodes.iter().filter(|e| e.file.is_some()).count() + view.others.len();
             let is_online = cx.settings.online_stream.enabled;
@@ -191,7 +188,6 @@ impl EntryPage {
                 (Tab::Library, "Library", library),
                 (Tab::Online, "Watch online", None),
                 (Tab::Torrents, "Torrents", None),
-                (Tab::Order, "Watch order", None),
                 (Tab::Details, "Details", None),
             ];
             options.retain(|(tab, ..)| is_online || *tab != Tab::Online);
@@ -200,17 +196,16 @@ impl EntryPage {
             if tab != self.tab.unwrap_or(first) {
                 self.tab = Some(tab);
             }
-            ui.add_space(12.0);
+            ui.add_space(17.0);
             match tab {
-                Tab::Library => match self.files.show(ui, cx, view) {
+                Tab::Library => match self.files.show(ui, cx, view, &mut self.order) {
                     Some(Leave::Online) => self.tab = Some(Tab::Online),
                     Some(Leave::Torrents(episode)) => self.find_torrent(episode),
                     None => {}
                 },
                 Tab::Online => self.online.show(ui, cx, view),
                 Tab::Torrents => self.torrents.show(ui, cx, view),
-                Tab::Order => self.order.show(ui, cx, view.media.id),
-                Tab::Details => details::show(ui, cx, &view.media),
+                Tab::Details => details::show(ui, cx, &view.media, &mut self.order),
             }
             for place in [
                 "after-anime-entry-episode-list",
@@ -235,17 +230,9 @@ impl EntryPage {
         let play = |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
             needs_torrent = play_button(ui, cx, view);
         };
-        let has_files = cx.backend.files().own(media.id).next().is_some();
-        let mut opens_folder = false;
-        let more = |ui: &mut egui::Ui| {
-            opens_folder = has_files && menu_item(ui, Icon::FolderOpen, "Open folder");
-            menu_item(ui, Icon::RefreshCw, "Refresh details")
-        };
+        let more = |ui: &mut egui::Ui| menu_item(ui, Icon::RefreshCw, "Refresh metadata");
         if self.head.show(ui, cx, media, entry, play, more) {
             self.start(cx, true);
-        }
-        if opens_folder {
-            open_folder(cx, media.id);
         }
         if needs_torrent {
             self.find_torrent(view.next);
@@ -265,8 +252,8 @@ fn play_button(ui: &mut egui::Ui, cx: &mut Cx<'_>, view: &EntryView) -> bool {
         _ => "Watch",
     };
     let label = format!("{verb} · Ep {}", next.number);
-    let is_clicked = button(ui, Look::OnArt, Some(Icon::Play), &label).clicked();
-    ui.add_space(4.0);
+    let play = Button::new(&label).look(Look::OnArt).size(Size::Large);
+    let is_clicked = play.solid(Icon::Play).show(ui).clicked();
     let can_play = next.file.is_some() || cx.settings.online_stream.enabled;
     if is_clicked && can_play {
         cx.play(Play::Episode(view.media.id, next.number));

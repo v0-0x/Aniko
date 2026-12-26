@@ -433,7 +433,9 @@ fn status_color(status: Status) -> Color32 {
 pub fn format_name(format: &str) -> String {
     match format {
         "TV" | "OVA" | "ONA" => format.to_owned(),
-        "TV_SHORT" => "TV short".to_owned(),
+        "TV_SHORT" => "TV Short".to_owned(),
+        "NOVEL" => "Light Novel".to_owned(),
+        "ONE_SHOT" => "One Shot".to_owned(),
         other => sentence(other),
     }
 }

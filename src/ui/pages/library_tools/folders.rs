@@ -83,8 +83,9 @@ impl Folders {
 
     fn list(&mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>, folders: &[Listed]) {
         let theme = Theme::of(ui.ctx());
+        ui.add_space(1.0);
         about(ui);
-        ui.add_space(8.0);
+        ui.add_space(10.0);
         let hint = "Filter folders or anime…";
         let width = ui.available_width().min(448.0);
         icon_field(ui, Icon::Search, &mut self.filter, hint, width);
@@ -182,7 +183,7 @@ impl Folders {
                 Kind::Main if file.episode == 0 => "—".to_owned(),
                 Kind::Main => format!("Ep {}", file.episode),
             };
-            paint_ending(painter, right, &number, theme::bold(12.0), theme.text);
+            paint_ending(painter, right, &number, theme::semibold(12.0), theme.text);
             let mut titles = listed.matches.iter();
             let title = titles.find(|(id, ..)| *id == file.media_id);
             let title = title.map_or("Unmatched", |(_, title, _)| title);
@@ -247,7 +248,11 @@ fn about(ui: &mut egui::Ui) {
         ("Change match…", true),
         (". Later scans keep your pick.", false),
     ] {
-        let font = if is_strong { theme::bold } else { theme::sans };
+        let font = if is_strong {
+            theme::semibold
+        } else {
+            theme::sans
+        };
         text.append(part, 0.0, TextFormat::simple(font(14.0), theme.muted));
     }
     ui.label(text);
@@ -421,7 +426,7 @@ fn name(ui: &egui::Ui, rect: Rect, listed: &Listed, symbol: Icon, color: Color32
     painter.rect_filled(tile, 10.0, ground);
     paint_icon(painter, center, symbol, 20.0, color);
     let at = pos2(tile.right() + 12.0, rect.center().y - 12.0);
-    let (font, width) = (theme::bold(16.0), rect.right() - at.x);
+    let (font, width) = (theme::semibold(16.0), rect.right() - at.x);
     paint_middle(painter, at, &folder.label, font, theme.text, width);
     let (facts, color) = if !folder.is_usable() {
         (

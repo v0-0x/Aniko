@@ -254,6 +254,7 @@ pub struct Media {
     #[serde(deserialize_with = "or_default")]
     pub genres: Vec<String>,
     pub average_score: Option<i32>,
+    pub mean_score: Option<i32>,
     #[serde(deserialize_with = "or_default")]
     pub popularity: i64,
     #[serde(deserialize_with = "or_default")]

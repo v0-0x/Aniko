@@ -1,13 +1,14 @@
 //! Titles, notes, and what's there instead of nothing.
 
+use egui::text::{LayoutJob, TextWrapping};
 use egui::{
-    Align, Color32, CursorIcon, Layout, Rect, Response, RichText, Role, Sense, Stroke, Ui,
-    WidgetInfo, vec2,
+    Align, Color32, CursorIcon, FontId, Layout, Rect, Response, RichText, Role, Sense, Stroke,
+    TextFormat, Ui, UiBuilder, WidgetInfo, vec2,
 };
 use lucide_icons::Icon;
 
 use super::buttons::Button;
-use super::paint::{fit_text, icon, paint_icon, spinner};
+use super::paint::{fit_text, icon, paint_icon, paint_in_line, spinner};
 use crate::ui::theme::{self, Theme};
 
 /// How tall buttons and fields in a row are, and a page's title.
@@ -35,17 +36,88 @@ pub fn page_title_with(ui: &mut Ui, text: &str, add_buttons: impl FnOnce(&mut Ui
     ui.add_space(6.0);
 }
 
+/// A page's title with a line about it below, after a dot when it has a
+/// color. Its buttons are at the other end, from the right.
+pub fn page_head(
+    ui: &mut Ui,
+    title: &str,
+    (dot, about): (Option<Color32>, &str),
+    add_buttons: impl FnOnce(&mut Ui),
+) {
+    let theme = Theme::of(ui.ctx());
+    let height = TITLE_HEIGHT + if about.is_empty() { 0.0 } else { 24.0 };
+    let size = vec2(ui.available_width(), height);
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let builder = UiBuilder::new()
+        .max_rect(rect)
+        .layout(Layout::right_to_left(Align::Center));
+    let mut buttons = ui.new_child(builder);
+    add_buttons(&mut buttons);
+    let room = rect.with_max_x(buttons.min_rect().left() - 16.0);
+    let painter = ui.painter();
+    let width = room.width();
+    let font = theme::bold(28.0);
+    paint_in_line(
+        painter,
+        room.min,
+        TITLE_HEIGHT,
+        title,
+        font,
+        theme.text,
+        width,
+    );
+    let mut at = room.left_bottom() - vec2(0.0, 20.0);
+    if let Some(color) = dot {
+        painter.circle_filled(at + vec2(4.0, 10.0), 4.0, color);
+        at.x += 16.0;
+    }
+    let width = room.right() - at.x;
+    paint_in_line(
+        painter,
+        at,
+        20.0,
+        about,
+        theme::sans(14.0),
+        theme.muted,
+        width,
+    );
+    ui.add_space(24.0);
+}
+
+/// What a few things have in common, small above them.
+pub fn group_name(ui: &mut Ui, text: &str) {
+    let theme = Theme::of(ui.ctx());
+    let size = vec2(ui.available_width(), 20.0);
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let (at, font) = (rect.min, theme::medium(12.0));
+    paint_in_line(ui.painter(), at, 20.0, text, font, theme.muted, size.x);
+    ui.add_space(4.0 - ui.spacing().item_spacing.y);
+}
+
 /// A section's title, with a hairline to the end of its row.
 pub fn heading(ui: &mut Ui, text: &str, count: Option<usize>) {
     heading_note(ui, text, &count.map_or(String::new(), |n| n.to_string()));
 }
 
-/// The same with nothing beside it.
-pub fn plain_heading(ui: &mut Ui, text: &str) {
-    let title = RichText::new(text).font(theme::bold(20.0));
-    let size = vec2(ui.available_width(), 28.0);
-    let layout = Layout::left_to_right(Align::Center);
-    ui.allocate_ui_with_layout(size, layout, |ui| ui.label(title));
+/// A section's title without the hairline, and a few words about it right
+/// after it.
+pub fn plain_heading(ui: &mut Ui, text: &str, note: &str) {
+    const HEIGHT: f32 = 28.0;
+    let theme = Theme::of(ui.ctx());
+    let size = vec2(ui.available_width(), HEIGHT);
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let painter = ui.painter();
+    let title = painter.layout_no_wrap(text.to_owned(), theme::bold(20.0), theme.text);
+    let note = painter.layout_no_wrap(note.to_owned(), theme::sans(14.0), theme.faint);
+    let title_at = rect.min + vec2(0.0, ((HEIGHT - title.size().y) / 2.0).floor());
+    // On the same line to stand on.
+    let down = ((title.size().y - note.size().y) * 0.8).floor();
+    painter.galley(
+        title_at + vec2(title.size().x + 8.0, down),
+        note,
+        theme.faint,
+    );
+    painter.galley(title_at, title, theme.text);
 }
 
 /// How tall a section's title is, and how far its hairline is off the bottom.
@@ -100,6 +172,60 @@ pub fn heading_with(ui: &mut Ui, text: &str, action: &str) -> bool {
     response.on_hover_cursor(CursorIcon::PointingHand).clicked()
 }
 
+/// Words on lines this high, on at most so many of them.
+pub fn paragraph(
+    ui: &mut Ui,
+    text: &str,
+    font: FontId,
+    color: Color32,
+    height: f32,
+    lines: usize,
+) -> Response {
+    let format = TextFormat::simple(font, color);
+    paragraph_of(ui, [(text, format)], height, lines)
+}
+
+/// The same for words of which some are different from others.
+pub fn paragraph_of<'a>(
+    ui: &mut Ui,
+    parts: impl IntoIterator<Item = (&'a str, TextFormat)>,
+    height: f32,
+    lines: usize,
+) -> Response {
+    let mut job = LayoutJob::default();
+    for (text, format) in parts {
+        let line_height = Some(height);
+        let format = TextFormat {
+            line_height,
+            ..format
+        };
+        job.append(text, 0.0, format);
+    }
+    job.wrap = TextWrapping {
+        max_width: ui.available_width(),
+        max_rows: lines,
+        break_anywhere: lines == 1,
+        ..TextWrapping::default()
+    };
+    let galley = ui.painter().layout_job(job);
+    let size = vec2(galley.size().x, height * galley.rows.len() as f32);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
+    ui.painter().galley(rect.min, galley, Color32::PLACEHOLDER);
+    response
+}
+
+/// Text in lines as high as `height`, in the middle of each.
+pub fn words(
+    ui: &mut Ui,
+    text: impl Into<String>,
+    font: FontId,
+    color: Color32,
+    height: f32,
+) -> Response {
+    let text = RichText::new(text).font(font).color(color);
+    ui.label(text.line_height(Some(height)))
+}
+
 pub fn muted(ui: &mut Ui, text: impl Into<String>) -> Response {
     let theme = Theme::of(ui.ctx());
     ui.label(RichText::new(text).size(13.0).color(theme.muted))
@@ -124,12 +250,15 @@ pub fn badge_word(ui: &mut Ui, is_found: bool) {
 }
 
 /// What there is instead of nothing.
-pub fn empty(ui: &mut Ui, symbol: Icon, title: &str, text: &str) {
+pub fn empty(ui: &mut Ui, symbol: impl Into<Option<Icon>>, title: &str, text: &str) {
     let theme = Theme::of(ui.ctx());
     ui.vertical_centered(|ui| {
+        ui.spacing_mut().item_spacing.y = 8.0;
         ui.add_space(56.0);
-        ui.label(icon(symbol, 28.0).color(theme.faint));
-        ui.add_space(4.0);
+        if let Some(symbol) = symbol.into() {
+            ui.label(icon(symbol, 28.0).color(theme.faint));
+            ui.add_space(4.0);
+        }
         ui.label(RichText::new(title).font(theme::bold(15.0)));
         if !text.is_empty() {
             ui.scope(|ui| {
@@ -173,6 +302,19 @@ pub fn underlined_link(ui: &Ui, id: impl egui::AsIdSalt, rect: Rect, color: Colo
         ui.painter().hline(rect.x_range(), y, line);
     }
     link.on_hover_cursor(CursorIcon::PointingHand).clicked()
+}
+
+/// A word that does something when it's clicked, brighter under the pointer.
+pub fn word_link(ui: &mut Ui, text: &str, font: FontId, color: Color32) -> Response {
+    let painter = ui.painter();
+    let words = painter.layout_no_wrap(text.to_owned(), font, Color32::PLACEHOLDER);
+    let (rect, response) = ui.allocate_exact_size(words.size(), Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(Role::Link, true, text));
+    let is_lit = response.hovered() || response.has_focus();
+    let hover = ui.ctx().animate_bool(response.id, is_lit);
+    let color = color.lerp_to_gamma(Theme::of(ui.ctx()).text, hover);
+    ui.painter().galley(rect.min, words, color);
+    response.on_hover_cursor(CursorIcon::PointingHand)
 }
 
 /// A word with an icon before it, in a color of its own.

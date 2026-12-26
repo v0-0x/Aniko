@@ -99,6 +99,8 @@ pub struct Button<'a> {
     symbol: Option<Icon>,
     /// Whether the icon is filled in.
     is_solid: bool,
+    /// Another one after the label.
+    after: Option<Icon>,
     label: &'a str,
     /// Whether only the icon shows: the label is said by a tooltip.
     is_icon: bool,
@@ -107,6 +109,11 @@ pub struct Button<'a> {
     radius: Option<u8>,
     width: Option<f32>,
     icon: f32,
+    /// Other letters than its size has.
+    letters: Option<f32>,
+    /// Its padding and its gap.
+    space: Option<(f32, f32)>,
+    icon_color: Option<Color32>,
 }
 
 impl<'a> Button<'a> {
@@ -116,12 +123,16 @@ impl<'a> Button<'a> {
             size: Size::Usual,
             symbol: None,
             is_solid: false,
+            after: None,
             label,
             is_icon: false,
             is_loading: false,
             radius: None,
             width: None,
             icon: 16.0,
+            letters: None,
+            space: None,
+            icon_color: None,
         }
     }
 
@@ -154,6 +165,11 @@ impl<'a> Button<'a> {
         }
     }
 
+    pub fn then(self, symbol: Icon) -> Self {
+        let after = Some(symbol);
+        Self { after, ..self }
+    }
+
     pub fn rounded(self, radius: u8) -> Self {
         let radius = Some(radius);
         Self { radius, ..self }
@@ -166,6 +182,23 @@ impl<'a> Button<'a> {
 
     pub fn icon_size(self, icon: f32) -> Self {
         Self { icon, ..self }
+    }
+
+    /// With smaller or larger letters.
+    pub fn font(self, letters: f32) -> Self {
+        let letters = Some(letters);
+        Self { letters, ..self }
+    }
+
+    /// With this much at its sides, and between its icon and its label.
+    pub fn spaced(self, padding: f32, gap: f32) -> Self {
+        let space = Some((padding, gap));
+        Self { space, ..self }
+    }
+
+    pub fn icon_color(self, color: Color32) -> Self {
+        let icon_color = Some(color);
+        Self { icon_color, ..self }
     }
 
     /// While it's at it, it turns instead of being clicked.
@@ -190,6 +223,8 @@ impl<'a> Button<'a> {
             radius,
         } = self.size.measures();
         let radius = self.radius.unwrap_or(radius);
+        let font = self.letters.unwrap_or(font);
+        let (padding, gap) = self.space.unwrap_or((padding, gap));
         let has_icon = self.symbol.is_some() || self.is_loading;
         let label = if self.is_icon { "" } else { self.label };
         let text = ui.painter().layout_no_wrap(
@@ -205,9 +240,10 @@ impl<'a> Button<'a> {
         let width = if label.is_empty() {
             height
         } else {
-            text.size().x + icon_width + 2.0 * padding
+            let after = self.after.map_or(0.0, |_| gap + icon);
+            text.size().x + icon_width + after + 2.0 * padding
         };
-        let width = self.width.unwrap_or(width);
+        let (natural, width) = (width, self.width.unwrap_or(width));
         let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
         let is_enabled = ui.is_enabled();
         let is_chosen = self.look == Look::Chosen;
@@ -222,7 +258,7 @@ impl<'a> Button<'a> {
         let left = if label.is_empty() {
             rect.center().x - icon / 2.0
         } else {
-            rect.left() + padding
+            rect.center().x - natural / 2.0 + padding
         };
         let center = pos2(left + icon / 2.0, rect.center().y);
         if self.is_loading {
@@ -234,7 +270,12 @@ impl<'a> Button<'a> {
             } else {
                 paint_icon
             };
-            paint(painter, center, symbol, icon, colors.text);
+            let color = self.icon_color.unwrap_or(colors.text);
+            paint(painter, center, symbol, icon, color);
+        }
+        if let Some(symbol) = self.after {
+            let at = rect.center() + vec2(natural / 2.0 - padding - icon / 2.0, 0.0);
+            paint_icon(painter, at, symbol, icon, colors.text.gamma_multiply(0.6));
         }
         painter.galley(
             pos2(left + icon_width, rect.center().y - text.size().y / 2.0),

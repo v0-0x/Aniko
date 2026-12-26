@@ -24,46 +24,40 @@ pub fn countdown(seconds: i64) -> String {
 }
 
 pub fn file_size(bytes: i64) -> String {
-    const TB: f64 = 1_099_511_627_776.0;
-    const GB: f64 = 1_073_741_824.0;
-    const MB: f64 = 1_048_576.0;
-    let bytes = bytes as f64;
-    if bytes >= TB {
-        format!("{:.1} TB", bytes / TB)
-    } else if bytes >= GB {
-        format!("{:.1} GB", bytes / GB)
-    } else if bytes >= MB {
-        format!("{:.0} MB", bytes / MB)
-    } else {
-        format!("{:.0} KB", (bytes / 1024.0).ceil())
+    const UNITS: [&str; 4] = ["KB", "MB", "GB", "TB"];
+    if bytes < 1024 {
+        return format!("{} B", bytes.max(0));
     }
+    let mut size = bytes as f64 / 1024.0;
+    let mut unit = 0;
+    while size >= 1024.0 && unit + 1 < UNITS.len() {
+        size /= 1024.0;
+        unit += 1;
+    }
+    format!("{size:.1} {}", UNITS[unit])
 }
 
-/// `1.4 MB/s`.
+/// `1.4 MB/s`, or a dash when nothing moves.
 pub fn speed(bytes: i64) -> String {
-    let kilobytes = bytes as f64 / 1024.0;
-    if kilobytes >= 1024.0 {
-        format!("{:.1} MB/s", kilobytes / 1024.0)
-    } else {
-        format!("{kilobytes:.0} KB/s")
+    match bytes {
+        ..=0 => "—".to_owned(),
+        _ => format!("{}/s", file_size(bytes)),
     }
 }
 
-/// `3 hours ago`: when something was.
+/// `3h ago`: when something was. After a month, its date.
 pub fn ago(unix: i64) -> String {
     let seconds = crate::util::unix_now() - unix;
-    let units = [
-        (365 * 86_400, "year"),
-        (30 * 86_400, "month"),
-        (86_400, "day"),
-        (3600, "hour"),
-        (60, "minute"),
-    ];
-    let fits = |(length, _): &&(i64, &str)| seconds >= *length;
-    units.iter().find(fits).map_or_else(
-        || "just now".to_owned(),
-        |(length, name)| format!("{} ago", count((seconds / length) as usize, name)),
-    )
+    match seconds {
+        ..60 => "just now".to_owned(),
+        60..3600 => format!("{}m ago", seconds / 60),
+        3600..86_400 => format!("{}h ago", seconds / 3600),
+        86_400..2_592_000 => format!("{}d ago", seconds / 86_400),
+        _ => Local
+            .timestamp_opt(unix, 0)
+            .single()
+            .map_or_else(String::new, |t| t.format("%-m/%-d/%Y").to_string()),
+    }
 }
 
 /// The same in a letter: `5m`, `2h`, `3d`, `4w`.

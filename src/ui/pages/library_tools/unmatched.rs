@@ -89,7 +89,7 @@ impl Unmatched {
         let painter = ui.painter();
         let at = rect.left_top() + vec2(20.0, 30.0);
         let width = end - 12.0 - at.x;
-        paint_middle(painter, at, title, theme::bold(18.0), theme.text, width);
+        paint_middle(painter, at, title, theme::semibold(18.0), theme.text, width);
         let at = at + vec2(0.0, 22.0);
         let dir = dir.to_string_lossy();
         paint_middle(painter, at, &dir, theme::sans(12.0), theme.faint, width);

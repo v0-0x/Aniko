@@ -1,14 +1,14 @@
 //! Where things go: grids, rows that move sideways, lists.
 
-use std::f32::consts::TAU;
+use std::sync::Arc;
 
 use egui::{
-    Color32, CursorIcon, Frame, Pos2, Rect, Response, Role, Sense, Ui, UiBuilder, Vec2, WidgetInfo,
-    pos2, vec2,
+    Color32, CursorIcon, Frame, Galley, Pos2, Rect, Response, Role, Sense, Ui, UiBuilder, Vec2,
+    WidgetInfo, pos2, vec2,
 };
 use lucide_icons::Icon;
 
-use super::paint::{ease, paint_icon, paint_line};
+use super::paint::{ease, paint_icon, paint_in_line, paint_line, paint_waiting};
 use crate::ui::theme::{self, RADIUS, Theme};
 
 /// How long something takes to arrive, and how much later the next one does.
@@ -59,28 +59,39 @@ pub fn grid(
     count: usize,
     min_width: f32,
     height: impl Fn(f32) -> f32,
+    show: impl FnMut(&mut Ui, usize, Rect),
+) {
+    grid_apart(ui, count, min_width, vec2(16.0, 24.0), height, show);
+}
+
+/// The same with this much space between them.
+pub fn grid_apart(
+    ui: &mut Ui,
+    count: usize,
+    min_width: f32,
+    gap: Vec2,
+    height: impl Fn(f32) -> f32,
     mut show: impl FnMut(&mut Ui, usize, Rect),
 ) {
-    const GAP: Vec2 = vec2(16.0, 24.0);
     if count == 0 {
         return;
     }
     let available = ui.available_width();
-    let columns = (((available + GAP.x) / (min_width + GAP.x)) as usize).max(1);
-    let width = (available - GAP.x * (columns - 1) as f32) / columns as f32;
+    let columns = (((available + gap.x) / (min_width + gap.x)) as usize).max(1);
+    let width = (available - gap.x * (columns - 1) as f32) / columns as f32;
     let height = height(width);
     let rows = count.div_ceil(columns);
-    let total = vec2(available, rows as f32 * (height + GAP.y) - GAP.y);
+    let total = vec2(available, rows as f32 * (height + gap.y) - gap.y);
     let (area, _) = ui.allocate_exact_size(total, Sense::hover());
 
     let arrival = Arrival::of(ui, "grid");
     let seen = ui.clip_rect();
-    let row_at = |y: f32| ((y - area.top()) / (height + GAP.y)).max(0.0) as usize;
+    let row_at = |y: f32| ((y - area.top()) / (height + gap.y)).max(0.0) as usize;
     let first = row_at(seen.top());
     let last = (row_at(seen.bottom()) + 1).min(rows);
     for index in first * columns..(last * columns).min(count) {
         let cell = vec2((index % columns) as f32, (index / columns) as f32);
-        let at = area.min + cell * (vec2(width, height) + GAP);
+        let at = area.min + cell * (vec2(width, height) + gap);
         let rect = Rect::from_min_size(at, vec2(width, height));
         arrival.show(ui, index, rect, |ui, rect| show(ui, index, rect));
     }
@@ -90,26 +101,12 @@ pub fn grid(
 /// and going softly.
 pub fn waiting_posters(ui: &mut Ui, width: f32) {
     const HOW_MANY: usize = 12;
-    let ground = Theme::of(ui.ctx()).surface;
-    let moves = ui.style().animation_time > 0.0;
-    if moves {
-        ui.request_repaint();
-    }
-    let swing = if moves {
-        let time = ui.input(|i| i.time);
-        (time * f64::from(TAU) / 1.6).cos() as f32
-    } else {
-        1.0
-    };
-    let ground = ground.gamma_multiply(0.75 + 0.25 * swing);
     let height = |width: f32| width * 1.5 + 24.0;
     grid(ui, HOW_MANY, width, height, |ui, _, rect| {
-        let painter = ui.painter();
-        let picture = rect.with_max_y(rect.bottom() - 24.0);
-        painter.rect_filled(picture, RADIUS, ground);
+        paint_waiting(ui, rect.with_max_y(rect.bottom() - 24.0), RADIUS);
         let mut words = rect.with_min_y(rect.bottom() - 14.0);
         words.set_width(rect.width() * 0.75);
-        painter.rect_filled(words, 4.0, ground);
+        paint_waiting(ui, words, 4);
     });
 }
 
@@ -260,6 +257,21 @@ pub fn inside<R>(
     add(&mut ui.new_child(builder))
 }
 
+/// Things next to each other, all together in the middle of the page.
+pub fn in_middle(ui: &mut Ui, id: impl egui::AsIdSalt, add: impl FnOnce(&mut Ui)) {
+    let id = ui.scope_id().with(id);
+    // Their width is known once they're there.
+    let width: f32 = ui.data(|d| d.get_temp(id)).unwrap_or_default();
+    ui.horizontal(|ui| {
+        ui.add_space(((ui.available_width() - width) / 2.0).max(0.0));
+        let shown = ui.horizontal(add).response.rect.width();
+        if (shown - width).abs() > 0.5 {
+            ui.data_mut(|d| d.insert_temp(id, shown));
+            ui.ctx().request_discard("its middle is known now");
+        }
+    });
+}
+
 /// Buttons and words at the right of `rect`, the last of them first. Gives
 /// where the first of them starts.
 pub fn at_end(ui: &mut Ui, rect: Rect, add: impl FnOnce(&mut Ui)) -> f32 {
@@ -353,6 +365,47 @@ pub fn name_and_facts(ui: &Ui, rect: Rect, name: &str, facts: &str, color: Color
     paint_line(painter, at, name, theme::medium(14.0), theme.text, width);
     let at = at + vec2(0.0, 22.0);
     paint_line(painter, at, facts, theme::sans(12.5), color, width);
+}
+
+/// Lines of words in the middle of `rect`, each as high as said, with so much
+/// room `below` them. Gives where that is.
+pub fn words_in_middle(ui: &Ui, rect: Rect, lines: &[(Arc<Galley>, f32)], below: f32) -> Rect {
+    const GAP: f32 = 2.0;
+    let height: f32 = lines.iter().map(|(_, height)| height + GAP).sum();
+    let mut top = rect.center().y - (height - GAP + below) / 2.0;
+    for (words, height) in lines {
+        let at = pos2(rect.left(), top + ((height - words.size().y) / 2.0).floor());
+        let color = Theme::of(ui.ctx()).text;
+        ui.painter().galley(at, Arc::clone(words), color);
+        top += height + GAP;
+    }
+    let rect = rect.with_min_y(top - GAP);
+    rect.with_max_y(rect.top() + below)
+}
+
+/// The same, larger: a title and facts as the lists of a page have them.
+pub fn title_and_facts(ui: &Ui, rect: Rect, title: &str, facts: &str) {
+    let theme = Theme::of(ui.ctx());
+    let (painter, width) = (ui.painter(), rect.width());
+    let at = pos2(rect.left(), rect.center().y - 23.0);
+    let font = theme::medium(16.0);
+    paint_in_line(painter, at, 24.0, title, font, theme.text, width);
+    let at = at + vec2(0.0, 26.0);
+    let font = theme::sans(14.0);
+    paint_in_line(painter, at, 20.0, facts, font, theme.muted, width);
+}
+
+/// Rows with a hairline above the first and below each.
+pub fn lined_rows(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+    let y = ui.cursor().top();
+    let line = Theme::of(ui.ctx()).line();
+    ui.painter().hline(ui.max_rect().x_range(), y, line);
+    ui.add_space(1.0);
+    ui.scope(|ui| {
+        // Below each is its hairline.
+        ui.spacing_mut().item_spacing.y = 1.0;
+        add(ui);
+    });
 }
 
 /// Rows of [`list_row`]s, one right below the other.
