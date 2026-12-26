@@ -17,6 +17,8 @@ use crate::ui::theme::{self, Theme};
 use crate::ui::widgets::{Look, button, paint_line, video_button};
 
 const KEY: &str = "player-window";
+/// Desktops that lay out windows have rules for what browsers call this.
+const TITLE: &str = "Picture-in-Picture";
 const CORNER: Vec2 = vec2(384.0, 216.0);
 const FLOATING: Vec2 = vec2(480.0, 270.0);
 const SMALLEST: Vec2 = vec2(320.0, 180.0);
@@ -123,12 +125,8 @@ impl Theater {
             self.view = View::Corner;
             return;
         };
-        let title = self.request().map(|r| match &r.media {
-            Some(media) => cx.title(media).to_owned(),
-            None => r.title.clone(),
-        });
         let builder = ViewportBuilder::default()
-            .with_title(title.unwrap_or_else(|| "Sabiko".to_owned()))
+            .with_title(TITLE)
             .with_app_id("sabiko")
             .with_position(opened.at)
             .with_inner_size(opened.size)

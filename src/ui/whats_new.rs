@@ -1,10 +1,10 @@
 //! What's new in Sabiko, told once after an update.
 
-use egui::{Context, RichText, ScrollArea};
+use egui::{Context, RichText};
 
 use super::cx::{Cx, Route};
 use super::theme;
-use super::widgets::{Look, button, dialog, link, muted};
+use super::widgets::{Look, button, dialog, link, muted, scrolled_at};
 use crate::changes::{RELEASES, Release};
 use crate::db::Db;
 
@@ -43,7 +43,7 @@ impl WhatsNew {
         let mut page = None;
         let shown = dialog(ui, "news", "What's new in Sabiko", 600.0, |ui| {
             let height = ui.ctx().content_rect().height() * 0.62;
-            ScrollArea::vertical().max_height(height).show(ui, |ui| {
+            scrolled_at(height).show(ui, |ui| {
                 ui.set_width(ui.available_width() - 14.0);
                 for release in self.releases {
                     page = show_release(ui, release).or(page.take());

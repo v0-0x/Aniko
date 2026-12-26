@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use chrono::{Local, TimeZone};
-use egui::{ComboBox, Popup, Rect, RichText, ScrollArea, vec2};
+use egui::{ComboBox, Popup, Rect, RichText, vec2};
 use lucide_icons::Icon;
 
 use crate::backend::{Backend, NoticeKind};
@@ -19,7 +19,7 @@ use crate::ui::theme::{self, BAD, Theme};
 use crate::ui::widgets::{
     Look, button, choices, dialog, empty, heading, icon_button, line, list_row, loading,
     menu_choice, menu_item, muted, name_and_facts, page_title_with, paint_icon, paint_picture,
-    rows, switch, tabs, text_field,
+    rows, scrolled_at, switch, tabs, text_field,
 };
 use crate::util::Result;
 use crate::util::format::count;
@@ -541,9 +541,7 @@ impl ExtensionsPage {
                 if lines.is_empty() {
                     muted(ui, "Nothing yet. It only runs once it's needed.");
                 }
-                let area = ScrollArea::vertical()
-                    .max_height(440.0)
-                    .stick_to_bottom(true);
+                let area = scrolled_at(440.0).stick_to_bottom(true);
                 area.show(ui, |ui| lines.iter().for_each(|line| log_line(ui, line)));
             }),
             Dialog::Remove(extension) => {

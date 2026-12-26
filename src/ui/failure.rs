@@ -5,6 +5,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use egui::{CentralPanel, Frame, Margin, RichText, ScrollArea, ViewportBuilder, ViewportCommand};
 
+use crate::paths;
+
 use super::theme::{self, Theme};
 use super::widgets::{Look, button, muted};
 
@@ -46,6 +48,8 @@ impl eframe::App for Failure {
             ui.add_space(4.0);
             ScrollArea::vertical().max_height(130.0).show(ui, |ui| {
                 muted(ui, &self.reason);
+                let place = paths::data_dir().display().to_string();
+                muted(ui, format!("What it keeps is in {place}."));
             });
             ui.add_space(14.0);
             ui.horizontal(|ui| {

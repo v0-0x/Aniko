@@ -18,7 +18,7 @@ use crate::ui::plugins;
 use crate::ui::theme::{BAD, RADIUS, Theme};
 use crate::ui::widgets::{
     Look, button, choices, dialog, empty, heading, icon_button, line, list_row, loading, menu_item,
-    muted, name_and_facts, paint_filling, rows, text_field,
+    muted, name_and_facts, paint_filling, rows, scrolled_at, text_field,
 };
 use crate::util::format::{count, file_size};
 
@@ -656,8 +656,7 @@ fn pick_match(
     }
     ui.add_space(8.0);
     let mut chosen = None;
-    let area = egui::ScrollArea::vertical().max_height(360.0);
-    area.show(ui, |ui| {
+    scrolled_at(360.0).show(ui, |ui| {
         if matching.found.is_loading() {
             ui.spinner();
         } else if let Some(e) = matching.found.error() {
