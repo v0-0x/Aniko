@@ -33,7 +33,8 @@ function distance(from, to, [x, y]) {
   const across = Math.max(0, to[side] - from[end], from[side] - to[end]);
   // Sideways only along the same line.
   if (x && across > 0) return Infinity;
-  const offset = Math.abs(middle(to, side, end) - middle(from, side, end));
+  // Down from something wide is to what's below its start.
+  const offset = y ? Math.abs(to[side] - from[side]) : Math.abs(middle(to, side, end) - middle(from, side, end));
   return Math.max(0, along) + across * 0.6 + offset * 0.1;
 }
 
@@ -45,9 +46,12 @@ export function move(key, scope) {
   const at = document.activeElement;
   let next = null;
   if (!all.includes(at)) {
-    // The page's own things before the bar's.
-    const isShown = (n) => n.getBoundingClientRect().bottom > 0;
-    next = all.find((n) => n.closest("main, .menu, .dialog") && isShown(n)) || all[0];
+    // The page's own things before the bar's, and what it's for first.
+    const own = all.filter((n) => {
+      const { top, bottom } = n.getBoundingClientRect();
+      return n.closest("main, .menu, .dialog") && bottom > 0 && top < innerHeight;
+    });
+    next = own.find((n) => n.classList.contains("filled")) || own[0] || all[0];
   } else {
     const from = at.getBoundingClientRect();
     let best = Infinity;
@@ -82,6 +86,8 @@ export function startRemote() {
       if (!closeLast() && location.hash.length > 2) history.back();
       return;
     }
+    // A remote has no space bar for switches.
+    if (e.key === "Enter" && e.target.type === "checkbox") return e.target.click();
     if (!WAYS[e.key] || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey) return;
     if (!state.isTv && !topmost()) return;
     if (isInText(document.activeElement, e.key)) return;

@@ -5,6 +5,7 @@ import {
   menu, picture, plural, query, state, toast, toggle, topmost, word,
 } from "./ui.js";
 import { Plain, Styled, loadFonts, readVtt } from "./ass.js";
+import { move } from "./remote.js";
 import { Source, caps, inSoftware } from "./source.js";
 import { keepTorrent, torrentOf } from "./torrents.js";
 
@@ -109,7 +110,7 @@ class Theater {
     const detail = info.media ? [`Episode ${info.episode}`, info.title].filter((t) => t && t !== title).join(" · ") : null;
     this.volume = el("input", { type: "range", min: 0, max: this.settings.volumeBoost ? 300 : 100, "aria-label": "Volume", class: "volume" });
     this.volume.addEventListener("input", () => this.setVolume(Number(this.volume.value), false));
-    this.muteButton = iconButton("volume", "Mute", () => this.setVolume(null, !this.video.muted));
+    this.muteButton = iconButton("volume", "Mute", () => this.setVolume(null, !this.video.muted), { class: "small-out" });
     const audio = info.tracks.filter((t) => t.kind === "audio");
     this.audioButton = iconButton("audio", "Audio", (e) => this.chooseAudio(e.currentTarget), { hidden: audio.length < 2 });
     this.fullButton = iconButton("fullscreen", "Full screen", () => this.fullscreen());
@@ -814,7 +815,8 @@ class Theater {
       [document, "fullscreenchange", () => fill(this.fullButton, icon(document.fullscreenElement ? "windowed" : "fullscreen"))],
     ];
     this.events.forEach(([where, name, act, isFirst]) => where.addEventListener(name, act, isFirst));
-    this.box.addEventListener("mousemove", () => this.show());
+    // Phones say a mouse moved before each tap.
+    this.box.addEventListener("mousemove", () => this.wasTouched || this.show());
     this.box.addEventListener("focusin", () => this.show());
     this.box.addEventListener("wheel", (e) => {
       if (!topmost()) this.setVolume(this.level + (e.deltaY < 0 ? 5 : -5), false);
@@ -841,12 +843,11 @@ class Theater {
   /** A click plays or pauses; a touch shows the buttons, two at a side seek. */
   touch() {
     let last = 0;
-    let wasTouched = false;
-    this.box.addEventListener("pointerdown", (e) => (wasTouched = e.pointerType === "touch"));
+    this.box.addEventListener("pointerdown", (e) => (this.wasTouched = e.pointerType === "touch"));
     this.box.addEventListener("click", (e) => {
       if (![this.video, this.subBox, this.box].includes(e.target) && !e.target.closest(".shade, .middle:not(button)")) return;
       if (e.target.closest("button")) return;
-      if (!wasTouched) {
+      if (!this.wasTouched) {
         this.toggle();
         return;
       }
@@ -862,7 +863,7 @@ class Theater {
       else this.show();
     });
     this.box.addEventListener("dblclick", (e) => {
-      if (!wasTouched && !e.target.closest("button, footer, .offers")) this.fullscreen();
+      if (!this.wasTouched && !e.target.closest("button, footer, .offers")) this.fullscreen();
     });
   }
 
@@ -946,6 +947,11 @@ class Theater {
     if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !isIn) {
       this.show();
       this.playButton.focus();
+      return true;
+    }
+    if (/^Arrow/.test(e.key)) {
+      this.show();
+      move(e.key, this.box);
       return true;
     }
     if (e.key === "Escape" && this.box.classList.contains("active") && !this.video.paused) {

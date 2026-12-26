@@ -374,7 +374,9 @@ export async function reader(root, [id, provider, chapterId]) {
 
   let from = null;
   let wasSwiped = false;
+  let touched = 0;
   stage.addEventListener("touchstart", (e) => {
+    touched = Date.now();
     wasSwiped = false;
     from = e.touches.length === 1 ? e.touches[0] : null;
   }, { passive: true });
@@ -397,13 +399,18 @@ export async function reader(root, [id, provider, chapterId]) {
     }
     turnPage(direction === "rtl" ? x < 0.5 : x >= 0.5);
   });
-  box.addEventListener("mousemove", () => showBar());
+  // Phones say a mouse moved before each tap.
+  box.addEventListener("mousemove", () => Date.now() - touched > 1000 && showBar());
 
   const onKey = (e) => {
     if (document.querySelector(".back") || e.ctrlKey || e.metaKey || e.altKey) return;
     const isLong = box.classList.contains("long");
     const isInBar = bar.contains(document.activeElement);
-    const done = () => e.preventDefault();
+    // Before the page's own keys, which would go to its buttons.
+    const done = () => {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    };
     if (e.key === "Escape" || e.key === "Backspace") {
       done();
       if (isInBar) document.activeElement.blur();
@@ -424,8 +431,12 @@ export async function reader(root, [id, provider, chapterId]) {
         done();
         stage.scrollBy({ top: by * stage.clientHeight, behavior: "smooth" });
       }
-      if (e.key === "ArrowRight") goOn();
-      if (e.key === "ArrowLeft") goBack(0);
+      const isOn = e.key === "ArrowRight";
+      if (isOn || e.key === "ArrowLeft") {
+        done();
+        if (isOn) goOn();
+        else goBack(0);
+      }
     } else {
       const isRtl = direction === "rtl";
       const forward = [isRtl ? "ArrowLeft" : "ArrowRight", "PageDown", " ", "Enter"];
@@ -437,7 +448,7 @@ export async function reader(root, [id, provider, chapterId]) {
     }
   };
   const onResize = () => !box.classList.contains("long") && sheets.length && showSpread();
-  addEventListener("keydown", onKey);
+  addEventListener("keydown", onKey, true);
   addEventListener("resize", onResize);
   openChapter(at);
   return {
@@ -445,7 +456,7 @@ export async function reader(root, [id, provider, chapterId]) {
       turn += 1;
       if (watch) watch.disconnect();
       clearTimeout(hiding);
-      removeEventListener("keydown", onKey);
+      removeEventListener("keydown", onKey, true);
       removeEventListener("resize", onResize);
       if (document.fullscreenElement) document.exitFullscreen();
     },

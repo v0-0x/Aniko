@@ -95,6 +95,7 @@ function account(anchor) {
   }
   items.push(
     { icon: "chart", label: "Stats", act: () => go("/stats") },
+    { icon: "rss", label: "Auto downloader", act: () => go("/auto") },
     { icon: "settings", label: "Settings", act: () => go("/settings") },
   );
   menu(anchor, items);

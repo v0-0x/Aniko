@@ -94,6 +94,7 @@
 .player .names strong,
 .player .names em {
   display: block;
+  margin: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

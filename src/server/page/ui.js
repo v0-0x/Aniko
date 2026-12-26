@@ -281,12 +281,19 @@ export function menu(anchor, items) {
   });
   if (innerWidth > 640 || state.isTv) {
     const at = anchor.getBoundingClientRect();
-    const [width, height] = [box.offsetWidth, box.offsetHeight];
-    const left = Math.min(at.left, innerWidth - width - 8);
-    const isBelow = at.bottom + height + 12 < innerHeight || at.top < height + 12;
+    const all = back.getBoundingClientRect();
+    // A TV's page is larger, which not all browsers measure alike.
+    box.style.left = "0";
+    const start = box.getBoundingClientRect().left;
+    box.style.left = "100px";
+    const scale = (box.getBoundingClientRect().left - start) / 100 || 1;
+    box.style.maxHeight = (all.height - 16) / scale + "px";
+    const { width, height } = box.getBoundingClientRect();
+    const left = Math.min(at.left, all.right - width - 8);
+    const isBelow = at.bottom + height + 12 < all.bottom || at.top < height + 12;
     const top = isBelow ? at.bottom + 6 : at.top - height - 6;
-    box.style.left = Math.max(8, left) + "px";
-    box.style.top = Math.max(8, Math.min(top, innerHeight - height - 8)) + "px";
+    box.style.left = Math.max(8, left) / scale + "px";
+    box.style.top = Math.max(8, Math.min(top, all.bottom - height - 8)) / scale + "px";
   } else {
     back.classList.add("dim");
     box.classList.add("sheet");
