@@ -2,8 +2,9 @@
 
 use egui::{Context, RichText, ScrollArea};
 
+use super::cx::{Cx, Route};
 use super::theme;
-use super::widgets::{Look, button, dialog, muted};
+use super::widgets::{Look, button, dialog, link, muted};
 use crate::changes::{RELEASES, Release};
 use crate::db::Db;
 
@@ -37,14 +38,15 @@ impl WhatsNew {
     }
 
     /// Says whether it stays open.
-    pub fn show(&self, ui: &Context, db: &Db) -> bool {
+    pub fn show(&self, ui: &Context, cx: &mut Cx<'_>) -> bool {
         let mut is_done = false;
+        let mut page = None;
         let shown = dialog(ui, "news", "What's new in Sabiko", 600.0, |ui| {
             let height = ui.ctx().content_rect().height() * 0.62;
             ScrollArea::vertical().max_height(height).show(ui, |ui| {
                 ui.set_width(ui.available_width() - 14.0);
                 for release in self.releases {
-                    show_release(ui, release);
+                    page = show_release(ui, release).or(page.take());
                 }
             });
             ui.add_space(12.0);
@@ -52,9 +54,12 @@ impl WhatsNew {
                 is_done = button(ui, Look::Filled, None, "Got it").clicked();
             });
         });
-        let is_open = !is_done && !shown.should_close();
+        let is_open = !is_done && page.is_none() && !shown.should_close();
         if !is_open {
-            mark_seen(db);
+            mark_seen(&cx.backend.db);
+        }
+        if let Some(page) = page {
+            cx.open(page);
         }
         is_open
     }
@@ -67,18 +72,26 @@ fn mark_seen(db: &Db) {
     }
 }
 
-fn show_release(ui: &mut egui::Ui, release: &Release) {
+/// Gives the page to go to, once one is chosen.
+fn show_release(ui: &mut egui::Ui, release: &Release) -> Option<Route> {
+    let mut chosen = None;
     ui.label(RichText::new(release.title).font(theme::bold(16.0)));
     ui.add_space(6.0);
-    for (title, text) in release.changes {
+    for change in release.changes {
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
-            ui.label(RichText::new(*title).font(theme::medium(14.0)));
-            muted(ui, *text);
+            let title = RichText::new(change.title).font(theme::medium(14.0));
+            if change.page.is_none() {
+                ui.label(title);
+            } else if link(ui, title) {
+                chosen.clone_from(&change.page);
+            }
+            muted(ui, change.text);
         });
         ui.add_space(8.0);
     }
     ui.add_space(12.0);
+    chosen
 }
 
 #[cfg(test)]

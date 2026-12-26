@@ -16,9 +16,9 @@ mod tracks;
 pub use preview::Previews;
 pub use recovery::{Recovery, Remedy, Stop};
 pub use render::Graphics;
-pub use request::{Next, Play, Request, TorrentPlay, prepare};
+pub use request::{Next, Once, Play, Request, TorrentPlay, prepare};
 #[cfg(test)]
 pub use session::Chapter;
 pub use session::{Fit, Outcome, Player, State};
 pub use source::Source;
-pub use tracks::{TrackKind, TrackStore};
+pub use tracks::{TrackKind, TrackStore, dual_audio};

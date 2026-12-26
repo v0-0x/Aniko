@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use chrono::{NaiveDate, NaiveTime};
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::settings::TitleLanguage;
@@ -10,7 +11,7 @@ use crate::settings::TitleLanguage;
 pub type MediaId = i64;
 
 /// AniList sends `null` for anything it doesn't know: read as the default.
-fn or_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+pub(super) fn or_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
 where
     D: Deserializer<'de>,
     T: Deserialize<'de> + Default,
@@ -45,6 +46,20 @@ pub struct FuzzyDate {
     pub year: Option<i32>,
     pub month: Option<u32>,
     pub day: Option<u32>,
+}
+
+impl FuzzyDate {
+    /// Its first day, as far as it's known.
+    pub fn day(self) -> Option<NaiveDate> {
+        let (month, day) = (self.month.unwrap_or(1), self.day.unwrap_or(1));
+        NaiveDate::from_ymd_opt(self.year?, month, day)
+    }
+
+    /// Like `Mar 2026`.
+    pub fn short(self) -> Option<String> {
+        let format = if self.month.is_some() { "%b %Y" } else { "%Y" };
+        Some(self.day()?.format(format).to_string())
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -121,6 +136,54 @@ pub struct RelationEdge {
     #[serde(deserialize_with = "or_default")]
     pub relation_type: String,
     pub node: Option<Arc<Media>>,
+}
+
+/// Something it's about, and how much, in percent.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct MediaTag {
+    pub name: String,
+    pub rank: Option<i32>,
+    #[serde(deserialize_with = "or_default")]
+    pub is_media_spoiler: bool,
+}
+
+/// Its place in one of AniList's charts.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Ranking {
+    pub rank: i32,
+    /// Like `most popular all time`.
+    pub context: String,
+    #[serde(deserialize_with = "or_default")]
+    pub season: String,
+    pub year: Option<i32>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Trailer {
+    #[serde(deserialize_with = "or_default")]
+    pub id: String,
+    #[serde(deserialize_with = "or_default")]
+    pub site: String,
+    #[serde(deserialize_with = "or_default")]
+    pub thumbnail: String,
+}
+
+impl Trailer {
+    /// Where to watch it.
+    pub fn address(&self) -> Option<String> {
+        let is_part_of_id = |c: char| c.is_ascii_alphanumeric() || "-_".contains(c);
+        if self.id.is_empty() || !self.id.chars().all(is_part_of_id) {
+            return None;
+        }
+        match self.site.as_str() {
+            "youtube" => Some(format!("https://www.youtube.com/watch?v={}", self.id)),
+            "dailymotion" => Some(format!("https://www.dailymotion.com/video/{}", self.id)),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -209,6 +272,13 @@ pub struct Media {
     pub recommendations: Nodes<Recommendation>,
     #[serde(deserialize_with = "or_default")]
     pub characters: Edges<CharacterEdge>,
+    #[serde(deserialize_with = "or_default")]
+    pub end_date: FuzzyDate,
+    #[serde(deserialize_with = "or_default")]
+    pub tags: Vec<MediaTag>,
+    #[serde(deserialize_with = "or_default")]
+    pub rankings: Vec<Ranking>,
+    pub trailer: Option<Trailer>,
 }
 
 impl Media {
@@ -218,6 +288,12 @@ impl Media {
         } else {
             MediaKind::Anime
         }
+    }
+
+    /// Its page on AniList.
+    pub fn address(&self) -> String {
+        let kind = self.kind().as_str().to_lowercase();
+        format!("https://anilist.co/{kind}/{}", self.id)
     }
 
     /// How many episodes or chapters it has, once AniList knows.
@@ -407,6 +483,15 @@ pub struct ListEntry {
     pub media: Arc<Media>,
 }
 
+impl ListEntry {
+    /// When it was finished, or last changed if that's not known.
+    pub fn finished_at(&self) -> i64 {
+        let day = self.completed_at.day();
+        let start = day.map(|d| d.and_time(NaiveTime::MIN).and_utc().timestamp());
+        start.unwrap_or(self.updated_at)
+    }
+}
+
 /// The user's anime list. Shared behind an [`Arc`]: a change makes a new one.
 #[derive(Debug, Clone, Default)]
 pub struct Collection {
@@ -466,6 +551,21 @@ pub struct EntryUpdate {
     pub repeat: Option<i32>,
     pub started_at: Option<FuzzyDate>,
     pub completed_at: Option<FuzzyDate>,
+}
+
+/// What makes an entry as it is.
+impl From<&ListEntry> for EntryUpdate {
+    fn from(entry: &ListEntry) -> Self {
+        Self {
+            media_id: entry.media_id,
+            status: Some(entry.status),
+            progress: Some(entry.progress),
+            score: Some(entry.score),
+            repeat: Some(entry.repeat),
+            started_at: Some(entry.started_at),
+            completed_at: Some(entry.completed_at),
+        }
+    }
 }
 
 impl EntryUpdate {

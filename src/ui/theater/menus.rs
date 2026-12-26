@@ -160,8 +160,7 @@ impl Theater {
             if menu_item(ui, Icon::Camera, "Screenshot (Shift+S)") {
                 choice = Some(Choice::Screenshot);
             }
-            let is_torrent = request.as_ref().is_some_and(|r| r.torrent.is_some());
-            if !is_torrent && menu_item(ui, Icon::ExternalLink, "Go on in mpv") {
+            if menu_item(ui, Icon::ExternalLink, "Go on in mpv") {
                 choice = Some(Choice::Outside);
             }
             let playback = &mut settings.playback;

@@ -8,14 +8,12 @@ use egui::{
 };
 use lucide_icons::Icon;
 
-use super::bell;
-use super::cx::{Action, Cx, Route};
-use super::theme::{self, THEMES, Theme};
-use super::widgets::{
-    BAR_HEIGHT, PAGE_MARGIN, icon_button, menu_choice, menu_item, menu_label, open_mark,
-    paint_icon, paint_picture,
-};
-use crate::util::format::count;
+use super::cx::{Cx, Route};
+use super::holiday;
+use super::theme::{self, Theme};
+use super::widgets::{BAR_HEIGHT, PAGE_MARGIN, icon_button, menu_item, open_mark, paint_icon};
+use super::{account, bell, themes};
+use crate::settings::Holiday;
 
 /// The pages, the most used first: those that don't fit are under More.
 const PAGES: [(Route, &str, Icon); 13] = [
@@ -48,7 +46,10 @@ fn fitting(width: f32) -> usize {
 fn under_way(cx: &Cx<'_>, route: &Route) -> usize {
     match route {
         Route::Downloads => cx.backend.downloads.active_count(),
-        Route::Torrents => cx.backend.torrents.active_count(),
+        Route::Torrents if cx.settings.torrent.show_active_count => {
+            cx.backend.torrents.active_count()
+        }
+        Route::Library => cx.backend.files().unmatched.len(),
         Route::Manga => cx.backend.manga_downloads.active_count(),
         _ => 0,
     }
@@ -58,10 +59,12 @@ fn under_way(cx: &Cx<'_>, route: &Route) -> usize {
 fn section(route: &Route) -> &Route {
     match route {
         Route::MangaEntry(_) | Route::MangaReader(..) => &Route::Manga,
-        Route::Genre(..) | Route::SearchManga => &Route::Search,
+        Route::Genre(..) | Route::Find(_) | Route::SearchManga => &Route::Search,
+        Route::List(..) => &Route::Lists,
         Route::Playlist(_) => &Route::Playlists,
         Route::Year(_) => &Route::Stats,
-        Route::Cleanup => &Route::Library,
+        Route::LibraryTools(_) => &Route::Library,
+        Route::SettingsAt(_) => &Route::Settings,
         route => route,
     }
 }
@@ -72,6 +75,7 @@ pub struct Bar<'a> {
     pub can_go_back: bool,
     /// The page below was scrolled: the bar isn't see-through then.
     pub is_scrolled: bool,
+    pub holiday: Holiday,
 }
 
 impl Bar<'_> {
@@ -96,19 +100,17 @@ impl Bar<'_> {
             .into_iter()
             .filter(|(route, ..)| cx.settings.manga.enabled || *route != Route::Manga)
             .map(|(route, name, icon)| {
-                let name = match under_way(cx, &route) {
-                    0 => name.to_owned(),
-                    n => format!("{name} {n}"),
-                };
-                (route, name, icon)
+                let count = under_way(cx, &route);
+                (route, name, icon, count)
             })
             .collect();
         let (shown, more) = pages.split_at(fitting(rect.width()));
+        let hidden_count = more.iter().map(|(.., count)| count).sum();
         let width = shown
             .iter()
-            .map(|(_, name, _)| link_width(ui, name))
+            .map(|(_, name, _, count)| link_width(ui, name, *count))
             .sum::<f32>()
-            + link_width(ui, "More")
+            + link_width(ui, "More", hidden_count)
             + MORE_MARK;
         let left = (content.center().x - width / 2.0).max(content.left() + 170.0);
         let middle = Rect::from_min_size(pos2(left, rect.top()), vec2(width, BAR_HEIGHT));
@@ -116,20 +118,25 @@ impl Bar<'_> {
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 0.0;
                 let open = section(self.route);
-                for (route, name, _) in shown {
+                for (route, name, _, count) in shown {
                     let is_open = open == route;
-                    if page_link(ui, name, is_open, 0.0).clicked() && self.route != route {
+                    let link = page_link(ui, name, *count, is_open, 0.0);
+                    if link.clicked() && self.route != route {
                         cx.open(route.clone());
                     }
                 }
                 let is_open = more.iter().any(|(route, ..)| open == route);
-                let link = page_link(ui, "More", is_open, MORE_MARK);
+                let link = page_link(ui, "More", hidden_count, is_open, MORE_MARK);
                 let mark = link.rect.right_center() - vec2(MORE_MARK, 0.0);
                 let color = Theme::of(ui.ctx()).ink(0.65);
                 paint_icon(ui.painter(), mark, Icon::ChevronDown, 14.0, color);
                 Popup::menu(&link).show(|ui| {
-                    for (route, name, icon) in more {
-                        if menu_item(ui, *icon, name) {
+                    for (route, name, icon, count) in more {
+                        let name = match count {
+                            0 => (*name).to_owned(),
+                            count => format!("{name} ({count})"),
+                        };
+                        if menu_item(ui, *icon, &name) {
                             cx.open(route.clone());
                         }
                     }
@@ -139,15 +146,15 @@ impl Bar<'_> {
         ui.scope_builder(egui::UiBuilder::new().max_rect(content), |ui| {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
-                account(ui, cx);
+                account::show(ui, cx);
                 ui.add_space(6.0);
                 let settings = icon_button(ui, Icon::Settings, "Settings");
-                let is_open = *self.route == Route::Settings;
+                let is_open = section(self.route) == &Route::Settings;
                 open_mark(ui, &settings, is_open, settings.rect.bottom());
                 if settings.clicked() && !is_open {
                     cx.open(Route::Settings);
                 }
-                themes(ui, cx);
+                themes::show(ui, cx);
                 bell::show(ui, cx);
                 scan_status(ui, cx);
             });
@@ -178,6 +185,7 @@ impl Bar<'_> {
         let center = rect.left_center() + vec2(16.0, 0.0);
         let logo = Rect::from_center_size(center, Vec2::splat(32.0));
         Image::from_texture((self.logo.id(), logo.size())).paint_at(ui, logo);
+        holiday::icon::paint_on_logo(ui.painter(), logo, self.holiday);
         let at = rect.left_center() + vec2(42.0, -name.size().y / 2.0);
         ui.painter().galley(at, name, theme.text);
         response.on_hover_cursor(CursorIcon::PointingHand)
@@ -193,15 +201,33 @@ fn link_text(ui: &Ui, name: &str) -> Arc<Galley> {
         .layout_no_wrap(name.to_owned(), font, Color32::PLACEHOLDER)
 }
 
-fn link_width(ui: &Ui, name: &str) -> f32 {
-    link_text(ui, name).size().x + 24.0
+/// How many things a page has going on, for next to its name.
+fn count_text(ui: &Ui, count: usize) -> Option<Arc<Galley>> {
+    let text = match count {
+        0 => return None,
+        1..100 => count.to_string(),
+        _ => "99+".to_owned(),
+    };
+    let font = theme::sans(11.0);
+    let painter = ui.painter();
+    Some(painter.layout_no_wrap(text, font, Color32::PLACEHOLDER))
+}
+
+/// How much wider a link is for its count.
+fn count_room(text: &Galley) -> f32 {
+    text.size().x.max(6.0) + 18.0
+}
+
+fn link_width(ui: &Ui, name: &str, count: usize) -> f32 {
+    let count = count_text(ui, count).map_or(0.0, |text| count_room(&text));
+    link_text(ui, name).size().x + count + 24.0
 }
 
 /// `room` is left free after the name.
-fn page_link(ui: &mut Ui, name: &str, is_open: bool, room: f32) -> Response {
+fn page_link(ui: &mut Ui, name: &str, count: usize, is_open: bool, room: f32) -> Response {
     let theme = Theme::of(ui.ctx());
     let text = link_text(ui, name);
-    let size = vec2(text.size().x + 24.0 + room, 40.0);
+    let size = vec2(link_width(ui, name, count) + room, 40.0);
     let (space, response) = ui.allocate_exact_size(size, Sense::click());
     response.widget_info(|| WidgetInfo::selected(Role::Tab, true, is_open, name));
     let is_bright = is_open || response.hovered() || response.has_focus();
@@ -210,6 +236,14 @@ fn page_link(ui: &mut Ui, name: &str, is_open: bool, room: f32) -> Response {
     } else {
         theme.ink(0.65)
     };
+    if let Some(count) = count_text(ui, count) {
+        let left = space.left_center() + vec2(12.0 + text.size().x + 6.0, 0.0);
+        let size = vec2(count_room(&count) - 6.0, 18.0);
+        let pill = Rect::from_min_size(left - vec2(0.0, 9.0), size);
+        ui.painter().rect_filled(pill, 9.0, theme.ink(0.12));
+        let at = pill.center() - count.size() / 2.0;
+        ui.painter().galley(at, count, theme.ink(0.85));
+    }
     ui.painter().galley(
         space.left_center() + vec2(12.0, -text.size().y / 2.0),
         text,
@@ -219,19 +253,6 @@ fn page_link(ui: &mut Ui, name: &str, is_open: bool, room: f32) -> Response {
     word.rect = space.shrink2(vec2(12.0, 0.0));
     open_mark(ui, &word, is_open, space.bottom());
     response.on_hover_cursor(CursorIcon::PointingHand)
-}
-
-fn themes(ui: &mut Ui, cx: &Cx<'_>) {
-    let button = icon_button(ui, Icon::Palette, "Theme");
-    Popup::menu(&button).show(|ui| {
-        for theme in THEMES {
-            if menu_choice(ui, cx.settings.ui.theme == theme.id, theme.name) {
-                let mut settings = cx.settings.clone();
-                settings.ui.theme = theme.id.to_owned();
-                cx.backend.save_settings(settings);
-            }
-        }
-    });
 }
 
 /// While the library is being scanned: how far it is.
@@ -247,45 +268,4 @@ fn scan_status(ui: &mut Ui, cx: &Cx<'_>) {
             .on_hover_text(&progress.message);
         ui.add_space(6.0);
     }
-}
-
-fn account(ui: &mut Ui, cx: &mut Cx<'_>) {
-    let theme = Theme::of(ui.ctx());
-    let viewer = cx.backend.anilist.viewer();
-    let (rect, button) = ui.allocate_exact_size(Vec2::splat(34.0), Sense::click());
-    button.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Account"));
-    let picture = rect.shrink(1.0);
-    let line = egui::Stroke::new(1.0, theme.ink(0.2));
-    ui.painter().circle_stroke(rect.center(), 16.0, line);
-    match &viewer {
-        Some(viewer) => paint_picture(ui, cx.images, &viewer.avatar.large, picture, 16.0, 1.0),
-        None => paint_icon(ui.painter(), rect.center(), Icon::User, 16.0, theme.muted),
-    }
-
-    let button = button.on_hover_cursor(CursorIcon::PointingHand);
-    Popup::menu(&button).show(|ui| {
-        let Some(viewer) = viewer else {
-            menu_label(ui, "Not logged in");
-            if menu_item(ui, Icon::LogIn, "Log in with AniList") {
-                cx.actions.push(Action::LogIn);
-            }
-            return;
-        };
-        menu_label(ui, &viewer.name);
-        let waiting = cx.backend.anilist.queued_count();
-        if waiting > 0 {
-            menu_label(ui, &format!("{} to sync", count(waiting, "change")));
-        }
-        if menu_item(ui, Icon::RefreshCw, "Sync with AniList") {
-            cx.backend.run(|b| b.sync_list());
-        }
-        if menu_item(ui, Icon::ExternalLink, "Open on AniList") {
-            let url = format!("https://anilist.co/user/{}", viewer.name);
-            ui.ctx().open_url(egui::OpenUrl::new_tab(url));
-        }
-        ui.separator();
-        if menu_item(ui, Icon::LogOut, "Log out") {
-            cx.backend.logout();
-        }
-    });
 }

@@ -5,16 +5,15 @@ mod queue;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
-use std::time::UNIX_EPOCH;
 use std::{fs, thread};
 
 use self::fetch::fetch;
 use self::queue::Run;
 pub use self::queue::{Download, Downloads, Status};
 use crate::anilist::{Media, MediaId, MediaKind};
-use crate::backend::{Backend, NoticeKind};
-use crate::library::{self, Index, Kind, LocalFile};
-use crate::notifications::{self, News};
+use crate::backend::{Backend, Notice, NoticeKind};
+use crate::library::{Index, Kind, LocalFile};
+use crate::notifications::{self, News, Topic};
 use crate::online::{self, Stream, Via};
 use crate::settings::{LibrarySettings, StreamMode};
 use crate::util::text::file_name;
@@ -64,7 +63,11 @@ fn finish(backend: &Arc<Backend>, run: &Run, result: Result<PathBuf>) {
         text,
         image: download.image.clone(),
         media: Some((MediaKind::Anime, download.media_id)),
-        is_bad: !is_done,
+        topic: if is_done {
+            Topic::Downloaded
+        } else {
+            Topic::DownloadFailed
+        },
         ..News::default()
     };
     notifications::record(backend, news, backend.settings().notify.downloads);
@@ -73,7 +76,7 @@ fn finish(backend: &Arc<Backend>, run: &Run, result: Result<PathBuf>) {
         backend.notify(NoticeKind::Success, text);
     } else {
         let text = format!("{title}, episode {episode}: {}", download.error);
-        backend.notify(NoticeKind::Error, text);
+        backend.tell_of(Notice::new(NoticeKind::Error, text));
     }
 }
 
@@ -199,20 +202,13 @@ fn fetch_subtitles(stream: &Stream, dir: &Path, name: &str) -> Option<String> {
 
 /// Shows up in the library at once, without waiting for a scan.
 fn add_to_library(backend: &Backend, path: &Path, id: MediaId, episode: i32) -> Result<()> {
-    let meta = fs::metadata(path)?;
-    let changed = meta.modified()?.duration_since(UNIX_EPOCH);
-    backend.add_file(&LocalFile {
-        path: path.to_owned(),
-        size: meta.len() as i64,
-        mod_time: changed.map_or(0, |d| d.as_secs() as i64),
-        parsed: library::parse(path, &backend.settings().library.folders),
-        media_id: id,
-        episode,
+    let folders = &backend.settings().library.folders;
+    let file = LocalFile::found(path.to_owned(), &fs::metadata(path)?, folders);
+    let file = LocalFile {
         kind: Kind::Main,
-        locked: true,
-        ignored: false,
-        match_score: 1.0,
-    })
+        ..file.matched(id, episode)
+    };
+    backend.save_files(&[file])
 }
 
 fn is_in_library(library: &LibrarySettings, path: &Path) -> bool {
@@ -269,6 +265,15 @@ fn own_folder(files: &Index, id: MediaId, library: &[PathBuf]) -> Option<PathBuf
     }
     dirs.into_iter().max_by_key(|(n, _)| *n).map(|(_, dir)| dir)
 }
+
+/// The qualities to choose from, as ani-cli calls them, and their names.
+pub const QUALITIES: [(&str, &str); 5] = [
+    ("best", "Best"),
+    ("1080", "1080p"),
+    ("720", "720p"),
+    ("480", "480p"),
+    ("worst", "Smallest"),
+];
 
 /// How a download's language is shown.
 pub fn mode_name(mode: StreamMode) -> &'static str {

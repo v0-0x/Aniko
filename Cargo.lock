@@ -517,6 +517,7 @@ checksum = "31b698c5f9a010f6573133b09e0de5408834d0c82f8d7475a89fc1867a71cd90"
 dependencies = [
  "axum-core",
  "bytes",
+ "form_urlencoded",
  "futures-util",
  "http",
  "http-body",
@@ -530,6 +531,9 @@ dependencies = [
  "percent-encoding",
  "pin-project-lite",
  "serde_core",
+ "serde_json",
+ "serde_path_to_error",
+ "serde_urlencoded",
  "sync_wrapper",
  "tokio",
  "tower",
@@ -5564,6 +5568,7 @@ name = "sabiko"
 version = "0.1.0"
 dependencies = [
  "aes",
+ "axum",
  "base64",
  "cbc",
  "chrono",
@@ -5595,7 +5600,9 @@ dependencies = [
  "tokio",
  "ureq",
  "url",
+ "vello_cpu",
  "winit",
+ "zbus 5.19.0",
  "zip",
 ]
 

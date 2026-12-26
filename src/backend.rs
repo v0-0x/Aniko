@@ -1,12 +1,13 @@
 //! Everything behind the window: the one place that ties the parts together.
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
 use std::thread;
 
 use crate::anicli::AniCli;
-use crate::anilist::{AniList, EntryUpdate, Media, MediaId, SearchParams};
+use crate::anilist::{AniList, EntryUpdate, Media, MediaId, SearchParams, Status};
 use crate::db::Db;
 use crate::desktop::{Awake, LockScreen, MediaKeys, Request, Requests, Tray, Window};
 use crate::discord::Discord;
@@ -14,10 +15,13 @@ use crate::downloads::{self, Downloads};
 use crate::extensions::{self, Extensions};
 use crate::history::History;
 use crate::jobs::{Pool, Task};
+use crate::library::folders::{self, Folder};
 use crate::library::trash::{Item, Outcome, Trash};
-use crate::library::{self, Catalogue, Index, LocalFile, ScanProgress, ScanResult, Watcher};
+use crate::library::{
+    self, Catalogue, Index, LocalFile, Numbering, ScanProgress, ScanResult, Watcher,
+};
 use crate::manga::{self, MangaDownloads};
-use crate::notifications::{self, News, Notifications};
+use crate::notifications::{self, News, Notifications, Topic};
 use crate::player::TrackStore;
 use crate::player::outside::Outside;
 use crate::server::Server;
@@ -38,11 +42,34 @@ pub enum NoticeKind {
 }
 
 /// Something to tell the user in passing.
-#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Notice {
     pub kind: NoticeKind,
     pub text: String,
+    /// What can be done about it right there.
+    pub offer: Option<Offer>,
+    /// Shown even with pop-ups muted.
+    pub is_always_shown: bool,
 }
+
+impl Notice {
+    pub fn new(kind: NoticeKind, text: impl Into<String>) -> Self {
+        Self {
+            kind,
+            text: text.into(),
+            offer: None,
+            is_always_shown: false,
+        }
+    }
+}
+
+/// A button on a notice, like "Undo".
+pub struct Offer {
+    pub label: &'static str,
+    pub accept: Accept,
+}
+
+/// What a notice's button does.
+type Accept = Box<dyn FnOnce(&Arc<Backend>) + Send>;
 
 pub struct Backend {
     pub db: Arc<Db>,
@@ -116,15 +143,15 @@ impl Backend {
         let mut notices = Vec::new();
         if let Some(aniko) = paths::aniko_db() {
             match import::import_once(&db, &aniko) {
-                Ok(true) => notices.push(Notice {
-                    kind: NoticeKind::Success,
-                    text: "Copied your library, history and settings from Aniko".into(),
-                }),
+                Ok(true) => notices.push(Notice::new(
+                    NoticeKind::Success,
+                    "Copied your library, history and settings from Aniko",
+                )),
                 Ok(false) => {}
-                Err(e) => notices.push(Notice {
-                    kind: NoticeKind::Error,
-                    text: format!("Aniko's data couldn't be copied: {e}"),
-                }),
+                Err(e) => notices.push(Notice::new(
+                    NoticeKind::Error,
+                    format!("Aniko's data couldn't be copied: {e}"),
+                )),
             }
         }
         let library = library::Store::new(Arc::clone(&db));
@@ -292,15 +319,45 @@ impl Backend {
         self.window.redraw();
     }
 
+    /// Says something in the window's corner. What went wrong is also kept
+    /// with the news.
     pub fn notify(&self, kind: NoticeKind, text: impl Into<String>) {
-        lock(&self.notices).push(Notice {
-            kind,
-            text: text.into(),
+        let notice = Notice::new(kind, text);
+        if kind == NoticeKind::Error {
+            let news = News {
+                title: "Error".to_owned(),
+                text: notice.text.clone(),
+                topic: Topic::Error,
+                ..News::default()
+            };
+            notifications::record(self, news, false);
+        }
+        self.tell_of(notice);
+    }
+
+    /// Says that something was done, with a button that does more about it.
+    pub fn offer(
+        &self,
+        text: impl Into<String>,
+        label: &'static str,
+        accept: impl FnOnce(&Arc<Self>) + Send + 'static,
+    ) {
+        self.tell_of(Notice {
+            offer: Some(Offer {
+                label,
+                accept: Box::new(accept),
+            }),
+            ..Notice::new(NoticeKind::Success, text)
         });
+    }
+
+    pub fn tell_of(&self, notice: Notice) {
+        lock(&self.notices).push(notice);
         self.window.redraw();
     }
 
-    fn report<T>(&self, result: Result<T>) -> Option<T> {
+    /// Tells what went wrong, if something did.
+    pub fn report<T>(&self, result: Result<T>) -> Option<T> {
         result
             .inspect_err(|e| self.notify(NoticeKind::Error, e.0.clone()))
             .ok()
@@ -424,6 +481,7 @@ impl Backend {
                     let news = News {
                         title: "Library".to_owned(),
                         text: text.clone(),
+                        topic: Topic::Scan,
                         ..News::default()
                     };
                     let is_said = result.added > 0 && settings.notify.downloads;
@@ -435,7 +493,16 @@ impl Backend {
                     self.notify(NoticeKind::Error, text);
                 }
             }
-            Err(e) => self.notify(NoticeKind::Error, e.0),
+            Err(e) => {
+                let news = News {
+                    title: "The library couldn't be scanned".to_owned(),
+                    text: e.0.clone(),
+                    topic: Topic::ScanFailed,
+                    ..News::default()
+                };
+                notifications::record(self, news, false);
+                self.tell_of(Notice::new(NoticeKind::Error, e.0));
+            }
         }
         self.reload_files();
     }
@@ -455,29 +522,107 @@ impl Backend {
         *lock(&self.watcher) = watcher;
     }
 
-    /// Adds a file whose anime and episode are known.
-    pub fn add_file(&self, file: &LocalFile) -> Result<()> {
-        self.library.add(file)?;
+    /// Saves what's known of files.
+    pub fn save_files(&self, files: &[LocalFile]) -> Result<()> {
+        self.library.save(files)?;
         self.reload_files();
         Ok(())
     }
 
-    /// Matches files to an anime by hand; to 0 to match them again.
-    pub fn match_files(self: &Arc<Self>, paths: Vec<PathBuf>, id: MediaId) {
-        self.run(move |b| {
-            b.report(b.library.set_match(&paths, id));
-            b.reload_files();
-            if id == 0 {
-                b.scan(false);
-            }
+    /// Matches files to an anime by hand. Scans leave them alone from then on.
+    pub fn match_files(
+        self: &Arc<Self>,
+        files: Vec<LocalFile>,
+        media: Arc<Media>,
+        numbering: Numbering,
+    ) {
+        self.attempt(move |b| {
+            let episodes = numbering.episodes(&files, &media);
+            let matched = files.into_iter().zip(episodes);
+            let matched: Vec<_> = matched
+                .map(|(file, episode)| file.matched(media.id, episode))
+                .collect();
+            b.save_files(&matched)?;
+            let title = media.title(b.settings().ui.title_language);
+            let text = format!("Matched {} to {title}", count(matched.len(), "file"));
+            b.notify(NoticeKind::Success, text);
+            Ok(())
         });
     }
 
-    pub fn ignore_files(self: &Arc<Self>, paths: Vec<PathBuf>) {
-        self.run(move |b| {
-            b.report(b.library.ignore(&paths));
-            b.reload_files();
+    /// Takes files off their anime. They stay off it, until they're matched
+    /// again by hand.
+    pub fn unmatch_files(self: &Arc<Self>, files: Vec<LocalFile>) {
+        self.attempt(move |b| {
+            let unmatched = files.into_iter().map(|file| LocalFile {
+                match_score: 0.0,
+                ..file.matched(0, 0)
+            });
+            let unmatched: Vec<_> = unmatched.collect();
+            b.save_files(&unmatched)?;
+            let text = format!("Unmatched {}", count(unmatched.len(), "file"));
+            b.notify(NoticeKind::Success, text);
+            Ok(())
         });
+    }
+
+    /// Leaves files out of the library, on the disk as they are.
+    pub fn ignore_files(self: &Arc<Self>, files: Vec<LocalFile>) {
+        self.attempt(move |b| {
+            let ignored = files.iter().cloned().map(|file| LocalFile {
+                ignored: true,
+                ..file
+            });
+            b.save_files(&ignored.collect::<Vec<_>>())?;
+            let text = format!("Ignoring {}", count(files.len(), "file"));
+            b.offer(text, "Undo", move |b| b.restore_files(files));
+            Ok(())
+        });
+    }
+
+    /// Takes ignored files back in, as they were. Those that aren't of an
+    /// anime are matched again.
+    pub fn restore_files(self: &Arc<Self>, files: Vec<LocalFile>) {
+        self.attempt(move |b| {
+            let restored = files.into_iter().map(|file| LocalFile {
+                ignored: false,
+                locked: file.locked && file.media_id != 0,
+                ..file
+            });
+            let restored: Vec<_> = restored.collect();
+            b.save_files(&restored)?;
+            if restored.iter().any(|f| f.media_id == 0) {
+                b.scan(false);
+            }
+            Ok(())
+        });
+    }
+
+    /// Keeps what the user made of a file. Scans leave it so.
+    pub fn edit_file(self: &Arc<Self>, file: LocalFile) {
+        self.attempt(move |b| {
+            b.save_files(&[LocalFile {
+                locked: file.media_id != 0,
+                ..file
+            }])
+        });
+    }
+
+    /// The library's folders, with what's in them and why there's nothing to
+    /// match in some.
+    pub fn folders(&self) -> Result<Vec<Folder>> {
+        let library = &self.settings().library;
+        if library.off {
+            return Ok(Vec::new());
+        }
+        Ok(folders::look(library, self.library.all()?))
+    }
+
+    /// Every file of these folders, also those no scan has added yet.
+    pub fn files_in(&self, dirs: &HashSet<PathBuf>) -> Result<Vec<LocalFile>> {
+        let files = folders::index(&self.library, &self.settings().library, dirs)?;
+        self.reload_files();
+        Ok(files)
     }
 
     /// Moves files of the library to its trash.
@@ -529,12 +674,24 @@ impl Backend {
 
     /// Sends what's waiting to AniList, and fetches the account's lists.
     pub fn sync_list(&self) {
-        self.report(self.anilist.send_queued());
+        self.send_changes();
         // Offline, the list as it was is shown: nothing to say about that.
         if let Err(e) = self.anilist.refresh_lists() {
             crate::log!("anilist: {e}");
         }
         self.changed();
+    }
+
+    /// The same because the user asked for it, who's told how it went.
+    pub fn sync_now(self: &Arc<Self>) {
+        self.run(|b| {
+            b.send_changes();
+            let synced = b.anilist.refresh_lists();
+            if b.report(synced).is_some() {
+                b.notify(NoticeKind::Success, "Synced with AniList");
+            }
+            b.changed();
+        });
     }
 
     pub fn update_entry(self: &Arc<Self>, update: EntryUpdate) {
@@ -545,12 +702,48 @@ impl Backend {
         self.change_list(move |b| b.anilist.remove(id));
     }
 
+    /// Puts an anime or manga on one of the lists, or takes it off them all.
+    /// Says so, with a way back.
+    pub fn move_entry(self: &Arc<Self>, media: &Arc<Media>, status: Option<Status>) {
+        let media = Arc::clone(media);
+        self.change_list(move |b| {
+            let title = media.title(b.settings().ui.title_language);
+            let before = b.anilist.entry(media.id);
+            let said = match status {
+                Some(status) => {
+                    b.anilist.update(EntryUpdate {
+                        media_id: media.id,
+                        status: Some(status),
+                        progress: media.length().filter(|_| status == Status::Completed),
+                        ..EntryUpdate::default()
+                    })?;
+                    format!("{title} is on your {} list", status.label(media.kind()))
+                }
+                None => {
+                    b.anilist.remove(media.id)?;
+                    format!("Removed {title} from your list")
+                }
+            };
+            let id = media.id;
+            b.offer(said, "Undo", move |b| match before {
+                Some(entry) => b.update_entry(EntryUpdate::from(&entry)),
+                None => b.remove_entry(id),
+            });
+            Ok(())
+        });
+    }
+
     fn change_list(self: &Arc<Self>, change: impl FnOnce(&Self) -> Result<()> + Send + 'static) {
         self.run(move |b| {
             b.report(change(b));
             b.changed();
-            b.report(b.anilist.send_queued());
+            b.send_changes();
         });
+    }
+
+    fn send_changes(&self) {
+        self.report(self.anilist.send_queued());
+        notifications::note_waiting(self);
     }
 
     /// An episode got going: the anime is being watched now.
@@ -604,7 +797,7 @@ impl Backend {
             if let Some(text) = b.report(change(b)).flatten() {
                 b.notify(NoticeKind::Success, text);
                 b.changed();
-                b.report(b.anilist.send_queued());
+                b.send_changes();
             }
         });
     }
@@ -614,7 +807,7 @@ impl Backend {
         self.run(move |b| {
             let viewer = b.anilist.login(&pasted)?;
             b.changed();
-            b.notify(NoticeKind::Success, format!("Logged in as {}", viewer.name));
+            b.notify(NoticeKind::Success, format!("Welcome, {}", viewer.name));
             b.sync_list();
             Ok(())
         })

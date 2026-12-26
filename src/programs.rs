@@ -1,0 +1,86 @@
+//! The programs Sabiko uses of what's on the computer, and how to get those
+//! that aren't.
+
+use std::sync::LazyLock;
+
+use crate::settings::Settings;
+use crate::util::process::find_program;
+
+pub struct Program {
+    pub name: &'static str,
+    pub about: &'static str,
+    /// Where it says how to install it.
+    pub page: &'static str,
+}
+
+pub const ANI_CLI: Program = Program {
+    name: "ani-cli",
+    about: "Watching and downloading from its sites.",
+    page: "https://github.com/pystardust/ani-cli#install",
+};
+
+pub const FFMPEG: Program = Program {
+    name: "ffmpeg",
+    about: "Downloads where yt-dlp isn't there, and telling which files have a dub.",
+    page: "https://ffmpeg.org/download.html",
+};
+
+pub const ALL: [Program; 5] = [
+    ANI_CLI,
+    Program {
+        name: "yt-dlp",
+        about: "Faster downloads.",
+        page: "https://github.com/yt-dlp/yt-dlp/wiki/Installation",
+    },
+    FFMPEG,
+    Program {
+        name: "mpv",
+        about: "Playing in a window of its own.",
+        page: "https://mpv.io/installation/",
+    },
+    Program {
+        name: "GitHub CLI",
+        about: "Updates from a private repository.",
+        page: "https://cli.github.com/",
+    },
+];
+
+impl Program {
+    pub fn is_installed(&self, settings: &Settings) -> bool {
+        let command = match self.name {
+            "ani-cli" => &settings.ani_cli.path,
+            "mpv" => &settings.mpv.path,
+            "GitHub CLI" => "gh",
+            name => name,
+        };
+        find_program(command).is_some()
+    }
+
+    /// What installs it here, if this system's packages have it.
+    pub fn install_command(&self) -> Option<String> {
+        let tool = (*PACKAGE_TOOL)?;
+        let package = match (self.name, tool) {
+            ("GitHub CLI", "pacman" | "paru" | "yay") => "github-cli",
+            ("GitHub CLI", _) => "gh",
+            ("ffmpeg", "dnf") => "ffmpeg-free",
+            (name, _) => name,
+        };
+        Some(match (package, tool) {
+            // It's in the AUR.
+            ("ani-cli", "pacman") => return None,
+            ("ani-cli", "dnf") => {
+                "sudo dnf copr enable derisis13/ani-cli && sudo dnf install ani-cli".to_owned()
+            }
+            (_, "pacman") => format!("sudo pacman -S {package}"),
+            (_, "paru" | "yay") => format!("{tool} -S {package}"),
+            (_, "brew") => format!("brew install {package}"),
+            _ => format!("sudo {tool} install {package}"),
+        })
+    }
+}
+
+/// What this system's packages are installed with.
+static PACKAGE_TOOL: LazyLock<Option<&'static str>> = LazyLock::new(|| {
+    let mut known = ["paru", "yay", "pacman", "apt", "dnf", "brew"].into_iter();
+    known.find(|tool| find_program(tool).is_some())
+});

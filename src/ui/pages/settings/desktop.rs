@@ -4,11 +4,11 @@ use lucide_icons::Icon;
 
 use super::{looking, setting, toggle};
 use crate::desktop::{Request, autostart};
+use crate::programs;
 use crate::settings::Settings;
 use crate::ui::cx::Cx;
-use crate::ui::theme;
-use crate::ui::widgets::{Look, badge_word, button, icon_button};
-use crate::util::process::find_program;
+use crate::ui::programs_notice::how_to_get;
+use crate::ui::widgets::{Look, badge_word, button};
 
 pub fn show(ui: &mut egui::Ui, cx: &Cx<'_>, settings: &mut Settings) {
     let keeps_running = &mut settings.desktop.keep_running;
@@ -37,60 +37,13 @@ pub fn show(ui: &mut egui::Ui, cx: &Cx<'_>, settings: &mut Settings) {
     }
     looking::part(ui, "Programs");
     looking::note(ui, "What Sabiko uses of what's on this computer.");
-    for (name, command, use_) in [
-        (
-            "ani-cli",
-            settings.ani_cli.path.as_str(),
-            "Watching and downloading from its sites.",
-        ),
-        ("yt-dlp", "yt-dlp", "Faster downloads."),
-        ("ffmpeg", "ffmpeg", "Downloads where yt-dlp isn't there."),
-        (
-            "mpv",
-            settings.mpv.path.as_str(),
-            "Playing in a window of its own.",
-        ),
-        ("GitHub CLI", "gh", "Updates from a private repository."),
-    ] {
-        program(ui, name, command, use_);
-    }
-}
-
-fn program(ui: &mut egui::Ui, name: &str, command: &str, use_: &str) {
-    let is_found = find_program(command).is_some();
-    setting(ui, name, use_, |ui| {
-        badge_word(ui, is_found);
-        if let Some(command) = install_command(name).filter(|_| !is_found) {
-            if icon_button(ui, Icon::Copy, "Copy the command").clicked() {
-                ui.copy_text(command.clone());
+    for program in &programs::ALL {
+        setting(ui, program.name, program.about, |ui| {
+            let is_found = program.is_installed(settings);
+            badge_word(ui, is_found);
+            if !is_found {
+                how_to_get(ui, program);
             }
-            ui.label(egui::RichText::new(command).font(theme::mono(12.0)));
-        }
-    });
-}
-
-/// What installs a program here.
-fn install_command(name: &str) -> Option<String> {
-    let has = |program| find_program(program).is_some();
-    let package = match name {
-        "GitHub CLI" if has("pacman") => "github-cli",
-        "GitHub CLI" => "gh",
-        name => name,
-    };
-    let command = if has("pacman") {
-        // ani-cli is in the AUR.
-        let helper = ["paru", "yay"].into_iter().find(|helper| has(helper));
-        match (package, helper) {
-            ("ani-cli", Some(helper)) => format!("{helper} -S ani-cli"),
-            ("ani-cli", None) => return None,
-            _ => format!("sudo pacman -S {package}"),
-        }
-    } else if has("apt") {
-        format!("sudo apt install {package}")
-    } else if has("dnf") {
-        format!("sudo dnf install {package}")
-    } else {
-        return None;
-    };
-    Some(command)
+        });
+    }
 }

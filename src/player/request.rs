@@ -27,6 +27,27 @@ pub enum Play {
     File(PathBuf),
     /// An item of a playlist, and then those after it.
     Listed(Arc<Playlist>, usize),
+    /// Another way than it usually would.
+    Once(Box<Play>, Once),
+}
+
+impl Play {
+    /// The same, however it plays only this time.
+    pub fn usual(&self) -> &Self {
+        match self {
+            Self::Once(play, _) => play.usual(),
+            play => play,
+        }
+    }
+}
+
+/// How something plays only this time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Once {
+    /// Not from where it was left.
+    FromStart,
+    /// In the player that isn't the one in the settings.
+    Elsewhere,
 }
 
 /// A torrent to play while it downloads.
@@ -59,6 +80,8 @@ pub struct Request {
     pub torrent: Option<TorrentPlay>,
     pub previous: Option<Play>,
     pub next: Option<Next>,
+    /// In the player that isn't the one in the settings.
+    pub is_elsewhere: bool,
 }
 
 /// What plays after something.
@@ -115,7 +138,7 @@ impl Next {
 /// Finds what there is to play. Can take as long as `ani-cli` does.
 pub fn prepare(backend: &Backend, play: &Play) -> Result<Request> {
     let mut request = find(backend, play)?;
-    if let Play::Listed(list, index) = play {
+    if let Play::Listed(list, index) = play.usual() {
         let at = |index| Play::Listed(Arc::clone(list), index);
         request.previous = index.checked_sub(1).map(at);
         request.next = list.items.get(index + 1).map(|item| Next {
@@ -133,6 +156,14 @@ pub fn prepare(backend: &Backend, play: &Play) -> Result<Request> {
 
 fn find(backend: &Backend, play: &Play) -> Result<Request> {
     match play {
+        Play::Once(play, once) => {
+            let mut request = find(backend, play)?;
+            match once {
+                Once::FromStart => request.start = 0.0,
+                Once::Elsewhere => request.is_elsewhere = true,
+            }
+            Ok(request)
+        }
         Play::Episode(id, episode) => match backend.files().episode(*id, *episode) {
             Some(file) => Ok(from_file(backend, file)),
             None => from_online(backend, *id, *episode, online::via_for(backend, *id)),
@@ -203,6 +234,7 @@ fn from_file(backend: &Backend, file: &LocalFile) -> Request {
         torrent: None,
         previous: None,
         next: None,
+        is_elsewhere: false,
     }
 }
 
@@ -227,6 +259,7 @@ fn from_online(backend: &Backend, id: MediaId, episode: i32, via: Via) -> Result
         torrent: None,
         previous: None,
         next: None,
+        is_elsewhere: false,
     })
 }
 
@@ -257,6 +290,7 @@ fn from_torrent(
         }),
         previous: None,
         next: None,
+        is_elsewhere: false,
     })
 }
 

@@ -14,7 +14,7 @@ use crate::anilist::{Media, MediaId, MediaKind};
 use crate::backend::{Backend, NoticeKind};
 use crate::db::{Db, to_json};
 use crate::library;
-use crate::notifications::{self, News};
+use crate::notifications::{self, News, Topic};
 use crate::providers::TorrentResult;
 use crate::util::text::{first_non_empty, normalize_title, similarity};
 use crate::util::{Error, Result, unix_now};
@@ -223,6 +223,7 @@ fn run_rule(backend: &Backend, rule: &Rule) -> Result<usize> {
         let news = News {
             title: rule.title.clone(),
             text: format!("The auto downloader took {}", result.name),
+            topic: Topic::AutoDownload,
             media: Some((MediaKind::Anime, rule.media_id)),
             ..News::default()
         };
@@ -253,6 +254,11 @@ impl Search {
         if normalize_title(&title).is_empty() {
             // Every release would match nothing.
             return Err(Error::new("the rule has no title to look for"));
+        }
+        if rule.episode_type == Wanted::Recent && backend.anilist.list().entries().is_empty() {
+            // It may not have been loaded yet: without it, episodes watched
+            // before would look new.
+            backend.anilist.refresh_lists()?;
         }
         let entry = backend.anilist.list().find(rule.media_id).cloned();
         let mut text = search_words(&title);

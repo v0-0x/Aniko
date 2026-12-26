@@ -209,7 +209,7 @@ impl Theater {
         let Some(Trouble::Failed { reason, request }) = &self.trouble else {
             return;
         };
-        let can_go_outside = request.as_ref().is_some_and(|r| r.torrent.is_none());
+        let can_go_outside = request.is_some();
         let theme = Theme::of(ui.ctx());
         let mut tries_again = false;
         let mut goes_outside = false;

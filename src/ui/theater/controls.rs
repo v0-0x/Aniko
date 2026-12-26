@@ -44,10 +44,10 @@ impl Theater {
     /// tell.
     fn names(&self, cx: &Cx<'_>) -> (String, String) {
         let Some(request) = self.request() else {
-            let (id, episode) = match self.asked {
+            let (id, episode) = match self.asked.as_ref().map(Play::usual) {
                 Some(Play::Episode(id, episode))
                 | Some(Play::Online(id, episode, _))
-                | Some(Play::Torrent(id, episode, _)) => (id, episode),
+                | Some(Play::Torrent(id, episode, _)) => (*id, *episode),
                 _ => return Default::default(),
             };
             let media = cx.backend.anilist.known_media(id);

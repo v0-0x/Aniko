@@ -1,19 +1,21 @@
 //! The app's pages.
 
 mod auto_downloader;
-mod cleanup;
 mod discover;
 mod downloads;
 mod entry;
 mod extensions;
+mod hero;
 mod home;
 mod library;
+mod library_tools;
 mod lists;
 mod manga;
 mod manga_entry;
 mod manga_reader;
 mod media_head;
 mod playlists;
+mod profile;
 mod schedule;
 mod search;
 pub mod settings;
@@ -30,13 +32,21 @@ pub fn open(route: &Route) -> Box<dyn Page> {
         Route::Search => Box::<search::SearchPage>::default(),
         Route::SearchManga => Box::new(search::SearchPage::for_manga()),
         Route::Genre(kind, genre) => Box::new(search::SearchPage::with_genre(*kind, genre)),
+        Route::Find(address) => Box::new(search::SearchPage::at(address)),
         Route::Discover => Box::<discover::DiscoverPage>::default(),
         Route::Library => Box::<library::LibraryPage>::default(),
-        Route::Cleanup => Box::<cleanup::CleanupPage>::default(),
+        Route::LibraryTools(tab) => Box::new(library_tools::LibraryToolsPage::new(*tab)),
         Route::Lists => Box::<lists::ListsPage>::default(),
+        Route::List(kind, status) => Box::new(lists::ListsPage::at(*kind, *status)),
         Route::Schedule => Box::<schedule::SchedulePage>::default(),
         Route::Settings => Box::<settings::SettingsPage>::default(),
+        Route::SettingsAt(section) => Box::new(settings::SettingsPage::at(*section)),
+        Route::Profile(name) => Box::new(profile::ProfilePage::new(name.clone())),
         Route::Anime(id) => Box::new(entry::EntryPage::new(*id)),
+        Route::AnimeDetails(id) => Box::new(entry::EntryPage::at_details(*id)),
+        Route::AnimeTorrents(id, episode) => {
+            Box::new(entry::EntryPage::with_torrents(*id, *episode))
+        }
         Route::Downloads => Box::<downloads::DownloadsPage>::default(),
         Route::Torrents => Box::<torrents::TorrentsPage>::default(),
         Route::AutoDownloader => Box::<auto_downloader::AutoDownloaderPage>::default(),

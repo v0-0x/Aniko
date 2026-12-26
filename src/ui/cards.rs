@@ -1,5 +1,9 @@
 //! Anime, manga and episodes as pictures with a few words below.
 
+mod episode;
+
+pub use episode::{EpisodeAction, Offer, batch_card, episode_card, extra_card};
+
 use std::sync::Arc;
 
 use egui::{
@@ -9,16 +13,19 @@ use egui::{
 use lucide_icons::Icon;
 
 use super::cx::{Cx, Route};
+use super::library_menu::files_menu;
 use super::theme::{self, RADIUS, Theme};
 use super::widgets::{
-    badge, colored_badge, fit_text, menu_choice, menu_item, paint_icon, paint_line, paint_picture,
+    badge, colored_badge, fit_text, menu_choice, menu_item, menu_label, paint_icon, paint_line,
+    paint_picture,
 };
-use crate::anilist::{EntryUpdate, ListEntry, Media, MediaKind, Status};
+use crate::anilist::{ListEntry, Media, MediaKind, Status};
 use crate::manga::Start;
-use crate::player::Play;
+use crate::player::{Once, Play};
 use crate::settings::{CardSize, UiSettings};
-use crate::util::format::{countdown, file_size, sentence};
-use crate::views::{self, Card, ContinueItem, EpisodeView, Tag};
+use crate::shelf::Shelved;
+use crate::util::format::{countdown, sentence};
+use crate::views::{self, Card, ContinueItem};
 
 /// How narrow a poster gets, and how wide it is in a row.
 pub fn poster_width(ui: &UiSettings) -> f32 {
@@ -176,6 +183,18 @@ pub fn my_poster(ui: &mut Ui, cx: &mut Cx<'_>, card: &Card, rect: Rect) {
     }
 }
 
+/// An anime of the library's.
+pub fn shelved_poster(ui: &mut Ui, cx: &mut Cx<'_>, anime: &Shelved, rect: Rect) {
+    let mine = Mine {
+        entry: anime.entry.as_ref(),
+        episodes_here: anime.episodes.len(),
+        new_chapters: 0,
+    };
+    if poster(ui, cx, &anime.media, mine, None, rect) {
+        cx.open_media(&anime.media);
+    }
+}
+
 /// A manga to go on with: it opens where reading stopped.
 pub fn reading_poster(ui: &mut Ui, cx: &mut Cx<'_>, card: &Card, rect: Rect) {
     let id = card.media.id;
@@ -237,6 +256,10 @@ fn poster(
             ui.separator();
         }
         status_menu(ui, cx, media, mine.entry);
+        if media.kind() == MediaKind::Anime && !cx.backend.files().files(media.id).is_empty() {
+            ui.separator();
+            files_menu(ui, cx, media.id);
+        }
     });
     frame.response.clicked()
 }
@@ -315,7 +338,8 @@ fn poster_words(ui: &Ui, frame: &Frame, title: &str, media: &Media, entry: Optio
         let progress = match entry.progress {
             progress if total > 0 => format!("{progress}/{total}"),
             0 => String::new(),
-            progress => progress.to_string(),
+            chapter if media.kind() == MediaKind::Manga => format!("Ch. {chapter}"),
+            episode => episode.to_string(),
         };
         if !progress.is_empty() {
             let text = fit_text(painter, &progress, theme::sans(12.0), theme.faint, 80.0, 1);
@@ -358,23 +382,25 @@ pub fn format_name(format: &str) -> String {
 }
 
 /// A menu to put an anime or manga on a list, or take it off.
-pub fn status_menu(ui: &mut Ui, cx: &Cx<'_>, media: &Media, entry: Option<&ListEntry>) {
+pub fn status_menu(ui: &mut Ui, cx: &Cx<'_>, media: &Arc<Media>, entry: Option<&ListEntry>) {
+    let label = match entry {
+        Some(entry) => format!("On your list: {}", entry.status.label(media.kind())),
+        None => "Not on your list".to_owned(),
+    };
+    menu_label(ui, &label);
     for status in Status::ALL {
         let is_on = entry.is_some_and(|e| e.status == status);
-        if menu_choice(ui, is_on, status.label(media.kind())) {
-            cx.backend.update_entry(EntryUpdate {
-                media_id: media.id,
-                status: Some(status),
-                progress: media.length().filter(|_| status == Status::Completed),
-                ..EntryUpdate::default()
-            });
+        if menu_choice(ui, is_on, status.label(media.kind())) && !is_on {
+            cx.backend.move_entry(media, Some(status));
         }
     }
-    if entry.is_some() {
-        ui.separator();
-        if menu_item(ui, Icon::Trash2, "Remove from my list") {
-            cx.backend.remove_entry(media.id);
-        }
+    ui.separator();
+    if entry.is_some() && menu_item(ui, Icon::Trash2, "Remove from my list") {
+        cx.backend.move_entry(media, None);
+    }
+    if menu_item(ui, Icon::ExternalLink, "View on AniList") {
+        let url = egui::OpenUrl::new_tab(media.address());
+        ui.ctx().open_url(url);
     }
 }
 
@@ -419,8 +445,16 @@ pub fn continue_card(ui: &mut Ui, cx: &mut Cx<'_>, item: &ContinueItem, rect: Re
 
     let hide = |cx: &Cx<'_>| {
         let episode = item.episode;
-        cx.backend
-            .run(move |b| views::hide_from_continue(b, id, episode));
+        cx.backend.run(move |b| {
+            if b.report(views::hide_from_continue(b, id, episode))
+                .is_none()
+            {
+                return;
+            }
+            b.offer("Removed from Continue watching", "Undo", move |b| {
+                b.run(move |b| b.report(views::show_in_continue(b, id)));
+            });
+        });
     };
     let remove = frame.corner_button(ui, 0, Icon::Minus, "Remove from Continue watching");
     let info = frame.corner_button(ui, 1, Icon::Info, "Anime page");
@@ -432,179 +466,21 @@ pub fn continue_card(ui: &mut Ui, cx: &mut Cx<'_>, item: &ContinueItem, rect: Re
         cx.play(Play::Episode(id, item.episode));
     }
     Popup::context_menu(&frame.response).show(|ui| {
-        if menu_item(ui, Icon::Play, "Play") {
+        let is_started = item.left > 0.0;
+        let label = if is_started { "Resume" } else { "Play" };
+        if menu_item(ui, Icon::Play, label) {
             cx.play(Play::Episode(id, item.episode));
+        }
+        if is_started && menu_item(ui, Icon::RotateCcw, "Play from the beginning") {
+            cx.play_once(Play::Episode(id, item.episode), Some(Once::FromStart));
         }
         if menu_item(ui, Icon::Info, "Anime page") {
             cx.open(Route::Anime(id));
         }
+        ui.separator();
         if menu_item(ui, Icon::Minus, "Remove from Continue watching") {
             hide(cx);
         }
     });
     frame.lift > 0.5
-}
-
-/// What was done with an episode's card.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EpisodeAction {
-    Play,
-    /// It and those before it were watched, or it wasn't.
-    MarkWatched(bool),
-    /// Save it from where it's watched online.
-    Download,
-    FindTorrent,
-    AddToPlaylist,
-}
-
-/// Where an episode would play from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Offer {
-    File,
-    /// As the anime is watched online.
-    Online,
-    /// It should be a file here, and isn't: it plays online instead.
-    Missing,
-}
-
-impl Offer {
-    /// How to get it here.
-    fn download(self) -> Option<(EpisodeAction, Icon, &'static str)> {
-        match self {
-            Self::File => None,
-            Self::Online => Some((EpisodeAction::Download, Icon::Download, "Download")),
-            Self::Missing => Some((EpisodeAction::FindTorrent, Icon::Magnet, "Find a torrent")),
-        }
-    }
-}
-
-/// One of an anime's episodes, faint when there's nothing to play.
-pub fn episode_card(
-    ui: &mut Ui,
-    cx: &mut Cx<'_>,
-    episode: &EpisodeView,
-    offer: Offer,
-    rect: Rect,
-) -> Option<EpisodeAction> {
-    let can_play = offer == Offer::File || episode.has_aired;
-    let theme = Theme::of(ui.ctx());
-    let is_hidden = cx.settings.ui.blur_unwatched && !episode.is_watched;
-    let title = if is_hidden { "" } else { &episode.title };
-    let label = format!("Episode {} {title}", episode.number);
-    let frame = Frame::new(ui, rect, ("episode", episode.number), &label);
-    let image = if is_hidden { "" } else { &episode.image };
-    let strength = match (can_play, episode.is_watched) {
-        (false, _) => 0.4,
-        (true, true) => 0.7 + 0.3 * frame.lift,
-        (true, false) => 1.0,
-    };
-    frame.paint_picture(ui, cx, image, strength);
-    let painter = ui.painter();
-    if image.is_empty() {
-        let center = frame.picture.center();
-        let number = episode.number.to_string();
-        let font = theme::bold(28.0);
-        painter.text(center, Align2::CENTER_CENTER, number, font, theme.ink(0.15));
-    }
-    frame.paint_progress(ui, episode.progress);
-    if can_play {
-        frame.paint_play_mark(ui);
-    }
-
-    let mut at = frame.below();
-    if episode.is_watched {
-        paint_icon(
-            painter,
-            at + vec2(7.0, 8.0),
-            Icon::Check,
-            14.0,
-            theme.good(),
-        );
-        at.x += 19.0;
-    }
-    let number = format!("Ep {}", episode.number);
-    let number = paint_line(painter, at, &number, theme::medium(13.5), theme.muted, 80.0);
-    at.x = number.right() + 6.0;
-    let color = if can_play { theme.text } else { theme.muted };
-    paint_line(
-        painter,
-        at,
-        title,
-        theme::medium(13.5),
-        color,
-        rect.right() - at.x,
-    );
-    let at = frame.below() + vec2(0.0, 20.0);
-    paint_line(
-        painter,
-        at,
-        &facts(episode),
-        theme::sans(12.0),
-        theme.muted,
-        rect.width(),
-    );
-
-    let (mark, symbol) = if episode.is_watched {
-        ("Mark as unwatched", Icon::CheckCheck)
-    } else {
-        ("Mark as watched", Icon::Check)
-    };
-    let mark_watched = EpisodeAction::MarkWatched(!episode.is_watched);
-    let get = offer.download().filter(|_| episode.has_aired);
-    let mut action = None;
-    if episode.has_aired
-        && let Some(button) = frame.corner_button(ui, 0, symbol, mark)
-        && button.clicked()
-    {
-        action = Some(mark_watched);
-    } else if let Some((get, symbol, label)) = get
-        && let Some(button) = frame.corner_button(ui, 1, symbol, label)
-        && button.clicked()
-    {
-        action = Some(get);
-    } else if frame.response.clicked() && can_play {
-        action = Some(EpisodeAction::Play);
-    }
-    Popup::context_menu(&frame.response).show(|ui| {
-        if can_play && menu_item(ui, Icon::Play, "Play") {
-            action = Some(EpisodeAction::Play);
-        }
-        if menu_item(ui, symbol, mark) {
-            action = Some(mark_watched);
-        }
-        if let Some((get, symbol, label)) = get
-            && menu_item(ui, symbol, label)
-        {
-            action = Some(get);
-        }
-        if can_play && menu_item(ui, Icon::ListPlus, "Add to playlist…") {
-            action = Some(EpisodeAction::AddToPlaylist);
-        }
-    });
-    if !is_hidden && !episode.summary.is_empty() {
-        frame.response.on_hover_text(&episode.summary);
-    }
-    action
-}
-
-/// Length, air date, and the file's size and quality, on one line.
-fn facts(episode: &EpisodeView) -> String {
-    let runtime = match episode.runtime {
-        0 => String::new(),
-        minutes => format!("{minutes}m"),
-    };
-    let tag = match episode.tag {
-        Some(Tag::Filler) => "Filler",
-        Some(Tag::Recap) => "Recap",
-        None => "",
-    };
-    let mut facts = vec![tag.to_owned(), runtime, episode.air_date.clone()];
-    if let Some(file) = &episode.file {
-        facts.push(file_size(file.size));
-        facts.push(file.parsed.resolution.clone());
-    } else if !episode.has_aired {
-        facts.push("Not aired".to_owned());
-    }
-    facts.retain(|fact| !fact.is_empty());
-    facts.join(" · ")
 }

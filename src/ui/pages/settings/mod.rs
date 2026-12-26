@@ -14,37 +14,20 @@ mod playback;
 mod torrents;
 
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
 
-use egui::{Id, RichText, Slider, TextEdit};
+use egui::{Id, RichText, Sense, Slider, TextEdit};
 use lucide_icons::Icon;
 
 use super::content;
-use crate::jobs::Task;
 use crate::settings::{NotifySettings, Settings};
-use crate::ui::cx::{Action, Cx, Page};
-use crate::ui::theme;
+use crate::ui::cx::{Action, Cx, Page, Section};
+use crate::ui::folder_choice::choose_folder;
+use crate::ui::theme::{self, Theme};
 use crate::ui::updates;
 use crate::ui::widgets::{
-    Look, button, empty, muted, page_title, secret_field, switch, tabs, text_field, with_text_menu,
+    Look, button, empty, muted, page_title, paint_picture, secret_field, switch, tabs, text_field,
+    with_text_menu,
 };
-
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-enum Section {
-    #[default]
-    Library,
-    Playback,
-    Online,
-    Downloads,
-    Torrents,
-    Manga,
-    Extensions,
-    Appearance,
-    Desktop,
-    Account,
-    Data,
-    Updates,
-}
 
 /// The sections, each with its name and other words it's looked for by.
 const SECTIONS: [(Section, &str, &str); 12] = [
@@ -61,7 +44,11 @@ const SECTIONS: [(Section, &str, &str); 12] = [
     (Section::Extensions, "Extensions", "marketplace plugins"),
     (Section::Appearance, "Appearance", "ui look"),
     (Section::Desktop, "Desktop app", "programs install"),
-    (Section::Account, "Account", "login notifications alerts"),
+    (
+        Section::Account,
+        "Account",
+        "anilist login notifications alerts",
+    ),
     (Section::Data, "Data", "backup cache logs"),
     (Section::Updates, "Updates", "version about beta"),
 ];
@@ -72,6 +59,15 @@ pub struct SettingsPage {
     /// What's being looked for in all of them.
     looked_for: String,
     data: data::DataSection,
+}
+
+impl SettingsPage {
+    pub fn at(section: Section) -> Self {
+        Self {
+            section,
+            ..Self::default()
+        }
+    }
 }
 
 impl Page for SettingsPage {
@@ -220,25 +216,6 @@ fn committed_lines(ui: &mut egui::Ui, name: &str, value: &mut Vec<String>, width
     }
 }
 
-/// A button that opens the system's window to choose a folder in, and what
-/// was chosen there once it is.
-fn choose_folder(ui: &mut egui::Ui, cx: &Cx<'_>, look: Look, label: &str) -> Option<PathBuf> {
-    type Choosing = Arc<Mutex<Task<Option<PathBuf>>>>;
-    let id = ui.scope_id().with(label);
-    let choosing = ui.data(|d| d.get_temp::<Choosing>(id));
-    let chosen = choosing.as_ref().and_then(|task| task.lock().ok()?.take());
-    if chosen.is_some() {
-        ui.data_mut(|d| d.remove::<Choosing>(id));
-    }
-    let show = |ui: &mut egui::Ui| button(ui, look, Some(Icon::FolderOpen), label).clicked();
-    if ui.add_enabled_ui(choosing.is_none(), show).inner {
-        let choose = |_: &_| rfd::FileDialog::new().pick_folder();
-        let task: Choosing = Arc::new(Mutex::new(cx.backend.run(choose)));
-        ui.data_mut(|d| d.insert_temp(id, task));
-    }
-    chosen.flatten()
-}
-
 /// A folder that has a usual place unless one is chosen.
 fn folder(ui: &mut egui::Ui, cx: &Cx<'_>, dir: &mut PathBuf, usual: &str) {
     ui.horizontal(|ui| {
@@ -268,16 +245,17 @@ fn percent(ui: &mut egui::Ui, value: &mut f64, range: std::ops::RangeInclusive<f
 }
 
 fn notifications(ui: &mut egui::Ui, settings: &mut Settings) {
-    looking::part(ui, "Notifications");
+    looking::part(ui, "Alerts");
     let NotifySettings {
         new_episodes,
         downloads,
     } = &mut settings.notify;
-    let help = "Of the anime you're watching. On your desktop, while Sabiko isn't in front.";
-    toggle(ui, "Notify of new episodes", help, new_episodes);
-    let help = "Also what the auto downloader took, and new files in your library.";
-    toggle(ui, "Notify of downloads", help, downloads);
-    let help = "Only what goes wrong shows in the window's corner.";
+    let help = "For anime you're watching. On your desktop too, while Sabiko isn't in front.";
+    toggle(ui, "New episodes", help, new_episodes);
+    let help = "When a download finishes or new episodes reach your library.";
+    toggle(ui, "Episodes ready to watch", help, downloads);
+    let help =
+        "Alerts wait in the bell, and only what goes wrong shows. Also in the account's menu.";
     let mutes = &mut settings.ui.mute_notices;
     toggle(ui, "Mute pop-ups", help, mutes);
 }
@@ -285,16 +263,22 @@ fn notifications(ui: &mut egui::Ui, settings: &mut Settings) {
 fn account(ui: &mut egui::Ui, cx: &mut Cx<'_>, settings: &mut Settings) {
     match cx.backend.anilist.viewer() {
         Some(viewer) => {
-            setting(ui, &viewer.name, "Logged in with AniList.", |ui| {
+            let help = "Lists, progress and scores sync with AniList.";
+            setting(ui, &viewer.name, help, |ui| {
                 if button(ui, Look::Word, Some(Icon::LogOut), "Log out").clicked() {
                     cx.backend.logout();
                 }
+                let (rect, _) = ui.allocate_exact_size(egui::Vec2::splat(36.0), Sense::hover());
+                ui.painter()
+                    .rect_filled(rect, 18.0, Theme::of(ui.ctx()).surface);
+                paint_picture(ui, cx.images, &viewer.avatar.large, rect, 18.0, 1.0);
             });
         }
         None => {
-            let help = "Your lists, progress and scores, the same everywhere.";
-            setting(ui, "AniList", help, |ui| {
-                if button(ui, Look::Filled, Some(Icon::LogIn), "Log in").clicked() {
+            let help = "Your list is stored on this computer until you log in to AniList.";
+            setting(ui, "Not connected", help, |ui| {
+                let label = "Log in with AniList";
+                if button(ui, Look::Filled, Some(Icon::LogIn), label).clicked() {
                     cx.actions.push(Action::LogIn);
                 }
             });

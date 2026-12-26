@@ -12,7 +12,8 @@ use crate::jobs::{Fetch, Task};
 use crate::settings::{Settings, TorrentClientKind};
 use crate::torrents::auto::{self, Candidate, Grabbed, Rule, Verdict, Wanted};
 use crate::torrents::{self};
-use crate::ui::cx::{Cx, Page};
+use crate::ui::cx::{Action, Cx, Page, Route};
+use crate::ui::dialogs::Question;
 use crate::ui::media_picker::{MediaPicker, Picked};
 use crate::ui::theme::{self, Theme};
 use crate::ui::widgets::{
@@ -24,8 +25,9 @@ use crate::util::format::{ago, count, file_size};
 
 #[derive(Default)]
 pub struct AutoDownloaderPage {
-    /// Read again after a change.
     rules: Option<Vec<Rule>>,
+    /// The state of things they were read in.
+    revision: u64,
     grabbed: Vec<Grabbed>,
     /// The anime the rules are for.
     media: Fetch<Vec<Arc<Media>>>,
@@ -87,9 +89,11 @@ impl AutoDownloaderPage {
             self.running = None;
             self.rules = None;
         }
-        if self.rules.is_some() {
+        let revision = cx.backend.revision();
+        if self.rules.is_some() && self.revision == revision {
             return;
         }
+        self.revision = revision;
         let db = &cx.backend.db;
         let rules = report(cx, auto::rules(db)).unwrap_or_default();
         self.grabbed = report(cx, auto::grabbed(db)).unwrap_or_default();
@@ -142,11 +146,12 @@ impl Page for AutoDownloaderPage {
             ui.add_space(10.0);
             self.controls(ui, cx);
             if cx.settings.torrent.default_client == TorrentClientKind::None {
-                ui.add_space(8.0);
-                muted(
-                    ui,
-                    "There's no torrent client yet: choose one in Settings first.",
-                );
+                line(ui, |ui| {
+                    muted(ui, "There's no torrent client yet.");
+                    if button(ui, Look::Word, Some(Icon::Settings), "Choose one").clicked() {
+                        cx.open(Route::Settings);
+                    }
+                });
             }
             ui.add_space(12.0);
             let rules = self.rules.clone().unwrap_or_default();
@@ -247,16 +252,16 @@ impl AutoDownloaderPage {
         }
     }
 
-    fn menu(&mut self, ui: &mut egui::Ui, cx: &Cx<'_>, rule: &Rule, name: &str) {
+    fn menu(&mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>, rule: &Rule, name: &str) {
         if menu_item(ui, Icon::Pencil, "Change it") {
             self.editing = Some(Editing::new(cx, rule.clone(), name.to_owned()));
         }
         if menu_item(ui, Icon::FlaskConical, "Test it") {
             self.test(cx, rule.clone());
         }
-        if menu_item(ui, Icon::Trash2, "Delete it") {
-            report(cx, auto::delete_rule(&cx.backend.db, rule.id));
-            self.rules = None;
+        if menu_item(ui, Icon::Trash2, "Delete it…") {
+            let question = Question::DeleteRule(rule.id, name.to_owned());
+            cx.actions.push(Action::Ask(question));
         }
     }
 
@@ -267,7 +272,7 @@ impl AutoDownloaderPage {
         self.testing = Some(Testing { rule, found });
     }
 
-    fn edit_dialog(&mut self, ui: &egui::Ui, cx: &Cx<'_>) {
+    fn edit_dialog(&mut self, ui: &egui::Ui, cx: &mut Cx<'_>) {
         let Some(editing) = &mut self.editing else {
             return;
         };
