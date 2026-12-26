@@ -101,3 +101,29 @@ pub fn picks_address(params: &SearchParams) -> String {
     let address = address.or_else(|| of("tag", &params.tags));
     address.unwrap_or_default()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn leads_to_the_search_a_row_is_from() {
+        let addresses = MANGA.map(|row| manga_row(row, Vec::new()).address);
+        assert_eq!(addresses[0], "sort=TRENDING_DESC&type=MANGA");
+        assert_eq!(addresses[1], "country=KR&sort=POPULARITY_DESC&type=MANGA");
+        let anime = anime_rows(&Discover::default());
+        assert!(anime[1].address.starts_with("season=") && anime[1].address.contains("&year="));
+    }
+
+    #[test]
+    fn finds_all_of_a_holidays_anime() {
+        let mut params = SearchParams {
+            tags: vec!["Ghost".to_owned()],
+            ..SearchParams::default()
+        };
+        assert_eq!(picks_address(&params), "tag=Ghost&sort=POPULARITY_DESC");
+        params.genres = vec!["Horror".to_owned()];
+        assert_eq!(picks_address(&params), "genre=Horror&sort=POPULARITY_DESC");
+        assert_eq!(picks_address(&SearchParams::default()), "");
+    }
+}

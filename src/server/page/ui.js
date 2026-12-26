@@ -323,6 +323,8 @@ export function menu(anchor, items, onclose) {
 export function onHold(node, act) {
   let timer = 0;
   let wasHeld = false;
+  // An iPhone has a menu of its own for links.
+  node.style.webkitTouchCallout = "none";
   const stop = () => clearTimeout(timer);
   node.addEventListener("contextmenu", (e) => {
     e.preventDefault();
@@ -339,14 +341,12 @@ export function onHold(node, act) {
     },
     { passive: true },
   );
-  ["touchend", "touchmove", "touchcancel"].forEach((name) =>
-    node.addEventListener(name, stop, { passive: true }),
-  );
-  node.addEventListener("click", (e) => {
-    if (!wasHeld) return;
+  ["touchmove", "touchcancel"].forEach((name) => node.addEventListener(name, stop, { passive: true }));
+  node.addEventListener("touchend", (e) => {
+    stop();
+    // Or else it's a click on what's over the page now, which closes that.
+    if (wasHeld) e.preventDefault();
     wasHeld = false;
-    e.preventDefault();
-    e.stopImmediatePropagation();
   });
 }
 

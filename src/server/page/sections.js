@@ -237,7 +237,7 @@ function manga(make) {
 
 function extensions(make) {
   return [
-    make.isHere && make.typed("extensions", "marketplaceUrl", "Marketplace", "The address of the list of extensions. Seanime's works.", { class: "", placeholder: "https://…" }, (address) => address.trim()),
+    make.isHere && make.typed("extensions", "marketplaceUrl", "Marketplace", "The address of the list of extensions. Seanime's works.", { placeholder: "https://…" }, (address) => address.trim()),
     make.onOff("extensions", "autoUpdate", "Keep extensions up to date", "Installs newer versions when Sabiko starts."),
     make.line("Your extensions", "And the marketplace's.", el("a.word", { href: "#/extensions" }, icon("puzzle"), "Open")),
   ];

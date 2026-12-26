@@ -279,6 +279,22 @@
   margin: calc(var(--bar) + 0.5rem) auto 0;
 }
 
+.tv .plugin-full .plugin-page {
+  height: calc(100vh / 1.35 - var(--bar) - 1.5rem);
+}
+
+@media (max-width: 640px) {
+  .plugin-full .plugin-page {
+    height: calc(100vh - var(--bar) - 5rem);
+  }
+
+  .extension em {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+  }
+}
+
 .plugin-buttons:empty {
   display: none;
 }
