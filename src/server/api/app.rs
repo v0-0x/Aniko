@@ -80,11 +80,13 @@ async fn login(
 /// goes on.
 async fn status(State(backend): Of) -> Json<Value> {
     let scan = backend.scan_progress();
+    let shows_torrents = backend.settings().torrent.show_active_count;
     Json(json!({
         "revision": backend.revision(),
         "scan": scan.map(|s| json!({"message": s.message, "done": s.done, "total": s.total})),
-        "downloads": backend.downloads.active_count() + backend.manga_downloads.active_count(),
-        "torrents": backend.torrents.active_count(),
+        "downloads": backend.downloads.active_count(),
+        "manga": backend.manga_downloads.active_count(),
+        "torrents": if shows_torrents { backend.torrents.active_count() } else { 0 },
     }))
 }
 
@@ -123,6 +125,8 @@ async fn app(State(backend): Of, Extension(caller): Extension<Caller>) -> Answer
             "hasOnline": settings.online_stream.enabled,
             "hasManga": settings.manga.enabled,
             "hasFolders": !settings.library.folders.is_empty(),
+            "folders": if caller.is_here() { &settings.library.folders[..] } else { &[] },
+            "hasExtensions": !b.extensions.installed().is_empty(),
             "playback": settings.playback,
             "manga": {"mode": settings.manga.reading_mode, "direction": settings.manga.direction},
             "torrent": {"provider": settings.torrent.default_provider,

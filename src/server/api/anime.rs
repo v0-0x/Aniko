@@ -10,11 +10,15 @@ use serde_json::{Value, json};
 
 use super::Of;
 use super::cards::Cards;
-use crate::anilist::{EntryUpdate, Media, MediaId, MediaKind};
+use crate::anilist::{EntryUpdate, Media, MediaId, MediaKind, Status};
 use crate::backend::Backend;
 use crate::episodes;
 use crate::filler::{self, Filler};
+use crate::languages;
+use crate::library::{Kind, Missing};
+use crate::player::dual_audio;
 use crate::server::reply::{Answer, json};
+use crate::settings::StreamMode;
 use crate::util::Result;
 use crate::util::format::{plain_text, sentence};
 use crate::views::{self, EpisodeView};
@@ -26,7 +30,8 @@ pub fn routes() -> Router<Arc<Backend>> {
         .route("/api/anime/{id}/episodes", get(episode_list))
         .route("/api/anime/{id}/filler", get(find_filler))
         .route("/api/anime/{id}/order", get(order).post(change_order))
-        .route("/api/anime/{id}/hide", post(hide))
+        .route("/api/anime/{id}/hide", post(hide).delete(show))
+        .route("/api/anime/{id}/audio", get(audio).post(choose_audio))
         .route("/api/entry", post(update))
         .route("/api/entry/{id}", delete(remove))
         .route("/api/entry/{id}/finished", post(finished))
@@ -137,6 +142,7 @@ async fn episode_list(State(backend): Of, Path(id): Path<MediaId>) -> Answer<Jso
         let others = view.others.iter();
         let others = others.map(|file| json!({"name": file.name(), "path": file.path}));
         Ok(json!({
+            "gaps": Missing::of(&view.media, &b.files().episodes(id)).gaps,
             "episodes": view.episodes.iter().map(describe_episode).collect::<Vec<_>>(),
             "others": others.collect::<Vec<_>>(),
             "next": view.next,
@@ -227,17 +233,35 @@ async fn change_list<T: Serialize + Send + 'static>(
     .await
 }
 
-async fn update(State(backend): Of, Json(update): Json<EntryUpdate>) -> Answer<Json<()>> {
+/// What makes the entry as it was, or nothing when there was none.
+type Before = Option<EntryUpdate>;
+
+fn before(b: &Backend, id: MediaId) -> Before {
+    b.anilist.entry(id).as_ref().map(EntryUpdate::from)
+}
+
+async fn update(State(backend): Of, Json(mut update): Json<EntryUpdate>) -> Answer<Json<Before>> {
     change_list(backend, move |b| {
+        let id = update.media_id;
         // It may be one that's only known from a search.
-        b.media(update.media_id)?;
-        b.anilist.update(update)
+        let media = b.media(id)?;
+        let before = before(b, id);
+        if update.status == Some(Status::Completed) && update.progress.is_none() {
+            update.progress = media.length();
+        }
+        b.anilist.update(update)?;
+        Ok(before)
     })
     .await
 }
 
-async fn remove(State(backend): Of, Path(id): Path<MediaId>) -> Answer<Json<()>> {
-    change_list(backend, move |b| b.anilist.remove(id)).await
+async fn remove(State(backend): Of, Path(id): Path<MediaId>) -> Answer<Json<Before>> {
+    change_list(backend, move |b| {
+        let before = before(b, id);
+        b.anilist.remove(id)?;
+        Ok(before)
+    })
+    .await
 }
 
 #[derive(Deserialize)]
@@ -268,4 +292,37 @@ async fn hide(
         views::hide_from_continue(b, id, at.number)
     })
     .await
+}
+
+async fn show(State(backend): Of, Path(id): Path<MediaId>) -> Answer<Json<()>> {
+    json(backend, move |b| views::show_in_continue(b, id)).await
+}
+
+/// The languages its files have, if it's both the original and a dub, and
+/// which one is played.
+async fn audio(State(backend): Of, Path(id): Path<MediaId>) -> Answer<Json<Value>> {
+    json(backend, move |b| {
+        let index = b.files();
+        let file = index.files(id).iter().find(|f| f.kind == Kind::Main);
+        let Some(names) = file.and_then(|file| dual_audio(&file.path)) else {
+            return Ok(Value::Null);
+        };
+        let chosen = b.tracks.stream_mode(id);
+        let chosen = chosen.unwrap_or(b.settings().ani_cli.default_mode);
+        Ok(json!({"names": names, "chosen": chosen}))
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+struct Audio {
+    mode: StreamMode,
+}
+
+async fn choose_audio(
+    State(backend): Of,
+    Path(id): Path<MediaId>,
+    Json(audio): Json<Audio>,
+) -> Answer<Json<()>> {
+    json(backend, move |b| languages::choose(b, id, audio.mode)).await
 }

@@ -7,16 +7,17 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::get;
 use axum::{Extension, Json, Router};
+use qrcodegen::{QrCode, QrCodeEcc};
 use serde_json::{Map, Value, json};
 
 use super::Of;
 use crate::backend::Backend;
+use crate::downloads::{QUALITIES, download_dir};
 use crate::server::guard::Caller;
 use crate::server::home;
 use crate::server::reply::{Answer, Failure, json, only_here};
 use crate::server::transcode;
 use crate::settings::Settings;
-use crate::ui::theme::THEMES;
 use crate::util::Error;
 use crate::{online, torrents};
 
@@ -204,9 +205,16 @@ async fn show(State(backend): Of, Extension(caller): Extension<Caller>) -> Answe
         let manga = manga
             .iter()
             .map(|p| json!({"id": p.id(), "name": p.name()}));
+        let settings = b.settings();
+        let home_rows = settings.ui.home_rows().into_iter();
+        let home_rows: Vec<_> = home_rows
+            .map(|row| json!({"id": row.id(), "name": row.name()}))
+            .collect();
         Ok(json!({
-            "settings": shown(&b.settings(), caller.is_here()),
-            "themes": THEMES.map(|theme| json!({"id": theme.id, "name": theme.name})),
+            "settings": shown(&settings, caller.is_here()),
+            "homeRows": home_rows,
+            "qualities": QUALITIES,
+            "downloadDir": download_dir(&settings.library),
             "onlineProviders": named(online::providers(b)),
             "torrentProviders": named(torrents::providers(b)),
             "mangaProviders": manga.collect::<Vec<_>>(),
@@ -228,14 +236,31 @@ async fn change(
     .await
 }
 
+/// An address as a square of dots: how many are in a row, and the dark ones as
+/// the path of an SVG.
+fn code(address: &str) -> Option<Value> {
+    // Only a text that's far too long has none.
+    let code = QrCode::encode_text(address, QrCodeEcc::Medium).ok()?;
+    let mut path = String::new();
+    for (x, y) in (0..code.size()).flat_map(|y| (0..code.size()).map(move |x| (x, y))) {
+        if code.get_module(x, y) {
+            path += &format!("M{x} {y}h1v1h-1z");
+        }
+    }
+    Some(json!({"size": code.size(), "path": path}))
+}
+
 /// Where the page is for other devices, and what there's to convert videos
 /// with.
 async fn network(State(backend): Of, Extension(caller): Extension<Caller>) -> Answer<Json<Value>> {
     only_here(caller)?;
     json(backend, |b| {
         let port = b.settings().server.port;
+        let addresses = home::addresses(port);
         Ok(json!({
-            "addresses": home::addresses(port),
+            // For a phone's camera.
+            "code": addresses.first().and_then(|address| code(address)),
+            "addresses": addresses,
             "trouble": b.server.trouble(),
             "programs": transcode::programs(&b.settings().transcode),
         }))

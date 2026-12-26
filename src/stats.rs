@@ -1,11 +1,12 @@
 //! The user's anime in numbers: what's on the list, and what was watched
 //! here, by month and by year.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::Arc;
 
 use chrono::{DateTime, Datelike, Local, Months, NaiveDate};
 
-use crate::anilist::{Collection, MediaId, Status};
+use crate::anilist::{Collection, ListEntry, MediaId, Status};
 use crate::history::Watched;
 
 /// What was watched in some time.
@@ -194,6 +195,91 @@ pub fn year(history: &[Watched], year: i32, finished: f64) -> Year {
         .anime
         .sort_by_key(|(id, tally)| (std::cmp::Reverse(tally.rank()), *id));
     review
+}
+
+/// How many of a year's anime are shown.
+pub const TOP_ANIME: usize = 10;
+const TOP_SCORES: usize = 5;
+const TOP_GENRES: usize = 6;
+
+/// A year with what's on the list of it.
+pub struct Review {
+    pub review: Year,
+    pub list: Arc<Collection>,
+    /// Those with anything in them, and this one, the latest first.
+    pub years: Vec<i32>,
+    /// The latest other one with anything in it.
+    pub other: Option<i32>,
+    /// Whether any entry on the list says when it was completed.
+    pub has_dates: bool,
+    pub completed: usize,
+    pub genres: Vec<(String, usize)>,
+    pub scored: Vec<ListEntry>,
+}
+
+impl Review {
+    pub fn new(review: Year, list: Arc<Collection>, year: i32) -> Self {
+        let done = |entry: &ListEntry| entry.completed_at.year;
+        let mut years: BTreeSet<i32> = list.entries().iter().filter_map(done).collect();
+        let has_dates = !years.is_empty();
+        years.extend(&review.years);
+        let other = years.iter().rev().find(|y| **y != year).copied();
+        years.extend([Local::now().year(), year]);
+
+        let completed: Vec<&ListEntry> = list
+            .entries()
+            .iter()
+            .filter(|e| done(e) == Some(year))
+            .collect();
+        let watched = review.anime.iter().filter_map(|(id, _)| list.find(*id));
+        let of_the_year: BTreeMap<MediaId, &ListEntry> = watched
+            .chain(completed.iter().copied())
+            .map(|e| (e.media_id, e))
+            .collect();
+        let mut genres: BTreeMap<&str, usize> = BTreeMap::new();
+        for genre in of_the_year.values().flat_map(|e| &e.media.genres) {
+            *genres.entry(genre).or_default() += 1;
+        }
+        let mut genres: Vec<_> = genres.into_iter().map(|(g, n)| (g.to_owned(), n)).collect();
+        genres.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
+        genres.truncate(TOP_GENRES);
+        let has_score = |e: &&&ListEntry| e.score > 0.0;
+        let mut scored: Vec<ListEntry> = of_the_year
+            .values()
+            .filter(has_score)
+            .map(|e| (*e).clone())
+            .collect();
+        scored.sort_by(|a, b| b.score.total_cmp(&a.score));
+        scored.truncate(TOP_SCORES);
+        Self {
+            completed: completed.len(),
+            years: years.into_iter().rev().collect(),
+            other,
+            has_dates,
+            genres,
+            scored,
+            review,
+            list,
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.review.anime.is_empty() && self.completed == 0
+    }
+}
+
+/// Like `Completed 14 Mar`, if that was in the year.
+pub fn completed_on(entry: &ListEntry, year: i32) -> String {
+    let date = entry.completed_at;
+    let Some(day) = date.day().filter(|day| day.year() == year) else {
+        return String::new();
+    };
+    let format = match (date.month, date.day) {
+        (Some(_), Some(_)) => "Completed %-d %b",
+        (Some(_), None) => "Completed %B",
+        (None, _) => "Completed",
+    };
+    day.format(format).to_string()
 }
 
 #[cfg(test)]

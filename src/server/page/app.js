@@ -3,9 +3,13 @@
 
 import {
   add, api, attempt, closeAll, closeLast, dialog, el, empty, field, fill, filled, go, icon, iconButton,
-  loading, menu, picture, state, word,
+  loading, menu, picture, plural, state, toast, word,
 } from "./ui.js";
-import { discover, home, library, lists, schedule } from "./browse.js";
+import { dress, holidayIcon } from "./holiday.js";
+import { chooseLook, lookIcon } from "./themes.js";
+import { home } from "./home.js";
+import { discover } from "./discover.js";
+import { library, lists, schedule } from "./browse.js";
 import { search } from "./search.js";
 import { anime } from "./anime.js";
 import { manga, mangaList } from "./manga.js";
@@ -13,6 +17,8 @@ import { reader } from "./reader.js";
 import { downloads, news, playlist, playlists, torrentList } from "./mine.js";
 import { auto } from "./auto.js";
 import { stats, year } from "./stats.js";
+import { profile } from "./profile.js";
+import { tools } from "./tools.js";
 import { settings } from "./settings.js";
 import { player } from "./player.js";
 import { startRemote } from "./remote.js";
@@ -39,6 +45,8 @@ const ROUTES = {
   auto: [auto, "auto"],
   stats: [stats, "stats"],
   year: [year, "stats"],
+  profile: [profile, "profile"],
+  tools: [tools, "library"],
   settings: [settings, "settings"],
   play: [player, null],
 };
@@ -58,7 +66,7 @@ const scrolled = {};
 
 function pages() {
   const has = state.app;
-  const { downloads = 0, torrents = 0 } = state.status;
+  const { downloads = 0, torrents = 0, manga = 0 } = state.status;
   return [
     ["", "Home", "home"],
     ["search", "Search", "search"],
@@ -66,7 +74,7 @@ function pages() {
     ["library", "Library", "folder"],
     ["lists", "My lists", "list"],
     ["schedule", "Schedule", "calendar"],
-    has.hasManga && ["manga", "Manga", "book"],
+    has.hasManga && ["manga", "Manga", "book", manga],
     ["downloads", "Downloads", "download", downloads],
     ["torrents", "Torrents", "magnet", torrents],
     ["playlists", "Playlists", "playlist"],
@@ -84,10 +92,43 @@ function link([path, name, symbol, count], open) {
   );
 }
 
+/** What the dot on the account is there for. */
+function toSync() {
+  const { isOffline, waiting } = state.app;
+  if (isOffline) return "Offline";
+  return waiting > 0 && `${plural(waiting, "change")} to sync`;
+}
+
+/** Changes a setting, and says what that means. */
+async function choose(changes, said) {
+  if (!(await attempt(() => api("settings", changes)))) return;
+  toast(said, false, true);
+  dispatchEvent(new Event("changed"));
+}
+
 function account(anchor) {
-  const { viewer, isHere } = state.app;
-  const items = [viewer ? { heading: viewer.name } : null];
-  if (!viewer) items.push({ icon: "login", label: "Log in with AniList", act: logIn });
+  const { viewer, isHere, isOffline, mutesNotices } = state.app;
+  const note = toSync();
+  const items = [{ heading: [viewer ? viewer.name : "Not logged in", note].filter(Boolean).join(" · ") }];
+  if (viewer) {
+    items.push(
+      { icon: "user", label: "Your profile", act: () => go("/profile") },
+      { icon: "refresh", label: "Sync with AniList", act: () => attempt(() => api("anilist/sync", null), "Your lists are up to date") },
+      { icon: "open", label: "Open on AniList", act: () => window.open(viewer.address, "_blank", "noopener") },
+    );
+  } else items.push({ icon: "login", label: "Log in with AniList", act: logIn });
+  items.push({
+    label: "Mute pop-ups",
+    isOn: mutesNotices,
+    act: () => choose({ ui: { muteNotices: !mutesNotices } }, mutesNotices ? "Pop-ups on" : "Pop-ups muted. Errors still show."),
+  });
+  if (isHere) {
+    items.push({
+      label: "Offline mode",
+      isOn: isOffline,
+      act: () => choose({ offline: !isOffline }, isOffline ? "Back online" : "Offline mode: Sabiko uses what it has here, and list changes wait."),
+    });
+  }
   if (viewer && isHere) {
     const leave = () =>
       attempt(() => api("anilist/logout", null)).then(() => dispatchEvent(new Event("changed")));
@@ -102,7 +143,8 @@ function account(anchor) {
 }
 
 function bars(open) {
-  const { viewer, newShows, newSystem } = state.app;
+  const { viewer, newShows, newSystem, holiday } = state.app;
+  const note = toSync();
   const all = pages();
   const more = (from) => (e) =>
     menu(
@@ -128,7 +170,7 @@ function bars(open) {
   const top = el(
     "header.bar",
     null,
-    el("a.brand", { href: "#/" }, el("img", { src: "logo.png", alt: "" }), el("span", null, "Sabiko")),
+    el("a.brand", { href: "#/" }, el("b", null, el("img", { src: "logo.png", alt: "" }), holiday && holidayIcon(holiday)), el("span", null, "Sabiko")),
     el("span.back-button", null, isBack && iconButton("back", "Back", () => history.back())),
     el("nav", null, all.map((p) => link(p, open))),
     el(
@@ -145,7 +187,13 @@ function bars(open) {
         { href: "#/settings", title: "Settings", "aria-label": "Settings", class: open === "settings" ? "on" : "" },
         icon("settings"),
       ),
-      el("button.face", { title: viewer ? viewer.name : "Log in", "aria-label": "Account", onclick: (e) => account(e.currentTarget) }, face),
+      el("button.symbol", { title: "Themes", "aria-label": "Themes", onclick: (e) => chooseLook(e.currentTarget) }, lookIcon()),
+      el(
+        "button.face",
+        { title: note || (viewer ? viewer.name : "Log in"), "aria-label": "Account", onclick: (e) => account(e.currentTarget) },
+        face,
+        note && el("i.dot"),
+      ),
     ),
   );
   const isMore = !all.slice(0, 4).some((p) => p[0] === open);
@@ -237,7 +285,7 @@ async function refresh() {
     const page = shown && shown.page;
     // Not under someone's fingers.
     const at = document.activeElement;
-    const isTyping = at && at.tagName === "INPUT" && main.contains(at);
+    const isTyping = at && at.tagName === "INPUT" && at.type !== "checkbox" && main.contains(at);
     if (page && page.update && !isTyping) {
       const top = scrollY;
       const place = focused();
@@ -279,7 +327,7 @@ async function lookForNews() {
     state.status = status;
     showScan(status.scan);
     if (revision !== null && status.revision !== revision) refresh();
-    else if (before.downloads !== status.downloads || before.torrents !== status.torrents) frame();
+    else if (["downloads", "torrents", "manga"].some((name) => before[name] !== status[name])) frame();
     revision = status.revision;
   } catch (e) {
     if (e.status === 0) document.body.classList.add("away");
@@ -310,6 +358,7 @@ function look() {
   document.body.classList.toggle("light", theme.isLight);
   document.body.classList.toggle("still", state.app.reducesMotion);
   document.querySelector("meta[name=theme-color]").content = theme.background;
+  dress(state.app.holiday, state.app.holidayMoves);
 }
 
 // --- logging in --------------------------------------------------------------------------------

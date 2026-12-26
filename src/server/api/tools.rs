@@ -64,6 +64,8 @@ fn describe(file: &LocalFile) -> Value {
     json!({
         "path": file.path,
         "name": file.name(),
+        // What its name says it is of.
+        "title": file.title(),
         "facts": file.facts(),
         "size": file.size,
         "id": file.media_id,
@@ -195,6 +197,8 @@ async fn clean_up(State(backend): Of) -> Answer<Json<Value>> {
 struct Inside {
     /// Only those right in this folder.
     folder: Option<PathBuf>,
+    /// Only those of this anime.
+    id: Option<MediaId>,
 }
 
 /// Every file but the ignored, by name, with its anime's title.
@@ -206,7 +210,10 @@ async fn files(State(backend): Of, Query(inside): Query<Inside>) -> Answer<Json<
             None => format!("AniList {id}"),
         };
         let titles: BTreeMap<_, _> = index.media_ids().map(|id| (id, title(id))).collect();
-        let is_asked = |file: &&LocalFile| inside.folder.as_ref().is_none_or(|f| *f == file.dir());
+        let is_asked = |file: &&LocalFile| {
+            let in_folder = inside.folder.as_ref().is_none_or(|f| *f == file.dir());
+            in_folder && inside.id.is_none_or(|id| id == file.media_id)
+        };
         let mut files: Vec<_> = index.all().filter(is_asked).collect();
         files.sort_by(|a, b| natural_order(&a.name(), &b.name()));
         let files = files.into_iter().map(|file| {

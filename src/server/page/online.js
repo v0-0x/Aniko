@@ -2,7 +2,7 @@
 
 import {
   api, attempt, choices, dialog, el, empty, field, fill, filled, grid, loading, menu, plural, query, select,
-  state, toast, word,
+  state, word,
 } from "./ui.js";
 import { addToPlaylist, episodeCard } from "./cards.js";
 

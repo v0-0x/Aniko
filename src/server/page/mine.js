@@ -139,7 +139,7 @@ export async function torrentList(root) {
     const seen = torrents.filter((t) => filter === "all" || (filter === "active" ? t.isActive : t.progress >= 1));
     const start = () => attempt(() => api("torrents/start", null), `${client} is running`).then(update);
     const body = !client
-      ? empty("magnet", "Connect a torrent client", "Sabiko works with qBittorrent and Transmission. Choose one in Settings › Torrents on the computer it runs on.")
+      ? empty("magnet", "Connect a torrent client", "Sabiko works with qBittorrent and Transmission.", filled("settings", "Set it up", () => go("/settings?tab=torrents")))
       : error
         ? empty("magnet", `${client} doesn't answer`, error, state.app.isHere && filled("play", `Start ${client}`, start))
         : [
@@ -257,19 +257,19 @@ export async function playlist(root, [id]) {
 
 /** The page a piece of news leads to. */
 function pageOf({ topic, media }) {
-  const pages = { downloadFailed: "downloads", scan: "library", scanFailed: "library", autoDownload: "auto" };
+  const pages = { downloadFailed: "downloads", scan: "library", scanFailed: "library", autoDownload: "auto", update: "settings?tab=updates" };
   if (pages[topic]) return "#/" + pages[topic];
   return media && `#/${media.isManga ? "manga" : "anime"}/${media.id}`;
 }
 
-const TOPIC_ICONS = { downloaded: "download", scan: "folder", autoDownload: "rss", update: "refresh" };
+const TOPIC_ICONS = { downloaded: "download", scan: "folder", autoDownload: "rss", update: "refresh", waiting: "cloudOff" };
 
 export async function news(root) {
   const update = async () => {
     const all = await api("news");
     const line = (one, index, isNew) => {
       const address = pageOf(one);
-      const sign = icon(TOPIC_ICONS[one.topic] || "info");
+      const sign = icon(TOPIC_ICONS[one.topic] || (one.isBad ? "alert" : "info"));
       return el(
         address ? "a.line" : "div.line",
         { href: address, class: isNew ? "on" : "" },

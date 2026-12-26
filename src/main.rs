@@ -10,6 +10,7 @@ mod cleanup;
 mod db;
 mod desktop;
 mod discord;
+mod discover;
 mod downloads;
 mod episodes;
 mod extensions;

@@ -1,7 +1,7 @@
 // Anime, manga and episodes in rows and grids, and what's done with them.
 
 import {
-  api, attempt, countdown, dialog, el, field, filled, grid, heading, icon, iconButton, menu, onHold,
+  api, attempt, countdown, dialog, el, field, filled, grid, heading, icon, iconButton, menu, offer, onHold,
   picture, plural, sentence, state, toast, word,
 } from "./ui.js";
 
@@ -45,10 +45,15 @@ export async function finished(media, number) {
   if (isDone) dispatchEvent(new Event("changed"));
 }
 
-async function remove(media) {
-  if (await attempt(() => api("entry/" + media.id, undefined, "DELETE"), "Taken off your list")) {
-    dispatchEvent(new Event("changed"));
-  }
+/** Puts something on a list, or off all of them. It can be undone. */
+async function move(media, status) {
+  const isDone = await attempt(async () => {
+    const before = status ? await api("entry", { mediaId: media.id, status }) : await api("entry/" + media.id, undefined, "DELETE");
+    const said = status ? `${media.title} is on your ${statusName(status, isManga(media))} list` : `Removed ${media.title} from your list`;
+    const undo = () => (before ? api("entry", before) : api("entry/" + media.id, undefined, "DELETE"));
+    offer(said, "Undo", () => attempt(undo).then(() => dispatchEvent(new Event("changed"))));
+  });
+  if (isDone) dispatchEvent(new Event("changed"));
 }
 
 /** What a menu has to put something on a list. */
@@ -57,9 +62,9 @@ export function statusItems(media) {
   const items = STATUSES.map((status) => ({
     label: statusName(status, isManga(media)),
     isOn: Boolean(entry) && entry.status === status,
-    act: () => update(media, { status }),
+    act: () => move(media, status),
   }));
-  if (entry) items.push({ icon: "trash", label: "Take off my list", act: () => remove(media) });
+  if (entry) items.push({ icon: "trash", label: "Take off my list", act: () => move(media, null) });
   return items;
 }
 
@@ -160,9 +165,10 @@ export function continueCard(item, onshow) {
   if (onshow) card.addEventListener("focus", onshow);
   if (onshow) card.addEventListener("mouseenter", onshow);
   const hide = async () => {
-    if (await attempt(() => api(`anime/${media.id}/hide`, { number: episode }))) {
-      dispatchEvent(new Event("changed"));
-    }
+    const change = (body, method) =>
+      attempt(() => api(`anime/${media.id}/hide`, body, method)).then((isDone) => isDone && dispatchEvent(new Event("changed")));
+    await change({ number: episode });
+    offer(`${media.title} is hidden from Continue watching`, "Undo", () => change(undefined, "DELETE"));
   };
   onHold(
     card,

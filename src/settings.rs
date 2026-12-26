@@ -835,7 +835,7 @@ impl HomeRow {
     ];
 
     /// What the settings call it.
-    fn id(self) -> &'static str {
+    pub fn id(self) -> &'static str {
         match self {
             Self::ToContinue => "continue",
             Self::Reading => "reading",

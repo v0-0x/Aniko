@@ -1,7 +1,7 @@
 //! A year of the user's anime: what was watched here, and what was completed
 //! on their list.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use chrono::{DateTime, Datelike, Local, NaiveDate};
@@ -11,10 +11,10 @@ use lucide_icons::Icon;
 use super::content;
 use super::media_head::out_of_ten;
 use super::stats::episodes;
-use crate::anilist::{Collection, ListEntry, Media, MediaId};
+use crate::anilist::{Media, MediaId};
 use crate::history::Watched;
 use crate::jobs::Fetch;
-use crate::stats::{self, BusyDay, Tally, Year};
+use crate::stats::{self, BusyDay, Review, TOP_ANIME, Tally, completed_on};
 use crate::ui::charts::{Bar, Tile, bars, named_bars, tiles};
 use crate::ui::cx::{Cx, Page, Route};
 use crate::ui::theme::{self, Theme};
@@ -24,30 +24,11 @@ use crate::ui::widgets::{
 };
 use crate::util::format::{duration, thousands};
 
-const TOP_ANIME: usize = 10;
-const TOP_SCORES: usize = 5;
-const TOP_GENRES: usize = 6;
-
 pub struct YearPage {
     year: i32,
-    shown: Option<(u64, Shown)>,
+    shown: Option<(u64, Review)>,
     /// Those that were watched and aren't on the list.
     others: Fetch<HashMap<MediaId, Arc<Media>>>,
-}
-
-/// What's known of the year.
-struct Shown {
-    review: Year,
-    list: Arc<Collection>,
-    /// Those with anything in them, and this one, the latest first.
-    years: Vec<i32>,
-    /// The latest other one with anything in it.
-    other: Option<i32>,
-    /// Whether any entry on the list says when it was completed.
-    has_dates: bool,
-    completed: usize,
-    genres: Vec<(String, usize)>,
-    scored: Vec<ListEntry>,
 }
 
 impl YearPage {
@@ -67,7 +48,7 @@ impl YearPage {
         }
         let finished = cx.settings.playback.completion_threshold;
         let review = stats::year(&cx.backend.history.all(), self.year, finished);
-        let shown = Shown::new(review, cx.backend.anilist.list(), self.year);
+        let shown = Review::new(review, cx.backend.anilist.list(), self.year);
         let watched = shown.review.anime.iter().take(TOP_ANIME).map(|(id, _)| *id);
         let ends = [&shown.review.first, &shown.review.last];
         let ends = ends.into_iter().flatten().map(|w| w.media_id);
@@ -92,82 +73,32 @@ impl YearPage {
     }
 }
 
-impl Shown {
-    fn new(review: Year, list: Arc<Collection>, year: i32) -> Self {
-        let done = |entry: &ListEntry| entry.completed_at.year;
-        let mut years: BTreeSet<i32> = list.entries().iter().filter_map(done).collect();
-        let has_dates = !years.is_empty();
-        years.extend(&review.years);
-        let other = years.iter().rev().find(|y| **y != year).copied();
-        years.extend([Local::now().year(), year]);
-
-        let completed: Vec<&ListEntry> = list
-            .entries()
-            .iter()
-            .filter(|e| done(e) == Some(year))
-            .collect();
-        let watched = review.anime.iter().filter_map(|(id, _)| list.find(*id));
-        let of_the_year: BTreeMap<MediaId, &ListEntry> = watched
-            .chain(completed.iter().copied())
-            .map(|e| (e.media_id, e))
-            .collect();
-        let mut genres: BTreeMap<&str, usize> = BTreeMap::new();
-        for genre in of_the_year.values().flat_map(|e| &e.media.genres) {
-            *genres.entry(genre).or_default() += 1;
-        }
-        let mut genres: Vec<_> = genres.into_iter().map(|(g, n)| (g.to_owned(), n)).collect();
-        genres.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
-        genres.truncate(TOP_GENRES);
-        let has_score = |e: &&&ListEntry| e.score > 0.0;
-        let mut scored: Vec<ListEntry> = of_the_year
-            .values()
-            .filter(has_score)
-            .map(|e| (*e).clone())
-            .collect();
-        scored.sort_by(|a, b| b.score.total_cmp(&a.score));
-        scored.truncate(TOP_SCORES);
-        Self {
-            completed: completed.len(),
-            years: years.into_iter().rev().collect(),
-            other,
-            has_dates,
-            genres,
-            scored,
-            review,
-            list,
-        }
+/// The year in a few numbers.
+fn tiles_of(shown: &Review) -> Vec<Tile> {
+    let mut tiles = Vec::new();
+    let review = &shown.review;
+    let hours = review.total.minutes / 60.0;
+    let mut add = |value: String, label, detail: &str| {
+        tiles.push(Tile {
+            value,
+            label,
+            detail: detail.to_owned(),
+        });
+    };
+    if !review.anime.is_empty() {
+        add(short_hours(hours), "Hours watched", "In Sabiko");
+        let episodes = thousands(i64::from(review.total.episodes));
+        add(episodes, "Episodes", "Finished in Sabiko");
     }
-
-    fn is_empty(&self) -> bool {
-        self.review.anime.is_empty() && self.completed == 0
+    // Only a list that keeps the dates can say.
+    if shown.has_dates {
+        let completed = thousands(shown.completed as i64);
+        add(completed, "Anime completed", "On your list");
     }
-
-    fn tiles(&self) -> Vec<Tile> {
-        let mut tiles = Vec::new();
-        let review = &self.review;
-        let hours = review.total.minutes / 60.0;
-        let mut add = |value: String, label, detail: &str| {
-            tiles.push(Tile {
-                value,
-                label,
-                detail: detail.to_owned(),
-            });
-        };
-        if !review.anime.is_empty() {
-            add(short_hours(hours), "Hours watched", "In Sabiko");
-            let episodes = thousands(i64::from(review.total.episodes));
-            add(episodes, "Episodes", "Finished in Sabiko");
-        }
-        // Only a list that keeps the dates can say.
-        if self.has_dates {
-            let completed = thousands(self.completed as i64);
-            add(completed, "Anime completed", "On your list");
-        }
-        if !review.anime.is_empty() {
-            add(review.days.to_string(), "Days watched", "In Sabiko");
-        }
-        tiles
+    if !review.anime.is_empty() {
+        add(review.days.to_string(), "Days watched", "In Sabiko");
     }
+    tiles
 }
 
 /// Hours to a tenth, while they're few.
@@ -177,20 +108,6 @@ fn short_hours(hours: f64) -> String {
     } else {
         thousands(hours.round() as i64)
     }
-}
-
-/// Like `Completed 14 Mar`, if that was in the year.
-fn completed(entry: &ListEntry, year: i32) -> String {
-    let date = entry.completed_at;
-    let Some(day) = date.day().filter(|day| day.year() == year) else {
-        return String::new();
-    };
-    let format = match (date.month, date.day) {
-        (Some(_), Some(_)) => "Completed %-d %b",
-        (Some(_), None) => "Completed %B",
-        (None, _) => "Completed",
-    };
-    day.format(format).to_string()
 }
 
 impl Page for YearPage {
@@ -271,16 +188,16 @@ fn nothing(ui: &mut egui::Ui, shown: i32, other: Option<i32>, year: &mut i32) {
 fn review(
     ui: &mut egui::Ui,
     cx: &mut Cx<'_>,
-    shown: &Shown,
+    shown: &Review,
     others: &HashMap<MediaId, Arc<Media>>,
     year: i32,
 ) {
-    let Shown { review, list, .. } = shown;
+    let Review { review, list, .. } = shown;
     let media = |id| {
         let listed = list.find(id).map(|e| Arc::clone(&e.media));
         listed.or_else(|| others.get(&id).cloned())
     };
-    tiles(ui, &shown.tiles());
+    tiles(ui, &tiles_of(shown));
     if review.anime.is_empty() {
         ui.add_space(12.0);
         muted(ui, format!("Nothing watched in Sabiko in {year}."));
@@ -346,7 +263,7 @@ fn review(
         rows(ui, |ui| {
             for (entry, rank) in shown.scored.iter().zip(1..) {
                 let score = out_of_ten(entry.score);
-                let facts = completed(entry, year);
+                let facts = completed_on(entry, year);
                 let anime = (entry.media_id, Some(Arc::clone(&entry.media)));
                 anime_row(ui, cx, Some(rank), anime, &facts, &score);
             }

@@ -7,7 +7,10 @@ use egui::{Align2, Rect, RichText, Sense, Ui, UiBuilder, Vec2, pos2, vec2};
 use lucide_icons::Icon;
 
 use super::hero;
-use crate::anilist::{Discover, Media, MediaKind, MediaPage, SearchParams};
+use crate::anilist::{Discover, Media, MediaKind, MediaPage};
+use crate::discover::{
+    MANGA, MangaRow, Row, anime_rows, for_row, manga_row, manga_search, picks_address,
+};
 use crate::jobs::{Fetch, Task};
 use crate::recommended::{self, Recommended};
 use crate::searches::GENRES;
@@ -21,7 +24,7 @@ use crate::ui::widgets::{
     inside, loading, page_title, row,
 };
 use crate::util::Error;
-use crate::util::format::{anime_season, sentence};
+use crate::util::format::sentence;
 
 /// How far the rows reach up over the picture.
 const OVERLAP: f32 = 56.0;
@@ -29,14 +32,6 @@ const OVERLAP: f32 = 56.0;
 /// How many the picture goes through, and how long each is there.
 const FEATURED: usize = 6;
 const TURN: f64 = 9.0;
-
-/// The rows of manga: a title, the search, and where it's from.
-const MANGA: [(&str, &str, Option<&str>); 4] = [
-    ("Trending now", "TRENDING_DESC", None),
-    ("Popular manhwa", "POPULARITY_DESC", Some("KR")),
-    ("All-time popular", "POPULARITY_DESC", None),
-    ("Top rated", "SCORE_DESC", None),
-];
 
 #[derive(Default)]
 pub struct DiscoverPage {
@@ -54,13 +49,6 @@ pub struct DiscoverPage {
     turns_at: f64,
 }
 
-/// A row of the page: its title, what's in it, and the search it's from.
-struct Row {
-    title: String,
-    media: Vec<Arc<Media>>,
-    address: String,
-}
-
 impl DiscoverPage {
     fn load(&mut self, cx: &Cx<'_>) {
         match self.kind {
@@ -74,13 +62,8 @@ impl DiscoverPage {
                 self.anime.start(cx.backend.run(|b| b.anilist.discover()));
             }
             MediaKind::Manga => {
-                for (fetch, (_, sort, country)) in self.manga.iter_mut().zip(MANGA) {
-                    let params = SearchParams {
-                        kind: MediaKind::Manga,
-                        sort: vec![sort.to_owned()],
-                        country: country.map(str::to_owned),
-                        ..row_of()
-                    };
+                for (fetch, row) in self.manga.iter_mut().zip(MANGA) {
+                    let params = manga_search(row);
                     fetch.start(cx.backend.run(move |b| b.anilist.search(&params)));
                 }
             }
@@ -112,12 +95,7 @@ impl DiscoverPage {
             self.holiday = holiday;
             self.picks = Fetch::default();
             if let Some((_, params)) = holiday.picks() {
-                let params = SearchParams {
-                    per_page: 20,
-                    page: 1,
-                    is_adult: Some(false),
-                    ..params
-                };
+                let params = for_row(params);
                 self.picks
                     .start(cx.backend.run(move |b| b.anilist.search(&params)));
             }
@@ -137,18 +115,10 @@ impl DiscoverPage {
         if first.get().is_none() {
             return first.error().map(Err);
         }
-        let row =
-            |(fetch, (title, sort, country)): (&Fetch<MediaPage>, (&str, &str, Option<&str>))| {
-                let country = country.map_or(String::new(), |c| format!("country={c}&"));
-                Row {
-                    title: title.to_owned(),
-                    media: fetch
-                        .get()
-                        .map(|page| page.media.clone())
-                        .unwrap_or_default(),
-                    address: format!("{country}sort={sort}&type=MANGA"),
-                }
-            };
+        let row = |(fetch, row): (&Fetch<MediaPage>, MangaRow)| {
+            let media = fetch.get().map(|page| page.media.clone());
+            manga_row(row, media.unwrap_or_default())
+        };
         Some(Ok(self.manga.iter().zip(MANGA).map(row).collect()))
     }
 
@@ -158,53 +128,6 @@ impl DiscoverPage {
             MediaKind::Manga => self.manga[0].is_loading(),
         }
     }
-}
-
-fn row_of() -> SearchParams {
-    SearchParams {
-        is_adult: Some(false),
-        page: 1,
-        per_page: 20,
-        ..SearchParams::default()
-    }
-}
-
-fn anime_rows(found: &Discover) -> Vec<Row> {
-    let row = |title: String, media: &[Arc<Media>], address: String| Row {
-        title,
-        media: media.to_vec(),
-        address,
-    };
-    let sorted = |sort: &str| format!("sort={sort}");
-    let ((now, year), (next, next_year)) = (anime_season(0), anime_season(3));
-    let of = |season, year| format!("season={season}&sort=POPULARITY_DESC&year={year}");
-    vec![
-        row(
-            "Trending now".to_owned(),
-            &found.trending,
-            sorted("TRENDING_DESC"),
-        ),
-        row(
-            format!("Popular in {} {year}", sentence(now)),
-            &found.this_season,
-            of(now, year),
-        ),
-        row(
-            format!("Coming in {} {next_year}", sentence(next)),
-            &found.next_season,
-            of(next, next_year),
-        ),
-        row(
-            "All-time popular".to_owned(),
-            &found.popular,
-            sorted("POPULARITY_DESC"),
-        ),
-        row(
-            "Top rated".to_owned(),
-            &found.top_rated,
-            sorted("SCORE_DESC"),
-        ),
-    ]
 }
 
 impl Page for DiscoverPage {
@@ -323,13 +246,7 @@ impl DiscoverPage {
             holiday::icon::paint(painter, icon.center(), 24.0, 0.0, self.holiday);
             ui.vertical(|ui| {
                 if heading_with(ui, title, "See all") {
-                    let pick = |key: &str, of: &[String]| {
-                        of.first()
-                            .map(|name| format!("{key}={name}&sort=POPULARITY_DESC"))
-                    };
-                    let address = pick("genre", &params.genres);
-                    let address = address.or_else(|| pick("tag", &params.tags));
-                    cx.open(Route::Find(address.unwrap_or_default()));
+                    cx.open(Route::Find(picks_address(&params)));
                 }
             });
         });
