@@ -178,29 +178,11 @@ impl GitHub {
             .map_err(Error::from)?)
     }
 
-    pub fn main_branch(&self) -> Result<String, Failure> {
-        #[derive(Deserialize)]
-        struct Repository {
-            default_branch: String,
-        }
-        Ok(self.read::<Repository>("")?.default_branch)
-    }
-
-    /// The commit a branch or tag is at.
+    /// The commit a tag is at.
     pub fn commit(&self, name: &str) -> Result<Commit, Failure> {
         // Its slashes stay as they are.
         let name: Vec<String> = name.split('/').map(encoded).collect();
         self.read(&format!("/commits/{}", name.join("/")))
-    }
-
-    /// How many commits lead to one: with one on each page, that's how many
-    /// pages there are.
-    pub fn count_commits(&self, commit: &str) -> Option<usize> {
-        let response = self
-            .get(&format!("/commits?sha={}&per_page=1", encoded(commit)))
-            .ok()?;
-        let links = response.headers().get("link")?.to_str().ok()?;
-        last_page(links)
     }
 
     /// What the newest commits up to one changed.
@@ -228,18 +210,9 @@ impl GitHub {
     }
 
     /// A release's file.
-    #[cfg(not(target_os = "linux"))]
     pub fn file(&self, asset: &Asset) -> Result<Response<Body>, Failure> {
         let path = format!("/releases/assets/{}", asset.id);
         self.get_as(&path, "application/octet-stream", DOWNLOAD)
-    }
-
-    /// The source at a commit, as a `.tar.gz`, and how large it is if GitHub
-    /// says so.
-    #[cfg(target_os = "linux")]
-    pub fn source(&self, commit: &str) -> Result<Response<Body>, Failure> {
-        let path = format!("/tarball/{}", encoded(commit));
-        self.get_as(&path, "application/vnd.github+json", DOWNLOAD)
     }
 }
 
@@ -253,15 +226,6 @@ pub fn first_lines<'c>(commits: impl Iterator<Item = &'c Commit>) -> Vec<String>
         .map(|line| line.trim().to_owned())
         .take(MAX_CHANGES)
         .collect()
-}
-
-/// The number of the last page, by an answer's `Link` header.
-fn last_page(links: &str) -> Option<usize> {
-    let last = links.split(',').find(|l| l.contains(r#"rel="last""#))?;
-    let url = last.split(['<', '>']).nth(1)?;
-    let url = url::Url::parse(url).ok()?;
-    let page = url.query_pairs().find(|(name, _)| name == "page")?;
-    page.1.parse().ok()
 }
 
 /// The user's token for GitHub, if there's one without asking: from the

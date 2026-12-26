@@ -4,8 +4,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-use super::release::download_release;
-use super::{Channel, step};
+use super::{Channel, download_release, step};
 use crate::backend::Backend;
 use crate::paths;
 use crate::updates::{Stage, Version};
@@ -13,7 +12,6 @@ use crate::util::Result;
 
 pub const CHANNEL: Channel = Channel {
     tags: "android-v",
-    builds_betas: false,
     is_file: |name| name.ends_with(".apk"),
 };
 

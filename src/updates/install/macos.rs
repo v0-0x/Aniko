@@ -6,8 +6,8 @@ use std::fs::{self, File};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use super::release::{download_release, unpack};
-use super::{Channel, step};
+use super::unpack::unpack;
+use super::{Channel, download_release, step};
 use crate::backend::Backend;
 use crate::updates::{COMMIT, Stage, Version};
 use crate::util::process::command;
@@ -15,7 +15,6 @@ use crate::util::{Error, Result, macos};
 
 pub const CHANNEL: Channel = Channel {
     tags: "macos-v",
-    builds_betas: false,
     is_file: |name| name.ends_with("-macos-universal.zip"),
 };
 

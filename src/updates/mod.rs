@@ -2,8 +2,7 @@
 //!
 //! A version is a commit: the newest release's, betas among them if the user
 //! wants those. Each system has releases of its own, with files to put in the
-//! place of this copy. On Linux Sabiko is built from source as an Arch package
-//! instead, and its betas are the commits of the main branch.
+//! place of this copy.
 
 mod github;
 mod install;
@@ -45,7 +44,7 @@ pub struct Version {
     /// Its page on GitHub.
     pub page: String,
     pub is_beta: bool,
-    /// What to download, where it isn't built.
+    /// What to download, if there's one for this system.
     pub file: Option<Asset>,
 }
 
@@ -80,8 +79,6 @@ pub enum Stage {
     #[default]
     Idle,
     Downloading,
-    #[cfg_attr(not(target_os = "linux"), expect(dead_code, reason = "it comes built"))]
-    Building,
     Installing,
     /// Installed: Sabiko has to start again.
     Ready,
@@ -115,10 +112,7 @@ pub struct Status {
 
 impl Status {
     pub fn is_installing(&self) -> bool {
-        matches!(
-            self.stage,
-            Stage::Downloading | Stage::Building | Stage::Installing
-        )
+        matches!(self.stage, Stage::Downloading | Stage::Installing)
     }
 }
 
@@ -200,44 +194,28 @@ fn find(
     here: &Version,
     is_beta: bool,
 ) -> Result<Found, Failure> {
-    let latest = if is_beta && channel.builds_betas {
-        let branch = github.main_branch()?;
-        let commit = github.commit(&branch)?;
-        Version {
-            // Only for showing: without it, the commit is shown.
-            number: github
-                .count_commits(&commit.sha)
-                .map(|count| format!("0.1.{count}"))
-                .unwrap_or_default(),
-            commit: commit.sha,
-            page: commit.html_url,
-            is_beta: true,
-            file: None,
-        }
-    } else {
-        let Some(release) = github.newest_release(channel.tags, is_beta)? else {
-            let note = if is_beta {
-                "There's no version of Sabiko for this system yet."
-            } else {
-                "There's no stable version of Sabiko yet, only betas."
-            };
-            return Ok(Found {
-                note: note.into(),
-                ..Found::default()
-            });
+    let Some(release) = github.newest_release(channel.tags, is_beta)? else {
+        let note = if is_beta {
+            "There's no version of Sabiko for this system yet."
+        } else {
+            "There's no stable version of Sabiko yet, only betas."
         };
-        let commit = github.commit(&release.tag_name)?;
-        let number = release.tag_name.trim_start_matches(channel.tags);
-        Version {
-            number: number.to_owned(),
-            commit: commit.sha,
-            page: release.html_url,
-            is_beta: release.prerelease,
-            file: release
-                .assets
-                .into_iter()
-                .find(|a| (channel.is_file)(&a.name)),
-        }
+        return Ok(Found {
+            note: note.into(),
+            ..Found::default()
+        });
+    };
+    let commit = github.commit(&release.tag_name)?;
+    let number = release.tag_name.trim_start_matches(channel.tags);
+    let latest = Version {
+        number: number.to_owned(),
+        commit: commit.sha,
+        page: release.html_url,
+        is_beta: release.prerelease,
+        file: release
+            .assets
+            .into_iter()
+            .find(|a| (channel.is_file)(&a.name)),
     };
     let what = if is_beta {
         "the newest beta"
@@ -350,9 +328,8 @@ mod tests {
     use super::github::testing::answer;
     use super::*;
 
-    const BUILT: Channel = Channel {
+    const PACKAGE: Channel = Channel {
         tags: "v",
-        builds_betas: true,
         is_file: |_| false,
     };
     const HERE: &str = "1111111111111111111111111111111111111111";
@@ -374,23 +351,18 @@ mod tests {
         let (one, two) = (commit("a", r"One\n\nmore"), commit(HEAD, "Two"));
         let github = answer(vec![
             (
-                "/repositories/1",
+                "/repositories/1/releases?per_page=100",
                 "",
-                r#"{"default_branch": "main"}"#.into(),
+                r#"[{"tag_name": "v0.1.57", "prerelease": true}, {"tag_name": "v0.1.9", "prerelease": true}]"#.into(),
             ),
-            ("/repositories/1/commits/main", "", commit(HEAD, "Two")),
-            (
-                "/repositories/1/commits?sha=2222222222222222222222222222222222222222&per_page=1",
-                r#"<https://x/?sha=2&page=2>; rel="next", <https://x/?sha=2&page=57>; rel="last""#,
-                "[{}]".into(),
-            ),
+            ("/repositories/1/commits/v0.1.57", "", commit(HEAD, "Two")),
             (
                 "/repositories/1/compare/1111111111111111111111111111111111111111...2222222222222222222222222222222222222222",
                 "",
                 format!(r#"{{"status": "ahead", "ahead_by": 2, "commits": [{one}, {two}]}}"#),
             ),
         ]);
-        let found = find(&github, &BUILT, &here(), true).unwrap();
+        let found = find(&github, &PACKAGE, &here(), true).unwrap();
         assert!(found.is_available);
         assert_eq!(found.changes, ["Two", "One"]);
         assert_eq!(found.latest.unwrap().name(), "0.1.57");
@@ -412,7 +384,7 @@ mod tests {
                 r#"{"status": "behind", "ahead_by": 0, "commits": []}"#.into(),
             ),
         ]);
-        let found = find(&github, &BUILT, &here(), false).unwrap();
+        let found = find(&github, &PACKAGE, &here(), false).unwrap();
         assert!(!found.is_available);
         assert_eq!(
             found.note,
@@ -453,7 +425,6 @@ mod tests {
         ]);
         let channel = Channel {
             tags: "windows-v",
-            builds_betas: false,
             is_file: |name| name.ends_with(".zip"),
         };
         let latest = |is_beta| {
@@ -470,7 +441,7 @@ mod tests {
     #[test]
     fn explains_failures() {
         let github = answer(Vec::new());
-        let e = find(&github, &BUILT, &here(), true).unwrap_err();
+        let e = find(&github, &PACKAGE, &here(), true).unwrap_err();
         let (what, hint) = e.explain();
         assert!(what.contains("404"), "{what}");
         assert!(hint.contains("gh auth login"), "{hint}");

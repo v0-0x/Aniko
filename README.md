@@ -54,7 +54,7 @@ newer ones by itself. While this repository is private, it needs the
 | **Windows** 10, 11 | `Sabiko-Setup-…-windows-x64.exe`, or the portable zip. It isn't signed: click **More info**, then **Run anyway**. |
 | **macOS** 13 or newer | `Sabiko-…-macos-universal.dmg`. Apple hasn't checked it: see [how to open it](packaging/macos/README.md#install). |
 | **Android**, Android TV, Fire TV | The `.apk`: see [the app's page](android/README.md). |
-| **Arch Linux** | From a checkout: `cd packaging/arch && makepkg -si` |
+| **Arch Linux** | `sabiko-git-…-x86_64.pkg.tar.zst`: `sudo pacman -U` and the file. Or build it, from a checkout: `cd packaging/arch && makepkg -si` |
 
 On Linux it needs mpv with its library `libmpv.so.2` (tried with mpv 0.37); on the others that's
 inside. ani-cli, ffmpeg, yt-dlp, qBittorrent and Transmission are used when they're there, and
@@ -138,7 +138,7 @@ cargo clippy --all-targets -- -D warnings
 ```
 
 `packaging` has what makes the app for each system. GitHub does it for commits with `[build]` in their
-message (or `[build windows]`, `[build macos]`, `[build android]` for one of them), and publishes a
+message (or `[build arch]`, `[build windows]`, `[build macos]`, `[build android]` for one of them), and publishes a
 beta for those with `[release]`.
 
 `SABIKO_DATA_DIR` keeps its data somewhere else than `~/.local/share/sabiko`, `%APPDATA%\Sabiko` or

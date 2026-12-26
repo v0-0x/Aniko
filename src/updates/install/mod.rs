@@ -1,34 +1,32 @@
 //! Putting a new version in the place of this one.
 
-#[cfg(not(target_os = "linux"))]
-mod release;
 #[cfg_attr(target_os = "android", path = "android.rs")]
 #[cfg_attr(target_os = "linux", path = "linux.rs")]
 #[cfg_attr(target_os = "macos", path = "macos.rs")]
 #[cfg_attr(windows, path = "windows.rs")]
 mod system;
+#[cfg(any(windows, target_os = "macos"))]
+mod unpack;
 
 use std::fs::File;
 use std::io::{Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use ureq::Body;
 use ureq::http::Response;
 
 pub use system::{CHANNEL, clean_up, install, is_possible};
 
-use super::github::Failure;
-use super::{Stage, change};
+use super::github::{Failure, GitHub};
+use super::{Stage, Version, change};
 use crate::backend::Backend;
 use crate::util::format::file_size;
-use crate::util::{Error, Result};
+use crate::util::{Error, Result, checksum};
 
 /// Where this system's new versions are.
 pub struct Channel {
     /// What the tags of its releases have before their number.
     pub tags: &'static str,
-    /// Whether its betas are commits, built here.
-    pub builds_betas: bool,
     /// Which file of a release is the one to download.
     pub is_file: fn(&str) -> bool,
 }
@@ -41,6 +39,17 @@ fn step(backend: &Backend, stage: Stage, progress: Option<f32>, message: impl In
         status.progress = progress;
         status.message = message;
     });
+}
+
+/// Downloads a new version's file into a folder, and makes sure that it's the
+/// one GitHub has.
+fn download_release(backend: &Backend, version: &Version, dir: &Path) -> Result<PathBuf> {
+    let missing = || Error::new("The new version has no file for this system.");
+    let asset = version.file.as_ref().ok_or_else(missing)?;
+    let to = dir.join("download");
+    download(backend, &to, || GitHub::new().file(asset))?;
+    checksum::check(&to, asset.size, asset.digest.as_deref())?;
+    Ok(to)
 }
 
 fn download(

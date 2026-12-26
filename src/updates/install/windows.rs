@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 
 use windows_sys::Win32::System::Registry::HKEY_CURRENT_USER;
 
-use super::release::{download_release, unpack};
-use super::{Channel, step};
+use super::unpack::unpack;
+use super::{Channel, download_release, step};
 use crate::backend::Backend;
 use crate::updates::{COMMIT, Stage, Version};
 use crate::util::windows::{registry_text, set_registry_text};
@@ -17,7 +17,6 @@ use crate::util::{Error, Result};
 
 pub const CHANNEL: Channel = Channel {
     tags: "windows-v",
-    builds_betas: false,
     is_file: |name| name.ends_with("-portable.zip"),
 };
 
@@ -132,7 +131,7 @@ fn tell_windows(folder: &Path, version: &Version) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::updates::install::release::testing::archive;
+    use crate::updates::install::unpack::testing::archive;
 
     #[test]
     fn replaces_all_files_or_none() {

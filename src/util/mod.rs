@@ -1,6 +1,5 @@
 //! Small helpers shared across the app.
 
-#[cfg(not(target_os = "linux"))]
 pub mod checksum;
 pub mod files;
 pub mod format;

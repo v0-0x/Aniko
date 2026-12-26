@@ -49,6 +49,9 @@ check() {
 
 package() {
     cd "${_root}"
+    # It doesn't start with an older one than it was built with.
+    depends+=("glibc>=$(objdump -T "${srcdir}/target/release/sabiko" |
+        grep -oP 'GLIBC_\K[0-9.]+' | sort -Vu | tail -1)")
     install -Dm755 "${srcdir}/target/release/sabiko" "${pkgdir}/usr/bin/sabiko"
     install -Dm644 packaging/sabiko.desktop -t "${pkgdir}/usr/share/applications"
     install -Dm644 packaging/icons/sabiko.svg -t "${pkgdir}/usr/share/icons/hicolor/scalable/apps"
