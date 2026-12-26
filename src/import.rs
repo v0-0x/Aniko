@@ -213,7 +213,9 @@ fn convert_look(aniko: &Value, ui: &mut UiSettings) {
     if let Some(moves) = aniko["seasonalEffects"].as_bool() {
         ui.holiday_effects = moves;
     }
-    if let Ok(holiday) = Holiday::deserialize(&aniko["seasonal"]) {
+    let holiday = Holiday::deserialize(&aniko["seasonal"]).ok();
+    // By the date is Aniko's default.
+    if let Some(holiday) = holiday.filter(|h| *h != Holiday::Auto) {
         ui.holiday = holiday;
     }
 }

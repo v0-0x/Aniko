@@ -1,5 +1,5 @@
-//! A holiday theme that came on by the date is said once a year, with a way
-//! to turn them off.
+//! Says once a year that a holiday theme came on by the date, with a way to
+//! turn them off; and the first time there could be one, that there are some.
 
 use std::sync::Arc;
 
@@ -13,14 +13,27 @@ const SEEN: &str = "holiday:seen";
 
 /// `chosen` is what the settings say.
 pub fn tell_once(backend: &Arc<Backend>, chosen: Holiday) {
-    let holiday = chosen.now();
-    if chosen != Holiday::Auto || !is_new(&backend.db, holiday, chrono::Local::now().year()) {
+    let holiday = Holiday::Auto.now();
+    let is_first = backend.db.get_kv::<(Holiday, i32)>(SEEN).is_none();
+    let (text, label, other) = match chosen {
+        Holiday::Auto => (
+            format!("The {} theme is on. Change it in Themes.", holiday.name()),
+            "Turn off",
+            Holiday::Off,
+        ),
+        Holiday::Off if is_first => (
+            format!("There's a {} theme.", holiday.name()),
+            "Turn on",
+            Holiday::Auto,
+        ),
+        _ => return,
+    };
+    if !is_new(&backend.db, holiday, chrono::Local::now().year()) {
         return;
     }
-    let text = format!("The {} theme is on. Change it in Themes.", holiday.name());
-    backend.offer(text, "Turn off", |b| {
+    backend.offer(text, label, move |b| {
         let mut settings = (*b.settings()).clone();
-        settings.ui.holiday = Holiday::Off;
+        settings.ui.holiday = other;
         b.save_settings(settings);
     });
 }

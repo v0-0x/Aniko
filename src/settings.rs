@@ -604,9 +604,9 @@ pub struct DesktopSettings {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Holiday {
+    #[default]
     Off,
     /// The one the date is in.
-    #[default]
     Auto,
     NewYear,
     Valentine,
@@ -705,7 +705,7 @@ impl Default for UiSettings {
             scale: 1.0,
             card_size: CardSize::Medium,
             reduced_motion: false,
-            holiday: Holiday::Auto,
+            holiday: Holiday::Off,
             holiday_effects: true,
             mute_notices: false,
             home_order: Vec::new(),

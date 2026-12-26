@@ -158,6 +158,9 @@ impl App {
             holiday: Holiday::Off,
             backend,
         };
+        if app.backend.settings().ui.holiday == Holiday::Off {
+            holiday::tell_once(&app.backend, Holiday::Off);
+        }
         app.open(Route::Home);
         app.open_media(media);
         Ok(app)
