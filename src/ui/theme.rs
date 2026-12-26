@@ -31,7 +31,7 @@ pub struct Theme {
     pub on_accent: Color32,
 }
 
-const fn rgb(hex: u32) -> Color32 {
+pub const fn rgb(hex: u32) -> Color32 {
     Color32::from_rgb((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)
 }
 
@@ -110,7 +110,7 @@ impl Theme {
     }
 
     /// Has everything drawn with this theme from now on.
-    pub fn apply(self, ui: &egui::Context) {
+    pub fn apply(self, ui: &egui::Context, moves: bool) {
         ui.data_mut(|d| d.insert_temp(Id::NULL, self));
         let theme = if self.is_light {
             egui::Theme::Light
@@ -118,7 +118,12 @@ impl Theme {
             egui::Theme::Dark
         };
         ui.set_theme(theme);
-        ui.style_mut_of(theme, |style| self.style(style));
+        ui.style_mut_of(theme, |style| {
+            self.style(style);
+            if !moves {
+                style.animation_time = 0.0;
+            }
+        });
     }
 
     fn style(self, style: &mut egui::Style) {

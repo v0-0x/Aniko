@@ -8,7 +8,7 @@ use lucide_icons::Icon;
 use super::content;
 use crate::anilist::{Discover, Media};
 use crate::jobs::Fetch;
-use crate::ui::cards::{self, POSTER_WIDTH};
+use crate::ui::cards;
 use crate::ui::cx::{Cx, Page};
 use crate::ui::widgets::{empty, heading, loading, page_title, row};
 
@@ -62,13 +62,14 @@ pub fn media_row(ui: &mut egui::Ui, cx: &mut Cx<'_>, name: &str, media: &[Arc<Me
         return;
     }
     heading(ui, name, None);
-    let size = vec2(POSTER_WIDTH, cards::poster_height(POSTER_WIDTH));
+    let width = cards::poster_width(&cx.settings.ui);
+    let size = vec2(width, cards::poster_height(width));
     row(
         ui,
         name,
         shown.len(),
         size,
-        POSTER_WIDTH * 1.5,
+        width * 1.5,
         |ui, index, rect| {
             cards::found_poster(ui, cx, shown[index], rect);
         },

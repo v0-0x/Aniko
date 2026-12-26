@@ -68,7 +68,7 @@ impl AddToPlaylist {
         });
         match &added {
             Some(Ok(list)) => {
-                let text = format!("Added {what} to {}", list.name);
+                let text = format!("Added to {}", list.name);
                 cx.backend.notify(NoticeKind::Success, text);
             }
             Some(Err(e)) => cx.backend.notify(NoticeKind::Error, e.to_string()),

@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use super::types::{AiringEpisode, EntryUpdate, ListEntry, Media, MediaId, MediaKind, Viewer};
+use crate::util::Error;
 use crate::util::http::AGENT;
 
 const ENDPOINT: &str = "https://graphql.anilist.co";
@@ -340,7 +341,7 @@ impl Client {
         }
         let mut response = request
             .send_json(body)
-            .map_err(|e| ApiError::Unreachable(e.to_string()))?;
+            .map_err(|e| ApiError::Unreachable(Error::from(e).0))?;
         let status = response.status().as_u16();
         if status == 429 {
             let wait = response
@@ -355,7 +356,7 @@ impl Client {
             .with_config()
             .limit(MAX_BODY)
             .read_to_vec()
-            .map_err(|e| ApiError::Unreachable(e.to_string()))?;
+            .map_err(|e| ApiError::Unreachable(Error::from(e).0))?;
         read_answer(status, &raw).map(Answer::Data)
     }
 }

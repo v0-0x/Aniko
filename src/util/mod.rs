@@ -34,6 +34,16 @@ impl From<rusqlite::Error> for Error {
     }
 }
 
+impl From<ureq::Error> for Error {
+    fn from(e: ureq::Error) -> Self {
+        match e {
+            ureq::Error::Other(e) => Self(e.to_string()),
+            ureq::Error::Io(e) => Self(e.to_string()),
+            e => Self(e.to_string()),
+        }
+    }
+}
+
 impl From<std::io::Error> for Error {
     fn from(e: std::io::Error) -> Self {
         Self(e.to_string())

@@ -8,9 +8,9 @@ use lucide_icons::Icon;
 use super::content;
 use crate::anilist::{Media, MediaKind, MediaPage, SearchParams};
 use crate::jobs::Fetch;
-use crate::ui::cards::{self, POSTER_WIDTH};
+use crate::ui::cards;
 use crate::ui::cx::{Cx, Page};
-use crate::ui::widgets::{Look, button, choices, empty, grid, line, loading, text_field};
+use crate::ui::widgets::{Look, button, choices, empty, grid, line, loading, muted, text_field};
 
 /// How long typing has to stop for the search to start.
 const PAUSE: f64 = 0.35;
@@ -138,12 +138,14 @@ impl SearchPage {
                 ui.ctx().request_repaint_after(left);
             }
         }
-        if self.search.poll()
-            && let Some(page) = self.search.get()
-        {
-            if self.page == 1 {
-                self.found.clear();
-            }
+        if !self.search.poll() {
+            return;
+        }
+        if self.page == 1 {
+            self.found.clear();
+            self.has_more = false;
+        }
+        if let Some(page) = self.search.get().filter(|_| self.search.error().is_none()) {
             // Pages shift while they're read: none is shown twice.
             for media in &page.media {
                 if self.found.iter().all(|m| m.id != media.id) {
@@ -231,16 +233,25 @@ impl Page for SearchPage {
                 return;
             }
             let found = &self.found;
+            let width = cards::poster_width(&cx.settings.ui);
             grid(
                 ui,
                 found.len(),
-                POSTER_WIDTH,
+                width,
                 cards::poster_height,
                 |ui, i, rect| {
                     cards::found_poster(ui, cx, &found[i], rect);
                 },
             );
-            if self.has_more {
+            if self.has_more
+                && let Some(error) = self.search.error()
+            {
+                // Not by itself: it could fail all the time.
+                muted(ui, format!("The rest couldn't be loaded: {error}"));
+                if button(ui, Look::Word, Some(Icon::RotateCcw), "Try again").clicked() {
+                    self.start(cx, self.page);
+                }
+            } else if self.has_more {
                 // More comes once the end is near.
                 let end = ui.cursor().top();
                 if end < ui.clip_rect().bottom() + 600.0 && !self.search.is_loading() {

@@ -782,7 +782,11 @@ impl Theater {
             wants_file = menu_item(ui, Icon::FolderOpen, "Load a file…");
             if !is_off {
                 ui.separator();
-                menu_label(ui, &format!("Timing: {delay:+.1} s"));
+                let timing = match delay {
+                    0.0 => "Timing".to_owned(),
+                    _ => format!("Timing: {delay:+.1} s"),
+                };
+                menu_label(ui, &timing);
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 0.0;
                     for step in [-0.5, -0.1, 0.1, 0.5] {

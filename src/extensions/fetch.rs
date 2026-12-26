@@ -14,6 +14,7 @@ use ureq::unversioned::resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver
 use ureq::unversioned::transport::{ConnectionDetails, Connector, DefaultConnector, NextTimeout};
 use ureq::{Agent, Proxy, ResponseExt};
 
+use crate::util::http::stop_offline;
 use crate::util::{Error, Result};
 
 const TIMEOUT: Duration = Duration::from_secs(35);
@@ -56,6 +57,7 @@ pub fn agent() -> Agent {
         .http_status_as_error(false)
         .max_redirects_will_error(false)
         .user_agent(BROWSER)
+        .middleware(stop_offline)
         .tls_config(tls.build())
         .build();
     let gate = Gate {
@@ -69,7 +71,7 @@ pub fn agent() -> Agent {
 }
 
 pub fn fetch(agent: &Agent, ask: Ask, body: Vec<u8>) -> Result<(Answer, Vec<u8>)> {
-    let failed = |e: ureq::Error| Error(format!("{}: {e}", ask.url));
+    let failed = |e: ureq::Error| Error(format!("{}: {}", ask.url, Error::from(e)));
     let uri: Uri = ask.url.parse().map_err(|_| not_an_address(&ask.url))?;
     let method: Method = ask
         .method

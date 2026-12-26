@@ -21,7 +21,7 @@ use crate::player::TrackStore;
 use crate::settings::Settings;
 use crate::torrents::{self, Torrents};
 use crate::util::format::{count, file_size};
-use crate::util::{Error, Result};
+use crate::util::{Error, Result, http};
 use crate::{import, paths};
 
 /// Enough for a page's requests at once, without asking AniList too much.
@@ -108,6 +108,8 @@ impl Backend {
         }
         let library = library::Store::new(Arc::clone(&db));
         let files = Index::new(library.all()?);
+        let settings = Settings::load(&db);
+        http::set_offline(settings.offline);
         Ok(Arc::new(Self {
             trash: Trash::new(Arc::clone(&db)),
             anilist: AniList::new(Arc::clone(&db)),
@@ -121,7 +123,7 @@ impl Backend {
             notifications: Notifications::default(),
             discord: Discord::default(),
             restarts: AtomicBool::new(false),
-            settings: RwLock::new(Arc::new(Settings::load(&db))),
+            settings: RwLock::new(Arc::new(settings)),
             files: RwLock::new(Arc::new(files)),
             revision: AtomicU64::new(1),
             scan: Mutex::default(),
@@ -234,6 +236,7 @@ impl Backend {
         }
         self.report(settings.save(&self.db));
         let library = settings.library.clone();
+        http::set_offline(settings.offline);
         replace(&self.settings, settings);
         self.changed();
         if library.folders != old.library.folders
@@ -242,6 +245,10 @@ impl Backend {
             self.scan(false);
         } else if library.auto_refresh != old.library.auto_refresh {
             self.watch_folders();
+        }
+        if old.offline && !self.settings().offline {
+            // What was changed meanwhile goes to AniList.
+            self.run(|b| b.sync_list());
         }
     }
 

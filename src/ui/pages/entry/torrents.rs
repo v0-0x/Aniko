@@ -295,7 +295,7 @@ impl Search {
         if check_box(ui, tick, self.chosen.contains(&key(result)), &result.name) {
             act = Some(Act::Tick);
         }
-        let text = rect.with_min_x(tick.right() + 10.0);
+        let text = rect.with_min_x(tick.right() + 14.0);
         name_and_facts(ui, text, &result.name, &self.facts(result), theme.muted);
         // How well it's shared, as a dot before the ends of the row.
         let color = match result.seeders {
@@ -303,7 +303,7 @@ impl Search {
             1.. => theme.accent,
             _ => theme.faint,
         };
-        let dot = text.left_center() + vec2(-6.0, 9.0);
+        let dot = text.left_center() + vec2(-9.0, 9.0);
         ui.painter().circle_filled(dot, 2.5, color);
         Popup::context_menu(&row).show(|ui| menu(ui, &mut act));
         if row.on_hover_text(&result.name).clicked() {

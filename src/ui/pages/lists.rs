@@ -4,7 +4,7 @@ use lucide_icons::Icon;
 
 use super::content;
 use crate::anilist::{MediaKind, Status};
-use crate::ui::cards::{self, POSTER_WIDTH};
+use crate::ui::cards;
 use crate::ui::cx::{Action, Cx, Page};
 use crate::ui::widgets::{Look, button, empty, grid, loading, page_title, tabs, text_field};
 use crate::views::Card;
@@ -45,10 +45,11 @@ impl Page for ListsPage {
                     "No anime to show on this list.",
                 );
             }
+            let width = cards::poster_width(&cx.settings.ui);
             grid(
                 ui,
                 cards.len(),
-                POSTER_WIDTH,
+                width,
                 cards::poster_height,
                 |ui, i, rect| {
                     cards::my_poster(ui, cx, cards[i], rect);

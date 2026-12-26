@@ -8,7 +8,7 @@ use crate::anilist::{MediaKind, Status};
 use crate::images;
 use crate::jobs::Fetch;
 use crate::manga::{self, Shelf};
-use crate::ui::cards::{self, POSTER_WIDTH};
+use crate::ui::cards;
 use crate::ui::cx::{Cx, Page, Route};
 use crate::ui::theme::{self, Theme};
 use crate::ui::widgets::{
@@ -90,7 +90,8 @@ impl Page for MangaPage {
                 return empty(ui, Icon::BookOpen, "Nothing here", text);
             }
             let height = cards::poster_height;
-            grid(ui, shown.len(), POSTER_WIDTH, height, |ui, i, rect| {
+            let width = cards::poster_width(&cx.settings.ui);
+            grid(ui, shown.len(), width, height, |ui, i, rect| {
                 cards::my_poster(ui, cx, &shown[i], rect);
             });
         });
@@ -133,7 +134,8 @@ impl MangaPage {
         muted(ui, format!("In {}", folder.display()));
         ui.add_space(8.0);
         let height = cards::poster_height;
-        grid(ui, shelves.len(), POSTER_WIDTH, height, |ui, i, rect| {
+        let width = cards::poster_width(&cx.settings.ui);
+        grid(ui, shelves.len(), width, height, |ui, i, rect| {
             shelf_card(ui, cx, &shelves[i], rect);
         });
     }

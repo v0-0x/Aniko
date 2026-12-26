@@ -9,7 +9,7 @@ use lucide_icons::Icon;
 use crate::anilist::Status;
 use crate::player::Play;
 use crate::settings::HomeRow;
-use crate::ui::cards::{self, CONTINUE_WIDTH, POSTER_WIDTH};
+use crate::ui::cards::{self, CONTINUE_WIDTH};
 use crate::ui::cx::{Action, Cx, Page, Route};
 use crate::ui::theme::{self, Theme};
 use crate::ui::widgets::{
@@ -97,7 +97,8 @@ impl HomePage {
         ui.add_space(26.0);
         heading(ui, row.name(), Some(cards.len()));
         let height = cards::poster_height;
-        grid(ui, cards.len(), POSTER_WIDTH, height, |ui, i, rect| {
+        let width = cards::poster_width(&cx.settings.ui);
+        grid(ui, cards.len(), width, height, |ui, i, rect| {
             cards::my_poster(ui, cx, cards[i], rect);
         });
     }
@@ -236,8 +237,9 @@ fn reading_row(ui: &mut egui::Ui, cx: &mut Cx<'_>, cards: &[&Card]) {
     }
     ui.add_space(26.0);
     heading(ui, "Continue reading", Some(cards.len()));
-    let size = vec2(POSTER_WIDTH, cards::poster_height(POSTER_WIDTH));
-    let picture = POSTER_WIDTH * 1.5;
+    let width = cards::poster_width(&cx.settings.ui);
+    let size = vec2(width, cards::poster_height(width));
+    let picture = width * 1.5;
     row(ui, "reading", cards.len(), size, picture, |ui, i, rect| {
         cards::reading_poster(ui, cx, cards[i], rect);
     });

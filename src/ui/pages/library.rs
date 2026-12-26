@@ -11,7 +11,7 @@ use super::content;
 use super::lists::matching;
 use crate::anilist::{Media, MediaPage, SearchParams};
 use crate::jobs::Fetch;
-use crate::ui::cards::{self, POSTER_WIDTH, format_name};
+use crate::ui::cards::{self, format_name};
 use crate::ui::cx::{Cx, Page, Route};
 use crate::ui::theme::{self, Theme};
 use crate::ui::widgets::{
@@ -70,10 +70,11 @@ impl Page for LibraryPage {
                     "Add video files to your folders, then refresh.",
                 );
             }
+            let width = cards::poster_width(&cx.settings.ui);
             grid(
                 ui,
                 cards.len(),
-                POSTER_WIDTH,
+                width,
                 cards::poster_height,
                 |ui, i, rect| {
                     cards::my_poster(ui, cx, cards[i], rect);

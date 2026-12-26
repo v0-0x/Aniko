@@ -15,8 +15,8 @@ use super::content;
 use crate::anicli::AniCli;
 use crate::jobs::Task;
 use crate::settings::{
-    HomeRow, NotifySettings, Settings, StreamMode, SubtitleBackground, SubtitlePosition,
-    SubtitleSize, SubtitleStyle, TitleLanguage, UiSettings,
+    CardSize, Holiday, HomeRow, NotifySettings, Settings, StreamMode, SubtitleBackground,
+    SubtitlePosition, SubtitleSize, SubtitleStyle, TitleLanguage, UiSettings,
 };
 use crate::ui::cx::{Action, Cx, Page};
 use crate::ui::theme::{self, THEMES, Theme};
@@ -80,7 +80,7 @@ impl Page for SettingsPage {
                 Section::Extensions => extensions::show(ui, &mut settings),
                 Section::Notifications => notifications(ui, &mut settings.notify),
                 Section::Appearance => appearance(ui, &mut settings),
-                Section::Account => account(ui, cx),
+                Section::Account => account(ui, cx, &mut settings),
                 Section::Backup => self.backup.show(ui, cx),
             }
         });
@@ -377,6 +377,34 @@ fn appearance(ui: &mut egui::Ui, settings: &mut Settings) {
         ];
         choices(ui, &mut settings.ui.scale, &sizes);
     });
+    setting(ui, "Covers", "", |ui| {
+        let sizes = [
+            (CardSize::Large, "Large"),
+            (CardSize::Medium, "Medium"),
+            (CardSize::Small, "Small"),
+        ];
+        choices(ui, &mut settings.ui.card_size, &sizes);
+    });
+    setting(ui, "Holiday theme", "", |ui| {
+        ComboBox::from_id_salt("holiday")
+            .selected_text(settings.ui.holiday.name())
+            .show_ui(ui, |ui| {
+                for holiday in Holiday::ALL {
+                    let chosen = &mut settings.ui.holiday;
+                    ui.selectable_value(chosen, holiday, holiday.name());
+                }
+            });
+    });
+    if settings.ui.holiday != Holiday::Off {
+        let help = "Snow, petals, bats. The window is drawn all the time then, which takes power.";
+        toggle(
+            ui,
+            "Holiday effects",
+            help,
+            &mut settings.ui.holiday_effects,
+        );
+    }
+    toggle(ui, "Less motion", "", &mut settings.ui.reduced_motion);
     let help = "Pictures and names of episodes show once you've watched them.";
     toggle(ui, "Hide spoilers", help, &mut settings.ui.blur_unwatched);
     toggle(ui, "Hide adult anime", "", &mut settings.ui.hide_adult);
@@ -453,7 +481,7 @@ fn theme_card(ui: &mut egui::Ui, option: Theme, is_chosen: bool) -> bool {
         .clicked()
 }
 
-fn account(ui: &mut egui::Ui, cx: &mut Cx<'_>) {
+fn account(ui: &mut egui::Ui, cx: &mut Cx<'_>, settings: &mut Settings) {
     match cx.backend.anilist.viewer() {
         Some(viewer) => {
             setting(ui, &viewer.name, "Logged in with AniList.", |ui| {
@@ -471,6 +499,8 @@ fn account(ui: &mut egui::Ui, cx: &mut Cx<'_>) {
             });
         }
     }
+    let help = "Nothing goes to the internet: what's on this computer still plays, and your progress goes to AniList later.";
+    toggle(ui, "Offline mode", help, &mut settings.offline);
     let version = concat!("Sabiko ", env!("CARGO_PKG_VERSION"), " beta");
     setting(ui, "Version", version, |_| {});
 }

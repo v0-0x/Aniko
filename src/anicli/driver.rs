@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 use regex::Regex;
 
 use crate::settings::{AniCliSettings, StreamMode};
+use crate::util::http::check_online;
 use crate::util::process::{Running, find_program, path_with};
 use crate::util::text::regex;
 use crate::util::{Error, Result};
@@ -174,6 +175,7 @@ impl AniCli {
     }
 
     fn run(&self, settings: &AniCliSettings, mode: StreamMode, args: &[&str]) -> Result<Run> {
+        check_online()?;
         let script = find_program(&settings.path).ok_or_else(|| {
             Error::new("ani-cli isn't installed. Install it, or set its path in Settings › Watching online.")
         })?;

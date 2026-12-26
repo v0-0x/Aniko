@@ -6,6 +6,7 @@ mod bell;
 mod cards;
 mod charts;
 mod cx;
+mod holiday;
 mod login;
 mod media_picker;
 mod pages;
@@ -80,6 +81,8 @@ pub struct App {
     backend: Arc<Backend>,
     images: Images,
     logo: TextureHandle,
+    /// Whether the theme in use was applied with things moving.
+    moves: bool,
     /// The last is the one that's open; never empty.
     visits: Vec<Visit>,
     next_visit: u64,
@@ -102,6 +105,7 @@ impl App {
         paths::create_private_dir(&cache)?;
         let mut app = Self {
             images: Images::new(cache, ui.clone()),
+            moves: true,
             logo: ui.load_texture("logo", logo, TextureOptions::LINEAR),
             visits: Vec::new(),
             next_visit: 0,
@@ -181,9 +185,12 @@ impl eframe::App for App {
         }
         self.toasts.add(ui, self.backend.take_notices());
         let settings = self.backend.settings();
-        let theme = Theme::find(&settings.ui.theme);
-        if Theme::applied(ui) != Some(theme) {
-            theme.apply(ui);
+        let holiday = settings.ui.holiday.now();
+        let theme = holiday.dress(Theme::find(&settings.ui.theme));
+        let moves = !settings.ui.reduced_motion;
+        if Theme::applied(ui) != Some(theme) || self.moves != moves {
+            theme.apply(ui, moves);
+            self.moves = moves;
         }
         ui.set_zoom_factor(settings.ui.scale);
     }
@@ -228,6 +235,12 @@ impl eframe::App for App {
                 };
                 goes_back = bar.show(ui, &mut cx);
             }
+        }
+        let is_page_full = self.visits.last().is_some_and(|v| v.page.is_full());
+        // Not over a video or a manga, nor for no one.
+        let is_seen = ui.input(|i| i.focused) && !self.theater.is_full() && !is_page_full;
+        if settings.ui.holiday_effects && !settings.ui.reduced_motion && is_seen {
+            holiday::paint_effect(ui.ctx(), settings.ui.holiday.now());
         }
         self.theater.show(ui, frame, &mut cx);
         self.login.show(ui.ctx(), &cx);

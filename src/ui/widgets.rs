@@ -661,9 +661,10 @@ pub fn row(
     let step = size.x + GAP;
     let furthest = (count as f32 * step - GAP - available).max(0.0);
     let offset: f32 = ui.data(|d| d.get_temp(id)).unwrap_or(0.0);
+    let time = ui.style().animation_time * 1.5;
     let shown = ui
         .ctx()
-        .animate_value_with_time(id.with("shown"), offset, 0.25);
+        .animate_value_with_time(id.with("shown"), offset, time);
 
     // Room for a card that's lifted. At the right it runs on to the window's edge.
     let clip = area.expand(6.0).with_max_x(area.right() + PAGE_MARGIN);

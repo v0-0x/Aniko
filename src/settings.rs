@@ -2,6 +2,8 @@
 
 use std::path::PathBuf;
 
+use chrono::Datelike;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::anilist::{MediaKind, Status};
@@ -27,6 +29,8 @@ pub struct Settings {
     pub extensions: ExtensionSettings,
     pub notify: NotifySettings,
     pub discord: DiscordSettings,
+    /// Nothing goes to the internet.
+    pub offline: bool,
     pub ui: UiSettings,
 }
 
@@ -53,6 +57,7 @@ impl Default for Settings {
             extensions: ExtensionSettings::default(),
             notify: NotifySettings::default(),
             discord: DiscordSettings::default(),
+            offline: false,
             ui: UiSettings::default(),
         }
     }
@@ -430,20 +435,102 @@ impl Default for NotifySettings {
     }
 }
 
+/// How large the covers are.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CardSize {
+    #[serde(rename = "sm")]
+    Small,
+    #[default]
+    #[serde(rename = "md")]
+    Medium,
+    #[serde(rename = "lg")]
+    Large,
+}
+
+/// A theme for a time of the year.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Holiday {
+    #[default]
+    Off,
+    /// The one the date is in.
+    Auto,
+    NewYear,
+    Valentine,
+    Sakura,
+    Summer,
+    Halloween,
+    Christmas,
+}
+
+impl Holiday {
+    pub const ALL: [Self; 8] = [
+        Self::Off,
+        Self::Auto,
+        Self::NewYear,
+        Self::Valentine,
+        Self::Sakura,
+        Self::Summer,
+        Self::Halloween,
+        Self::Christmas,
+    ];
+
+    /// The one that's on today.
+    pub fn now(self) -> Self {
+        let today = chrono::Local::now();
+        match self {
+            Self::Auto => Self::at(today.month(), today.day()),
+            other => other,
+        }
+    }
+
+    fn at(month: u32, day: u32) -> Self {
+        match (month, day) {
+            (1, ..=7) => Self::NewYear,
+            (2, _) => Self::Valentine,
+            (4, _) => Self::Sakura,
+            (8, _) => Self::Summer,
+            (10, _) => Self::Halloween,
+            (12, _) => Self::Christmas,
+            _ => Self::Off,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct UiSettings {
     pub theme: String,
+    #[serde(deserialize_with = "known")]
     pub title_language: TitleLanguage,
     /// Hide the pictures and names of episodes not watched yet.
     pub blur_unwatched: bool,
     pub hide_adult: bool,
     pub scale: f32,
+    #[serde(deserialize_with = "known")]
+    pub card_size: CardSize,
+    /// Nothing moves that doesn't have to.
+    pub reduced_motion: bool,
+    #[serde(deserialize_with = "known")]
+    pub holiday: Holiday,
+    /// Snow and the like: the window is drawn all the time then.
+    pub holiday_effects: bool,
     /// Home's rows by their ids; those not in it come after.
     #[serde(deserialize_with = "ids")]
     home_order: Vec<String>,
     #[serde(deserialize_with = "ids")]
     home_hidden: Vec<String>,
+}
+
+/// A choice this version doesn't know is the default one: the other settings
+/// aren't lost over it.
+fn known<'de, D, T>(json: D) -> std::result::Result<T, D::Error>
+where
+    D: Deserializer<'de>,
+    T: DeserializeOwned + Default,
+{
+    let value = serde_json::Value::deserialize(json)?;
+    Ok(serde_json::from_value(value).unwrap_or_default())
 }
 
 /// Aniko writes `null` for a list without anything in it.
@@ -459,6 +546,10 @@ impl Default for UiSettings {
             blur_unwatched: false,
             hide_adult: true,
             scale: 1.0,
+            card_size: CardSize::Medium,
+            reduced_motion: false,
+            holiday: Holiday::Off,
+            holiday_effects: false,
             home_order: Vec::new(),
             home_hidden: Vec::new(),
         }
@@ -580,6 +671,23 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn choices_unknown_here_leave_the_rest() {
+        let json = r#"{"theme": "black", "cardSize": "xl", "titleLanguage": "romaji"}"#;
+        let ui: UiSettings = serde_json::from_str(json).unwrap();
+        assert_eq!(ui.card_size, CardSize::Medium);
+        assert_eq!(ui.title_language, TitleLanguage::Romaji);
+        assert_eq!(ui.theme, "black");
+    }
+
+    #[test]
+    fn holidays_go_by_the_date() {
+        assert_eq!(Holiday::at(1, 7), Holiday::NewYear);
+        assert_eq!(Holiday::at(1, 8), Holiday::Off);
+        assert_eq!(Holiday::at(12, 26), Holiday::Christmas);
+        assert_eq!(Holiday::Halloween.now(), Holiday::Halloween);
+    }
 
     #[test]
     fn round_trips_and_repairs() {

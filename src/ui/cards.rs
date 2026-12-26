@@ -16,11 +16,18 @@ use super::widgets::{
 use crate::anilist::{EntryUpdate, ListEntry, Media, MediaKind, Status};
 use crate::manga::Start;
 use crate::player::Play;
+use crate::settings::{CardSize, UiSettings};
 use crate::util::format::{countdown, file_size, sentence};
 use crate::views::{self, Card, ContinueItem, EpisodeView, Tag};
 
 /// How narrow a poster gets, and how wide it is in a row.
-pub const POSTER_WIDTH: f32 = 160.0;
+pub fn poster_width(ui: &UiSettings) -> f32 {
+    match ui.card_size {
+        CardSize::Small => 130.0,
+        CardSize::Medium => 160.0,
+        CardSize::Large => 205.0,
+    }
+}
 pub const EPISODE_WIDTH: f32 = 240.0;
 pub const CONTINUE_WIDTH: f32 = 380.0;
 

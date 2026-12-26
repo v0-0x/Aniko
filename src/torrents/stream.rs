@@ -19,6 +19,7 @@ use tokio::sync::Notify;
 
 use crate::library::{self, Kind};
 use crate::player::Source;
+use crate::util::http::check_online;
 use crate::util::{Error, Result};
 
 /// How long to wait for someone to tell what's in a torrent.
@@ -99,6 +100,7 @@ impl Streamer {
     /// Finds out what's in a torrent, and starts downloading an episode of
     /// it, or its largest video when none is that episode's.
     pub fn open(&self, magnet: &str, episode: i32) -> Result<Opened> {
+        check_online()?;
         let engine = self.engine()?;
         let link = AddTorrent::from_url(magnet);
         engine.runtime.block_on(async {
