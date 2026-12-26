@@ -10,13 +10,14 @@ mod store;
 pub mod trash;
 mod watcher;
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs::Metadata;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
 use crate::anilist::MediaId;
+use crate::util::format::file_size;
 use crate::util::text::first_non_empty;
 
 pub use matcher::Catalogue;
@@ -118,6 +119,43 @@ impl LocalFile {
             .into_owned()
     }
 
+    /// What it is of its anime as this episode, in a word or two.
+    pub fn number_name(&self, episode: i32) -> String {
+        match (self.kind, episode) {
+            (Kind::Extra, _) => "Extra".to_owned(),
+            (Kind::Special, 0) => "Special".to_owned(),
+            (Kind::Special, n) => format!("Special {n}"),
+            (Kind::Main, 0) => "No number".to_owned(),
+            (Kind::Main, n) => format!("Episode {n}"),
+        }
+    }
+
+    /// What there is to say of it, next to its name.
+    pub fn facts(&self) -> String {
+        // Without an anime, there's only what its name says.
+        let number = match (self.media_id, self.parsed.episode) {
+            (0, n) if n >= 0 && self.parsed.season > 0 => {
+                format!("Season {}, episode {n}", self.parsed.season)
+            }
+            (0, n) if n >= 0 => format!("Episode {n}"),
+            (0, _) => String::new(),
+            _ => self.number_name(self.episode),
+        };
+        let by_hand = if self.locked && self.media_id != 0 {
+            "matched by hand"
+        } else {
+            ""
+        };
+        let facts = [
+            number,
+            by_hand.to_owned(),
+            self.parsed.release_group.clone(),
+            file_size(self.size),
+        ];
+        let facts = facts.into_iter().filter(|fact| !fact.is_empty());
+        facts.collect::<Vec<_>>().join(" · ")
+    }
+
     pub fn dir(&self) -> PathBuf {
         self.path.parent().map(PathBuf::from).unwrap_or_default()
     }
@@ -159,6 +197,18 @@ impl Index {
 
     pub fn files(&self, id: MediaId) -> &[LocalFile] {
         self.by_media.get(&id).map_or(&[], Vec::as_slice)
+    }
+
+    /// The files nothing was found for, by folder.
+    pub fn unmatched_by_folder(&self) -> BTreeMap<PathBuf, Vec<LocalFile>> {
+        let mut folders: BTreeMap<_, Vec<LocalFile>> = BTreeMap::new();
+        for file in &self.unmatched {
+            folders.entry(file.dir()).or_default().push(file.clone());
+        }
+        for files in folders.values_mut() {
+            files.sort_by(|a, b| natural_order(&a.name(), &b.name()));
+        }
+        folders
     }
 
     /// Every file but the ignored.

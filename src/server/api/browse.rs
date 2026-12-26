@@ -1,7 +1,6 @@
 //! Rows and grids of anime: home, the lists, the library, and what's on
 //! AniList.
 
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use axum::extract::{Query as Ask, RawQuery, State};
@@ -12,15 +11,14 @@ use serde_json::{Value, json};
 
 use super::Of;
 use super::cards::Cards;
-use crate::anilist::{AiringEpisode, MediaId, MediaKind, Status, Tag};
+use crate::anilist::{AiringEpisode, MediaKind, Status, Tag};
 use crate::backend::Backend;
-use crate::library::{LocalFile, Numbering};
 use crate::searches::{Kept, Query};
 use crate::server::reply::{Answer, json};
 use crate::settings::HomeRow;
 use crate::shelf::ShelfLook;
 use crate::util::format::ranges;
-use crate::util::{Result, unix_now};
+use crate::util::unix_now;
 use crate::views::{self, Card, Order};
 
 /// The most of the schedule that's asked for at once, in seconds.
@@ -32,8 +30,6 @@ pub fn routes() -> Router<Arc<Backend>> {
         .route("/api/lists", get(lists))
         .route("/api/library", get(library))
         .route("/api/library/scan", post(scan))
-        .route("/api/library/match", post(match_files))
-        .route("/api/library/ignore", post(ignore_files))
         .route("/api/discover", get(discover))
         .route("/api/schedule", get(schedule))
         .route("/api/search", get(search))
@@ -119,7 +115,7 @@ async fn library(State(backend): Of, Ask(ask): Ask<Shown>) -> Answer<Json<Value>
     json(backend, move |b| {
         let look: ShelfLook = serde_json::from_str(&ask.look).unwrap_or_default();
         let home = views::home(b);
-        let (shelf, cards, files) = (&home.shelf, Cards::new(b), b.files());
+        let (shelf, cards) = (&home.shelf, Cards::new(b));
         let shown = shelf.shown(&look, "", b.settings().ui.title_language);
         let items = shown.into_iter().map(|i| {
             let anime = &shelf.anime[i];
@@ -142,16 +138,6 @@ async fn library(State(backend): Of, Ask(ask): Ask<Shown>) -> Answer<Json<Value>
                 "isWatched": batch.is_watched,
             })
         });
-        let unmatched = files.unmatched.iter().map(|file| {
-            let folder = file.dir();
-            let name = folder.file_name().unwrap_or(folder.as_os_str());
-            json!({
-                "path": file.path,
-                "name": file.name(),
-                "folder": name.to_string_lossy(),
-                "title": file.parsed.title,
-            })
-        });
         Ok(json!({
             "items": items.collect::<Vec<_>>(),
             "new": new.collect::<Vec<_>>(),
@@ -162,7 +148,7 @@ async fn library(State(backend): Of, Ask(ask): Ask<Shown>) -> Answer<Json<Value>
             "anime": shelf.anime.len(),
             "episodes": shelf.episodes(),
             "size": shelf.size(),
-            "unmatched": unmatched.collect::<Vec<_>>(),
+            "unmatched": b.files().unmatched.len(),
             "hasFolders": !b.settings().library.folders.is_empty(),
         }))
     })
@@ -179,40 +165,6 @@ struct Scan {
 async fn scan(State(backend): Of, Json(scan): Json<Scan>) -> Json<()> {
     backend.scan(scan.full);
     Json(())
-}
-
-#[derive(Deserialize)]
-struct Files {
-    paths: Vec<PathBuf>,
-    /// The anime they're of.
-    #[serde(default)]
-    id: MediaId,
-}
-
-impl Files {
-    /// Those of them that are in the library.
-    fn known(&self, backend: &Backend) -> Result<Vec<LocalFile>> {
-        let all = backend.library.all()?.into_iter();
-        Ok(all.filter(|f| self.paths.contains(&f.path)).collect())
-    }
-}
-
-async fn match_files(State(backend): Of, Json(asked): Json<Files>) -> Answer<Json<()>> {
-    json(backend, move |b| {
-        let (files, media) = (asked.known(b)?, b.anilist.details(asked.id, false)?);
-        let numbering = Numbering::suggest(&files, &media);
-        b.match_files(files, media, numbering);
-        Ok(())
-    })
-    .await
-}
-
-async fn ignore_files(State(backend): Of, Json(asked): Json<Files>) -> Answer<Json<()>> {
-    json(backend, move |b| {
-        b.ignore_files(asked.known(b)?);
-        Ok(())
-    })
-    .await
 }
 
 async fn discover(State(backend): Of) -> Answer<Json<Value>> {

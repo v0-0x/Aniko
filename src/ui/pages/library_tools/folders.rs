@@ -8,16 +8,15 @@ use lucide_icons::Icon;
 
 use super::file_rows::Chosen;
 use crate::backend::NoticeKind;
+use crate::folders::{self, Listed};
 use crate::jobs::Fetch;
 use crate::library::LocalFile;
 use crate::ui::cx::{Action, Cx, Route};
-use crate::ui::folder_picker::Listed;
 use crate::ui::theme::Theme;
 use crate::ui::widgets::{
     Look, button, empty, heading, icon_button, is_unseen, list_row, loading, menu_item, muted,
     name_and_facts, rows, text_field,
 };
-use crate::util::format::{count, file_size};
 use crate::util::process;
 
 const HEIGHT: f32 = 60.0;
@@ -41,17 +40,7 @@ impl Folders {
         let revision = cx.backend.revision();
         if self.revision != Some(revision) && !self.folders.is_loading() {
             self.revision = Some(revision);
-            self.folders.start(cx.backend.run(|b| {
-                let folders = b.folders()?.into_iter();
-                let mut folders: Vec<_> = folders.map(|f| Listed::new(b, f)).collect();
-                // Stable: within these, they stay in the order of their names.
-                folders.sort_by_key(|listed| match listed.matches.len() {
-                    0 => 0,
-                    1 if listed.folder.unmatched() + listed.folder.new == 0 => 2,
-                    _ => 1,
-                });
-                Ok(folders)
-            }));
+            self.folders.start(cx.backend.run(|b| folders::all(b)));
         }
         if self.matching.poll() {
             match (self.matching.get(), self.matching.error()) {
@@ -162,7 +151,7 @@ impl Folders {
             } else {
                 theme.accent
             };
-            name_and_facts(ui, rect, &folder.label, &facts(listed), color);
+            name_and_facts(ui, rect, &folder.label, &listed.facts(), color);
             let row = row.on_hover_text(folder.dir.to_string_lossy());
             Popup::context_menu(&row).show(|ui| {
                 if menu_item(ui, Icon::Link2, match_label) {
@@ -220,23 +209,6 @@ enum Want {
     Ignore,
     Open,
     Toggle,
-}
-
-fn facts(listed: &Listed) -> String {
-    let folder = &listed.folder;
-    if folder.files.is_empty() {
-        return format!("{}, not scanned yet", count(folder.new, "video"));
-    }
-    let files = count(folder.files.len(), "file");
-    let mut facts = vec![listed.matched_to(), files, file_size(folder.size())];
-    let unmatched = folder.unmatched();
-    if unmatched > 0 && !listed.matches.is_empty() {
-        facts.push(format!("{unmatched} unmatched"));
-    }
-    if folder.new > 0 {
-        facts.push(format!("{} new since the last scan", folder.new));
-    }
-    facts.join(" · ")
 }
 
 /// A folder there's nothing to match in, and why.

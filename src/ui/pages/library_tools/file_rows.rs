@@ -8,10 +8,8 @@ use lucide_icons::Icon;
 
 use crate::library::LocalFile;
 use crate::ui::cx::{Action, Cx};
-use crate::ui::match_files::number_name;
 use crate::ui::theme::{self, Theme};
 use crate::ui::widgets::{Look, button, check_box, line, menu_item, paint_line};
-use crate::util::format::file_size;
 
 /// The files chosen for what's done next.
 #[derive(Default)]
@@ -73,8 +71,7 @@ impl Chosen {
             self.0.insert(file.path.clone());
         }
         let painter = ui.painter();
-        let facts = facts(file);
-        let facts = painter.layout_no_wrap(facts, theme::sans(12.5), theme.faint);
+        let facts = painter.layout_no_wrap(file.facts(), theme::sans(12.5), theme.faint);
         let end = rect.right() - facts.size().x - 10.0;
         let at = pos2(square.right() + 8.0, rect.top() + 7.0);
         painter.galley(pos2(end, at.y), facts, theme.faint);
@@ -94,29 +91,4 @@ impl Chosen {
             }
         });
     }
-}
-
-fn facts(file: &LocalFile) -> String {
-    // Without an anime, there's only what its name says.
-    let number = match (file.media_id, file.parsed.episode) {
-        (0, n) if n >= 0 && file.parsed.season > 0 => {
-            format!("Season {}, episode {n}", file.parsed.season)
-        }
-        (0, n) if n >= 0 => format!("Episode {n}"),
-        (0, _) => String::new(),
-        _ => number_name(file, file.episode),
-    };
-    let by_hand = if file.locked && file.media_id != 0 {
-        "matched by hand"
-    } else {
-        ""
-    };
-    let facts = [
-        number,
-        by_hand.to_owned(),
-        file.parsed.release_group.clone(),
-        file_size(file.size),
-    ];
-    let facts = facts.into_iter().filter(|fact| !fact.is_empty());
-    facts.collect::<Vec<_>>().join(" · ")
 }

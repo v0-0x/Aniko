@@ -3,7 +3,9 @@
 
 use std::sync::LazyLock;
 
+use crate::db::Db;
 use crate::settings::Settings;
+use crate::util::Result;
 use crate::util::process::find_program;
 
 pub struct Program {
@@ -77,6 +79,35 @@ impl Program {
             _ => format!("sudo {tool} install {package}"),
         })
     }
+}
+
+/// The names of those the user doesn't want to hear of.
+const HIDDEN: &str = "programs-notice-hidden";
+
+fn names(programs: &[Program]) -> String {
+    let names: Vec<_> = programs.iter().map(|p| p.name).collect();
+    names.join(",")
+}
+
+/// Those without which something can't be watched or downloaded, unless the
+/// user hid that.
+pub fn missing(db: &Db, settings: &Settings) -> Vec<Program> {
+    if !settings.online_stream.enabled {
+        return Vec::new();
+    }
+    let needed = [ANI_CLI, FFMPEG].into_iter();
+    let missing: Vec<_> = needed.filter(|p| !p.is_installed(settings)).collect();
+    let hidden: String = db.get_kv(HIDDEN).unwrap_or_default();
+    if hidden == names(&missing) {
+        Vec::new()
+    } else {
+        missing
+    }
+}
+
+/// Doesn't say that these are missing again.
+pub fn hide(db: &Db, missing: &[Program]) -> Result<()> {
+    db.set_kv(HIDDEN, &names(missing))
 }
 
 /// What this system's packages are installed with.

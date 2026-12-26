@@ -25,7 +25,7 @@ use crate::util::{Error, Result, unix_now};
 const FORMAT: u32 = 1;
 
 /// Extensions make most of a backup.
-const LARGEST: u64 = 256 << 20;
+pub const LARGEST: usize = 256 << 20;
 
 /// How many copies of what was here before a backup was put back are kept.
 const KEPT_COPIES: usize = 3;
@@ -178,11 +178,15 @@ impl Backup {
     }
 
     pub fn open(path: &Path) -> Result<Self> {
-        if fs::metadata(path)?.len() > LARGEST {
+        if fs::metadata(path)?.len() > LARGEST as u64 {
             return Err(Error::new("That file is too big to be a backup."));
         }
+        Self::read(&fs::read(path)?)
+    }
+
+    pub fn read(file: &[u8]) -> Result<Self> {
         let not_one = || Error::new("That isn't a backup of Sabiko or Aniko.");
-        let backup: Self = serde_json::from_slice(&fs::read(path)?).map_err(|_| not_one())?;
+        let backup: Self = serde_json::from_slice(file).map_err(|_| not_one())?;
         match backup.sabiko.max(backup.aniko) {
             0 => Err(not_one()),
             1..=FORMAT => Ok(backup),

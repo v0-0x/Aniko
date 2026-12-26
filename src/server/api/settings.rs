@@ -20,7 +20,8 @@ use crate::ui::theme::THEMES;
 use crate::util::Error;
 use crate::{online, torrents};
 
-/// A section of the settings with what the page has of it.
+/// A section of the settings with what the page has of it; without any keys
+/// it's a setting by itself.
 type Section = (&'static str, &'static [&'static str]);
 
 /// What everyone who may use the page can change.
@@ -42,6 +43,9 @@ const OPEN: &[Section] = &[
             "volumeBoost",
             "stats",
             "subtitles",
+            "screen",
+            "streamScreen",
+            "hardwareDecoding",
         ],
     ),
     (
@@ -54,16 +58,23 @@ const OPEN: &[Section] = &[
             "hideAdult",
             "cardSize",
             "reducedMotion",
+            "holiday",
+            "holidayEffects",
+            "homeOrder",
+            "homeHidden",
+            "muteNotices",
         ],
     ),
-    ("aniCli", &["defaultMode", "quality"]),
+    ("aniCli", &["defaultMode", "quality", "downloader"]),
     ("onlineStream", &["enabled", "defaultProvider"]),
     (
         "torrent",
         &[
+            "defaultClient",
             "defaultProvider",
             "preferredResolution",
             "createSubfolder",
+            "showActiveCount",
             "autoDownloader",
             "autoDownloadMinutes",
         ],
@@ -73,8 +84,31 @@ const OPEN: &[Section] = &[
         &["enabled", "defaultProvider", "readingMode", "direction"],
     ),
     ("notify", &["newEpisodes", "downloads"]),
-    ("library", &["autoRefresh", "refreshOnStartup"]),
+    (
+        "library",
+        &[
+            "autoRefresh",
+            "refreshOnStartup",
+            "matchThreshold",
+            "matchOutsideList",
+            "ignorePatterns",
+        ],
+    ),
     ("transcode", &["mode", "hwAccel", "preset"]),
+    ("mpv", &["fullscreen"]),
+    ("discord", &["richPresence"]),
+    ("extensions", &["autoUpdate"]),
+];
+
+const TORRENT_CLIENT: &[&str] = &[
+    "host",
+    "port",
+    "useHttps",
+    "username",
+    "password",
+    "executable",
+    "tags",
+    "category",
 ];
 
 /// What can only be changed at this computer. That it has a page isn't there:
@@ -82,6 +116,18 @@ const OPEN: &[Section] = &[
 const HERE: &[Section] = &[
     ("server", &["allowLan", "port", "password"]),
     ("transcode", &["ffmpegPath", "ffprobePath", "vaapiNode"]),
+    ("offline", &[]),
+    ("library", &["off", "folders", "downloadDir"]),
+    ("mpv", &["path", "extraArgs"]),
+    ("aniCli", &["path", "downloadDir"]),
+    ("qbittorrent", TORRENT_CLIENT),
+    ("transmission", TORRENT_CLIENT),
+    ("manga", &["dir"]),
+    ("extensions", &["marketplaceUrl"]),
+    ("anilist", &["clientId"]),
+    ("discord", &["clientId"]),
+    ("updates", &["beta"]),
+    ("desktop", &["keepRunning"]),
 ];
 
 pub fn routes() -> Router<Arc<Backend>> {
@@ -99,8 +145,11 @@ fn shown(settings: &Settings, is_here: bool) -> Value {
     let all = json!(settings);
     let mut shown = Map::new();
     for (section, keys) in sections(is_here) {
-        let part = shown.entry(*section).or_insert_with(|| json!({}));
+        if keys.is_empty() {
+            shown.insert((*section).to_owned(), all[section].clone());
+        }
         for key in *keys {
+            let part = shown.entry(*section).or_insert_with(|| json!({}));
             part[*key] = all[section][key].clone();
         }
     }
@@ -112,17 +161,28 @@ fn changed(settings: &Settings, changes: &Value, caller: Caller) -> Answer<Setti
     let odd = || Error::new("Those aren't settings.");
     let mut all = json!(settings);
     for (section, part) in changes.as_object().ok_or_else(odd)? {
-        for (key, value) in part.as_object().ok_or_else(odd)? {
-            let has = |sections: &[Section]| {
-                let mut of_name = sections.iter().filter(|(name, _)| name == section);
-                of_name.any(|(_, keys)| keys.contains(&key.as_str()))
-            };
-            if !has(OPEN) {
-                if !has(HERE) {
-                    return Err(Failure::missing("There's no such setting."));
-                }
-                only_here(caller)?;
+        let of_name = |sections: &'static [Section]| {
+            let mut of_name = sections.iter().filter(|(name, _)| name == section);
+            move |key: Option<&str>| {
+                of_name.any(|(_, keys)| key.map_or(keys.is_empty(), |key| keys.contains(&key)))
             }
+        };
+        let check = |key: Option<&str>| {
+            if of_name(OPEN)(key) {
+                return Ok(());
+            }
+            if of_name(HERE)(key) {
+                return only_here(caller);
+            }
+            Err(Failure::missing("There's no such setting."))
+        };
+        let Some(part) = part.as_object() else {
+            check(None)?;
+            all[section] = part.clone();
+            continue;
+        };
+        for (key, value) in part {
+            check(Some(key))?;
             all[section][key] = value.clone();
         }
     }
@@ -191,6 +251,7 @@ mod tests {
     fn has_only_settings_there_are() {
         let all = serde_json::to_value(Settings::default()).unwrap();
         for (section, keys) in OPEN.iter().chain(HERE) {
+            assert!(all.get(section).is_some(), "{section}");
             for key in *keys {
                 assert!(all[section].get(key).is_some(), "{section}.{key}");
             }
@@ -208,9 +269,18 @@ mod tests {
         let port = || json!({"server": {"port": 5000}});
         assert_eq!(change(port(), here).unwrap().server.port, 5000);
         assert_eq!(change(port(), home).unwrap_err(), 403);
+        let offline = || json!({"offline": true});
+        assert!(change(offline(), here).unwrap().offline);
+        assert_eq!(change(offline(), home).unwrap_err(), 403);
         let folders = json!({"library": {"folders": ["/"]}});
-        assert_eq!(change(folders, here).unwrap_err(), 404);
-        assert!(shown(&settings, false).get("server").is_none());
+        assert_eq!(change(folders, home).unwrap_err(), 403);
+        let page = json!({"server": {"webUi": false}});
+        assert_eq!(change(page, here).unwrap_err(), 404);
+        let all = json!({"playback": 1});
+        assert_eq!(change(all, here).unwrap_err(), 404);
+        for section in ["server", "offline", "qbittorrent", "transmission"] {
+            assert!(shown(&settings, false).get(section).is_none(), "{section}");
+        }
         assert_eq!(shown(&settings, true)["server"]["port"], 43311);
     }
 }

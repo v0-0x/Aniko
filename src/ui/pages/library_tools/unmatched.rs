@@ -7,7 +7,7 @@ use egui::Popup;
 use lucide_icons::Icon;
 
 use super::file_rows::Chosen;
-use crate::library::{Index, LocalFile, natural_order};
+use crate::library::{Index, LocalFile};
 use crate::ui::cx::{Action, Cx};
 use crate::ui::theme::Theme;
 use crate::ui::widgets::{Look, button, empty, list_row, menu_item, name_and_facts, rows};
@@ -26,14 +26,7 @@ impl Unmatched {
         let revision = cx.backend.revision();
         if self.revision != Some(revision) {
             self.revision = Some(revision);
-            self.folders.clear();
-            for file in &index.unmatched {
-                let files = self.folders.entry(file.dir()).or_default();
-                files.push(file.clone());
-            }
-            for files in self.folders.values_mut() {
-                files.sort_by(|a, b| natural_order(&a.name(), &b.name()));
-            }
+            self.folders = index.unmatched_by_folder();
         }
         if self.folders.is_empty() {
             let text = "Every video in your library has an anime.";

@@ -10,19 +10,19 @@ use axum::http::header::SET_COOKIE;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
-use egui::Color32;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::Of;
-use crate::anilist::MediaKind;
+use super::{Of, themes};
+use crate::anilist::{MediaKind, user_address};
 use crate::backend::Backend;
 use crate::notifications::{self, List, News};
 use crate::searches;
 use crate::server::guard::{Caller, LOGIN};
 use crate::server::login::{COOKIE, is_same};
 use crate::server::reply::{Answer, Failure, json, only_here, work};
-use crate::ui::theme::{BAD, Theme};
+use crate::settings::Holiday;
+use crate::ui::theme::Theme;
 use crate::util::Error;
 
 /// Whoever guesses passwords waits this long for every one.
@@ -38,6 +38,7 @@ pub fn routes() -> Router<Arc<Backend>> {
         .route("/api/filters", get(filters))
         .route("/api/anilist/login", post(log_in_to_anilist))
         .route("/api/anilist/logout", post(log_out_of_anilist))
+        .route("/api/anilist/sync", post(sync))
         .route("/api/news", get(news).delete(clear_news))
         .route("/api/news/seen", post(see_news))
 }
@@ -87,39 +88,35 @@ async fn status(State(backend): Of) -> Json<Value> {
     }))
 }
 
-/// A color as CSS has it.
-fn css(color: Color32) -> String {
-    format!("#{:02x}{:02x}{:02x}", color.r(), color.g(), color.b())
-}
-
 async fn app(State(backend): Of, Extension(caller): Extension<Caller>) -> Answer<Json<Value>> {
     json(backend, move |b| {
         let settings = b.settings();
         let ui = &settings.ui;
-        let theme = Theme::find(&ui.theme).with_accent(&ui.accent);
+        let holiday = ui.holiday.now();
+        let theme = holiday.dress(Theme::find(&ui.theme).with_accent(&ui.accent));
         let viewer = b.anilist.viewer();
+        let waiting = viewer.as_ref().map_or(0, |_| b.anilist.queued_count());
         let news = notifications::all(b);
         let api = "https://anilist.co/api/v2/oauth/authorize";
         let client = &settings.anilist.client_id;
         Ok(json!({
             "version": env!("CARGO_PKG_VERSION"),
             "isHere": caller.is_here(),
-            "viewer": viewer.map(|v| json!({"name": v.name, "avatar": v.avatar.large})),
+            "viewer": viewer.map(|v| json!({
+                "name": v.name,
+                "avatar": v.avatar.large,
+                "address": user_address(&v.name),
+            })),
             "loginAddress": format!("{api}?client_id={client}&response_type=token"),
             "newShows": news.new_count(List::Shows),
             "newSystem": news.new_count(List::System),
-            "theme": {
-                "isLight": theme.is_light,
-                "background": css(theme.background),
-                "surface": css(theme.surface),
-                "text": css(theme.text),
-                "muted": css(theme.muted),
-                "faint": css(theme.faint),
-                "accent": css(theme.accent),
-                "onAccent": css(theme.on_accent),
-                "good": css(theme.good()),
-                "bad": css(BAD),
-            },
+            "isOffline": settings.offline,
+            "waiting": waiting,
+            "mutesNotices": ui.mute_notices,
+            "theme": themes::colors(theme),
+            "themeName": Theme::find(&ui.theme).name,
+            "holiday": (holiday != Holiday::Off).then_some(holiday),
+            "holidayMoves": ui.holiday_effects && !ui.reduced_motion,
             "blursUnwatched": ui.blur_unwatched,
             "cardSize": ui.card_size,
             "reducesMotion": ui.reduced_motion,
@@ -186,6 +183,11 @@ async fn log_out_of_anilist(
         Ok(())
     })
     .await
+}
+
+/// Sends what waits to be sent, and asks for the lists.
+async fn sync(State(backend): Of) -> Answer<Json<()>> {
+    json(backend, |b| b.sync()).await
 }
 
 // --- news -----------------------------------------------------------------------

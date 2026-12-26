@@ -1,8 +1,6 @@
 //! Next to the activity: what's being watched, what was finished last, and
 //! the genres there's most of.
 
-use std::cmp::Reverse;
-
 use egui::{CursorIcon, Popup, Rect, RichText, Role, Sense, Ui, WidgetInfo, pos2, vec2};
 
 use crate::anilist::{ListEntry, MediaKind, Profile, Status};
@@ -18,20 +16,18 @@ const SHOWN: usize = 6;
 pub fn show(ui: &mut Ui, cx: &mut Cx<'_>, profile: &Profile) {
     if profile.is_own {
         let list = cx.backend.anilist.list();
-        watching(ui, cx, list.entries().iter());
-        completed(ui, cx, list.entries().iter());
+        watching(ui, cx, &list.watching());
+        completed(ui, cx, &list.completed());
     }
     genres(ui, cx, profile);
 }
 
-fn watching<'a>(ui: &mut Ui, cx: &mut Cx<'_>, list: impl Iterator<Item = &'a ListEntry>) {
-    let mut entries: Vec<_> = list.filter(|e| e.status.is_watching()).collect();
+fn watching(ui: &mut Ui, cx: &mut Cx<'_>, entries: &[&ListEntry]) {
     if entries.is_empty() {
         return;
     }
-    entries.sort_by_key(|e| Reverse(e.updated_at));
     heading(ui, "Watching now", None);
-    for entry in entries.into_iter().take(SHOWN) {
+    for entry in entries.iter().take(SHOWN) {
         let total = entry.media.episodes.unwrap_or(0);
         let facts = match total {
             0 => format!("Episode {}", entry.progress),
@@ -43,14 +39,12 @@ fn watching<'a>(ui: &mut Ui, cx: &mut Cx<'_>, list: impl Iterator<Item = &'a Lis
     ui.add_space(24.0);
 }
 
-fn completed<'a>(ui: &mut Ui, cx: &mut Cx<'_>, list: impl Iterator<Item = &'a ListEntry>) {
-    let mut entries: Vec<_> = list.filter(|e| e.status == Status::Completed).collect();
+fn completed(ui: &mut Ui, cx: &mut Cx<'_>, entries: &[&ListEntry]) {
     if entries.is_empty() {
         return;
     }
-    entries.sort_by_key(|e| Reverse(e.finished_at()));
     heading(ui, "Completed", Some(entries.len()));
-    for entry in entries.into_iter().take(SHOWN) {
+    for entry in entries.iter().take(SHOWN) {
         let episodes = entry.media.episodes.filter(|n| *n > 0);
         let facts = [
             entry

@@ -187,6 +187,22 @@ pub struct Activity {
     pub media: Option<Arc<Media>>,
 }
 
+impl Activity {
+    /// "Watched episode 5 of", "Completed", "Plans to watch": as AniList says
+    /// it.
+    pub fn sentence(&self) -> String {
+        let status = self.status.trim();
+        let mut letters = status.chars();
+        let first = letters.next().map(|c| c.to_uppercase().to_string());
+        let status = first.unwrap_or_default() + letters.as_str();
+        if self.progress.is_empty() {
+            status
+        } else {
+            format!("{status} {} of", self.progress)
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct ActivityPage {
     pub items: Vec<Activity>,
@@ -478,6 +494,18 @@ impl Client {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn says_what_was_done() {
+        let mut activity = Activity {
+            status: "watched episode".into(),
+            progress: "3 - 5".into(),
+            ..Activity::default()
+        };
+        assert_eq!(activity.sentence(), "Watched episode 3 - 5 of");
+        (activity.status, activity.progress) = ("completed".into(), String::new());
+        assert_eq!(activity.sentence(), "Completed");
+    }
 
     #[test]
     fn counts_people_as_far_as_anilist_says() {

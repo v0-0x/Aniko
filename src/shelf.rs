@@ -10,7 +10,7 @@ use chrono::{Local, NaiveDate, TimeZone};
 use serde::{Deserialize, Serialize};
 
 use crate::anilist::{ListEntry, Media, Status};
-use crate::library::{Index, Kind, LocalFile};
+use crate::library::{Index, Kind, LocalFile, Missing};
 use crate::settings::TitleLanguage;
 
 /// How many cards of what's new there are.
@@ -134,6 +134,18 @@ impl Shelf {
             new: newest(&anime),
             anime,
         }
+    }
+
+    /// The anime with episodes missing, those with the most gaps first.
+    pub fn missing(&self) -> Vec<(Arc<Media>, Missing)> {
+        let missing = self.anime.iter().map(|anime| {
+            let missing = Missing::of(&anime.media, &anime.episodes);
+            let missing = missing.wanted(anime.entry.as_ref());
+            (Arc::clone(&anime.media), missing)
+        });
+        let mut missing: Vec<_> = missing.filter(|(_, m)| !m.is_empty()).collect();
+        missing.sort_by_key(|(_, missing)| Reverse(missing.gaps.len()));
+        missing
     }
 
     pub fn episodes(&self) -> usize {

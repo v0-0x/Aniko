@@ -1,7 +1,5 @@
 //! What Sabiko keeps on the disk, and what it said of itself.
 
-use std::fs;
-
 use egui::{RichText, ScrollArea};
 use lucide_icons::Icon;
 
@@ -9,41 +7,14 @@ use super::backup::BackupSection;
 use super::{looking, setting};
 use crate::backend::NoticeKind;
 use crate::jobs::Task;
+use crate::kept::{Kept, delete_pictures};
 use crate::paths;
 use crate::ui::cx::Cx;
 use crate::ui::theme::{self, Theme};
 use crate::ui::widgets::{Look, button};
 use crate::util::format::{count, file_size};
+use crate::util::log;
 use crate::util::process::open_folder;
-use crate::util::{Result, log};
-
-/// How much is kept that can be got again.
-#[derive(Debug, Clone, Copy, Default)]
-struct Kept {
-    entries: usize,
-    pictures: usize,
-    bytes: u64,
-}
-
-impl Kept {
-    fn count(db: &crate::db::Db) -> Self {
-        let files = fs::read_dir(paths::image_cache_dir()).into_iter().flatten();
-        let sizes = files.filter_map(|file| Some(file.ok()?.metadata().ok()?.len()));
-        let (pictures, bytes) = sizes.fold((0, 0), |(n, sum), size| (n + 1, sum + size));
-        Self {
-            entries: db.count_cached(),
-            pictures,
-            bytes,
-        }
-    }
-}
-
-fn delete_pictures() -> Result<()> {
-    for file in fs::read_dir(paths::image_cache_dir())? {
-        fs::remove_file(file?.path())?;
-    }
-    Ok(())
-}
 
 #[derive(Default)]
 pub struct DataSection {
@@ -112,7 +83,7 @@ impl DataSection {
         let mut is_cleared = false;
         let help = format!(
             "{} from AniList and others, to be there at once and offline.",
-            count(kept.entries, "answer")
+            count(kept.answers, "answer")
         );
         setting(ui, "Cache", &help, |ui| {
             if button(ui, Look::Word, Some(Icon::Trash), "Clear").clicked() {
