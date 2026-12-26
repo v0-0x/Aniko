@@ -116,7 +116,7 @@ jobs:
       - name: Compile
         id: compile
         run: |
-          if ! cargo test --locked --no-run --keep-going > build.txt 2>&1; then
+          if ! cargo test --locked --no-run --no-fail-fast > build.txt 2>&1; then
             tail -80 build.txt
             grep -E "^error|: error:|^  *--> src|^ld: |Undefined symbols" build.txt | grep -v "could not compile" |
               head -30 | cut -c1-300 | sed 's/^/::error::/'
