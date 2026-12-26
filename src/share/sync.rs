@@ -130,9 +130,14 @@ impl Sharing {
         taken.len()
     }
 
-    /// Whether there's anyone to sync with.
-    pub fn has_company(&self) -> bool {
-        self.is_on() && lock(&self.peers).iter().any(super::Peer::is_paired)
+    /// The names of those there are to sync with.
+    pub fn company(&self) -> Vec<String> {
+        if !self.is_on() {
+            return Vec::new();
+        }
+        let peers = lock(&self.peers);
+        let paired = peers.iter().filter(|peer| peer.is_paired());
+        paired.map(|peer| peer.name().to_owned()).collect()
     }
 
     /// Takes the latest of everyone, and sends them this computer's.

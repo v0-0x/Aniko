@@ -41,6 +41,10 @@ impl Note {
     pub fn text(&self, device: &Device) -> (String, String) {
         let Device { name, version, .. } = device;
         let here = here();
+        let app = match device.platform.as_str() {
+            "android" => "'s TV app",
+            _ => "",
+        };
         match self {
             Self::Asleep if device.is_waking => (
                 format!("Waking {name}…"),
@@ -56,20 +60,21 @@ impl Note {
             ),
             Self::Asks(Question::Share) => (
                 format!("Share this library with {name}?"),
-                "It can then play this computer's anime.".to_owned(),
+                format!("Aniko{app} on {name} can then play this computer's anime."),
             ),
             Self::Asks(Question::Use) => (
                 format!("Use {name}'s library?"),
-                "It offers its anime to this computer. Say yes only if it's one of yours."
-                    .to_owned(),
+                "It offers its anime to this device. Say yes only if it's one of yours.".to_owned(),
             ),
             Self::Differs(Ordering::Less) => (
-                format!("{name} runs an older Sabiko"),
-                format!("{version} there, {here} here. Update it on {name}."),
+                format!("{name} runs an older Aniko"),
+                format!("{version} there, {here} here. Update it on {name}, from its Home page."),
             ),
             Self::Differs(_) => (
-                format!("{name} runs a newer Sabiko"),
-                format!("{version} there, {here} here. Update this one in Settings › Updates."),
+                format!("{name} runs a newer Aniko"),
+                format!(
+                    "{version} there, {here} here. Update this one in Settings › Updates & about."
+                ),
             ),
         }
     }

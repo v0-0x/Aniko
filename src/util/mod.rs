@@ -11,6 +11,7 @@ pub mod log;
 pub mod macos;
 pub mod picture;
 pub mod process;
+pub mod region;
 pub mod socket;
 pub mod text;
 pub mod trust;

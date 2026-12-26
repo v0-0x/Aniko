@@ -1,6 +1,7 @@
 //! Aniko as a program of the desktop, and the others it uses.
 
-use egui::Ui;
+use egui::{OpenUrl, Ui};
+use lucide_icons::Icon;
 
 use super::installed::Installed;
 use super::looking;
@@ -9,7 +10,6 @@ use crate::desktop::{Request, autostart};
 use crate::programs::{self, Program};
 use crate::settings::Settings;
 use crate::ui::cx::Cx;
-use crate::ui::programs_notice::how_to_get;
 use crate::ui::theme::Theme;
 use crate::ui::widgets::{Button, Look, Size};
 
@@ -46,9 +46,11 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, settings: &mut Settings, installed: &mut I
     installed.look(ui, cx);
     looking::group(ui, "Programs", "", |ui| {
         for program in &programs::ALL {
-            setting(ui, program.name, program.about, |ui| {
+            let is_missing = installed.is_known() && !installed.has(program.name);
+            let help = about(cx, program, is_missing);
+            setting(ui, program.name, &help, |ui| {
                 if installed.is_known() {
-                    state_of(ui, cx, program, installed.has(program.name));
+                    state_of(ui, program, is_missing);
                 }
             });
         }
@@ -56,17 +58,43 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, settings: &mut Settings, installed: &mut I
     });
 }
 
-/// Whether a program is there, and how to get it if it isn't.
-fn state_of(ui: &mut Ui, cx: &Cx<'_>, program: &Program, is_there: bool) {
+/// What a program is for, and how to get it or how far that is.
+fn about(cx: &Cx<'_>, program: &Program, is_missing: bool) -> String {
+    let about = program.about;
+    if !is_missing {
+        return about.to_owned();
+    }
+    let progress = cx.backend.installer.progress(program.name);
+    if let Some(progress) = progress {
+        return progress.message;
+    }
+    match program.install_command() {
+        Some(command) if !program.can_install() => format!("{about}. Install with: {command}"),
+        _ => about.to_owned(),
+    }
+}
+
+/// Whether a program is there, and what helps to install it by hand.
+fn state_of(ui: &mut Ui, program: &Program, is_missing: bool) {
     let theme = Theme::of(ui.ctx());
-    if is_there {
+    if !is_missing {
         status(ui, "Found", theme.good());
         return;
     }
     status(ui, "Not found", theme.bad());
-    let is_asked = cx.backend.installer.progress(program.name).is_some();
-    if is_asked || !program.can_install() {
-        how_to_get(ui, cx, program);
+    if program.can_install() {
+        return;
+    }
+    if let Some(command) = program.install_command() {
+        let copy = Button::icon(Icon::Copy, "Copy the command").size(Size::Small);
+        if copy.show(ui).clicked() {
+            ui.copy_text(command);
+        }
+        return;
+    }
+    let how = Button::new("How to install").size(Size::Small);
+    if how.look(Look::Quiet).show(ui).clicked() {
+        ui.ctx().open_url(OpenUrl::new_tab(program.page));
     }
 }
 

@@ -62,7 +62,6 @@ pub struct SettingsPage {
     devices: devices::DevicesSection,
     logs: logs::LogsSection,
     network: network::NetworkSection,
-    updates: updates::UpdatesSection,
 }
 
 impl SettingsPage {
@@ -107,7 +106,7 @@ impl Page for SettingsPage {
             }
             let height = names.min_rect().height();
             let (down, gap) = if window < WIDER {
-                (0.0, 40.0)
+                (0.0, 32.0)
             } else {
                 (60.0, 48.0)
             };
@@ -218,7 +217,7 @@ impl SettingsPage {
                 self.data.show(ui, cx);
             }
             Section::Logs => self.logs.show(ui, cx),
-            Section::Updates => self.updates.show(ui, cx, settings),
+            Section::Updates => updates::show(ui, cx, settings),
         }
     }
 }

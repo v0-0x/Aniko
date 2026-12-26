@@ -9,7 +9,7 @@ use super::fields::{Typed, folder};
 use super::installed::Installed;
 use super::looking;
 use super::playback::SCREENS;
-use super::rows::{setting, setting_below, status, toggle};
+use super::rows::{Row, setting, setting_below, status, toggle};
 use crate::downloads::QUALITIES;
 use crate::online;
 use crate::programs;
@@ -45,9 +45,13 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, settings: &mut Settings, installed: &mut I
         });
         let is_missing = installed.is_known() && !installed.has("ani-cli");
         if is_missing && cx.backend.sharing.ani_cli_from(cx.backend).is_none() {
-            setting(ui, "Install ani-cli", "", |ui| {
-                how_to_get(ui, cx, &programs::ANI_CLI);
-            });
+            let row = Row::new("Install ani-cli");
+            let show = |ui: &mut Ui| how_to_get(ui, cx, &programs::ANI_CLI);
+            if programs::ANI_CLI.can_install() {
+                row.beside(ui, show);
+            } else {
+                row.below(ui, show);
+            }
         }
         ani_cli(ui, cx, settings);
     });

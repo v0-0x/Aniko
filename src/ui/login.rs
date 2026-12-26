@@ -1,12 +1,14 @@
 //! Logging in with AniList: it shows a token in the browser, to paste here.
 
-use egui::{Context, RichText};
+use egui::{Context, Key, Ui};
 use lucide_icons::Icon;
 
 use super::cx::Cx;
 use super::theme::{self, Theme};
-use super::widgets::{Look, button, dialog, muted, text_field};
+use super::widgets::{Button, Look, dialog, dialog_note, icon_field, labeled, words};
 use crate::jobs::Fetch;
+
+const WIDTH: f32 = 510.0;
 
 #[derive(Default)]
 pub struct Login {
@@ -30,55 +32,54 @@ impl Login {
             return;
         }
         self.login.poll();
-        let client = &cx.settings.anilist.client_id;
-        let shown = dialog(ui, "login", "Log in with AniList", 420.0, |ui| {
-            muted(
+        let shown = dialog(ui, "login", "Log in with AniList", WIDTH, |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            dialog_note(
                 ui,
                 "Sync your lists, progress and scores with your AniList account.",
             );
-            ui.add_space(14.0);
-            muted(ui, "Allow Aniko on AniList, then paste the token below.");
-            let label = "Open AniList";
-            if button(ui, Look::Word, Some(Icon::ExternalLink), label).clicked() {
-                let url = egui::OpenUrl::new_tab(authorize_url(client));
-                ui.ctx().open_url(url);
-            }
-            ui.add_space(14.0);
-            ui.label(RichText::new("Access token").font(theme::medium(14.0)));
-            muted(ui, "Or paste the whole URL you were sent to.");
-            let hint = "eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiJ9…";
-            let field = text_field(ui, &mut self.code, hint, f32::INFINITY);
-            if !std::mem::replace(&mut self.has_focused, true) {
-                field.request_focus();
-            }
-            if let Some(error) = self.login.error() {
-                ui.label(
-                    RichText::new(error.to_string())
-                        .size(13.0)
-                        .color(Theme::of(ui.ctx()).bad()),
-                );
-            }
-            ui.add_space(14.0);
-            let entered = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-            ui.horizontal(|ui| {
-                let can_log_in = !self.code.trim().is_empty() && !self.login.is_loading();
-                let label = if self.login.is_loading() {
-                    "Logging in…"
-                } else {
-                    "Log in"
-                };
-                let log_in = |ui: &mut egui::Ui| button(ui, Look::Filled, None, label).clicked();
-                let clicked = ui.add_enabled_ui(can_log_in, log_in).inner;
-                if can_log_in && (clicked || entered) {
-                    self.login.start(cx.backend.login(self.code.clone()));
-                }
-                if button(ui, Look::Word, None, "Cancel").clicked() {
-                    ui.close();
-                }
-            });
+            self.steps(ui, cx);
         });
         if shown.should_close() || self.login.get().is_some() {
             self.is_open = false;
+        }
+    }
+
+    fn steps(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
+        let theme = Theme::of(ui.ctx());
+        let font = theme::sans(14.0);
+        let text = "Authorize Aniko on AniList, then paste the token below.";
+        words(ui, text, font, theme.muted, 20.0);
+        ui.add_space(16.0);
+        let open = Button::new("Open AniList").with(Icon::ExternalLink);
+        if open.look(Look::Filled).wide(WIDTH).show(ui).clicked() {
+            let client = &cx.settings.anilist.client_id;
+            let url = egui::OpenUrl::new_tab(authorize_url(client));
+            ui.ctx().open_url(url);
+        }
+        ui.add_space(20.0);
+        let help = "Or paste the whole URL you were sent to.";
+        let field = labeled(ui, "Access token", help, |ui| {
+            let hint = "eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiJ9…";
+            icon_field(ui, Icon::KeyRound, &mut self.code, hint, f32::INFINITY)
+        });
+        if !std::mem::replace(&mut self.has_focused, true) {
+            field.request_focus();
+        }
+        if let Some(error) = self.login.error() {
+            ui.add_space(6.0);
+            let font = theme::sans(13.0);
+            words(ui, error.to_string(), font, theme.bad(), 19.5);
+        }
+        ui.add_space(20.0);
+        let is_entered = field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+        let is_working = self.login.is_loading();
+        let can_log_in = !self.code.trim().is_empty() && !is_working;
+        let button = Button::new("Log in").wide(WIDTH).loading(is_working);
+        let show = |ui: &mut Ui| button.show(ui).clicked();
+        let is_clicked = ui.add_enabled_ui(can_log_in, show).inner;
+        if can_log_in && (is_clicked || is_entered) {
+            self.login.start(cx.backend.login(self.code.clone()));
         }
     }
 }

@@ -1,18 +1,23 @@
 //! Something to answer or to look at before going on, over everything else.
 
 use egui::{
-    Align, CornerRadius, Frame, Id, Layout, Margin, Modal, ModalResponse, Rect, RichText,
-    ScrollArea, Stroke, Ui, UiBuilder, Vec2, vec2,
+    Align, CornerRadius, Frame, Id, Layout, Margin, Modal, ModalResponse, Rect, ScrollArea, Stroke,
+    Ui, UiBuilder, Vec2, vec2,
 };
 use lucide_icons::Icon;
 
+use super::arrange::inside;
 use super::buttons::{Button, Size};
 use super::menus::BEHIND;
+use super::words::words;
 use crate::ui::theme::{self, Theme};
 
 /// Between what's in a dialog and its sides, and above and below that.
 const SIDE: f32 = 24.0;
 const BOTTOM: f32 = 20.0;
+const BELOW_TITLE: f32 = 20.0;
+/// The same below its buttons, and above them.
+const AT_BUTTONS: f32 = 14.0;
 
 /// `width` is that of what's in it.
 pub fn dialog(
@@ -30,7 +35,7 @@ pub fn dialog(
             left: SIDE as i8,
             right: SIDE as i8,
             top: SIDE as i8,
-            bottom: BOTTOM as i8,
+            bottom: AT_BUTTONS as i8,
         });
     Modal::new(Id::unique(name))
         .frame(frame)
@@ -46,11 +51,37 @@ pub fn dialog(
             }
             ui.scope(|ui| {
                 ui.set_max_width(width - 40.0);
-                ui.label(RichText::new(title).font(theme::bold(18.0)));
+                words(ui, title, theme::bold(18.0), theme.text, 28.0);
             });
-            ui.add_space(4.0);
+            ui.add_space(BELOW_TITLE - ui.spacing().item_spacing.y);
             add(ui);
+            ui.add_space(BOTTOM - AT_BUTTONS - ui.spacing().item_spacing.y);
         })
+}
+
+/// More about a dialog, first in it: right below its title.
+pub fn dialog_note(ui: &mut Ui, text: &str) {
+    let theme = Theme::of(ui.ctx());
+    ui.add_space(2.0 - BELOW_TITLE);
+    words(ui, text, theme::sans(14.0), theme.muted, 20.0);
+    ui.add_space(BELOW_TITLE - ui.spacing().item_spacing.y);
+}
+
+/// The middle of a dialog, scrolled where the window is too low for all of it.
+pub fn dialog_scrolled(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+    const AROUND: f32 = 150.0;
+    let window = ui.ctx().content_rect().height();
+    let height = (window * 0.88 - AROUND).max(120.0);
+    // As wide as the dialog, for its handle to be at the edge.
+    let area = ui.available_rect_before_wrap();
+    let wide = area.expand2(vec2(SIDE, 0.0));
+    let shown = inside(ui, "middle", wide, |ui| {
+        scrolled_at(height).show(ui, |ui| {
+            let margin = Margin::symmetric(SIDE as i8, 0);
+            Frame::new().inner_margin(margin).show(ui, add);
+        })
+    });
+    ui.allocate_space(vec2(area.width(), shown.content_size.y.min(height)));
 }
 
 /// A dialog's buttons at its end, below a line: from the right, the one to go
@@ -60,11 +91,11 @@ pub fn dialog_buttons(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     ui.add_space(BOTTOM - ui.spacing().item_spacing.y);
     let sides = ui.max_rect().x_range().expand(SIDE - 1.0);
     ui.painter().hline(sides, ui.cursor().top(), line);
-    ui.add_space(14.0);
+    ui.add_space(AT_BUTTONS);
     let size = vec2(ui.available_width(), 36.0);
     ui.allocate_ui_with_layout(size, Layout::right_to_left(Align::Center), add);
-    // Less than there is below everything else.
-    ui.add_space(14.0 - BOTTOM - ui.spacing().item_spacing.y);
+    // They're the last of it, with less below them than anything else has.
+    ui.add_space(-ui.spacing().item_spacing.y);
 }
 
 /// A part of a dialog or a menu that's scrolled once it's higher than that.

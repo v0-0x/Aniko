@@ -10,49 +10,39 @@ use crate::settings::Settings;
 use crate::ui::brand;
 use crate::ui::cx::{Action, Cx};
 use crate::ui::theme::{self, Theme};
-use crate::ui::updates::{Offer, name_of};
+use crate::ui::updates::{name_of, offer};
 use crate::ui::widgets::{Button, Hint, Look, Size, switch};
 use crate::updates::{self, Stage, Status, Version, short};
 use crate::util::format::ago;
 
-#[derive(Default)]
-pub struct UpdatesSection {
-    offer: Offer,
-}
-
-impl UpdatesSection {
-    pub fn show(&mut self, ui: &mut Ui, cx: &mut Cx<'_>, settings: &mut Settings) {
-        let found = cx.backend.updates.status();
-        looking::group(ui, brand::NAME, "", |ui| {
-            let help = format!("{} · Desktop", system());
-            setting(ui, "Version", &help, |ui| version(ui, &Version::here()));
-            setting(ui, "What's new", "", |ui| {
-                let button = Button::new("Show").look(Look::Quiet).size(Size::Small);
-                if button.show(ui).clicked() {
-                    cx.actions.push(Action::ShowNews);
-                }
-            });
-        });
-        if !looking::is_partial(ui) {
-            ui.add_space(32.0);
-            if !self.offer.show(ui, cx, &found, false) {
-                ui.add_space(-32.0);
+pub fn show(ui: &mut Ui, cx: &mut Cx<'_>, settings: &mut Settings) {
+    let found = cx.backend.updates.status();
+    looking::group(ui, brand::NAME, "", |ui| {
+        let help = format!("{} · Desktop", system());
+        setting(ui, "Version", &help, |ui| version(ui, &Version::here()));
+        setting(ui, "What's new", "", |ui| {
+            let button = Button::new("Show").look(Look::Quiet).size(Size::Small);
+            if button.show(ui).clicked() {
+                cx.actions.push(Action::ShowNews);
             }
-        }
-        let about = "New versions are offered here and on Home.";
-        looking::group(ui, "Updates", about, |ui| {
-            let help = if settings.updates.beta {
-                "You get each new version first. Betas can have rough edges."
-            } else {
-                "Get each new version first, before the stable release."
-            };
-            let row = Row::new("Beta updates").help(help);
-            row.beside(ui, |ui| {
-                switch(ui, &mut settings.updates.beta);
-            });
-            newest(ui, cx, &found);
         });
+    });
+    if !looking::is_partial(ui) {
+        offer(ui, cx, &found);
     }
+    let about = "New versions are offered here and on Home.";
+    looking::group(ui, "Updates", about, |ui| {
+        let help = if settings.updates.beta {
+            "You get each new version first. Betas can have rough edges."
+        } else {
+            "Get each new version first, before the stable release."
+        };
+        let row = Row::new("Beta updates").help(help);
+        row.beside(ui, |ui| {
+            switch(ui, &mut settings.updates.beta);
+        });
+        newest(ui, cx, &found);
+    });
 }
 
 /// A version's number, and the commit it was built from.

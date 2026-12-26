@@ -1,18 +1,24 @@
 //! What a search can be narrowed to.
 
 use chrono::Datelike;
-use egui::{ComboBox, RichText, Ui, vec2};
+use egui::{Sense, Ui, vec2};
 use lucide_icons::Icon;
 
+use super::words::{chosen_word, pick, word, words};
 use crate::anilist::{MediaKind, Tag};
 use crate::jobs::Fetch;
 use crate::searches::{
-    COUNTRIES, Choice, FIRST_YEAR, FORMATS, GENRES, MANGA_FORMATS, POPULAR_TAGS, Pick, Picks,
-    Query, SCORES, SOURCES, STATUSES,
+    COUNTRIES, Choice, FIRST_YEAR, FORMATS, GENRES, MANGA_FORMATS, POPULAR_TAGS, Picks, Query,
+    SCORES, SOURCES, STATUSES,
 };
 use crate::ui::cx::Cx;
 use crate::ui::theme::{self, Theme};
-use crate::ui::widgets::{Hint, Look, button, muted, text_field};
+use crate::ui::widgets::{Button, Look, Size, dropdown_of, icon_field, paragraph, text_field};
+
+/// Above and below the filters, and between them.
+const APART: f32 = 24.0;
+/// How wide the window is for some of them to be next to each other.
+const WIDE: f32 = 1024.0;
 
 const MAX_FOUND: usize = 80;
 
@@ -21,6 +27,31 @@ fn formats(kind: MediaKind) -> &'static [Choice] {
         MediaKind::Anime => &FORMATS,
         MediaKind::Manga => &MANGA_FORMATS,
     }
+}
+
+fn statuses(kind: MediaKind) -> [Choice; STATUSES.len()] {
+    STATUSES.map(|(value, name)| match (kind, value) {
+        (MediaKind::Manga, "RELEASING") => (value, "Publishing"),
+        _ => (value, name),
+    })
+}
+
+/// What anime or manga can be made from: not from itself.
+fn sources(kind: MediaKind) -> Vec<Choice> {
+    let itself = match kind {
+        MediaKind::Anime => "ANIME",
+        MediaKind::Manga => "MANGA",
+    };
+    let others = SOURCES.into_iter().filter(|(value, _)| *value != itself);
+    others.collect()
+}
+
+/// The years from `first` to the next one, the last first, after `None`.
+pub fn years(first: i32) -> Vec<(Option<i32>, String)> {
+    let years = (first..=chrono::Local::now().year() + 1).rev();
+    let years = years.map(|year| (Some(year), year.to_string()));
+    let any = (None, "Any year".to_owned());
+    std::iter::once(any).chain(years).collect()
 }
 
 /// How AniList's category of tags is called here.
@@ -51,6 +82,7 @@ pub struct Filters {
     shows_all: bool,
     /// What's typed for how many episodes there are at least and at most.
     counts: [String; 2],
+    years: Vec<(Option<i32>, String)>,
 }
 
 impl Filters {
@@ -65,32 +97,39 @@ impl Filters {
             self.tags.start(cx.backend.run(|b| b.anilist.tags()));
         }
         self.tags.poll();
-        ui.spacing_mut().item_spacing.y = 4.0;
-        section(ui, "Genres", "Click again to leave one out");
-        words(ui, |ui| {
-            for genre in GENRES {
-                pick(ui, &mut query.genres, genre, "");
-            }
-        });
-        self.show_tags(ui, cx, &mut query.tags);
-        section(ui, "Format", "");
-        toggles(ui, &mut query.formats, formats(query.kind));
-        section(ui, "Status", "");
-        toggles(ui, &mut query.statuses, &STATUSES);
-        section(ui, "Country", "");
-        words(ui, |ui| {
-            for (country, name) in COUNTRIES {
-                let is_on = query.country.as_deref() == Some(country);
-                if word(ui, is_on, name) {
-                    query.country = (!is_on).then(|| country.to_owned());
+        let line = |ui: &Ui| {
+            let (sides, y) = (ui.max_rect().x_range(), ui.cursor().top());
+            let stroke = (1.0, Theme::of(ui.ctx()).strong);
+            ui.painter().hline(sides, y, stroke);
+        };
+        line(ui);
+        ui.add_space(APART);
+        section(ui, "Genres", "Again to leave out", |ui| {
+            words(ui, |ui| {
+                for genre in GENRES {
+                    pick(ui, &mut query.genres, genre, "");
                 }
-            }
+            });
         });
-        section(ui, "Made from", "");
-        toggles(ui, &mut query.sources, &SOURCES);
-        section(ui, "Years, score and length", "");
+        ui.add_space(APART);
+        self.show_tags(ui, cx, &mut query.tags);
+        ui.add_space(APART);
+        let kind = query.kind;
+        two(
+            ui,
+            |ui| toggles(ui, "Format", &mut query.formats, formats(kind)),
+            |ui| toggles(ui, "Status", &mut query.statuses, &statuses(kind)),
+        );
+        ui.add_space(APART);
+        two(
+            ui,
+            |ui| countries(ui, &mut query.country),
+            |ui| toggles(ui, "Source", &mut query.sources, &sources(kind)),
+        );
+        ui.add_space(APART);
         self.numbers(ui, cx, query);
-        ui.add_space(10.0);
+        ui.add_space(APART);
+        line(ui);
     }
 
     fn show_tags(&mut self, ui: &mut Ui, cx: &Cx<'_>, picks: &mut Picks) {
@@ -104,174 +143,207 @@ impl Filters {
             0 => String::new(),
             count => format!("{count} in all"),
         };
-        section(ui, "Tags", &count);
-        ui.horizontal(|ui| {
-            text_field(ui, &mut self.find, "Find a tag", 220.0);
-            if self.find.is_empty() && !tags.is_empty() {
-                let label = if self.shows_all {
-                    "Fewer tags"
-                } else {
-                    "All tags"
-                };
-                if button(ui, Look::Word, None, label).clicked() {
-                    self.shows_all = !self.shows_all;
+        section(ui, "Tags", &count, |ui| {
+            find_tag(ui, &mut self.find, &mut self.shows_all, !tags.is_empty());
+            ui.add_space(12.0);
+            let find = self.find.trim().to_lowercase();
+            if find.is_empty() {
+                popular_tags(ui, &tags, picks);
+                if self.shows_all {
+                    all_tags(ui, &tags, picks);
                 }
+                return;
             }
-        });
-        let find = self.find.trim().to_lowercase();
-        if !find.is_empty() {
             let found = tags
                 .iter()
                 .filter(|t| t.name.to_lowercase().contains(&find));
             let mut found = found.take(MAX_FOUND).peekable();
             if found.peek().is_none() {
-                muted(ui, "No tag is called that.");
+                let color = Theme::of(ui.ctx()).muted;
+                let text = "No tag called that.";
+                paragraph(ui, text, theme::sans(14.0), color, 20.0, 1);
+                return;
             }
             words(ui, |ui| {
                 for tag in found {
                     pick(ui, picks, &tag.name, &tag.description);
                 }
             });
-            return;
-        }
-        // Those picked are first, wherever they are in the list.
-        let mut shown: Vec<String> = picks.all().cloned().collect();
-        for name in POPULAR_TAGS {
-            let is_known = tags.is_empty() || tags.iter().any(|t| t.name == name);
-            if is_known && !shown.iter().any(|s| s == name) {
-                shown.push(name.to_owned());
-            }
-        }
-        words(ui, |ui| {
-            for name in shown {
-                let tag = tags.iter().find(|t| t.name == name);
-                pick(ui, picks, &name, tag.map_or("", |t| &t.description));
-            }
         });
-        if !self.shows_all {
-            return;
+    }
+
+    fn numbers(&mut self, ui: &mut Ui, cx: &Cx<'_>, query: &mut Query) {
+        if self.years.is_empty() {
+            self.years = years(FIRST_YEAR);
         }
-        // In AniList's order; one category's aren't always together.
-        let mut categories: Vec<(&str, Vec<&Tag>)> = Vec::new();
-        for tag in tags {
-            match categories.iter_mut().find(|(c, _)| *c == tag.category) {
-                Some((_, tags)) => tags.push(tag),
-                None => categories.push((&tag.category, vec![tag])),
+        let mut scores = vec![(None, "Any score".to_owned())];
+        scores.extend(SCORES.map(|score| (Some(score), format!("{score}% or more"))));
+        let is_logged_in = cx.backend.anilist.viewer().is_some();
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing.x = 16.0;
+            ui.columns(4, |columns| {
+                let select = |ui: &mut Ui, name, chosen: &mut Option<i32>, options: &[_]| {
+                    section(ui, name, "", |ui| {
+                        dropdown_of(ui, name, ui.available_width(), chosen, options);
+                    });
+                };
+                select(&mut columns[0], "From", &mut query.from, &self.years);
+                select(&mut columns[1], "To", &mut query.to, &self.years);
+                select(&mut columns[2], "Score", &mut query.score, &scores);
+                if is_logged_in {
+                    let options = [
+                        (None, "Everything"),
+                        (Some(false), "Not on my list"),
+                        (Some(true), "Only my list"),
+                    ];
+                    section(&mut columns[3], "Your list", "", |ui| {
+                        let width = ui.available_width();
+                        dropdown_of(ui, "list", width, &mut query.on_list, &options);
+                    });
+                }
+            });
+        });
+        ui.add_space(APART);
+        let unit = match query.kind {
+            MediaKind::Anime => "Episodes",
+            MediaKind::Manga => "Chapters",
+        };
+        section(ui, unit, "Known counts only", |ui| {
+            let [min, max] = &mut self.counts;
+            ui.horizontal(|ui| {
+                count(ui, "Min", min, &mut query.min);
+                let color = Theme::of(ui.ctx()).faint;
+                paragraph(ui, "–", theme::sans(14.0), color, 20.0, 1);
+                count(ui, "Max", max, &mut query.max);
+            });
+        });
+    }
+}
+
+fn find_tag(ui: &mut Ui, find: &mut String, shows_all: &mut bool, has_tags: bool) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 16.0;
+        icon_field(ui, Icon::Search, find, "Find a tag…", 320.0);
+        if find.is_empty() && has_tags {
+            let arrow = if *shows_all {
+                Icon::ChevronUp
+            } else {
+                Icon::ChevronDown
+            };
+            let all = Button::new("All tags").look(Look::Quiet).then(arrow);
+            if all.size(Size::Small).show(ui).clicked() {
+                *shows_all = !*shows_all;
             }
         }
-        for (name, tags) in categories {
-            section(ui, &category(name), "");
+    });
+}
+
+/// Those most asked for, after the ones that are picked.
+fn popular_tags(ui: &mut Ui, tags: &[&Tag], picks: &mut Picks) {
+    let mut shown: Vec<String> = picks.all().cloned().collect();
+    for name in POPULAR_TAGS {
+        let is_known = tags.is_empty() || tags.iter().any(|t| t.name == name);
+        if is_known && !shown.iter().any(|s| s == name) {
+            shown.push(name.to_owned());
+        }
+    }
+    words(ui, |ui| {
+        for name in shown {
+            let tag = tags.iter().find(|t| t.name == name);
+            pick(ui, picks, &name, tag.map_or("", |t| &t.description));
+        }
+    });
+}
+
+fn all_tags(ui: &mut Ui, tags: &[&Tag], picks: &mut Picks) {
+    // In AniList's order; one category's aren't always together.
+    let mut categories: Vec<(&str, Vec<&Tag>)> = Vec::new();
+    for tag in tags {
+        match categories.iter_mut().find(|(c, _)| *c == tag.category) {
+            Some((_, tags)) => tags.push(tag),
+            None => categories.push((&tag.category, vec![tag])),
+        }
+    }
+    for (name, tags) in categories {
+        ui.add_space(20.0);
+        section(ui, &category(name), "", |ui| {
             words(ui, |ui| {
                 for tag in tags {
                     pick(ui, picks, &tag.name, &tag.description);
                 }
             });
-        }
-    }
-
-    fn numbers(&mut self, ui: &mut Ui, cx: &Cx<'_>, query: &mut Query) {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 10.0;
-            let years = (FIRST_YEAR..=chrono::Local::now().year() + 1).rev();
-            let years = years.map(|year| (year.to_string(), year));
-            one_of(ui, "From any year", &mut query.from, years.clone());
-            one_of(ui, "To any year", &mut query.to, years);
-            let scores = SCORES.map(|score| (format!("{score}% or more"), score));
-            one_of(ui, "Any score", &mut query.score, scores);
-            if cx.backend.anilist.viewer().is_some() {
-                let lists = [("Not on my list", false), ("Only my list", true)];
-                let lists = lists.map(|(name, on)| (name.to_owned(), on));
-                one_of(ui, "Everything", &mut query.on_list, lists);
-            }
-            let unit = match query.kind {
-                MediaKind::Anime => "episodes",
-                MediaKind::Manga => "chapters",
-            };
-            let [min, max] = &mut self.counts;
-            count(ui, "Min", min, &mut query.min);
-            muted(ui, "to");
-            count(ui, "Max", max, &mut query.max);
-            muted(ui, unit);
         });
     }
 }
 
-fn section(ui: &mut Ui, name: &str, hint: &str) {
-    ui.add_space(10.0);
-    let theme = Theme::of(ui.ctx());
-    ui.horizontal(|ui| {
-        let name = RichText::new(name).font(theme::medium(12.5));
-        ui.label(name.color(theme.muted));
-        ui.label(RichText::new(hint).size(12.0).color(theme.faint));
-    });
-}
-
-fn words(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = vec2(2.0, 0.0);
-        add(ui);
-    });
-}
-
-fn word(ui: &mut Ui, is_on: bool, name: &str) -> bool {
-    let look = if is_on { Look::Chosen } else { Look::Word };
-    button(ui, look, None, name).clicked()
-}
-
-/// Something that can be wanted, or left out.
-fn pick(ui: &mut Ui, picks: &mut Picks, name: &str, description: &str) {
-    let (look, symbol) = match picks.of(name) {
-        Pick::Off => (Look::Word, None),
-        Pick::Wanted => (Look::Chosen, None),
-        Pick::Unwanted => (Look::Chosen, Some(Icon::Ban)),
-    };
-    let mut button = button(ui, look, symbol, name);
-    if !description.is_empty() {
-        button = button.hint(description);
-    }
-    if button.clicked() {
-        picks.step(name);
-    }
-}
-
-fn toggles(ui: &mut Ui, chosen: &mut Vec<String>, options: &[Choice]) {
-    words(ui, |ui| {
-        for (value, name) in options {
-            let is_on = chosen.iter().any(|c| c == value);
-            if word(ui, is_on, name) {
-                if is_on {
-                    chosen.retain(|c| c != value);
-                } else {
-                    chosen.push((*value).to_owned());
+fn countries(ui: &mut Ui, chosen: &mut Option<String>) {
+    section(ui, "Country", "", |ui| {
+        words(ui, |ui| {
+            for (country, name) in COUNTRIES {
+                let is_on = chosen.as_deref() == Some(country);
+                if word(ui, is_on, name) {
+                    *chosen = (!is_on).then(|| country.to_owned());
                 }
             }
-        }
+        });
     });
 }
 
-/// A menu to choose one of `options`, or any.
-pub fn one_of<T: PartialEq + Clone>(
-    ui: &mut Ui,
-    any: &str,
-    chosen: &mut Option<T>,
-    options: impl IntoIterator<Item = (String, T)> + Clone,
-) {
-    let is_chosen = |(_, value): &(String, T)| Some(value) == chosen.as_ref();
-    let name = options.clone().into_iter().find(is_chosen);
-    ComboBox::from_id_salt(any)
-        .selected_text(name.map_or(any.to_owned(), |(name, _)| name))
-        .height(420.0)
-        .show_ui(ui, |ui| {
-            ui.selectable_value(chosen, None, any);
-            for (name, value) in options {
-                ui.selectable_value(chosen, Some(value), name);
+/// Next to each other where there's room, else below each other.
+fn two(ui: &mut Ui, first: impl FnOnce(&mut Ui), second: impl FnOnce(&mut Ui)) {
+    if ui.ctx().content_rect().width() < WIDE {
+        first(ui);
+        ui.add_space(APART);
+        second(ui);
+        return;
+    }
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.x = 40.0;
+        ui.columns(2, |columns| {
+            first(&mut columns[0]);
+            second(&mut columns[1]);
+        });
+    });
+}
+
+/// A part of the filters under its name.
+fn section(ui: &mut Ui, name: &str, hint: &str, add: impl FnOnce(&mut Ui)) {
+    const HEIGHT: f32 = 16.0;
+    let theme = Theme::of(ui.ctx());
+    let size = vec2(ui.available_width(), HEIGHT);
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let mut at = rect.left_center();
+    let left = egui::Align2::LEFT_CENTER;
+    for (text, font) in [(name, theme::medium(12.0)), (hint, theme::sans(12.0))] {
+        let place = ui.painter().text(at, left, text, font, theme.faint);
+        at.x = place.right() + 12.0;
+    }
+    ui.add_space(8.0);
+    ui.spacing_mut().item_spacing.x = 8.0;
+    add(ui);
+}
+
+/// Any of several.
+fn toggles(ui: &mut Ui, name: &str, chosen: &mut Vec<String>, options: &[Choice]) {
+    section(ui, name, "", |ui| {
+        words(ui, |ui| {
+            for (value, name) in options {
+                let is_on = chosen.iter().any(|c| c == value);
+                if word(ui, is_on, name) {
+                    if is_on {
+                        chosen.retain(|c| c != value);
+                    } else {
+                        chosen.push((*value).to_owned());
+                    }
+                }
             }
         });
+    });
 }
 
 /// A number that's typed. Without a digit, there's none.
 fn count(ui: &mut Ui, hint: &str, text: &mut String, value: &mut Option<i32>) {
-    if text_field(ui, text, hint, 52.0).changed() {
+    if text_field(ui, text, hint, 96.0).changed() {
         text.retain(|c| c.is_ascii_digit());
         text.truncate(5);
         *value = text.parse().ok().filter(|n| *n > 0);
@@ -284,23 +356,30 @@ pub fn chosen(ui: &mut Ui, query: &mut Query) {
         let known = options.iter().find(|(v, _)| *v == value);
         known.map_or(value, |(_, name)| name).to_owned()
     };
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = vec2(2.0, 0.0);
-        let mut chip = |name: &str| button(ui, Look::Word, Some(Icon::X), name).clicked();
+    let (statuses, sources) = (statuses(query.kind), sources(query.kind));
+    let unit = match query.kind {
+        MediaKind::Anime => "episodes",
+        MediaKind::Manga => "chapters",
+    };
+    ui.spacing_mut().interact_size.y = 28.0;
+    words(ui, |ui| {
         for picks in [&mut query.genres, &mut query.tags] {
-            picks.wanted.retain(|name| !chip(name));
-            picks.unwanted.retain(|name| !chip(&format!("Not {name}")));
+            picks.wanted.retain(|name| !chosen_word(ui, name, false));
+            picks
+                .unwanted
+                .retain(|name| !chosen_word(ui, &format!("Not {name}"), true));
         }
+        let mut chip = |name: &str| chosen_word(ui, name, false);
         let formats = formats(query.kind);
         query.formats.retain(|f| !chip(&name(formats, f)));
-        query.statuses.retain(|s| !chip(&name(&STATUSES, s)));
+        query.statuses.retain(|s| !chip(&name(&statuses, s)));
         query.country.take_if(|c| chip(&name(&COUNTRIES, c)));
-        query.sources.retain(|s| !chip(&name(&SOURCES, s)));
+        query.sources.retain(|s| !chip(&name(&sources, s)));
         query.from.take_if(|year| chip(&format!("From {year}")));
         query.to.take_if(|year| chip(&format!("To {year}")));
         query.score.take_if(|score| chip(&format!("{score}%+")));
-        query.min.take_if(|n| chip(&format!("At least {n} long")));
-        query.max.take_if(|n| chip(&format!("At most {n} long")));
+        query.min.take_if(|n| chip(&format!("{n}+ {unit}")));
+        query.max.take_if(|n| chip(&format!("Up to {n} {unit}")));
         query
             .on_list
             .take_if(|on| chip(if *on { "On my list" } else { "Not on my list" }));

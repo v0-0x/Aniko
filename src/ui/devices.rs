@@ -4,12 +4,13 @@
 use std::rc::Rc;
 use std::time::Duration;
 
-use egui::Ui;
+use egui::text::TextFormat;
+use egui::{Rect, Sense, Ui, pos2, vec2};
 use lucide_icons::Icon;
 
 use super::cx::Cx;
-use super::theme::Theme;
-use super::widgets::{Look, button, list_row, name_and_facts, paint_icon, rows};
+use super::theme::{self, Theme};
+use super::widgets::{Button, Look, Note as Panel, Size, inside, paint_fine_icon, paragraph_of};
 use crate::backend::NoticeKind;
 use crate::share::{Device, Note, Question};
 
@@ -65,60 +66,92 @@ pub fn notes(ui: &mut Ui, cx: &Cx<'_>, around: &mut Around) {
     if notes.is_empty() {
         return;
     }
-    rows(ui, |ui| {
-        for (device, note) in notes.iter() {
-            ui.push_id(&device.id, |ui| {
-                if show_note(ui, cx, device, note) {
-                    around.look_again();
-                }
-            });
+    // One that's asleep is only a line: it'll be there again.
+    let (asleep, others): (Vec<_>, Vec<_>) =
+        notes.iter().partition(|(_, note)| *note == Note::Asleep);
+    for (device, note) in asleep {
+        ui.push_id(&device.id, |ui| asleep_line(ui, cx, device, note));
+    }
+    for (index, (device, note)) in others.into_iter().enumerate() {
+        ui.add_space(if index == 0 { 24.0 } else { 12.0 });
+        let is_answered = ui.push_id(&device.id, |ui| show_note(ui, cx, device, note));
+        if is_answered.inner {
+            around.look_again();
         }
+    }
+}
+
+fn asleep_line(ui: &mut Ui, cx: &Cx<'_>, device: &Device, note: &Note) {
+    const HEIGHT: f32 = 53.0;
+    let theme = Theme::of(ui.ctx());
+    let size = vec2(ui.available_width(), HEIGHT);
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let painter = ui.painter();
+    painter.hline(rect.x_range(), rect.bottom() - 0.5, theme.line());
+    let middle = rect.center().y;
+    let at = pos2(rect.left() + 8.0, middle);
+    paint_fine_icon(painter, at, Icon::Moon, 16.0, theme.muted);
+    let mut end = rect.right();
+    if device.can_wake {
+        let label = format!("Wake {}", device.name);
+        let layout = egui::Layout::right_to_left(egui::Align::Center);
+        let builder = egui::UiBuilder::new().max_rect(rect).layout(layout);
+        let mut at_end = ui.new_child(builder);
+        let button = Button::new(&label).size(Size::Small);
+        if button.loading(device.is_waking).show(&mut at_end).clicked() {
+            wake(cx, device);
+        }
+        end = at_end.min_rect().left();
+    }
+    let (title, text) = note.text(device);
+    let text = format!(" · {text}");
+    let words = Rect::from_min_max(
+        pos2(rect.left() + 28.0, middle - 10.0),
+        pos2(end - 12.0, middle + 10.0),
+    );
+    inside(ui, "words", words, |ui| {
+        let title_format = TextFormat::simple(theme::medium(13.0), theme.text);
+        let text_format = TextFormat::simple(theme::sans(13.0), theme.muted);
+        paragraph_of(
+            ui,
+            [(title.as_str(), title_format), (&text, text_format)],
+            19.5,
+            1,
+        );
     });
-    ui.add_space(14.0);
 }
 
 /// Says whether anything was answered.
 fn show_note(ui: &mut Ui, cx: &Cx<'_>, device: &Device, note: &Note) -> bool {
     let mut is_answered = false;
-    let (_, rect) = list_row(ui, 62.0, 260.0, |ui| match note {
-        Note::Asleep if device.can_wake && !device.is_waking => {
-            if button(ui, Look::Word, None, "Wake it").clicked() {
-                wake(cx, device);
-                is_answered = true;
-            }
-        }
-        Note::Asleep => {}
+    let button = |ui: &mut Ui, look, label: &str| {
+        let button = Button::new(label).look(look).size(Size::Small);
+        button.show(ui).clicked()
+    };
+    let buttons = |ui: &mut Ui| match note {
         Note::Asks(question) => {
             let yes = match question {
                 Question::Share => "Share my library",
                 Question::Use => "Use it",
             };
-            let said = if button(ui, Look::Word, Some(Icon::Check), yes).clicked() {
-                Some(true)
-            } else if button(ui, Look::Word, None, "Not now").clicked() {
-                Some(false)
-            } else {
-                None
-            };
-            if let Some(is_yes) = said {
+            let is_yes = button(ui, Look::Filled, yes);
+            if is_yes || button(ui, Look::Quiet, "Not now") {
                 answer(cx, device, *question, is_yes);
                 is_answered = true;
             }
         }
-        Note::Differs(_) => {
-            if button(ui, Look::Word, None, "OK").clicked() {
+        Note::Differs(_) | Note::Asleep => {
+            if button(ui, Look::Quiet, "OK") {
                 let is_put_away = cx.backend.sharing.put_note_away(cx.backend, &device.id);
                 cx.backend.report(is_put_away);
                 is_answered = true;
             }
         }
-    });
-    let theme = Theme::of(ui.ctx());
-    let at = rect.left_center() + egui::vec2(9.0, 0.0);
-    paint_icon(ui.painter(), at, symbol_of(note, device), 18.0, theme.muted);
+    };
     let (title, text) = note.text(device);
-    let words = rect.with_min_x(rect.left() + 34.0);
-    name_and_facts(ui, words, &title, &text, theme.muted);
+    let color = Theme::of(ui.ctx()).muted;
+    let panel = Panel::new(symbol_of(note, device), color, &title).text(&text);
+    panel.show(ui, buttons, None);
     is_answered
 }
 

@@ -1,21 +1,25 @@
 //! Search: all of AniList, by title and a few filters.
 
 mod filters;
+mod words;
 
 use std::sync::Arc;
 
-use chrono::Datelike;
+use egui::{Align, Layout, vec2};
 use lucide_icons::Icon;
 
-use self::filters::{Filters, one_of};
+use self::filters::Filters;
+use self::words::{Wish, kept_word, words};
 use super::content;
 use crate::anilist::{Media, MediaKind, MediaPage};
 use crate::jobs::Fetch;
 use crate::searches::{Kept, Query};
 use crate::ui::cards;
 use crate::ui::cx::{Cx, Page};
+use crate::ui::theme::{self, Theme};
 use crate::ui::widgets::{
-    Look, button, choices, context_menu, empty, grid, icon_button, line, loading, muted, text_field,
+    Button, Look, Size, button, dropdown_of, empty, failed, grid, icon_button, large_field,
+    page_title_with, paragraph, spinner, wide_chip,
 };
 use crate::util::unix_now;
 
@@ -25,20 +29,24 @@ const PAUSE: f64 = 0.35;
 const STAY: f64 = 2.5;
 
 const FIRST_YEAR: i32 = 1960;
-const SEASONS: [(&str, &str); 4] = [
-    ("Winter", "WINTER"),
-    ("Spring", "SPRING"),
-    ("Summer", "SUMMER"),
-    ("Fall", "FALL"),
+const SEASONS: [(Option<&str>, &str); 5] = [
+    (None, "Any season"),
+    (Some("WINTER"), "Winter"),
+    (Some("SPRING"), "Spring"),
+    (Some("SUMMER"), "Summer"),
+    (Some("FALL"), "Fall"),
 ];
-const SORTS: [(&str, &str); 6] = [
-    ("Popularity", "POPULARITY_DESC"),
-    ("Score", "SCORE_DESC"),
-    ("Trending", "TRENDING_DESC"),
-    ("Newest", "START_DATE_DESC"),
-    ("Favourites", "FAVOURITES_DESC"),
-    ("Title", "TITLE_ROMAJI"),
+const SORTS: [(Option<&str>, &str); 7] = [
+    (None, "Best match / trending"),
+    (Some("POPULARITY_DESC"), "Popularity"),
+    (Some("SCORE_DESC"), "Score"),
+    (Some("TRENDING_DESC"), "Trending"),
+    (Some("START_DATE_DESC"), "Newest"),
+    (Some("FAVOURITES_DESC"), "Favourites"),
+    (Some("TITLE_ROMAJI"), "Title"),
 ];
+/// How many places there are for what's being looked for.
+const WAITING: usize = 18;
 
 #[derive(Default)]
 pub struct SearchPage {
@@ -53,6 +61,7 @@ pub struct SearchPage {
     is_focused: bool,
     filters: Filters,
     shows_filters: bool,
+    years: Vec<(Option<i32>, String)>,
     kept: Option<Kept>,
     /// When what's searched for now is one of the last searches.
     keep_at: Option<f64>,
@@ -69,13 +78,19 @@ impl SearchPage {
         let mut page = Self::default();
         page.query.kind = kind;
         page.query.genres.step(genre);
+        page.shows_filters = true;
         page
     }
 
     /// A search as it's kept.
     pub fn at(address: &str) -> Self {
+        let query = Query::from_address(address);
+        let mut filters = Filters::default();
+        filters.reset(&query);
         Self {
-            query: Query::from_address(address),
+            shows_filters: query.detail_count() > 0,
+            filters,
+            query,
             ..Self::default()
         }
     }
@@ -142,28 +157,48 @@ impl SearchPage {
         self.shows_filters = false;
     }
 
+    fn title(&mut self, ui: &mut egui::Ui, cx: &Cx<'_>) {
+        page_title_with(ui, "Search", |ui| {
+            if !cx.settings.manga.enabled {
+                return;
+            }
+            ui.spacing_mut().item_spacing.x = 4.0;
+            for (kind, name) in [(MediaKind::Manga, "Manga"), (MediaKind::Anime, "Anime")] {
+                if wide_chip(ui, self.query.kind == kind, name) {
+                    self.query.kind = kind;
+                    filters::keep_formats(&mut self.query);
+                }
+            }
+        });
+        ui.add_space(14.0);
+    }
+
+    fn field(&mut self, ui: &mut egui::Ui) {
+        let hint = "Search by title…";
+        let field = large_field(ui, Icon::Search, &mut self.query.text, hint);
+        if !self.is_focused {
+            self.is_focused = true;
+            field.request_focus();
+        }
+        if field.changed() {
+            self.wait_until = ui.input(|i| i.time) + PAUSE;
+        }
+    }
+
     /// What's there to choose without opening the filters.
     fn first_filters(&mut self, ui: &mut egui::Ui, cx: &Cx<'_>) {
-        line(ui, |ui| {
+        if self.years.is_empty() {
+            self.years = filters::years(FIRST_YEAR);
+        }
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
             let query = &mut self.query;
-            let kinds = [(MediaKind::Anime, "Anime"), (MediaKind::Manga, "Manga")];
-            if cx.settings.manga.enabled && choices(ui, &mut query.kind, &kinds) {
-                filters::keep_formats(query);
-            }
-            let named = |options: &[(&str, &str)]| -> Vec<(String, String)> {
-                let options = options.iter();
-                options
-                    .map(|(n, v)| (String::from(*n), String::from(*v)))
-                    .collect()
-            };
-            one_of(ui, "Any season", &mut query.season, named(&SEASONS));
-            let years = (FIRST_YEAR..=chrono::Local::now().year() + 1).rev();
-            let years = years.map(|year| (year.to_string(), year));
-            one_of(ui, "Any year", &mut query.year, years);
-            one_of(ui, "Best match", &mut query.sort, named(&SORTS));
+            constant_of(ui, "season", 160.0, &mut query.season, &SEASONS);
+            dropdown_of(ui, "year", 128.0, &mut query.year, &self.years);
+            constant_of(ui, "sort", 208.0, &mut query.sort, &SORTS);
             let label = match query.detail_count() {
                 0 => "Filters".to_owned(),
-                count => format!("Filters {count}"),
+                count => format!("Filters   {count}"),
             };
             let look = if self.shows_filters {
                 Look::Chosen
@@ -173,6 +208,7 @@ impl SearchPage {
             if button(ui, look, Some(Icon::SlidersHorizontal), &label).clicked() {
                 self.shows_filters = !self.shows_filters;
             }
+            ui.spacing_mut().item_spacing.x = 4.0;
             if query.filter_count() > 0 && icon_button(ui, Icon::X, "Clear filters").clicked() {
                 query.clear_filters();
                 self.filters.reset(query);
@@ -197,21 +233,24 @@ impl SearchPage {
         let mut wanted = None;
         let before = kept.clone();
         if !kept.saved.is_empty() {
-            kept_row(ui, "Saved", |ui| {
+            ui.add_space(20.0);
+            kept_row(ui, "Saved", false, |ui| {
                 kept.saved
                     .retain(|s| kept_search(ui, &s.name, &s.query, &mut wanted));
             });
         }
         if !kept.recent.is_empty() {
-            kept_row(ui, "Recent", |ui| {
+            let above = if kept.saved.is_empty() { 20.0 } else { 8.0 };
+            ui.add_space(above);
+            let is_cleared = kept_row(ui, "Recent", true, |ui| {
                 kept.recent.retain(|r| {
                     let name = Query::from_address(&r.query).name();
                     kept_search(ui, &name, &r.query, &mut wanted)
                 });
-                if button(ui, Look::Word, None, "Clear").clicked() {
-                    kept.recent.clear();
-                }
             });
+            if is_cleared {
+                kept.recent.clear();
+            }
         }
         if *kept != before {
             store(cx, kept);
@@ -220,6 +259,63 @@ impl SearchPage {
             self.go(&address);
         }
     }
+
+    fn results(&mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>) {
+        let width = cards::poster_width(&cx.settings.ui);
+        let height = cards::poster_height;
+        if self.found.is_empty() {
+            if self.search.is_loading() || self.searched.as_ref() != Some(&self.query) {
+                grid(ui, WAITING, width, height, |ui, _, rect| {
+                    cards::waiting_poster(ui, rect);
+                });
+            } else if let Some(error) = self.search.error() {
+                let why = error.to_string();
+                if failed(ui, "Couldn't search AniList", &why, false) {
+                    self.start(cx, 1);
+                }
+            } else {
+                let text = "Try a different title or fewer filters.";
+                empty(ui, Icon::Search, "Nothing found", text);
+            }
+            return;
+        }
+        let found = &self.found;
+        grid(ui, found.len(), width, height, |ui, i, rect| {
+            cards::found_poster(ui, cx, &found[i], rect);
+        });
+        if !self.has_more {
+            return;
+        }
+        if let Some(error) = self.search.error() {
+            // Not by itself: it could fail all the time.
+            let (why, is_trying) = (error.to_string(), self.search.is_loading());
+            if failed(ui, "Couldn't load more results", &why, is_trying) {
+                self.start(cx, self.page);
+            }
+            return;
+        }
+        // More comes once the end is near.
+        let end = ui.cursor().top();
+        if end < ui.clip_rect().bottom() + 600.0 && !self.search.is_loading() {
+            self.start(cx, self.page + 1);
+        }
+        ui.add_space(40.0);
+        ui.vertical_centered(|ui| spinner(ui, 20.0));
+    }
+}
+
+/// A menu of AniList's words.
+fn constant_of(
+    ui: &mut egui::Ui,
+    id: &str,
+    width: f32,
+    chosen: &mut Option<String>,
+    options: &[(Option<&str>, &str)],
+) {
+    let mut now = chosen.as_deref();
+    if dropdown_of(ui, id, width, &mut now, options) {
+        *chosen = now.map(str::to_owned);
+    }
 }
 
 fn store(cx: &Cx<'_>, kept: &Kept) {
@@ -227,114 +323,80 @@ fn store(cx: &Cx<'_>, kept: &Kept) {
     cx.backend.attempt(move |b| kept.save(&b.db));
 }
 
-fn kept_row(ui: &mut egui::Ui, name: &str, add: impl FnOnce(&mut egui::Ui)) {
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = egui::vec2(2.0, 0.0);
-        muted(ui, name);
-        ui.add_space(8.0);
-        add(ui);
+/// Searches under a name. Says whether to clear them, if that can be done.
+fn kept_row(
+    ui: &mut egui::Ui,
+    name: &str,
+    can_clear: bool,
+    add: impl FnOnce(&mut egui::Ui),
+) -> bool {
+    const NAME: f32 = 56.0;
+    const GAP: f32 = 12.0;
+    let theme = Theme::of(ui.ctx());
+    let mut is_cleared = false;
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = GAP;
+        let size = vec2(NAME, 32.0);
+        ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui| {
+            ui.set_min_width(NAME);
+            paragraph(ui, name, theme::medium(12.0), theme.faint, 18.0, 1);
+        });
+        // At the end of the line, before the rest takes what's left of it.
+        let end = ui.available_rect_before_wrap().right();
+        let mut width = ui.available_width();
+        if can_clear {
+            let builder = egui::UiBuilder::new()
+                .id_salt("clear")
+                .max_rect(ui.available_rect_before_wrap().with_max_x(end))
+                .layout(Layout::right_to_left(Align::Min));
+            let mut at_end = ui.new_child(builder);
+            let clear = Button::new("Clear").look(Look::Quiet).size(Size::Small);
+            is_cleared = clear.show(&mut at_end).clicked();
+            width -= at_end.min_rect().width() + GAP;
+        }
+        ui.push_id(name, |ui| {
+            let size = vec2(width, 32.0);
+            ui.allocate_ui_with_layout(size, Layout::top_down(Align::Min), |ui| {
+                words(ui, add);
+            });
+        });
     });
+    is_cleared
 }
 
 /// One of the searches kept. Says whether it still is.
 fn kept_search(ui: &mut egui::Ui, name: &str, address: &str, wanted: &mut Option<String>) -> bool {
-    let button = button(ui, Look::Word, None, name);
-    if button.clicked() {
+    let wish = kept_word(ui, name);
+    if wish == Some(Wish::Make) {
         *wanted = Some(address.to_owned());
     }
-    let mut stays = true;
-    context_menu(&button).show(|ui| {
-        stays = !crate::ui::widgets::menu_item(ui, Icon::X, "Forget this search");
-    });
-    stays && !button.middle_clicked()
+    wish != Some(Wish::Forget)
 }
 
 impl Page for SearchPage {
     fn show(&mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>) {
         content(ui, |ui| {
-            ui.style_mut().override_font_id = Some(egui::FontId::proportional(24.0));
-            let hint = match self.query.kind {
-                MediaKind::Anime => "Search anime",
-                MediaKind::Manga => "Search manga",
-            };
-            let field = text_field(ui, &mut self.query.text, hint, f32::INFINITY);
-            ui.style_mut().override_font_id = None;
-            if !self.is_focused {
-                self.is_focused = true;
-                field.request_focus();
-            }
-            if field.changed() {
-                self.wait_until = ui.input(|i| i.time) + PAUSE;
-            }
-            ui.add_space(6.0);
+            ui.spacing_mut().item_spacing.y = 0.0;
+            self.title(ui, cx);
+            self.field(ui);
+            ui.add_space(20.0);
             if self.kept.is_none() {
                 self.kept = Some(Kept::load(&cx.backend.db));
             }
             self.first_filters(ui, cx);
             if self.shows_filters {
+                ui.add_space(20.0);
                 self.filters.show(ui, cx, &mut self.query);
             } else if self.query.detail_count() > 0 {
+                ui.add_space(20.0);
                 filters::chosen(ui, &mut self.query);
             } else if !self.query.is_searching() {
                 self.show_kept(ui, cx);
             }
             self.update(ui, cx);
             self.keep(ui, cx);
-            ui.add_space(14.0);
-
-            if self.found.is_empty() {
-                if self.search.is_loading() || self.searched.as_ref() != Some(&self.query) {
-                    loading(ui);
-                } else if let Some(error) = self.search.error() {
-                    empty(
-                        ui,
-                        Icon::CloudOff,
-                        "Couldn't reach AniList",
-                        &error.to_string(),
-                    );
-                    let again = |ui: &mut egui::Ui| {
-                        button(ui, Look::Word, Some(Icon::RotateCcw), "Try again").clicked()
-                    };
-                    if ui.vertical_centered(again).inner {
-                        self.start(cx, 1);
-                    }
-                } else {
-                    empty(
-                        ui,
-                        Icon::SearchX,
-                        "Nothing found",
-                        "Try fewer words or filters.",
-                    );
-                }
-                return;
-            }
-            let found = &self.found;
-            let width = cards::poster_width(&cx.settings.ui);
-            grid(
-                ui,
-                found.len(),
-                width,
-                cards::poster_height,
-                |ui, i, rect| {
-                    cards::found_poster(ui, cx, &found[i], rect);
-                },
-            );
-            if self.has_more
-                && let Some(error) = self.search.error()
-            {
-                // Not by itself: it could fail all the time.
-                muted(ui, format!("The rest couldn't be loaded: {error}"));
-                if button(ui, Look::Word, Some(Icon::RotateCcw), "Try again").clicked() {
-                    self.start(cx, self.page);
-                }
-            } else if self.has_more {
-                // More comes once the end is near.
-                let end = ui.cursor().top();
-                if end < ui.clip_rect().bottom() + 600.0 && !self.search.is_loading() {
-                    self.start(cx, self.page + 1);
-                }
-                loading(ui);
-            }
+            ui.add_space(32.0);
+            self.results(ui, cx);
         });
     }
 }

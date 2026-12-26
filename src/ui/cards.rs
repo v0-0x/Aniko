@@ -20,7 +20,7 @@ use super::theme::{self, RADIUS, Theme};
 use super::widgets::{
     Button, Hint, Size, badge, colored_badge, context_menu, ease, fit_text, focus_line, menu,
     menu_choice, menu_item, menu_label, menu_line, paint_icon, paint_line, paint_picture,
-    paint_solid,
+    paint_solid, paint_waiting,
 };
 use crate::anilist::{ListEntry, Media, MediaKind, Status};
 use crate::manga::Start;
@@ -38,6 +38,8 @@ pub fn poster_width(ui: &UiSettings) -> f32 {
         CardSize::Large => 200.0,
     }
 }
+/// How wide it is in a row, whatever the grids have.
+pub const ROW_WIDTH: f32 = 160.0;
 pub const EPISODE_WIDTH: f32 = 240.0;
 pub const CONTINUE_WIDTH: f32 = 400.0;
 
@@ -98,6 +100,17 @@ impl Frame {
         let line = Stroke::new(1.0, line);
         ui.painter()
             .rect_stroke(self.picture, RADIUS, line, StrokeKind::Inside);
+    }
+
+    /// An episode's number, in place of its picture.
+    fn paint_number(&self, ui: &Ui, number: i32) {
+        let theme = Theme::of(ui.ctx());
+        let ground = self.picture.shrink(1.0);
+        ui.painter().rect_filled(ground, RADIUS - 1, theme.raised);
+        let (font, color) = (theme::bold(30.0), theme.over_art(0.15));
+        let (center, middle) = (self.picture.center(), Align2::CENTER_CENTER);
+        ui.painter()
+            .text(center, middle, number.to_string(), font, color);
     }
 
     /// A line along the picture's bottom of how much is done.
@@ -230,6 +243,17 @@ pub fn reading_poster(ui: &mut Ui, cx: &mut Cx<'_>, card: &Card, rect: Rect) {
     if poster(ui, cx, &card.media, Mine::of(card), Some(page), rect) {
         cx.open(Route::MangaReader(id, Start::GoOn));
     }
+}
+
+/// Where one will be once it's there.
+pub fn waiting_poster(ui: &Ui, rect: Rect) {
+    let cover = rect.with_max_y(rect.top() + rect.width() * 1.5);
+    paint_waiting(ui, cover, 10);
+    let words = Rect::from_min_size(
+        cover.left_bottom() + vec2(0.0, BELOW),
+        vec2(rect.width() * 0.75, 14.0),
+    );
+    paint_waiting(ui, words, 4);
 }
 
 /// What's the user's own about an anime or manga.
@@ -402,11 +426,11 @@ fn status_color(status: Status) -> Color32 {
     }
 }
 
-/// AniList's formats in words: "TV" stays as it is, "TV_SHORT" is "TV short".
+/// AniList's formats in words: "TV" stays as it is, "TV_SHORT" is "TV Short".
 pub fn format_name(format: &str) -> String {
     match format {
         "TV" | "OVA" | "ONA" => format.to_owned(),
-        "TV_SHORT" => "TV short".to_owned(),
+        "TV_SHORT" => "TV Short".to_owned(),
         other => sentence(other),
     }
 }
@@ -444,6 +468,9 @@ pub fn continue_card(ui: &mut Ui, cx: &mut Cx<'_>, item: &ContinueItem, rect: Re
     let label = format!("Play {anime}, episode {}", item.episode);
     let frame = Frame::new(ui, rect, 9.0 / 16.0, ("continue", id), &label);
     frame.paint_picture(ui, cx, &item.image, 1.0);
+    if item.image.is_empty() {
+        frame.paint_number(ui, item.episode);
+    }
     frame.paint_progress(ui, item.watched);
     frame.paint_play_mark(ui, 16.0);
     let painter = ui.painter();
@@ -460,7 +487,7 @@ pub fn continue_card(ui: &mut Ui, cx: &mut Cx<'_>, item: &ContinueItem, rect: Re
     let at = frame.below();
     let right = frame.still.right() - 2.0;
     // Its menu's button is at the end.
-    let end = right - 32.0;
+    let end = right - 30.0;
     let font = theme::medium(15.0);
     paint_line(
         painter,

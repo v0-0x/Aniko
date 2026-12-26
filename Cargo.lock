@@ -6291,6 +6291,7 @@ dependencies = [
  "sha2",
  "socket2",
  "strsim",
+ "sys-locale",
  "tauri-winrt-notification",
  "tempfile",
  "tokio",

@@ -11,7 +11,7 @@ use crate::backup::{self, Backup};
 use crate::jobs::Task;
 use crate::ui::cx::Cx;
 use crate::ui::theme::{self, Theme};
-use crate::ui::widgets::{Button, Look, Size, dialog, dialog_buttons, muted};
+use crate::ui::widgets::{Button, Look, Size, dialog, dialog_buttons, dialog_note};
 use crate::util::format::ago;
 
 #[derive(Default)]
@@ -90,15 +90,14 @@ impl BackupSection {
         };
         let mut is_done = false;
         let shown = dialog(ui.ctx(), "restore", "Restore this backup?", 510.0, |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
             let theme = Theme::of(ui.ctx());
             let made = format!("From {}, {}.", backup.origin(), ago(backup.created_at));
-            muted(ui, made);
-            ui.add_space(8.0);
+            dialog_note(ui, &made);
             for content in backup.contents() {
-                ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new("•").color(theme.faint));
-                    ui.label(content);
-                });
+                let text = format!("•  {content}");
+                paragraph(ui, &text, theme::sans(14.0), theme.text, 20.0);
+                ui.add_space(4.0);
             }
             ui.add_space(8.0);
             let text = "It's merged with what's here. Newer positions and list entries stay. \
