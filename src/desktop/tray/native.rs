@@ -1,4 +1,4 @@
-//! The icon and its menu, as they are on Windows and in the menu bar of macOS.
+//! The icon and its menu, as they are on Windows.
 
 use std::error::Error;
 use std::sync::Arc;
@@ -28,8 +28,6 @@ pub fn show(ask: &Ask) -> Result<TrayIcon, Box<dyn Error>> {
             Request::Open(None)
         });
     })));
-    // On macOS a click opens the menu, as with all others there.
-    let opens_menu = cfg!(target_os = "macos");
     let clicked = Arc::clone(ask);
     TrayIconEvent::set_event_handler(Some(move |event| {
         let is_click = matches!(
@@ -40,7 +38,7 @@ pub fn show(ask: &Ask) -> Result<TrayIcon, Box<dyn Error>> {
                 ..
             }
         );
-        if is_click && !opens_menu {
+        if is_click {
             clicked(Request::Open(None));
         }
     }));
@@ -48,6 +46,6 @@ pub fn show(ask: &Ask) -> Result<TrayIcon, Box<dyn Error>> {
         .with_icon(Icon::from_rgba(logo.into_raw(), width, height)?)
         .with_tooltip("Sabiko")
         .with_menu(Box::new(menu))
-        .with_menu_on_left_click(opens_menu);
+        .with_menu_on_left_click(false);
     Ok(icon.build()?)
 }

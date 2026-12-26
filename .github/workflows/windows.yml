@@ -87,7 +87,7 @@ jobs:
           }
           exit 0
 
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cargo/registry
@@ -97,6 +97,7 @@ jobs:
           restore-keys: |
             windows-${{ steps.version.outputs.publish }}-${{ hashFiles('Cargo.lock') }}-
             windows-${{ steps.version.outputs.publish }}-
+            windows-
 
       # What went wrong is also said where it can be read without the log.
       # The rest is still built after an error, for the next time.
@@ -156,6 +157,16 @@ jobs:
             -t 50 -c:v libx264 -pix_fmt yuv420p -c:a aac -c:s srt 'Sabiko test 01.mkv'
           $setup = Get-Item target\windows\Sabiko-Setup-*.exe
           packaging/windows/try.ps1 -Setup $setup -Video 'Sabiko test 01.mkv' -Pictures pictures -OpenGL mesa
+
+      # Also after an error: the next one starts from there.
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: windows-${{ steps.version.outputs.publish }}-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       - uses: actions/upload-artifact@v4
         if: always()

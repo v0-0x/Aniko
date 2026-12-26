@@ -141,7 +141,7 @@ mod inhibitor {
     }
 
     /// Windows stays awake for as long as the thread that asked is there.
-    pub struct Kept(Sender<()>);
+    pub struct Kept(#[expect(dead_code, reason = "the thread ends with it")] Sender<()>);
 
     impl Kept {
         pub fn start() -> std::io::Result<Self> {

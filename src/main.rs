@@ -55,7 +55,7 @@ use egui::{ColorImage, IconData, ViewportBuilder};
 use url::Url;
 
 use backend::Backend;
-use desktop::{Call, IN_BACKGROUND, Instance, LockScreen, Program, Request, Wanted};
+use desktop::{Call, IN_BACKGROUND, Instance, LockScreen, MainThread, Program, Request, Wanted};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     start().inspect_err(|e| desktop::say_it_failed(&e.to_string()))
@@ -63,6 +63,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 fn start() -> Result<(), Box<dyn std::error::Error>> {
     desktop::share_memory();
+    #[cfg(target_os = "macos")]
+    util::macos::prepare();
     // Now, as an update puts another file in its place.
     let program = Program::this()?;
     let in_background = env::args().any(|arg| arg == IN_BACKGROUND);
@@ -75,12 +77,13 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
     let Some(mut instance) = Instance::claim(&dir, wanted)? else {
         return Ok(());
     };
+    let mut main_thread = MainThread::new()?;
     let backend = loop {
         match Backend::open() {
             Ok(backend) => break backend,
             Err(e) if in_background => return Err(e.into()),
             Err(e) => {
-                if !ui::show_failure(&e.to_string())? {
+                if !ui::show_failure(&mut main_thread, &e.to_string())? {
                     return Ok(());
                 }
             }
@@ -92,7 +95,8 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(file) = call.file {
         backend.ask(Request::Open(Some(Wanted::File(file))));
     }
-    let left = run(&backend, &program, in_background)?;
+    main_thread.listen(&backend)?;
+    let left = run(&mut main_thread, &backend, &program, in_background)?;
     backend.sharing.stop(&backend);
     backend.server.stop();
     backend.downloads.close();
@@ -118,6 +122,7 @@ fn file_to_open(mut arguments: impl Iterator<Item = OsString>) -> Option<PathBuf
 /// Shows the window whenever it's wanted, until Sabiko is to end. Gives the
 /// video that was to be opened, when that's left to a newer Sabiko.
 fn run(
+    main_thread: &mut MainThread,
     backend: &Arc<Backend>,
     program: &Program,
     in_background: bool,
@@ -126,14 +131,14 @@ fn run(
     let mut has_window = !(in_background && backend.settings().desktop.keep_running);
     loop {
         if has_window {
-            show_window(backend)?;
+            show_window(main_thread, backend)?;
             if backend.is_ending() || !backend.settings().desktop.keep_running {
                 return Ok(None);
             }
             desktop::give_back_memory();
             desktop::say_it_goes_on(backend);
         }
-        let Request::Open(wanted) = backend.requests().wait() else {
+        let Request::Open(wanted) = main_thread.wait(backend)? else {
             return Ok(None);
         };
         if program.was_replaced() && backend.downloads.active_count() == 0 {
@@ -152,14 +157,22 @@ fn run(
 }
 
 /// Shows the window until it's closed.
-fn show_window(backend: &Arc<Backend>) -> Result<(), Box<dyn std::error::Error>> {
+fn show_window(
+    main_thread: &mut MainThread,
+    backend: &Arc<Backend>,
+) -> Result<(), Box<dyn std::error::Error>> {
     let logo = desktop::logo()?;
     let picture =
         ColorImage::from_rgba_unmultiplied([logo.width() as usize, logo.height() as usize], &logo);
-    let icon = IconData {
-        width: logo.width(),
-        height: logo.height(),
-        rgba: logo.into_raw(),
+    // The Dock has a better one, from the app.
+    let icon = if cfg!(target_os = "macos") {
+        IconData::default()
+    } else {
+        IconData {
+            width: logo.width(),
+            height: logo.height(),
+            rgba: logo.into_raw(),
+        }
     };
     let window = ViewportBuilder::default()
         .with_title("Sabiko")
@@ -177,7 +190,7 @@ fn show_window(backend: &Arc<Backend>) -> Result<(), Box<dyn std::error::Error>>
         let app = ui::App::new(cc, backend, picture).map_err(|e| e.to_string())?;
         Ok(Box::new(app) as Box<dyn eframe::App>)
     };
-    eframe::run_native("Sabiko", options, Box::new(start))?;
+    main_thread.show(options, Box::new(start))?;
     Ok(())
 }
 
@@ -189,9 +202,15 @@ mod tests {
     fn opens_the_file_its_started_with() {
         let file = |arguments: &[&str]| file_to_open(arguments.iter().map(OsString::from));
         assert_eq!(file(&["--background"]), None);
-        let video = Some(PathBuf::from("/videos/One 01.mkv"));
-        assert_eq!(file(&["--x", "/videos/One 01.mkv"]), video);
-        assert_eq!(file(&["file:///videos/One%2001.mkv"]), video);
+        let folder = if cfg!(windows) {
+            "C:/videos"
+        } else {
+            "/videos"
+        };
+        let video = Some(PathBuf::from(format!("{folder}/One 01.mkv")));
+        let address = format!("file:///{}/One%2001.mkv", folder.trim_start_matches('/'));
+        assert_eq!(file(&["--x", &format!("{folder}/One 01.mkv")]), video);
+        assert_eq!(file(&[&address]), video);
         assert!(file(&["01.mkv"]).is_some_and(|path| path.is_absolute()));
     }
 }

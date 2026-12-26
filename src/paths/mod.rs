@@ -26,6 +26,7 @@ pub fn programs_dir() -> PathBuf {
 }
 
 /// What Sabiko can make again, large things among it.
+#[cfg(not(target_os = "macos"))]
 pub fn cache_dir() -> PathBuf {
     system::cache()
 }

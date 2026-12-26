@@ -61,6 +61,17 @@ avif-parse = "2.1"
 resvg = { version = "0.51", default-features = false }
 tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 
+# What eframe runs its window with: there can only be one event loop.
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+winit = { version = "0.30", default-features = false }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["NSApplication", "NSEvent", "NSMenu", "NSMenuItem", "NSResponder", "NSWindow", "std"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["NSAppleEventDescriptor", "NSAppleEventManager", "NSBundle", "NSDictionary", "NSDistributedNotificationCenter", "NSError", "NSNotification", "NSString", "NSURL", "NSValue", "block2", "objc2-core-services", "std"] }
+objc2-user-notifications = { version = "0.3", default-features = false, features = ["UNNotification", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationTrigger", "UNUserNotificationCenter", "bitflags", "block2", "std"] }
+
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
@@ -72,11 +83,9 @@ notify-rust = { version = "4", default-features = false, features = ["z"] }
 winit = { version = "0.30", default-features = false, features = ["wayland-csd-adwaita"] }
 zbus = { version = "5", default-features = false, features = ["blocking-api"] }
 
-[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
-tray-icon = { version = "0.29", default-features = false }
-
 [target.'cfg(windows)'.dependencies]
 tauri-winrt-notification = "0.8"
+tray-icon = { version = "0.29", default-features = false }
 windows = { version = "0.62", default-features = false, features = ["Foundation", "Media_Playback", "Storage_Streams", "std"] }
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",

@@ -6,6 +6,8 @@ pub mod files;
 pub mod format;
 pub mod http;
 pub mod log;
+#[cfg(target_os = "macos")]
+pub mod macos;
 pub mod picture;
 pub mod process;
 pub mod socket;

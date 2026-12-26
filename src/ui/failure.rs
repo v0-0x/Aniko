@@ -7,6 +7,7 @@ use egui::{CentralPanel, Frame, Margin, RichText, ScrollArea, ViewportBuilder, V
 
 use super::theme::{self, Theme};
 use super::widgets::{Look, button, muted};
+use crate::desktop::MainThread;
 
 struct Failure {
     reason: String,
@@ -14,7 +15,7 @@ struct Failure {
 }
 
 /// Says why, and whether to try again.
-pub fn show(reason: &str) -> eframe::Result<bool> {
+pub fn show(main_thread: &mut MainThread, reason: &str) -> eframe::Result<bool> {
     let tries_again = Arc::new(AtomicBool::new(false));
     let failure = Failure {
         reason: reason.to_owned(),
@@ -34,7 +35,7 @@ pub fn show(reason: &str) -> eframe::Result<bool> {
         Theme::find("").apply(&cc.egui_ctx, false);
         Ok(Box::new(failure) as Box<dyn eframe::App>)
     };
-    eframe::run_native("Sabiko", options, Box::new(start))?;
+    main_thread.show(options, Box::new(start))?;
     Ok(tries_again.load(Ordering::Relaxed))
 }
 

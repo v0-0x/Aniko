@@ -358,14 +358,18 @@ mod tests {
     #[test]
     fn splits_commands() {
         let dir = tempfile::tempdir().unwrap();
-        let program = dir.path().join("My Client");
+        let program = dir
+            .path()
+            .join(format!("My Client{}", std::env::consts::EXE_SUFFIX));
         std::fs::write(&program, "").unwrap();
         let command = format!("{} --profile x", program.display());
         assert_eq!(
             split_command(&command).unwrap(),
             (program.clone(), vec!["--profile", "x"])
         );
-        assert_eq!(split_command("sh -c true").unwrap().1, ["-c", "true"]);
+        let shell = if cfg!(windows) { "cmd" } else { "sh" };
+        let command = format!("{shell} -c true");
+        assert_eq!(split_command(&command).unwrap().1, ["-c", "true"]);
         assert!(split_command(" ").is_err());
         assert!(split_command("/nowhere/client").is_err());
     }
