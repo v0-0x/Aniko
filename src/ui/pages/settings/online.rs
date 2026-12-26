@@ -48,7 +48,7 @@ pub fn show(ui: &mut egui::Ui, cx: &Cx<'_>, settings: &mut Settings) {
             (None, _) => badge_word(ui, is_installed),
         }
     });
-    if !AniCli::is_installed(ani_cli) && looking::shows(ui, "ani-cli install") {
+    if cx.backend.sharing.lacks_ani_cli(cx.backend) && looking::shows(ui, "ani-cli install") {
         how_to_get(ui, &programs::ANI_CLI);
     }
 }

@@ -76,7 +76,7 @@ impl DevicesSection {
         }
         looking::part(ui, "While other devices watch");
         let help = if cx.backend.sharing.is_kept_awake() {
-            "Staying awake now: another device is playing from it."
+            "Staying awake: another device plays from it, or just did."
         } else {
             "While another device plays from it, and for 15 minutes after."
         };

@@ -200,9 +200,13 @@ impl Dialog for ParentalDialog {
             ScrollArea::vertical()
                 .id_salt(tab == Tab::Rules)
                 .max_height(height)
-                .show(ui, |ui| match tab {
-                    Tab::Rules => self.rules(ui, cx),
-                    Tab::Watched => self.watched(ui, cx),
+                .show(ui, |ui| {
+                    // The scroll bar is over what's behind it.
+                    ui.set_max_width(ui.available_width() - 14.0);
+                    match tab {
+                        Tab::Rules => self.rules(ui, cx),
+                        Tab::Watched => self.watched(ui, cx),
+                    }
                 });
             ui.add_space(12.0);
             line(ui, |ui| {
@@ -273,8 +277,7 @@ impl ParentalDialog {
                 let at = rules.genres.iter().position(|g| g == genre);
                 let is_on = goes_along || at.is_some();
                 let look = if is_on { Look::Chosen } else { Look::Word };
-                let show = |ui: &mut Ui| button(ui, look, None, genre).clicked();
-                if ui.add_enabled_ui(!goes_along, show).inner {
+                if button(ui, look, None, genre).clicked() && !goes_along {
                     match at {
                         Some(at) => {
                             rules.genres.remove(at);

@@ -60,8 +60,9 @@ impl ProgramsNotice {
     fn look(&mut self, cx: &Cx<'_>) {
         self.missing.start(cx.backend.run(|b| {
             let settings = b.settings();
-            let needed = [programs::ANI_CLI, programs::FFMPEG].into_iter();
-            let missing: Vec<_> = needed.filter(|p| !p.is_installed(&settings)).collect();
+            let ani_cli = b.sharing.lacks_ani_cli(b).then_some(programs::ANI_CLI);
+            let ffmpeg = Some(programs::FFMPEG).filter(|p| !p.is_installed(&settings));
+            let missing: Vec<_> = ani_cli.into_iter().chain(ffmpeg).collect();
             let names: Vec<_> = missing.iter().map(|p| p.name).collect();
             let hidden: String = b.db.get_kv(HIDDEN).unwrap_or_default();
             Ok(if hidden == names.join(",") {

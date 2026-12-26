@@ -179,7 +179,8 @@ impl UploadDialog {
             return;
         }
         let size: u64 = self.items.iter().map(|item| item.size).sum();
-        heading(ui, &file_size(size.cast_signed()), Some(self.items.len()));
+        let size = file_size(size.cast_signed());
+        heading(ui, &format!("{size} to send"), Some(self.items.len()));
         let mut dropped = None;
         scroll(ui, |ui| {
             for (index, item) in self.items.iter().take(MOST_SHOWN).enumerate() {

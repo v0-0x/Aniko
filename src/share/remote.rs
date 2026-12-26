@@ -11,7 +11,7 @@ use url::form_urlencoded;
 use super::call::{Call, Target};
 use super::peers::Peer;
 use super::{Sharing, lock};
-use crate::anicli::{Elsewhere, Found, Stream};
+use crate::anicli::{AniCli, Elsewhere, Found, Stream};
 use crate::anilist::MediaId;
 use crate::backend::Backend;
 use crate::downloads::Download;
@@ -178,6 +178,11 @@ impl Sharing {
     pub fn ani_cli_from(&self, b: &Backend) -> Option<String> {
         self.ani_cli_host(b).map(|host| host.name)
     }
+
+    /// Whether there's none here, and nobody's to use.
+    pub fn lacks_ani_cli(&self, b: &Backend) -> bool {
+        !AniCli::is_installed(&b.settings().ani_cli) && self.ani_cli_host(b).is_none()
+    }
 }
 
 // --- downloads ------------------------------------------------------------------
@@ -332,6 +337,7 @@ impl Sharing {
             .unwrap_or_default()
             .into_iter()
             .map(Item::into)
+            .filter(|d: &Download| b.anilist.is_allowed(d.media_id))
             .collect())
     }
 

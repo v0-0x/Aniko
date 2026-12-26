@@ -75,11 +75,9 @@ impl Act {
 
 impl Page for DownloadsPage {
     fn show(&mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>) {
-        let (active, finished): (Vec<_>, Vec<_>) = cx
-            .backend
-            .downloads
-            .all()
-            .into_iter()
+        let all = cx.backend.downloads.all().into_iter();
+        let (active, finished): (Vec<_>, Vec<_>) = all
+            .filter(|d| cx.backend.anilist.is_allowed(d.media_id))
             .partition(|d| d.status.is_active());
         let host = cx.backend.sharing.download_host_name(cx.backend);
         if host.is_some() {
@@ -95,14 +93,13 @@ impl Page for DownloadsPage {
                 ui.add_space(26.0);
                 heading(ui, "On this computer", None);
             }
-            let dir = download_dir(&cx.settings.library);
-            muted(
-                ui,
-                match dir {
+            if host.is_none() {
+                let text = match download_dir(&cx.settings.library) {
                     Some(dir) => format!("They go to {}", dir.display()),
                     None => "They need a library folder: add one in Settings.".to_owned(),
-                },
-            );
+                };
+                muted(ui, text);
+            }
             if active.is_empty() && finished.is_empty() {
                 let text = "Download episodes from an anime's Watch online tab.";
                 return empty(ui, Icon::Download, "No downloads yet", text);
@@ -113,7 +110,7 @@ impl Page for DownloadsPage {
                 // The next one first.
                 ui.scope(|ui| {
                     for download in active.iter().rev() {
-                        if let Some(act) = row(ui, cx, download, Act::of(download)) {
+                        if let Some(act) = row(ui, cx, download, true) {
                             act.run(cx, &download.id);
                         }
                     }
@@ -124,7 +121,7 @@ impl Page for DownloadsPage {
                 heading(ui, "Before", Some(finished.len()));
                 ui.scope(|ui| {
                     for download in &finished {
-                        if let Some(act) = row(ui, cx, download, Act::of(download)) {
+                        if let Some(act) = row(ui, cx, download, true) {
                             act.run(cx, &download.id);
                         }
                     }
@@ -173,10 +170,7 @@ impl DownloadsPage {
         heading(ui, &format!("On {host}"), Some(all.len()));
         ui.scope(|ui| {
             for download in all {
-                let acts = Act::of(download);
-                let acts = acts.iter().filter(|act| !matches!(act, Act::Remove));
-                let acts: Vec<Act> = acts.copied().collect();
-                if let Some(act) = row(ui, cx, download, &acts) {
+                if let Some(act) = row(ui, cx, download, false) {
                     act.run_there(cx, &download.id);
                 }
             }
@@ -186,9 +180,13 @@ impl DownloadsPage {
 
 const COVER: egui::Vec2 = vec2(44.0, 64.0);
 
-/// Says what's to be done with it, of `acts`.
-fn row(ui: &mut egui::Ui, cx: &mut Cx<'_>, download: &Download, acts: &[Act]) -> Option<Act> {
+/// Says what's to be done with a download, on this computer or another.
+fn row(ui: &mut egui::Ui, cx: &mut Cx<'_>, download: &Download, is_here: bool) -> Option<Act> {
     let theme = Theme::of(ui.ctx());
+    let acts = Act::of(download).iter();
+    // What's on another computer's list is for that one to take off.
+    let acts = acts.filter(|act| is_here || !matches!(act, Act::Remove));
+    let acts: Vec<Act> = acts.copied().collect();
     let mut act = None;
     ui.spacing_mut().item_spacing.y = 0.0;
     let size = vec2(ui.available_width(), COVER.y + 24.0);
@@ -202,14 +200,14 @@ fn row(ui: &mut egui::Ui, cx: &mut Cx<'_>, download: &Download, acts: &[Act]) ->
     let buttons = rect.with_min_x(rect.right() - 80.0);
     let layout = egui::Layout::right_to_left(egui::Align::Center);
     let builder = egui::UiBuilder::new().max_rect(buttons).layout(layout);
-    ui.scope_builder(builder, |ui| {
-        for option in acts.iter().rev() {
-            let (symbol, label) = option.look();
-            if icon_button(ui, symbol, label).clicked() {
-                act = Some(*option);
-            }
+    // Not a scope: that would move where the next row goes.
+    let mut beside = ui.new_child(builder);
+    for option in acts.iter().rev() {
+        let (symbol, label) = option.look();
+        if icon_button(&mut beside, symbol, label).clicked() {
+            act = Some(*option);
         }
-    });
+    }
 
     let text = Rect::from_min_max(cover.right_top() + vec2(16.0, 0.0), buttons.left_bottom());
     let painter = ui.painter();
@@ -253,13 +251,14 @@ fn row(ui: &mut egui::Ui, cx: &mut Cx<'_>, download: &Download, acts: &[Act]) ->
         if menu_item(ui, Icon::Info, "The anime's page") {
             cx.open(Route::Anime(download.media_id));
         }
-        if download.status == Status::Completed
+        if is_here
+            && download.status == Status::Completed
             && let Some(folder) = download.path.parent()
             && menu_item(ui, Icon::FolderOpen, "Open folder")
         {
             cx.backend.report(open_folder(folder));
         }
-        for option in acts {
+        for option in &acts {
             let (symbol, label) = option.look();
             if menu_item(ui, symbol, label) {
                 act = Some(*option);
