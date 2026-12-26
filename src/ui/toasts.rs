@@ -39,7 +39,8 @@ impl Toasts {
         self.toasts.drain(..extra);
     }
 
-    pub fn show(&mut self, ui: &Context) {
+    /// `bottom` is how far they stay off the window's edge.
+    pub fn show(&mut self, ui: &Context, bottom: f32) {
         let now = ui.input(|i| i.time);
         self.toasts.retain(|t| t.until > now);
         let Some(next) = self.toasts.iter().map(|t| t.until - now).reduce(f64::min) else {
@@ -49,7 +50,7 @@ impl Toasts {
 
         let area = Area::new(Id::unique("toasts"))
             .order(Order::Foreground)
-            .anchor(Align2::LEFT_BOTTOM, vec2(20.0, -20.0));
+            .anchor(Align2::LEFT_BOTTOM, vec2(20.0, -bottom));
         let mut clicked = None;
         area.show(ui, |ui| {
             for (index, toast) in self.toasts.iter().enumerate() {

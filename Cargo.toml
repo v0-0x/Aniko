@@ -13,6 +13,7 @@ eframe = { version = "0.38", default-features = false, features = ["accesskit", 
 egui = "0.38"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 libloading = "0.9"
+notify-rust = { version = "4", default-features = false, features = ["z"] }
 lucide-icons = "1"
 notify = "9"
 raw-window-handle = "0.6"

@@ -1,21 +1,29 @@
 //! Where videos are watched: over the whole window, or small in its corner
 //! while the user looks around.
 
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use egui::{
-    Align, Align2, Area, Color32, Context, CursorIcon, Direction, Id, Key, Layout, Order,
-    PointerButton, Popup, Pos2, Rect, Response, Sense, Shape, TextureId, Ui, UiBuilder,
-    ViewportCommand, pos2, vec2,
+    Align, Align2, Area, Color32, Context, CursorIcon, Direction, Id, Image, Key, LayerId, Layout,
+    Modifiers, Order, PointerButton, Popup, PopupCloseBehavior, Pos2, Rect, Response, Sense, Shape,
+    TextureHandle, TextureId, Ui, UiBuilder, ViewportCommand, pos2, vec2,
 };
 use lucide_icons::Icon;
 
 use super::cx::Cx;
 use super::theme::{self, Theme};
-use super::widgets::{Look, button, menu_choice, menu_item, menu_label, paint_line, video_button};
+use super::widgets::{
+    Look, button, menu_choice, menu_item, menu_label, paint_line, paint_picture, video_button,
+};
+use crate::aniskip::SkipKind;
 use crate::backend::{Backend, NoticeKind};
 use crate::jobs::Task;
-use crate::player::{Graphics, Outcome, Play, Player, Request, State, TrackKind, prepare};
+use crate::player::{
+    Graphics, Next, Outcome, Play, Player, Previews, Request, State, TrackKind, prepare,
+};
+use crate::settings::{PlaybackSettings, SubtitleStyle};
 use crate::torrents::stream::Status;
 use crate::util::Result;
 use crate::util::format::clock;
@@ -23,6 +31,11 @@ use crate::util::format::{count, speed};
 
 /// How long the controls stay once the pointer rests, in seconds.
 const RESTS_AFTER: f64 = 2.5;
+/// How long before the end what plays next shows, unless there's an ending.
+const NEXT_SHOWS_BEFORE: f64 = 15.0;
+/// How often what's shown of how a video plays is brought up to date.
+const STATS_EVERY: f64 = 1.0;
+const SUBTITLE_FILES: [&str; 6] = ["ass", "srt", "ssa", "sub", "sup", "vtt"];
 const SPEEDS: [f64; 7] = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,7 +57,15 @@ pub struct Theater {
     moved_at: f64,
     /// Where the seek bar is being dragged to.
     dragged_to: Option<f64>,
-    are_subtitles_raised: bool,
+    /// How the subtitles were last told to look, and whether they're raised.
+    subtitles: Option<(SubtitleStyle, bool)>,
+    /// What plays next was turned down for this episode.
+    is_next_declined: bool,
+    previews: Option<Previews>,
+    /// How the video plays, and when that was asked.
+    stats: (f64, Vec<(&'static str, String)>),
+    /// The system's window to choose a subtitle file in, while it's open.
+    choosing: Option<Task<Option<PathBuf>>>,
 }
 
 impl Theater {
@@ -57,7 +78,11 @@ impl Theater {
             view: View::Closed,
             moved_at: 0.0,
             dragged_to: None,
-            are_subtitles_raised: false,
+            subtitles: None,
+            is_next_declined: false,
+            previews: None,
+            stats: (f64::NEG_INFINITY, Vec::new()),
+            choosing: None,
         }
     }
 
@@ -105,14 +130,24 @@ impl Theater {
         if let Some(result) = self.preparing.as_ref().and_then(Task::take) {
             self.preparing = None;
             match result {
-                Ok(request) => player.play(request),
+                Ok(request) => {
+                    self.previews = Some(Previews::new(&request.stream.url));
+                    self.is_next_declined = false;
+                    player.play(request);
+                }
                 Err(e) => {
                     backend.notify(NoticeKind::Error, e.to_string());
                     return self.close(ui);
                 }
             }
         }
-        let request = player.request().cloned();
+        if let Some(file) = self.choosing.as_ref().and_then(Task::take) {
+            self.choosing = None;
+            if let Some(file) = file {
+                player.add_subtitles(&file);
+            }
+        }
+        let next = player.request().and_then(|r| r.next.clone());
         match player.update() {
             None => {}
             Some(Outcome::Failed(reason)) => {
@@ -120,16 +155,16 @@ impl Theater {
                 self.close(ui);
             }
             Some(Outcome::Finished) => {
-                let next = request.and_then(|r| r.next());
-                match next.filter(|_| backend.settings().playback.auto_play_next) {
-                    Some(next) => self.play(ui, backend, next),
+                let goes_on = backend.settings().playback.auto_play_next && !self.is_next_declined;
+                match next.filter(|_| goes_on) {
+                    Some(next) => self.play(ui, backend, next.play),
                     None => self.close(ui),
                 }
             }
         }
     }
 
-    pub fn show(&mut self, ui: &mut Ui, frame: &mut eframe::Frame, cx: &Cx<'_>) {
+    pub fn show(&mut self, ui: &mut Ui, frame: &mut eframe::Frame, cx: &mut Cx<'_>) {
         match self.view {
             View::Closed => {}
             View::Full => self.show_full(ui, frame, cx),
@@ -206,7 +241,7 @@ impl Theater {
 
     // --- over the whole window ------------------------------------------------------
 
-    fn show_full(&mut self, ui: &mut Ui, frame: &mut eframe::Frame, cx: &Cx<'_>) {
+    fn show_full(&mut self, ui: &mut Ui, frame: &mut eframe::Frame, cx: &mut Cx<'_>) {
         let rect = ui.ctx().content_rect();
         let picture = self.picture(ui, frame, rect);
         ui.painter().rect_filled(rect, 0.0, Color32::BLACK);
@@ -241,7 +276,12 @@ impl Theater {
                 ui.painter().text(below, center, text, font, color);
             }
         }
-        self.skip_button(ui, rect, strength);
+        self.take_dropped_subtitles(ui);
+        let next = self.next_to_offer(&cx.settings.playback).cloned();
+        self.skip_button(ui, rect, strength, next.is_some());
+        if cx.settings.playback.stats {
+            self.show_stats(ui, rect);
+        }
         if strength > 0.0 {
             ui.scope(|ui| {
                 ui.set_opacity(strength);
@@ -252,11 +292,15 @@ impl Theater {
         if !is_shown {
             ui.ctx().set_cursor_icon(CursorIcon::None);
         }
+        if let Some(next) = next {
+            self.next_card(ui, rect, strength, cx, next);
+        }
+        let look = (cx.settings.playback.subtitles, is_shown);
         if let Some(player) = &self.player
-            && self.are_subtitles_raised != is_shown
+            && self.subtitles != Some(look)
         {
-            self.are_subtitles_raised = is_shown;
-            player.raise_subtitles(is_shown);
+            self.subtitles = Some(look);
+            player.style_subtitles(look.0, look.1);
         }
     }
 
@@ -336,7 +380,7 @@ impl Theater {
             pos2(inner.left(), inner.bottom() - 84.0),
             pos2(inner.right(), inner.bottom() - 60.0),
         );
-        self.seek_bar(ui, seek);
+        self.seek_bar(ui, seek, cx);
 
         let row = inner
             .with_min_y(inner.bottom() - 56.0)
@@ -346,7 +390,7 @@ impl Theater {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 self.transport(ui, 21.0);
                 self.next_button(ui, cx);
-                self.volume(ui);
+                self.volume(ui, cx.settings.playback.max_volume());
                 self.time(ui);
             });
         });
@@ -365,10 +409,8 @@ impl Theater {
                 if video_button(ui, Icon::PictureInPicture2, 20.0, "Small player (p)").clicked() {
                     self.shrink(ui.ctx());
                 }
-                if let Some(player) = &mut self.player {
-                    settings_menu(ui, player);
-                    tracks_menu(ui, player);
-                }
+                self.settings_menu(ui, cx);
+                self.tracks_menu(ui, cx);
             });
         });
     }
@@ -411,15 +453,16 @@ impl Theater {
             .player
             .as_ref()
             .and_then(Player::request)
-            .and_then(Request::next);
+            .and_then(|request| request.next.as_ref());
         if let Some(next) = next
             && video_button(ui, Icon::SkipForward, 20.0, "Next episode (n)").clicked()
         {
-            self.play(ui.ctx(), cx.backend, next);
+            let play = next.play.clone();
+            self.play(ui.ctx(), cx.backend, play);
         }
     }
 
-    fn volume(&mut self, ui: &mut Ui) {
+    fn volume(&mut self, ui: &mut Ui, max: f64) {
         let Some(player) = &mut self.player else {
             return;
         };
@@ -438,16 +481,25 @@ impl Theater {
         }
         let (rect, response) = ui.allocate_exact_size(vec2(84.0, 28.0), Sense::click_and_drag());
         if let Some(at) = response.interact_pointer_pos() {
-            player.set_volume(f64::from(share_at(rect, at)) * 100.0);
+            player.set_volume(f64::from(share_at(rect, at)) * max);
         }
         let line = Rect::from_center_size(rect.center(), vec2(rect.width(), 4.0));
-        let share = (volume / 100.0).min(1.0) as f32;
+        let share = (volume / max).min(1.0) as f32;
         let end = line.left() + line.width() * share;
         let painter = ui.painter();
         painter.rect_filled(line, 2.0, Color32::from_white_alpha(64));
         painter.rect_filled(line.with_max_x(end), 2.0, Color32::WHITE);
         if response.hovered() || response.dragged() {
             painter.circle_filled(pos2(end, line.center().y), 6.0, Color32::WHITE);
+        }
+        if volume > 100.0 {
+            let font = theme::medium(12.0);
+            let color = Color32::from_white_alpha(200);
+            ui.label(
+                egui::RichText::new(format!("{volume:.0}%"))
+                    .font(font)
+                    .color(color),
+            );
         }
         response.on_hover_cursor(CursorIcon::PointingHand);
         ui.add_space(10.0);
@@ -465,7 +517,7 @@ impl Theater {
     }
 
     /// Click or drag along it. In parts, at the opening and the ending.
-    fn seek_bar(&mut self, ui: &mut Ui, rect: Rect) {
+    fn seek_bar(&mut self, ui: &mut Ui, rect: Rect, cx: &Cx<'_>) {
         let Some(player) = &mut self.player else {
             return;
         };
@@ -498,15 +550,23 @@ impl Theater {
             let at = pos2(x, rect.top() - 4.0);
             ui.painter()
                 .text(at, Align2::CENTER_BOTTOM, label, font, Color32::WHITE);
+            let previews = self.previews.as_mut();
+            if let Some(picture) = previews.and_then(|p| p.at(ui.ctx(), cx.backend, time)) {
+                paint_preview(ui, &picture, at - vec2(0.0, 22.0), rect);
+            }
         }
         response.on_hover_cursor(CursorIcon::PointingHand);
     }
 
-    fn skip_button(&mut self, ui: &mut Ui, screen: Rect, controls: f32) {
+    /// `is_next_shown`: that card is where the button would be, and skips the
+    /// ending too.
+    fn skip_button(&mut self, ui: &mut Ui, screen: Rect, controls: f32, is_next_shown: bool) {
         let Some(player) = &mut self.player else {
             return;
         };
-        let Some(skip) = player.state().current_skip() else {
+        let is_last = |kind| matches!(kind, SkipKind::Ending | SkipKind::Preview);
+        let skip = player.state().current_skip();
+        let Some(skip) = skip.filter(|skip| !(is_next_shown && is_last(skip.kind))) else {
             return;
         };
         let bottom = screen.bottom() - 40.0 - 70.0 * controls;
@@ -522,6 +582,245 @@ impl Theater {
                 }
             });
         });
+    }
+
+    // --- what plays next ------------------------------------------------------------
+
+    /// What to offer now: shown from the ending on.
+    fn next_to_offer(&mut self, settings: &PlaybackSettings) -> Option<&Next> {
+        let player = self.player.as_ref()?;
+        let (state, request) = (player.state(), player.request()?);
+        let ending = state.skips.iter().find(|skip| {
+            skip.kind == SkipKind::Ending
+                && skip.start > state.duration / 2.0
+                && !settings.skip_outro_ani_skip
+        });
+        let from = ending.map_or(state.duration - NEXT_SHOWS_BEFORE, |skip| skip.start);
+        if state.position < from - 5.0 {
+            // Gone back: it's offered anew.
+            self.is_next_declined = false;
+        }
+        let is_due = state.duration > 60.0 && state.position >= from;
+        request
+            .next
+            .as_ref()
+            .filter(|_| is_due && !self.is_next_declined)
+    }
+
+    fn next_card(&mut self, ui: &mut Ui, screen: Rect, controls: f32, cx: &mut Cx<'_>, next: Next) {
+        let Some(state) = self.player.as_ref().map(Player::state) else {
+            return;
+        };
+        let left = (state.duration - state.position) / state.speed.max(0.1);
+        let caption = if cx.settings.playback.auto_play_next && left <= 10.0 {
+            format!("Next in {:.0}s", left.ceil())
+        } else {
+            "Up next".to_owned()
+        };
+        let size = vec2(380.0, 140.0);
+        let bottom = screen.bottom() - 36.0 - 76.0 * controls;
+        let rect = Rect::from_min_size(pos2(screen.right() - 28.0 - size.x, bottom - size.y), size);
+        // Clicks beside its buttons don't pause the video below.
+        ui.interact(rect, ui.scope_id().with("next"), Sense::click());
+        ui.painter()
+            .rect_filled(rect, 10.0, Color32::from_black_alpha(225));
+        let inner = rect.shrink(14.0);
+        let mut words = inner.min;
+        if !next.image.is_empty() {
+            let picture = Rect::from_min_size(inner.min, vec2(112.0, 63.0));
+            paint_picture(ui, cx.images, &next.image, picture, 6.0, 1.0);
+            words.x = picture.right() + 14.0;
+        }
+        let width = inner.right() - words.x;
+        let faint = Color32::from_white_alpha(160);
+        let painter = ui.painter();
+        paint_line(painter, words, &caption, theme::sans(12.0), faint, width);
+        let at = words + vec2(0.0, 18.0);
+        paint_line(
+            painter,
+            at,
+            &next.title,
+            theme::bold(14.5),
+            Color32::WHITE,
+            width,
+        );
+        let at = at + vec2(0.0, 22.0);
+        paint_line(painter, at, &next.detail, theme::sans(12.0), faint, width);
+
+        let buttons = inner.with_min_y(inner.bottom() - 36.0);
+        ui.scope_builder(UiBuilder::new().max_rect(buttons), |ui| {
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                if button(ui, Look::OnArt, Some(Icon::Play), "Play now").clicked() {
+                    self.play(ui.ctx(), cx.backend, next.play);
+                }
+                if video_button(ui, Icon::X, 18.0, "Not now (Esc)").clicked() {
+                    self.is_next_declined = true;
+                }
+            });
+        });
+    }
+
+    // --- subtitles, and how it plays ------------------------------------------------------
+
+    /// Subtitle files can be dropped on the video.
+    fn take_dropped_subtitles(&mut self, ui: &Ui) {
+        let dropped = ui.input(|i| i.raw.dropped_files.clone());
+        for file in dropped {
+            if is_subtitle_file(file.path())
+                && let Some(player) = &self.player
+            {
+                player.add_subtitles(file.path());
+            }
+        }
+    }
+
+    fn show_stats(&mut self, ui: &Ui, screen: Rect) {
+        let Some(player) = self.player.as_ref().filter(|p| p.state().is_loaded()) else {
+            return;
+        };
+        let now = ui.input(|i| i.time);
+        if now - self.stats.0 >= STATS_EVERY {
+            self.stats = (now, player.stats());
+        }
+        ui.ctx()
+            .request_repaint_after(Duration::from_secs_f64(STATS_EVERY));
+        let rows = &self.stats.1;
+        let size = vec2(430.0, rows.len() as f32 * 19.0 + 18.0);
+        let rect = Rect::from_min_size(screen.min + vec2(20.0, 76.0), size);
+        let painter = ui.painter();
+        painter.rect_filled(rect, 8.0, Color32::from_black_alpha(170));
+        for (index, (name, value)) in rows.iter().enumerate() {
+            let at = rect.min + vec2(14.0, 9.0 + index as f32 * 19.0);
+            let faint = Color32::from_white_alpha(150);
+            paint_line(painter, at, name, theme::sans(12.0), faint, 70.0);
+            let at = at + vec2(76.0, 0.0);
+            let width = rect.right() - at.x - 12.0;
+            paint_line(
+                painter,
+                at,
+                value,
+                theme::medium(12.0),
+                Color32::WHITE,
+                width,
+            );
+        }
+    }
+
+    fn take_screenshot(&self, backend: &Backend) {
+        let Some(player) = &self.player else {
+            return;
+        };
+        match player.take_screenshot() {
+            Ok(path) => {
+                let text = format!("Screenshot saved in {}", path.display());
+                backend.notify(NoticeKind::Success, text);
+            }
+            Err(e) => backend.notify(NoticeKind::Error, e.to_string()),
+        }
+    }
+
+    fn tracks_menu(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
+        let Some(player) = &mut self.player else {
+            return;
+        };
+        let opener = video_button(ui, Icon::Captions, 20.0, "Subtitles and audio");
+        let mut chosen = None;
+        let mut delay = player.state().subtitle_delay;
+        let mut wants_file = false;
+        let popup = Popup::menu(&opener).close_behavior(PopupCloseBehavior::CloseOnClickOutside);
+        popup.show(|ui| {
+            let tracks = &player.state().tracks;
+            let of_kind = |kind| tracks.iter().filter(move |t| t.kind == kind);
+            if of_kind(TrackKind::Audio).count() > 1 {
+                menu_label(ui, "Audio");
+                for track in of_kind(TrackKind::Audio) {
+                    if menu_choice(ui, track.selected, &track.label()) {
+                        chosen = Some((TrackKind::Audio, Some(track.id)));
+                    }
+                }
+                ui.separator();
+            }
+            menu_label(ui, "Subtitles");
+            let is_off = !of_kind(TrackKind::Sub).any(|t| t.selected);
+            if menu_choice(ui, is_off, "Off") {
+                chosen = Some((TrackKind::Sub, None));
+            }
+            for track in of_kind(TrackKind::Sub) {
+                if menu_choice(ui, track.selected, &track.label()) {
+                    chosen = Some((TrackKind::Sub, Some(track.id)));
+                }
+            }
+            wants_file = menu_item(ui, Icon::FolderOpen, "Load a file…");
+            if !is_off {
+                ui.separator();
+                menu_label(ui, &format!("Timing: {delay:+.1} s"));
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    for step in [-0.5, -0.1, 0.1, 0.5] {
+                        if button(ui, Look::Word, None, &format!("{step:+}")).clicked() {
+                            delay += step;
+                        }
+                    }
+                });
+                if delay != 0.0 && menu_item(ui, Icon::RotateCcw, "Reset timing") {
+                    delay = 0.0;
+                }
+            }
+            if chosen.is_some() || wants_file {
+                ui.close();
+            }
+        });
+        if delay != player.state().subtitle_delay {
+            player.delay_subtitles(delay);
+        }
+        if let Some((kind, id)) = chosen {
+            player.choose_track(kind, id);
+        }
+        if wants_file && self.choosing.is_none() {
+            let choose = |_: &_| {
+                let files = rfd::FileDialog::new().add_filter("Subtitles", &SUBTITLE_FILES);
+                files.pick_file()
+            };
+            self.choosing = Some(cx.backend.run(choose));
+        }
+    }
+
+    fn settings_menu(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
+        let Some(player) = &mut self.player else {
+            return;
+        };
+        let button = video_button(ui, Icon::Settings, 20.0, "Speed and more");
+        let mut settings = cx.settings.clone();
+        let mut wants_screenshot = false;
+        Popup::menu(&button).show(|ui| {
+            menu_label(ui, "Speed");
+            for speed in SPEEDS {
+                let is_on = (player.state().speed - speed).abs() < 0.01;
+                if menu_choice(ui, is_on, &format!("{speed}×")) {
+                    player.set_speed(speed);
+                }
+            }
+            ui.separator();
+            if menu_item(ui, Icon::SkipBack, "Start over") {
+                player.seek(0.0);
+            }
+            wants_screenshot = menu_item(ui, Icon::Camera, "Screenshot (Shift+S)");
+            let playback = &mut settings.playback;
+            if menu_choice(ui, playback.volume_boost, "Volume up to 300%") {
+                playback.volume_boost ^= true;
+            }
+            if menu_choice(ui, playback.stats, "Stats (i)") {
+                playback.stats ^= true;
+            }
+        });
+        if settings != *cx.settings {
+            settings.playback.volume = player.state().volume;
+            cx.backend.save_settings(settings);
+            player.set_volume(player.state().volume);
+        }
+        if wants_screenshot {
+            self.take_screenshot(cx.backend);
+        }
     }
 
     // --- keys -----------------------------------------------------------------------
@@ -541,7 +840,9 @@ impl Theater {
             toggle_fullscreen(ui.ctx());
         }
         if pressed(Key::Escape) && !Popup::is_any_open(ui.ctx()) {
-            if ui.input(|i| i.viewport().fullscreen).unwrap_or(false) {
+            if self.next_to_offer(&cx.settings.playback).is_some() {
+                self.is_next_declined = true;
+            } else if ui.input(|i| i.viewport().fullscreen).unwrap_or(false) {
                 toggle_fullscreen(ui.ctx());
             } else {
                 return self.close(ui.ctx());
@@ -550,14 +851,23 @@ impl Theater {
         if pressed(Key::P) {
             return self.shrink(ui.ctx());
         }
+        if ui.input_mut(|i| i.consume_key(Modifiers::SHIFT, Key::S)) {
+            self.take_screenshot(cx.backend);
+        }
+        if pressed(Key::I) {
+            let mut settings = cx.settings.clone();
+            settings.playback.stats ^= true;
+            cx.backend.save_settings(settings);
+        }
         let Some(player) = &mut self.player else {
             return;
         };
         let volume = player.state().volume;
         let speed = player.state().speed;
+        let delay = player.state().subtitle_delay;
         let scrolled = f64::from(ui.input(|i| i.smooth_scroll_delta().y));
         if scrolled != 0.0 && !Popup::is_any_open(ui.ctx()) {
-            player.set_volume((volume + scrolled / 10.0).min(100.0));
+            player.set_volume(volume + scrolled / 10.0);
         }
         let mut has_acted = true;
         match () {
@@ -566,15 +876,15 @@ impl Theater {
             () if pressed(Key::L) => player.seek_by(10.0),
             () if pressed(Key::ArrowLeft) => player.seek_by(-5.0),
             () if pressed(Key::ArrowRight) => player.seek_by(5.0),
-            () if pressed(Key::ArrowUp) => player.set_volume((volume + 5.0).min(100.0)),
+            () if pressed(Key::ArrowUp) => player.set_volume(volume + 5.0),
             () if pressed(Key::ArrowDown) => player.set_volume(volume - 5.0),
             () if pressed(Key::M) => player.toggle_mute(),
             () if pressed(Key::Comma) => player.step_frame(true),
             () if pressed(Key::Period) => player.step_frame(false),
             () if pressed(Key::OpenBracket) => player.set_speed((speed - 0.25).max(0.25)),
             () if pressed(Key::CloseBracket) => player.set_speed((speed + 0.25).min(3.0)),
-            () if pressed(Key::Z) => player.delay_subtitles(-0.1),
-            () if pressed(Key::X) => player.delay_subtitles(0.1),
+            () if pressed(Key::Z) => player.delay_subtitles(delay - 0.1),
+            () if pressed(Key::X) => player.delay_subtitles(delay + 0.1),
             () if pressed(Key::S) => {
                 if let Some(skip) = player.state().current_skip() {
                     player.skip(skip);
@@ -583,8 +893,8 @@ impl Theater {
             () => has_acted = false,
         }
         let other = match player.request() {
-            Some(request) if pressed(Key::N) => request.next(),
-            Some(request) if pressed(Key::B) => request.previous(),
+            Some(request) if pressed(Key::N) => request.next.as_ref().map(|n| n.play.clone()),
+            Some(request) if pressed(Key::B) => request.previous.clone(),
             _ => None,
         };
         if has_acted {
@@ -682,54 +992,25 @@ fn paint_seek_bar(ui: &Ui, rect: Rect, state: &State, shown: f64, is_active: boo
     }
 }
 
-fn tracks_menu(ui: &mut Ui, player: &mut Player) {
-    let button = video_button(ui, Icon::Captions, 20.0, "Subtitles and audio");
-    let mut chosen = None;
-    Popup::menu(&button).show(|ui| {
-        let tracks = &player.state().tracks;
-        let of_kind = |kind| tracks.iter().filter(move |t| t.kind == kind);
-        menu_label(ui, "Subtitles");
-        let is_off = !of_kind(TrackKind::Sub).any(|t| t.selected);
-        if menu_choice(ui, is_off, "Off") {
-            chosen = Some((TrackKind::Sub, None));
-        }
-        for track in of_kind(TrackKind::Sub) {
-            if menu_choice(ui, track.selected, &track.label()) {
-                chosen = Some((TrackKind::Sub, Some(track.id)));
-            }
-        }
-        if of_kind(TrackKind::Audio).count() > 1 {
-            ui.separator();
-            menu_label(ui, "Audio");
-            for track in of_kind(TrackKind::Audio) {
-                if menu_choice(ui, track.selected, &track.label()) {
-                    chosen = Some((TrackKind::Audio, Some(track.id)));
-                }
-            }
-        }
-    });
-    if let Some((kind, id)) = chosen {
-        player.choose_track(kind, id);
-    }
+fn is_subtitle_file(path: &Path) -> bool {
+    let extension = path.extension().and_then(|e| e.to_str());
+    extension.is_some_and(|e| SUBTITLE_FILES.contains(&e.to_lowercase().as_str()))
 }
 
-fn settings_menu(ui: &mut Ui, player: &mut Player) {
-    let button = video_button(ui, Icon::Settings, 20.0, "Speed and timing");
-    Popup::menu(&button).show(|ui| {
-        menu_label(ui, "Speed");
-        for speed in SPEEDS {
-            let is_on = (player.state().speed - speed).abs() < 0.01;
-            if menu_choice(ui, is_on, &format!("{speed}×")) {
-                player.set_speed(speed);
-            }
-        }
-        ui.separator();
-        menu_label(ui, "Subtitles");
-        if menu_item(ui, Icon::Rewind, "0.1 s earlier (z)") {
-            player.delay_subtitles(-0.1);
-        }
-        if menu_item(ui, Icon::FastForward, "0.1 s later (x)") {
-            player.delay_subtitles(0.1);
-        }
+/// A scene over the seek bar, its bottom's middle at `at`.
+fn paint_preview(ui: &mut Ui, picture: &TextureHandle, at: Pos2, bar: Rect) {
+    let size = picture.resolution_vec2();
+    let size = vec2(200.0, 200.0 * size.y / size.x.max(1.0));
+    let half = size.x / 2.0;
+    let x = at.x.clamp(bar.left() + half, bar.right() - half);
+    let rect = Rect::from_min_size(pos2(x - half, at.y - size.y), size);
+    // Also over what's next.
+    let layer = LayerId::new(Order::Foreground, ui.scope_id().with("preview"));
+    ui.scope_builder(UiBuilder::new().layer_id(layer), |ui| {
+        ui.painter()
+            .rect_filled(rect.expand(1.5), 7.0, Color32::from_white_alpha(90));
+        Image::from_texture((picture.id(), size))
+            .corner_radius(6.0)
+            .paint_at(ui, rect);
     });
 }

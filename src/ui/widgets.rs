@@ -489,12 +489,13 @@ pub fn heading(ui: &mut Ui, text: &str, count: Option<usize>) {
     let theme = Theme::of(ui.ctx());
     let painter = ui.painter();
     let title = painter.layout_no_wrap(text.to_owned(), theme::bold(20.0), theme.text);
+    let count_room = if count.is_some() { 12.0 } else { 0.0 };
     let count = count.map_or(String::new(), |n| n.to_string());
     let count = painter.layout_no_wrap(count, theme::sans(13.0), theme.faint);
     let size = vec2(ui.available_width(), title.size().y);
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     let from = rect.left() + title.size().x + 12.0;
-    let to = rect.right() - count.size().x - if count.is_empty() { 0.0 } else { 12.0 };
+    let to = rect.right() - count.size().x - count_room;
     let painter = ui.painter();
     painter.hline(from..=to.max(from), rect.bottom() - 7.0, theme.line());
     let count_at = rect.right_bottom() - count.size() - vec2(0.0, 1.0);

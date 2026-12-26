@@ -13,12 +13,15 @@ use lucide_icons::Icon;
 use super::content;
 use crate::anicli::AniCli;
 use crate::jobs::Task;
-use crate::settings::{Settings, StreamMode, TitleLanguage};
+use crate::settings::{
+    HomeRow, NotifySettings, Settings, StreamMode, SubtitleBackground, SubtitlePosition,
+    SubtitleSize, SubtitleStyle, TitleLanguage, UiSettings,
+};
 use crate::ui::cx::{Action, Cx, Page};
 use crate::ui::theme::{self, THEMES, Theme};
 use crate::ui::widgets::{
-    Look, button, choices, icon, icon_button, muted, page_title, secret_field, switch, tabs,
-    text_field,
+    Look, button, choices, heading, icon, icon_button, list_row, muted, page_title, rows,
+    secret_field, switch, tabs, text_field,
 };
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -31,6 +34,7 @@ enum Section {
     Torrents,
     Manga,
     Extensions,
+    Notifications,
     Appearance,
     Account,
 }
@@ -56,6 +60,7 @@ impl Page for SettingsPage {
                 (Section::Torrents, "Torrents", None),
                 (Section::Manga, "Manga", None),
                 (Section::Extensions, "Extensions", None),
+                (Section::Notifications, "Notifications", None),
                 (Section::Appearance, "Appearance", None),
                 (Section::Account, "Account", None),
             ];
@@ -69,6 +74,7 @@ impl Page for SettingsPage {
                 Section::Torrents => torrents::show(ui, cx, &mut settings),
                 Section::Manga => manga::show(ui, cx, &mut settings),
                 Section::Extensions => extensions::show(ui, &mut settings),
+                Section::Notifications => notifications(ui, &mut settings.notify),
                 Section::Appearance => appearance(ui, &mut settings),
                 Section::Account => account(ui, cx),
             }
@@ -237,7 +243,13 @@ fn playback(ui: &mut egui::Ui, settings: &mut Settings) {
     let help = "Without it, a button to skip shows.";
     toggle(ui, "Skip openings", help, &mut playback.skip_intro_ani_skip);
     toggle(ui, "Skip endings", "", &mut playback.skip_outro_ani_skip);
-    toggle(ui, "Skip recaps", "", &mut playback.skip_recap_ani_skip);
+    let recaps = &mut playback.skip_recap_ani_skip;
+    toggle(ui, "Skip recaps and previews", "", recaps);
+    let help = "The next episode is the next that isn't filler.";
+    toggle(ui, "Skip filler", help, &mut playback.skip_filler);
+    subtitles(ui, &mut playback.subtitles);
+    let help = "For quiet videos. It can sound bad.";
+    toggle(ui, "Volume up to 300 %", help, &mut playback.volume_boost);
     let help = "Your graphics card decodes the video. Turn it off if the picture is broken.";
     toggle(
         ui,
@@ -245,6 +257,35 @@ fn playback(ui: &mut egui::Ui, settings: &mut Settings) {
         help,
         &mut playback.hardware_decoding,
     );
+}
+
+/// How subtitles look that don't say so themselves.
+fn subtitles(ui: &mut egui::Ui, style: &mut SubtitleStyle) {
+    let help = "For subtitles without a look of their own.";
+    setting(ui, "Subtitle size", help, |ui| {
+        let sizes = [
+            (SubtitleSize::ExtraLarge, "Huge"),
+            (SubtitleSize::Large, "Large"),
+            (SubtitleSize::Medium, "Medium"),
+            (SubtitleSize::Small, "Small"),
+        ];
+        choices(ui, &mut style.size, &sizes);
+    });
+    setting(ui, "Behind subtitles", "", |ui| {
+        let grounds = [
+            (SubtitleBackground::Solid, "Black"),
+            (SubtitleBackground::Box, "See-through"),
+            (SubtitleBackground::None, "Nothing"),
+        ];
+        choices(ui, &mut style.background, &grounds);
+    });
+    setting(ui, "Where subtitles are", "", |ui| {
+        let positions = [
+            (SubtitlePosition::Raised, "Higher"),
+            (SubtitlePosition::Bottom, "At the bottom"),
+        ];
+        choices(ui, &mut style.position, &positions);
+    });
 }
 
 fn online(ui: &mut egui::Ui, settings: &mut Settings) {
@@ -274,6 +315,15 @@ fn online(ui: &mut egui::Ui, settings: &mut Settings) {
                 }
             });
     });
+}
+
+fn notifications(ui: &mut egui::Ui, notify: &mut NotifySettings) {
+    muted(ui, "On your desktop, while Sabiko isn't in front.");
+    ui.add_space(12.0);
+    let help = "Of the anime you're watching.";
+    toggle(ui, "New episodes", help, &mut notify.new_episodes);
+    let help = "Also what the auto downloader took, and new files in your library.";
+    toggle(ui, "Downloads", help, &mut notify.downloads);
 }
 
 fn appearance(ui: &mut egui::Ui, settings: &mut Settings) {
@@ -307,6 +357,47 @@ fn appearance(ui: &mut egui::Ui, settings: &mut Settings) {
     let help = "Pictures and names of episodes show once you've watched them.";
     toggle(ui, "Hide spoilers", help, &mut settings.ui.blur_unwatched);
     toggle(ui, "Hide adult anime", "", &mut settings.ui.hide_adult);
+    ui.add_space(26.0);
+    heading(ui, "Home", None);
+    rows(ui, |ui| home_rows(ui, &mut settings.ui));
+}
+
+/// Which rows Home has, and in which order.
+fn home_rows(ui: &mut egui::Ui, settings: &mut UiSettings) {
+    let theme = Theme::of(ui.ctx());
+    let mut rows = settings.home_rows();
+    let mut moved = None;
+    for (index, row) in rows.iter().enumerate() {
+        let mut is_shown = settings.shows_on_home(*row);
+        let (_, rect) = list_row(ui, 46.0, 150.0, |ui| {
+            ui.push_id(index, |ui| {
+                switch(ui, &mut is_shown);
+                ui.add_space(8.0);
+                let mut step = |is_enabled, symbol, label, to| {
+                    let add = |ui: &mut egui::Ui| icon_button(ui, symbol, label).clicked();
+                    if ui.add_enabled_ui(is_enabled, add).inner {
+                        moved = Some((index, to));
+                    }
+                };
+                let is_last = index + 1 == HomeRow::ALL.len();
+                step(!is_last, Icon::ArrowDown, "Move down", index + 1);
+                let above = index.saturating_sub(1);
+                step(index > 0, Icon::ArrowUp, "Move up", above);
+            });
+        });
+        let color = if is_shown { theme.text } else { theme.faint };
+        let font = theme::medium(14.0);
+        let at = rect.left_center();
+        let painter = ui.painter();
+        painter.text(at, egui::Align2::LEFT_CENTER, row.name(), font, color);
+        if is_shown != settings.shows_on_home(*row) {
+            settings.show_on_home(*row, is_shown);
+        }
+    }
+    if let Some((from, to)) = moved {
+        rows.swap(from, to);
+        settings.order_home(&rows);
+    }
 }
 
 /// A theme in its own colours. Says whether it was chosen.

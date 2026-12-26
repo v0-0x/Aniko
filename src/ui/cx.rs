@@ -7,6 +7,7 @@ use crate::backend::Backend;
 use crate::images::Images;
 use crate::manga::Start;
 use crate::player::Play;
+use crate::playlists::Item;
 use crate::settings::Settings;
 use crate::views::Home;
 
@@ -27,6 +28,12 @@ pub enum Route {
     Torrents,
     AutoDownloader,
     Extensions,
+    Playlists,
+    /// One of them, by its id.
+    Playlist(String),
+    Stats,
+    /// What was watched in a year; the one that's running without one.
+    Year(Option<i32>),
     Manga,
     /// A manga's own page.
     MangaEntry(MediaId),
@@ -43,6 +50,10 @@ pub enum Action {
     Back,
     Play(Play),
     LogIn,
+    /// Asks which playlist to put these in.
+    AddToPlaylist(Vec<Item>),
+    /// Picks an anime to watch.
+    PickAnime,
 }
 
 pub struct Cx<'a> {

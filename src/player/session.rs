@@ -1,5 +1,6 @@
 //! What's playing, and everything that can be done with it.
 
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -11,13 +12,18 @@ use super::request::Request;
 use super::source::Source;
 use super::tracker::Tracker;
 use super::tracks::{self, SubChoice, Track, TrackKind};
+use crate::anilist::MediaId;
 use crate::aniskip::{self, Skip};
 use crate::backend::Backend;
+use crate::history;
 use crate::jobs::Task;
+use crate::paths;
 use crate::providers::Headers;
-use crate::settings::StreamMode;
+use crate::settings::{StreamMode, SubtitleBackground, SubtitlePosition, SubtitleStyle};
 use crate::torrents::stream;
-use crate::util::Result;
+use crate::util::format::clock;
+use crate::util::text::file_name;
+use crate::util::{Error, Result};
 
 /// How playing something ended by itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,8 +44,11 @@ pub struct State {
     /// Up to where it's downloaded, in seconds.
     pub buffered: f64,
     pub speed: f64,
+    /// In percent; above 100 it's boosted.
     pub volume: f64,
     pub muted: bool,
+    /// How many seconds later than they say subtitles show.
+    pub subtitle_delay: f64,
     pub tracks: Vec<Track>,
     /// The openings and so on there are to skip.
     pub skips: Vec<Skip>,
@@ -82,7 +91,7 @@ pub struct Player {
 impl Player {
     pub fn new(backend: Arc<Backend>, graphics: &Graphics, ui: &egui::Context) -> Result<Self> {
         let settings = backend.settings();
-        let volume = settings.playback.volume.to_string();
+        let volume = loudness(settings.playback.volume).to_string();
         let hardware = if settings.playback.hardware_decoding {
             "auto-safe"
         } else {
@@ -92,7 +101,7 @@ impl Player {
             ("vo", "libmpv"),
             ("hwdec", hardware),
             ("volume", &volume),
-            ("volume-max", "130"),
+            ("volume-max", "150"),
             // It's this window that shows and controls everything.
             ("config", "no"),
             ("terminal", "no"),
@@ -130,7 +139,6 @@ impl Player {
             ("seeking", Format::Flag),
             ("demuxer-cache-time", Format::Number),
             ("speed", Format::Number),
-            ("volume", Format::Number),
             ("mute", Format::Flag),
             ("track-list", Format::Text),
         ] {
@@ -193,6 +201,7 @@ impl Player {
             return;
         }
         self.save_position();
+        self.save_volume();
         self.mpv.command(&["stop"]);
         self.forget_file();
     }
@@ -254,9 +263,11 @@ impl Player {
         }]);
     }
 
+    /// In percent, up to what the settings allow.
     pub fn set_volume(&mut self, volume: f64) {
-        self.state.volume = volume.clamp(0.0, 130.0);
-        self.mpv.set_number("volume", self.state.volume);
+        let max = self.backend.settings().playback.max_volume();
+        self.state.volume = volume.clamp(0.0, max);
+        self.mpv.set_number("volume", loudness(self.state.volume));
         if self.state.muted && volume > 0.0 {
             self.toggle_mute();
         }
@@ -272,16 +283,123 @@ impl Player {
         self.mpv.set_number("speed", self.state.speed);
     }
 
-    /// Moves the subtitles by some seconds; later when positive.
+    /// Shows the subtitles so many seconds later, or earlier when negative,
+    /// from now on with this anime: a release is usually off throughout.
     pub fn delay_subtitles(&mut self, seconds: f64) {
-        self.mpv
-            .command(&["add", "sub-delay", &seconds.to_string()]);
+        let seconds = (seconds * 10.0).round() / 10.0;
+        self.state.subtitle_delay = seconds;
+        self.mpv.set_number("sub-delay", seconds);
+        if let Some((id, _)) = self.request().and_then(Request::tracked)
+            && let Err(e) = self.backend.db.set_kv(&delay_key(id), &seconds)
+        {
+            eprintln!("subtitles: {e}");
+        }
     }
 
-    /// Moves the subtitles out of the way of the controls, or back down.
-    pub fn raise_subtitles(&self, raised: bool) {
+    /// Has subtitles look like that, and out of the way of the controls while
+    /// `raised`. Those with a look of their own keep it.
+    pub fn style_subtitles(&self, style: SubtitleStyle, raised: bool) {
+        self.mpv.set_number("sub-scale", style.size.scale());
+        let (ground, border) = match style.background {
+            SubtitleBackground::None => ("#00000000", "outline-and-shadow"),
+            SubtitleBackground::Box => ("#8C000000", "background-box"),
+            SubtitleBackground::Solid => ("#EB000000", "background-box"),
+        };
+        self.mpv.set("sub-back-color", ground);
+        // Before mpv 0.39 there's no such option, and the ground is enough.
+        self.mpv.set("sub-border-style", border);
+        let lowest = match style.position {
+            SubtitlePosition::Bottom => 100.0,
+            SubtitlePosition::Raised => 90.0,
+        };
         self.mpv
-            .set_number("sub-pos", if raised { 87.0 } else { 100.0 });
+            .set_number("sub-pos", if raised { lowest - 13.0 } else { lowest });
+    }
+
+    /// Shows subtitles from a file of the user's own.
+    pub fn add_subtitles(&self, file: &Path) {
+        self.mpv
+            .command(&["sub-add", &file.to_string_lossy(), "select"]);
+    }
+
+    /// Saves what's shown as a picture, and says where.
+    pub fn take_screenshot(&self) -> Result<PathBuf> {
+        let Some(request) = self.request() else {
+            return Err(Error::new("Nothing is playing."));
+        };
+        let dir = paths::pictures_dir().join("Sabiko");
+        std::fs::create_dir_all(&dir)?;
+        let anime = request.media.as_ref().map_or(&*request.title, |media| {
+            media.title(self.backend.settings().ui.title_language)
+        });
+        let time = clock(self.state.position).replace(':', ".");
+        let name = match request.episode {
+            0 => format!("{anime} {time}"),
+            episode => format!("{anime} {episode} {time}"),
+        };
+        let path = dir.join(format!("{}.png", file_name(&name)));
+        self.mpv
+            .command(&["screenshot-to-file", &path.to_string_lossy()]);
+        Ok(path)
+    }
+
+    /// How the video is being played, as names and values. Asks mpv: not for
+    /// every frame.
+    pub fn stats(&self) -> Vec<(&'static str, String)> {
+        let text = |name| self.mpv.text(name).unwrap_or_default();
+        let number = |name| self.mpv.number(name).unwrap_or_default();
+        let source = self.request().map_or_else(String::new, |request| {
+            match (&request.torrent, request.source) {
+                (Some(torrent), _) => torrent.result.name.clone(),
+                (None, history::Source::Online) => request.via.provider.clone(),
+                (None, history::Source::Local) => text("filename"),
+            }
+        });
+        let decoder = match text("hwdec-current").as_str() {
+            "" | "no" => "in software".to_owned(),
+            decoder => decoder.to_owned(),
+        };
+        let mut stats = vec![
+            ("Source", source),
+            (
+                "Picture",
+                format!(
+                    "{}×{} · {:.3} fps",
+                    number("width"),
+                    number("height"),
+                    number("container-fps")
+                ),
+            ),
+            ("Video", format!("{} · {decoder}", text("video-format"))),
+            (
+                "Audio",
+                format!(
+                    "{} · {} channels · {} Hz",
+                    text("audio-codec-name"),
+                    number("audio-params/channel-count"),
+                    number("audio-params/samplerate")
+                ),
+            ),
+            (
+                "Bitrate",
+                format!("{:.1} Mbit/s", number("video-bitrate") / 1e6),
+            ),
+            (
+                "Dropped",
+                format!(
+                    "{} frames",
+                    number("frame-drop-count") + number("decoder-frame-drop-count")
+                ),
+            ),
+            (
+                "Buffer",
+                format!("{:.0} s", number("demuxer-cache-duration")),
+            ),
+        ];
+        if self.state.volume > 100.0 {
+            stats.push(("Volume", format!("{:.0}%", self.state.volume)));
+        }
+        stats
     }
 
     /// Switches a track by hand, which its anime's next episodes follow.
@@ -357,7 +475,6 @@ impl Player {
             ("duration", Value::Number(n)) if is_loaded => state.duration = n,
             ("demuxer-cache-time", Value::Number(n)) if is_loaded => state.buffered = n,
             ("speed", Value::Number(n)) => state.speed = n,
-            ("volume", Value::Number(n)) => state.volume = n,
             ("pause", Value::Flag(on)) => state.paused = on,
             ("mute", Value::Flag(on)) => state.muted = on,
             ("paused-for-cache" | "seeking", Value::Flag(on)) => state.waiting = on,
@@ -380,6 +497,11 @@ impl Player {
         if !subtitles.is_empty() {
             self.mpv.command(&["sub-add", subtitles, "select"]);
         }
+        let delay = request
+            .tracked()
+            .and_then(|(id, _)| self.backend.db.get_kv(&delay_key(id)));
+        self.state.subtitle_delay = delay.unwrap_or(0.0);
+        self.mpv.set_number("sub-delay", self.state.subtitle_delay);
         let settings = self.backend.settings();
         let prefs = match &request.media {
             Some(media) if settings.playback.remember_tracks => self.backend.tracks.get(media.id),
@@ -412,6 +534,12 @@ impl Player {
             self.save_position();
         }
         self.forget_file();
+    }
+
+    fn save_volume(&self) {
+        let mut settings = (*self.backend.settings()).clone();
+        settings.playback.volume = self.state.volume;
+        self.backend.save_settings(settings);
     }
 
     fn save_position(&self) {
@@ -482,6 +610,20 @@ impl Player {
     }
 }
 
+fn delay_key(id: MediaId) -> String {
+    format!("sub-delay:{id}")
+}
+
+/// What mpv calls a volume. Below 100 it's as loud as it sounds; above, twice
+/// as many percent are twice the signal, for which mpv takes the cube root.
+fn loudness(volume: f64) -> f64 {
+    if volume > 100.0 {
+        100.0 * (volume / 100.0).cbrt()
+    } else {
+        volume
+    }
+}
+
 fn read_tracks(json: &str) -> Vec<Track> {
     serde_json::from_str(json).unwrap_or_else(|e| {
         eprintln!("tracks: {e}");
@@ -492,6 +634,7 @@ fn read_tracks(json: &str) -> Vec<Track> {
 impl Drop for Player {
     fn drop(&mut self) {
         self.save_position();
+        self.save_volume();
     }
 }
 

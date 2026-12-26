@@ -1,10 +1,14 @@
 //! Home: what to go on with, over the art of the first of it, and the lists.
 
+use std::cmp::Reverse;
+use std::collections::BTreeMap;
+
 use egui::{Align2, Color32, Rect, RichText, Sense, UiBuilder, Vec2, pos2, vec2};
 use lucide_icons::Icon;
 
 use crate::anilist::Status;
 use crate::player::Play;
+use crate::settings::HomeRow;
 use crate::ui::cards::{self, CONTINUE_WIDTH, POSTER_WIDTH};
 use crate::ui::cx::{Action, Cx, Page, Route};
 use crate::ui::theme::{self, Theme};
@@ -21,6 +25,8 @@ const OVERLAP: f32 = 80.0;
 pub struct HomePage {
     /// Which of what's to go on with the banner shows.
     shown: usize,
+    /// Only this genre's anime are in the lists.
+    genre: Option<String>,
 }
 
 impl Page for HomePage {
@@ -40,46 +46,89 @@ impl Page for HomePage {
         };
         egui::Frame::new().inner_margin(margin).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 12.0;
-            self.continue_row(ui, cx, &mine.to_continue);
-            reading_row(ui, cx, &mine.reading());
             if mine.lists.is_empty() && mine.library.is_empty() && mine.manga.is_empty() {
                 welcome(ui, cx);
             }
-            for (name, cards) in sections(mine) {
-                ui.add_space(26.0);
-                heading(ui, name, Some(cards.len()));
-                grid(
-                    ui,
-                    cards.len(),
-                    POSTER_WIDTH,
-                    cards::poster_height,
-                    |ui, i, rect| {
-                        cards::my_poster(ui, cx, cards[i], rect);
-                    },
-                );
+            let settings = &cx.settings.ui;
+            let rows = settings.home_rows().into_iter();
+            let rows: Vec<HomeRow> = rows.filter(|r| settings.shows_on_home(*r)).collect();
+            if !rows.contains(&HomeRow::Genres) {
+                self.genre = None;
+            }
+            // Only what's to go on with has pictures that stand on the art.
+            if rows.first() != Some(&HomeRow::ToContinue) || mine.to_continue.is_empty() {
+                ui.add_space(OVERLAP);
+            }
+            for row in rows {
+                match row {
+                    HomeRow::ToContinue => self.continue_row(ui, cx, &mine.to_continue),
+                    HomeRow::Reading => reading_row(ui, cx, &mine.reading()),
+                    HomeRow::Genres => self.genres(ui, mine),
+                    HomeRow::List(status) => self.list(ui, cx, row, &listed(mine, status)),
+                    HomeRow::Library => {
+                        let not_listed = mine.library.iter().filter(|c| c.entry.is_none());
+                        self.list(ui, cx, row, &not_listed.collect::<Vec<_>>());
+                    }
+                }
             }
         });
     }
 }
 
-/// The lists shown on Home, and what's only in the library.
-fn sections(mine: &Home) -> Vec<(&'static str, Vec<&Card>)> {
+/// Those on one of the lists; the one being watched has the rewatched too.
+fn listed(mine: &Home, status: Status) -> Vec<&Card> {
     let list = |status| mine.lists.get(&status).into_iter().flatten();
-    let watching = list(Status::Current).chain(list(Status::Repeating));
-    let not_listed = mine.library.iter().filter(|c| c.entry.is_none());
-    let sections = [
-        ("Currently watching", watching.collect::<Vec<_>>()),
-        ("In your library", not_listed.collect()),
-        ("Planned", list(Status::Planning).collect()),
-        ("Paused", list(Status::Paused).collect()),
-    ];
-    sections
-        .into_iter()
-        .filter(|(_, cards)| !cards.is_empty())
+    let again = (status == Status::Current).then_some(Status::Repeating);
+    list(status)
+        .chain(again.into_iter().flat_map(list))
         .collect()
 }
 
 impl HomePage {
+    fn list(&self, ui: &mut egui::Ui, cx: &mut Cx<'_>, row: HomeRow, cards: &[&Card]) {
+        let is_wanted = |card: &&Card| {
+            let genre = self.genre.as_ref();
+            genre.is_none_or(|genre| card.media.genres.contains(genre))
+        };
+        let cards: Vec<&Card> = cards.iter().copied().filter(is_wanted).collect();
+        if cards.is_empty() {
+            return;
+        }
+        ui.add_space(26.0);
+        heading(ui, row.name(), Some(cards.len()));
+        let height = cards::poster_height;
+        grid(ui, cards.len(), POSTER_WIDTH, height, |ui, i, rect| {
+            cards::my_poster(ui, cx, cards[i], rect);
+        });
+    }
+
+    /// The genres of the user's anime, the most common first.
+    fn genres(&mut self, ui: &mut egui::Ui, mine: &Home) {
+        const MOST: usize = 14;
+        let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+        let all = mine.lists.values().flatten();
+        for genre in all.flat_map(|card| &card.media.genres) {
+            *counts.entry(genre).or_default() += 1;
+        }
+        let mut genres: Vec<_> = counts.into_iter().collect();
+        genres.sort_by_key(|(_, count)| Reverse(*count));
+        genres.truncate(MOST);
+        if genres.len() < 2 {
+            return;
+        }
+        ui.add_space(20.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+            for (genre, _) in genres {
+                let is_on = self.genre.as_deref() == Some(genre);
+                let look = if is_on { Look::Chosen } else { Look::Word };
+                if button(ui, look, None, genre).clicked() {
+                    self.genre = (!is_on).then(|| genre.to_owned());
+                }
+            }
+        });
+    }
+
     fn banner(&mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>, items: &[ContinueItem]) {
         let window = ui.ctx().content_rect().height();
         let height = if items.is_empty() {
@@ -106,6 +155,9 @@ impl HomePage {
                 if icon_button(ui, Icon::FolderSync, "Refresh the library").clicked() {
                     cx.backend.scan(false);
                 }
+                if icon_button(ui, Icon::Dices, "What should I watch?").clicked() {
+                    cx.actions.push(Action::PickAnime);
+                }
             });
         });
 
@@ -121,8 +173,8 @@ impl HomePage {
             .id_salt("words")
             .max_rect(words)
             .layout(egui::Layout::bottom_up(egui::Align::Min));
-        ui.scope_builder(builder, |ui| banner_words(ui, cx, item));
-        // Placed by hand: that left the cursor in the middle of the banner.
+        // Not a part of this layout, or the rows would go right below it.
+        banner_words(&mut ui.new_child(builder), cx, item);
         if items.len() > 1 {
             self.banner_arrows(ui, items.len(), pos2(right, bottom - 18.0));
         }

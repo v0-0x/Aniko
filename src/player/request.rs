@@ -6,12 +6,15 @@ use std::sync::Arc;
 use crate::anilist::{Media, MediaId};
 use crate::backend::Backend;
 use crate::episodes;
+use crate::filler;
 use crate::history::Source;
 use crate::library::LocalFile;
 use crate::online::{self, Stream, Via};
+use crate::playlists::Playlist;
 use crate::providers::TorrentResult;
 use crate::torrents;
-use crate::util::Result;
+use crate::util::text::first_non_empty;
+use crate::util::{Error, Result};
 
 /// What to watch.
 #[derive(Debug, Clone, PartialEq)]
@@ -21,6 +24,8 @@ pub enum Play {
     Online(MediaId, i32, Via),
     Torrent(MediaId, i32, Box<TorrentPlay>),
     File(PathBuf),
+    /// An item of a playlist, and then those after it.
+    Listed(Arc<Playlist>, usize),
 }
 
 /// A torrent to play while it downloads.
@@ -49,6 +54,17 @@ pub struct Request {
     pub via: Via,
     /// The torrent it's played from.
     pub torrent: Option<TorrentPlay>,
+    pub previous: Option<Play>,
+    pub next: Option<Next>,
+}
+
+/// What plays after something.
+#[derive(Debug, Clone)]
+pub struct Next {
+    pub play: Play,
+    pub title: String,
+    pub detail: String,
+    pub image: String,
 }
 
 impl Request {
@@ -56,24 +72,6 @@ impl Request {
     pub fn tracked(&self) -> Option<(MediaId, i32)> {
         let media = self.media.as_ref()?;
         (self.episode > 0).then_some((media.id, self.episode))
-    }
-
-    /// What comes after it, if that's to be played.
-    pub fn next(&self) -> Option<Play> {
-        let (id, episode) = self.tracked()?;
-        let total = self.media.as_ref()?.total_episodes();
-        if total > 0 && episode >= total {
-            return None;
-        }
-        Some(self.other(id, episode + 1))
-    }
-
-    pub fn previous(&self) -> Option<Play> {
-        let (id, episode) = self.tracked()?;
-        if episode <= 1 {
-            return None;
-        }
-        Some(self.other(id, episode - 1))
     }
 
     /// Another episode, from where this one is.
@@ -90,6 +88,24 @@ impl Request {
 
 /// Finds what there is to play. Can take as long as `ani-cli` does.
 pub fn prepare(backend: &Backend, play: &Play) -> Result<Request> {
+    let mut request = find(backend, play)?;
+    if let Play::Listed(list, index) = play {
+        let at = |index| Play::Listed(Arc::clone(list), index);
+        request.previous = index.checked_sub(1).map(at);
+        request.next = list.items.get(index + 1).map(|item| Next {
+            play: at(index + 1),
+            title: item.title.clone(),
+            detail: format!("Episode {}", item.episode),
+            image: item.image.clone(),
+        });
+    } else if let Some((id, episode)) = request.tracked() {
+        request.previous = (episode > 1).then(|| request.other(id, episode - 1));
+        request.next = next_episode(backend, &request, id, episode);
+    }
+    Ok(request)
+}
+
+fn find(backend: &Backend, play: &Play) -> Result<Request> {
     match play {
         Play::Episode(id, episode) => match backend.files().episode(*id, *episode) {
             Some(file) => Ok(from_file(backend, file)),
@@ -106,7 +122,38 @@ pub fn prepare(backend: &Backend, play: &Play) -> Result<Request> {
             });
             Ok(from_file(backend, &file))
         }
+        Play::Listed(list, index) => match list.items.get(*index) {
+            Some(item) => find(backend, &item.to_play()),
+            None => Err(Error::new("The playlist has nothing there.")),
+        },
     }
+}
+
+fn next_episode(backend: &Backend, request: &Request, id: MediaId, episode: i32) -> Option<Next> {
+    let total = request.media.as_ref()?.total_episodes();
+    let mut next = episode + 1;
+    if backend.settings().playback.skip_filler {
+        let filler = filler::known(&backend.db, id);
+        while filler.filler.contains(&next) {
+            next += 1;
+        }
+    }
+    if total > 0 && next > total {
+        return None;
+    }
+    let episodes = episodes::known(&backend.db, id);
+    let info = episodes.as_ref().and_then(|e| e.get(next));
+    let number = format!("Episode {next}");
+    let name = info.map_or("", |i| &i.title);
+    let skipped = (next > episode + 1).then_some("Filler skipped");
+    let number_too = (!name.is_empty()).then_some(number.as_str());
+    let detail: Vec<_> = number_too.into_iter().chain(skipped).collect();
+    Some(Next {
+        play: request.other(id, next),
+        title: first_non_empty([name, &number]).to_owned(),
+        detail: detail.join(" · "),
+        image: info.map_or_else(String::new, |i| i.image.clone()),
+    })
 }
 
 fn from_file(backend: &Backend, file: &LocalFile) -> Request {
@@ -127,6 +174,8 @@ fn from_file(backend: &Backend, file: &LocalFile) -> Request {
         start: resume_at(backend, file.media_id, file.episode),
         via: online::via_for(backend, file.media_id),
         torrent: None,
+        previous: None,
+        next: None,
     }
 }
 
@@ -143,6 +192,8 @@ fn from_online(backend: &Backend, id: MediaId, episode: i32, via: Via) -> Result
         start: resume_at(backend, id, episode),
         via: Via { mode, ..via },
         torrent: None,
+        previous: None,
+        next: None,
     })
 }
 
@@ -170,6 +221,8 @@ fn from_torrent(
             episodes: opened.episodes,
             ..torrent.clone()
         }),
+        previous: None,
+        next: None,
     })
 }
 

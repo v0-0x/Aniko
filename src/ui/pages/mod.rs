@@ -12,10 +12,13 @@ mod manga;
 mod manga_entry;
 mod manga_reader;
 mod media_head;
+mod playlists;
 mod schedule;
 mod search;
 mod settings;
+mod stats;
 mod torrents;
+mod year;
 
 use super::cx::{Page, Route};
 use super::widgets::{BAR_HEIGHT, PAGE_MARGIN};
@@ -36,6 +39,10 @@ pub fn open(route: &Route) -> Box<dyn Page> {
         Route::Torrents => Box::<torrents::TorrentsPage>::default(),
         Route::AutoDownloader => Box::<auto_downloader::AutoDownloaderPage>::default(),
         Route::Extensions => Box::<extensions::ExtensionsPage>::default(),
+        Route::Playlists => Box::<playlists::PlaylistsPage>::default(),
+        Route::Playlist(id) => Box::new(playlists::PlaylistPage::new(id)),
+        Route::Stats => Box::<stats::StatsPage>::default(),
+        Route::Year(year) => Box::new(year::YearPage::new(*year)),
         Route::Manga => Box::<manga::MangaPage>::default(),
         Route::MangaEntry(id) => Box::new(manga_entry::MangaEntryPage::new(*id)),
         Route::MangaReader(id, start) => {

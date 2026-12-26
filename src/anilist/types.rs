@@ -311,6 +311,21 @@ impl Media {
     }
 }
 
+/// One of an anime's relations, as the watch order reads them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Link {
+    pub id: MediaId,
+    /// Like `PREQUEL`.
+    pub relation: String,
+}
+
+/// An anime with its links to other anime.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Linked {
+    pub media: Arc<Media>,
+    pub links: Vec<Link>,
+}
+
 /// Where an anime is on the user's list.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]

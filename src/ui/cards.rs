@@ -17,7 +17,7 @@ use crate::anilist::{EntryUpdate, ListEntry, Media, MediaKind, Status};
 use crate::manga::Start;
 use crate::player::Play;
 use crate::util::format::{countdown, file_size, sentence};
-use crate::views::{self, Card, ContinueItem, EpisodeView};
+use crate::views::{self, Card, ContinueItem, EpisodeView, Tag};
 
 /// How narrow a poster gets, and how wide it is in a row.
 pub const POSTER_WIDTH: f32 = 160.0;
@@ -447,6 +447,7 @@ pub enum EpisodeAction {
     /// Save it from where it's watched online.
     Download,
     FindTorrent,
+    AddToPlaylist,
 }
 
 /// Where an episode would play from.
@@ -569,6 +570,9 @@ pub fn episode_card(
         {
             action = Some(get);
         }
+        if can_play && menu_item(ui, Icon::ListPlus, "Add to playlist…") {
+            action = Some(EpisodeAction::AddToPlaylist);
+        }
     });
     if !is_hidden && !episode.summary.is_empty() {
         frame.response.on_hover_text(&episode.summary);
@@ -582,7 +586,12 @@ fn facts(episode: &EpisodeView) -> String {
         0 => String::new(),
         minutes => format!("{minutes}m"),
     };
-    let mut facts = vec![runtime, episode.air_date.clone()];
+    let tag = match episode.tag {
+        Some(Tag::Filler) => "Filler",
+        Some(Tag::Recap) => "Recap",
+        None => "",
+    };
+    let mut facts = vec![tag.to_owned(), runtime, episode.air_date.clone()];
     if let Some(file) = &episode.file {
         facts.push(file_size(file.size));
         facts.push(file.parsed.resolution.clone());

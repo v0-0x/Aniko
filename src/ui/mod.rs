@@ -1,14 +1,19 @@
 //! The window: a bar over the pages, and the player over both.
 
+mod add_to_playlist;
 mod bar;
+mod bell;
 mod cards;
+mod charts;
 mod cx;
 mod login;
 mod media_picker;
 mod pages;
+mod quick_search;
 mod theater;
 mod theme;
 mod toasts;
+mod watch_picker;
 mod widgets;
 
 use std::sync::Arc;
@@ -26,12 +31,15 @@ use crate::player::Graphics;
 use crate::util::Result;
 use crate::views::{self, Home};
 
+use add_to_playlist::AddToPlaylist;
 use bar::Bar;
 use cx::{Action, Cx, Page, Route};
 use login::Login;
+use quick_search::QuickSearch;
 use theater::Theater;
 use theme::Theme;
 use toasts::Toasts;
+use watch_picker::WatchPicker;
 
 /// How many pages back it's possible to go.
 const HISTORY: usize = 30;
@@ -77,6 +85,9 @@ pub struct App {
     theater: Theater,
     toasts: Toasts,
     login: Login,
+    add_to_playlist: Option<AddToPlaylist>,
+    quick_search: Option<QuickSearch>,
+    watch_picker: Option<WatchPicker>,
 }
 
 impl App {
@@ -96,6 +107,9 @@ impl App {
             theater: Theater::new(Graphics::new(cc)?),
             toasts: Toasts::default(),
             login: Login::default(),
+            add_to_playlist: None,
+            quick_search: None,
+            watch_picker: None,
             backend,
         };
         app.open(Route::Home);
@@ -134,10 +148,14 @@ impl App {
             Action::Back => self.back(ui),
             Action::Play(play) => self.theater.play(ui, &self.backend, play),
             Action::LogIn => self.login.open(),
+            Action::AddToPlaylist(items) => {
+                self.add_to_playlist = Some(AddToPlaylist::new(&self.backend, items));
+            }
+            Action::PickAnime => self.watch_picker = Some(WatchPicker::default()),
         }
     }
 
-    /// Back with Alt+Left or a mouse's button, search with Ctrl+K.
+    /// Back with Alt+Left or a mouse's button.
     fn keys(&mut self, ui: &egui::Context) {
         let goes_back = ui.input_mut(|i| {
             i.consume_key(Modifiers::ALT, Key::ArrowLeft)
@@ -146,15 +164,14 @@ impl App {
         if goes_back {
             self.back(ui);
         }
-        if ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::K)) {
-            self.open(Route::Search);
-        }
     }
 }
 
 impl eframe::App for App {
     fn logic(&mut self, ui: &egui::Context, _: &mut eframe::Frame) {
         self.theater.update(ui, &self.backend);
+        let is_in_front = ui.input(|i| i.focused);
+        self.backend.notifications.set_in_front(is_in_front);
         self.mine.update(&self.backend);
         self.toasts.add(ui, self.backend.take_notices());
         let settings = self.backend.settings();
@@ -171,6 +188,13 @@ impl eframe::App for App {
         let mut goes_back = false;
         if !self.theater.is_full() {
             self.keys(ui.ctx());
+        }
+        // Also over a video, which would take the K.
+        if ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::K)) {
+            self.quick_search = match self.quick_search {
+                Some(_) => None,
+                None => Some(QuickSearch::default()),
+            };
         }
         let can_go_back = self.visits.len() > 1;
         let mut cx = Cx {
@@ -199,9 +223,18 @@ impl eframe::App for App {
                 goes_back = bar.show(ui, &mut cx);
             }
         }
-        self.theater.show(ui, frame, &cx);
+        self.theater.show(ui, frame, &mut cx);
         self.login.show(ui.ctx(), &cx);
-        self.toasts.show(ui.ctx());
+        // Each says whether it stays.
+        self.add_to_playlist
+            .take_if(|dialog| !dialog.show(ui.ctx(), &cx));
+        self.watch_picker
+            .take_if(|picker| !picker.show(ui.ctx(), &mut cx));
+        self.quick_search
+            .take_if(|search| !search.show(ui.ctx(), &mut cx));
+        // Above the player's buttons.
+        let bottom = if self.theater.is_full() { 90.0 } else { 20.0 };
+        self.toasts.show(ui.ctx(), bottom);
 
         if goes_back {
             self.back(ui.ctx());

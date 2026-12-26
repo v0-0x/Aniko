@@ -193,6 +193,24 @@ impl Client {
         )
     }
 
+    /// Anime with what's related to them, only as far as [`Media`]'s id.
+    pub fn with_relations(&self, ids: &[MediaId]) -> ApiResult<Vec<Media>> {
+        let page: MediaPage = self.query(
+            &format!(
+                "query ($ids: [Int]) {{
+                    Page(perPage: 50) {{
+                        media(id_in: $ids, type: ANIME) {{
+                            {MEDIA_FIELDS}
+                            relations {{ edges {{ relationType(version: 2) node {{ id type }} }} }}
+                        }}
+                    }}
+                }}"
+            ),
+            json!({ "ids": ids }),
+        )?;
+        Ok(page.media.into_iter().map(Arc::unwrap_or_clone).collect())
+    }
+
     /// The episodes airing between two times, soonest first.
     pub fn schedule(&self, start: i64, end: i64) -> ApiResult<Vec<AiringEpisode>> {
         #[derive(Default, Deserialize)]
@@ -222,6 +240,26 @@ impl Client {
             }
         }
         Ok(all)
+    }
+
+    /// The episodes of some anime that aired since a time, the latest first.
+    pub fn aired(&self, ids: &[MediaId], since: i64, now: i64) -> ApiResult<Vec<AiringEpisode>> {
+        #[derive(Default, Deserialize)]
+        #[serde(default, rename_all = "camelCase")]
+        struct Page {
+            airing_schedules: Vec<AiringEpisode>,
+        }
+        let query = format!(
+            "query ($ids: [Int], $since: Int, $now: Int) {{
+                Page(perPage: 50) {{
+                    airingSchedules(mediaId_in: $ids, airingAt_greater: $since, airingAt_lesser: $now, sort: TIME_DESC) {{
+                        airingAt episode media {{ {MEDIA_FIELDS} }}
+                    }}
+                }}
+            }}"
+        );
+        let page: Page = self.query(&query, json!({ "ids": ids, "since": since, "now": now }))?;
+        Ok(page.airing_schedules)
     }
 
     /// The user's entry for one anime as AniList has it now.

@@ -8,6 +8,7 @@ use egui::{
 };
 use lucide_icons::Icon;
 
+use super::bell;
 use super::cx::{Action, Cx, Route};
 use super::theme::{self, THEMES, Theme};
 use super::widgets::{
@@ -17,7 +18,7 @@ use super::widgets::{
 use crate::util::format::count;
 
 /// The pages, the most used first: those that don't fit are under More.
-const PAGES: [(Route, &str, Icon); 11] = [
+const PAGES: [(Route, &str, Icon); 13] = [
     (Route::Home, "Home", Icon::House),
     (Route::Search, "Search", Icon::Search),
     (Route::Discover, "Discover", Icon::Compass),
@@ -29,6 +30,8 @@ const PAGES: [(Route, &str, Icon); 11] = [
     (Route::Torrents, "Torrents", Icon::Magnet),
     (Route::AutoDownloader, "Auto downloader", Icon::Rss),
     (Route::Extensions, "Extensions", Icon::Puzzle),
+    (Route::Playlists, "Playlists", Icon::ListVideo),
+    (Route::Stats, "Stats", Icon::ChartColumn),
 ];
 
 /// How many of them fit in a window this wide.
@@ -56,6 +59,8 @@ fn section(route: &Route) -> &Route {
     match route {
         Route::MangaEntry(_) | Route::MangaReader(..) => &Route::Manga,
         Route::Genre(..) | Route::SearchManga => &Route::Search,
+        Route::Playlist(_) => &Route::Playlists,
+        Route::Year(_) => &Route::Stats,
         route => route,
     }
 }
@@ -142,6 +147,7 @@ impl Bar<'_> {
                     cx.open(Route::Settings);
                 }
                 themes(ui, cx);
+                bell::show(ui, cx);
                 scan_status(ui, cx);
             });
         });

@@ -12,6 +12,7 @@ use crate::episodes::{self, Episodes};
 use crate::history::Watched;
 use crate::library::{Index, Kind, LocalFile};
 use crate::manga;
+use crate::notifications::{self, AllNews};
 use crate::settings::TitleLanguage;
 use crate::util::text::first_non_empty;
 use crate::util::{Result, unix_now};
@@ -56,6 +57,7 @@ pub struct Home {
     pub library: Vec<Card>,
     /// Manga by status.
     pub manga: HashMap<Status, Vec<Card>>,
+    pub news: AllNews,
 }
 
 impl Home {
@@ -121,6 +123,7 @@ pub fn home(backend: &Backend) -> Home {
         lists,
         library,
         manga: manga_lists(backend, language),
+        news: notifications::all(backend),
     }
 }
 
@@ -275,6 +278,14 @@ fn can_watch(media: &Media, episode: i32) -> bool {
         && (media.status != "RELEASING" || aired == 0 || episode <= aired)
 }
 
+/// Why an episode can be skipped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tag {
+    /// It isn't in the manga, and changes nothing.
+    Filler,
+    Recap,
+}
+
 /// One of an anime's episodes.
 #[derive(Clone, Default)]
 pub struct EpisodeView {
@@ -288,6 +299,8 @@ pub struct EpisodeView {
     pub file: Option<LocalFile>,
     pub is_watched: bool,
     pub has_aired: bool,
+    /// It can be skipped.
+    pub tag: Option<Tag>,
     /// How much of it was watched, 0 to 1, while it's not done.
     pub progress: f32,
 }
@@ -355,6 +368,7 @@ pub fn entry(backend: &Backend, media: Arc<Media>, info: &Episodes) -> EntryView
                 },
                 is_watched: number <= progress,
                 has_aired: file.is_some() || has_aired(number),
+                tag: None,
                 progress: watched.map_or(0.0, |w| w.share() as f32),
                 file,
             }

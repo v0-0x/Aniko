@@ -15,7 +15,8 @@ use serde::{Deserialize, Serialize};
 use super::client::{ApiError, Client, MediaPage, RawCollection, SearchParams};
 use super::progress;
 use super::types::{
-    AiringEpisode, Collection, EntryUpdate, ListEntry, Media, MediaId, MediaKind, Status, Viewer,
+    AiringEpisode, Collection, EntryUpdate, Link, Linked, ListEntry, Media, MediaId, MediaKind,
+    Status, Viewer,
 };
 use crate::db::{Db, to_json};
 use crate::util::format::anime_season;
@@ -619,6 +620,51 @@ impl AniList {
         found
     }
 
+    /// Anime with their links to others, and whether that's all of them: some
+    /// may be missing when AniList stopped answering.
+    pub fn links(&self, ids: &[MediaId], refresh: bool) -> (HashMap<MediaId, Linked>, Result<()>) {
+        let key = |id| format!("links:{id}");
+        let mut found = HashMap::new();
+        let mut missing = Vec::new();
+        for id in ids {
+            match self.db.cached::<Linked>(&key(*id)).filter(|_| !refresh) {
+                Some(linked) => _ = found.insert(*id, linked),
+                None => missing.push(*id),
+            }
+        }
+        for chunk in missing.chunks(BATCH) {
+            let got = match self.client().with_relations(chunk) {
+                Ok(got) => got,
+                Err(e) => {
+                    for id in chunk {
+                        if let Some(linked) = self.db.cached_stale::<Linked>(&key(*id)) {
+                            found.insert(*id, linked);
+                        }
+                    }
+                    let is_all = ids.iter().all(|id| found.contains_key(id));
+                    return (found, if is_all { Ok(()) } else { Err(e.into()) });
+                }
+            };
+            for media in got {
+                let edges = media.relations.edges.iter();
+                let links = edges.filter_map(|edge| {
+                    let node = edge.node.as_ref()?;
+                    (node.media_type == "ANIME" && node.id > 0).then(|| Link {
+                        id: node.id,
+                        relation: edge.relation_type.clone(),
+                    })
+                });
+                let linked = Linked {
+                    links: links.collect(),
+                    media: Arc::new(media.lite()),
+                };
+                self.db.cache(&key(media.id), &linked, 7 * DAY);
+                found.insert(media.id, linked);
+            }
+        }
+        (found, Ok(()))
+    }
+
     pub fn search(&self, params: &SearchParams) -> Result<MediaPage> {
         let key = format!("search:{}", to_json(params));
         if let Some(page) = self.db.cached(&key) {
@@ -687,6 +733,14 @@ impl AniList {
             }
             Err(e) => self.db.cached_stale(&key).ok_or_else(|| e.into()),
         }
+    }
+
+    /// The episodes of some anime that aired since a time, the latest first.
+    pub fn aired(&self, ids: &[MediaId], since: i64) -> Result<Vec<AiringEpisode>> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        Ok(self.client().aired(ids, since, unix_now())?)
     }
 
     fn remember(&self, media: &[Arc<Media>]) {

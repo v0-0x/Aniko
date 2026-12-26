@@ -16,6 +16,9 @@ const IMPORTED: &str = "aniko-import";
 /// Set once what the first beta left behind was copied too.
 const IMPORTED_REST: &str = "aniko-import-2";
 
+/// The same for what the second had no use for.
+const IMPORTED_LISTS: &str = "aniko-import-3";
+
 /// A table's columns to copy, and which of its rows.
 type Table = (&'static str, &'static str, &'static str);
 
@@ -81,6 +84,13 @@ const REST: [Table; 7] = [
     ("kv", "key, value", "key LIKE 'manga-position:%'"),
 ];
 
+/// What came after that.
+const LISTS: [Table; 1] = [(
+    "kv",
+    "key, value",
+    "key LIKE 'playlist:%' OR key LIKE 'watch-order:%'",
+)];
+
 /// Copies Aniko's data unless that was done before. Says whether it did.
 pub fn import_once(db: &Db, aniko_db: &Path) -> Result<bool> {
     let mut has_copied = false;
@@ -108,6 +118,11 @@ pub fn import_once(db: &Db, aniko_db: &Path) -> Result<bool> {
             settings.save(db)?;
         }
         db.set_kv(IMPORTED_REST, &true)?;
+        has_copied = true;
+    }
+    if db.get_kv::<bool>(IMPORTED_LISTS).is_none() {
+        import(db, aniko_db, &LISTS)?;
+        db.set_kv(IMPORTED_LISTS, &true)?;
         has_copied = true;
     }
     Ok(has_copied)
@@ -206,6 +221,7 @@ mod tests {
             .unwrap();
         aniko.set_kv("anilist_token", "secret").unwrap();
         aniko.set_kv("share_key", "not ours").unwrap();
+        aniko.set_kv("playlist:a1", "a playlist").unwrap();
         aniko
             .conn()
             .execute(
@@ -231,6 +247,7 @@ mod tests {
             Some("secret")
         );
         assert_eq!(db.get_kv::<String>("share_key"), None);
+        assert!(db.get_kv::<String>("playlist:a1").is_some());
         let rows: i64 = db
             .conn()
             .query_row("SELECT COUNT(*) FROM watch_history", [], |r| r.get(0))

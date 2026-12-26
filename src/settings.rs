@@ -2,8 +2,9 @@
 
 use std::path::PathBuf;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
+use crate::anilist::{MediaKind, Status};
 use crate::db::Db;
 use crate::util::Result;
 
@@ -24,6 +25,7 @@ pub struct Settings {
     pub transmission: TorrentClientConfig,
     pub manga: MangaSettings,
     pub extensions: ExtensionSettings,
+    pub notify: NotifySettings,
     pub ui: UiSettings,
 }
 
@@ -48,6 +50,7 @@ impl Default for Settings {
             },
             manga: MangaSettings::default(),
             extensions: ExtensionSettings::default(),
+            notify: NotifySettings::default(),
             ui: UiSettings::default(),
         }
     }
@@ -97,9 +100,24 @@ pub struct PlaybackSettings {
     pub preferred_sub_lang: String,
     pub skip_intro_ani_skip: bool,
     pub skip_outro_ani_skip: bool,
+    /// Recaps and previews.
     pub skip_recap_ani_skip: bool,
+    /// Go from one episode to the next that isn't filler.
+    pub skip_filler: bool,
     pub hardware_decoding: bool,
+    /// In percent.
     pub volume: f64,
+    /// Let it be louder than the video is.
+    pub volume_boost: bool,
+    /// Show how the video is being played.
+    pub stats: bool,
+    pub subtitles: SubtitleStyle,
+}
+
+impl PlaybackSettings {
+    pub fn max_volume(&self) -> f64 {
+        if self.volume_boost { 300.0 } else { 100.0 }
+    }
 }
 
 impl Default for PlaybackSettings {
@@ -115,10 +133,68 @@ impl Default for PlaybackSettings {
             skip_intro_ani_skip: false,
             skip_outro_ani_skip: false,
             skip_recap_ani_skip: false,
+            skip_filler: false,
             hardware_decoding: true,
             volume: 100.0,
+            volume_boost: false,
+            stats: false,
+            subtitles: SubtitleStyle::default(),
         }
     }
+}
+
+/// How subtitles look that don't say so themselves.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SubtitleStyle {
+    pub size: SubtitleSize,
+    pub background: SubtitleBackground,
+    pub position: SubtitlePosition,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SubtitleSize {
+    #[serde(rename = "s")]
+    Small,
+    #[serde(rename = "l")]
+    Large,
+    #[serde(rename = "xl")]
+    ExtraLarge,
+    #[default]
+    #[serde(rename = "m", other)]
+    Medium,
+}
+
+impl SubtitleSize {
+    pub fn scale(self) -> f64 {
+        match self {
+            Self::Small => 0.8,
+            Self::Medium => 1.0,
+            Self::Large => 1.25,
+            Self::ExtraLarge => 1.5,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SubtitleBackground {
+    /// Only a line around the letters.
+    None,
+    Solid,
+    /// A box that can be seen through.
+    #[default]
+    #[serde(other)]
+    Box,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SubtitlePosition {
+    Raised,
+    #[default]
+    #[serde(other)]
+    Bottom,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -326,6 +402,23 @@ impl StreamMode {
     }
 }
 
+/// What's said on the desktop while the window isn't in front.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct NotifySettings {
+    pub new_episodes: bool,
+    pub downloads: bool,
+}
+
+impl Default for NotifySettings {
+    fn default() -> Self {
+        Self {
+            new_episodes: true,
+            downloads: true,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct UiSettings {
@@ -335,6 +428,16 @@ pub struct UiSettings {
     pub blur_unwatched: bool,
     pub hide_adult: bool,
     pub scale: f32,
+    /// Home's rows by their ids; those not in it come after.
+    #[serde(deserialize_with = "ids")]
+    home_order: Vec<String>,
+    #[serde(deserialize_with = "ids")]
+    home_hidden: Vec<String>,
+}
+
+/// Aniko writes `null` for a list without anything in it.
+fn ids<'de, D: Deserializer<'de>>(json: D) -> std::result::Result<Vec<String>, D::Error> {
+    Option::deserialize(json).map(Option::unwrap_or_default)
 }
 
 impl Default for UiSettings {
@@ -345,6 +448,81 @@ impl Default for UiSettings {
             blur_unwatched: false,
             hide_adult: true,
             scale: 1.0,
+            home_order: Vec::new(),
+            home_hidden: Vec::new(),
+        }
+    }
+}
+
+impl UiSettings {
+    /// Home's rows in the user's order, with those that are hidden.
+    pub fn home_rows(&self) -> Vec<HomeRow> {
+        let mut rows = HomeRow::ALL.to_vec();
+        let place = |row: &HomeRow| self.home_order.iter().position(|id| id == row.id());
+        rows.sort_by_key(|row| place(row).unwrap_or(usize::MAX));
+        rows
+    }
+
+    pub fn shows_on_home(&self, row: HomeRow) -> bool {
+        !self.home_hidden.iter().any(|id| id == row.id())
+    }
+
+    pub fn order_home(&mut self, rows: &[HomeRow]) {
+        self.home_order = rows.iter().map(|row| row.id().to_owned()).collect();
+    }
+
+    pub fn show_on_home(&mut self, row: HomeRow, is_shown: bool) {
+        self.home_hidden.retain(|id| id != row.id());
+        if !is_shown {
+            self.home_hidden.push(row.id().to_owned());
+        }
+    }
+}
+
+/// A row of Home, below its banner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HomeRow {
+    ToContinue,
+    Reading,
+    /// Buttons that leave only a genre's anime in the lists.
+    Genres,
+    List(Status),
+    /// What's only in the library.
+    Library,
+}
+
+impl HomeRow {
+    pub const ALL: [Self; 9] = [
+        Self::ToContinue,
+        Self::Reading,
+        Self::Genres,
+        Self::List(Status::Current),
+        Self::List(Status::Planning),
+        Self::List(Status::Completed),
+        Self::List(Status::Paused),
+        Self::List(Status::Dropped),
+        Self::Library,
+    ];
+
+    /// What the settings call it.
+    fn id(self) -> &'static str {
+        match self {
+            Self::ToContinue => "continue",
+            Self::Reading => "reading",
+            Self::Genres => "genres",
+            Self::List(status) => status.as_str(),
+            Self::Library => "LOCAL",
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::ToContinue => "Continue watching",
+            Self::Reading => "Continue reading",
+            Self::Genres => "Genres",
+            Self::List(Status::Current | Status::Repeating) => "Currently watching",
+            Self::List(status) => status.label(MediaKind::Anime),
+            Self::Library => "In your library",
         }
     }
 }
@@ -376,7 +554,7 @@ impl Settings {
         if !valid_share(self.playback.completion_threshold) {
             self.playback.completion_threshold = defaults.playback.completion_threshold;
         }
-        self.playback.volume = self.playback.volume.clamp(0.0, 130.0);
+        self.playback.volume = self.playback.volume.clamp(0.0, self.playback.max_volume());
         self.ui.scale = self.ui.scale.clamp(0.7, 2.0);
         if self.ani_cli.path.trim().is_empty() {
             self.ani_cli.path = defaults.ani_cli.path;
@@ -402,5 +580,23 @@ mod tests {
         let loaded = Settings::load(&db);
         assert_eq!(loaded.playback.completion_threshold, 0.85);
         assert_eq!(loaded.ani_cli.default_mode, StreamMode::Dub);
+    }
+
+    #[test]
+    fn orders_home() {
+        // As Aniko writes it, with a row there isn't.
+        let json = r#"{"homeOrder": ["LOCAL", "gone", "continue"], "homeHidden": null}"#;
+        let mut ui: UiSettings = serde_json::from_str(json).unwrap();
+        let mut rows = ui.home_rows();
+        let start = [HomeRow::Library, HomeRow::ToContinue, HomeRow::Reading];
+        assert_eq!(rows[..3], start);
+        assert_eq!(rows.len(), HomeRow::ALL.len());
+        rows.swap(0, 1);
+        ui.order_home(&rows);
+        ui.show_on_home(HomeRow::Library, false);
+        assert_eq!(ui.home_rows(), rows);
+        assert!(!ui.shows_on_home(HomeRow::Library));
+        ui.show_on_home(HomeRow::Library, true);
+        assert!(ui.shows_on_home(HomeRow::Library));
     }
 }

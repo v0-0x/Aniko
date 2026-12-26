@@ -8,21 +8,26 @@ mod db;
 mod downloads;
 mod episodes;
 mod extensions;
+mod filler;
 mod history;
 mod images;
 mod import;
 mod jobs;
 mod library;
 mod manga;
+mod notifications;
 mod online;
 mod paths;
 mod player;
+mod playlists;
 mod providers;
 mod settings;
+mod stats;
 mod torrents;
 mod ui;
 mod util;
 mod views;
+mod watch_order;
 
 use egui::{ColorImage, IconData, ViewportBuilder};
 

@@ -11,9 +11,10 @@ use std::{fs, thread};
 use self::fetch::fetch;
 use self::queue::Run;
 pub use self::queue::{Download, Downloads, Status};
-use crate::anilist::{Media, MediaId};
+use crate::anilist::{Media, MediaId, MediaKind};
 use crate::backend::{Backend, NoticeKind};
 use crate::library::{self, Index, Kind, LocalFile};
+use crate::notifications::{self, News};
 use crate::online::{self, Stream, Via};
 use crate::settings::{LibrarySettings, StreamMode};
 use crate::util::text::file_name;
@@ -52,7 +53,22 @@ fn finish(backend: &Arc<Backend>, run: &Run, result: Result<PathBuf>) {
         return;
     };
     let (title, episode) = (&download.title, download.episode);
-    if download.status == Status::Completed {
+    let is_done = download.status == Status::Completed;
+    let text = if is_done {
+        format!("Episode {episode} is downloaded")
+    } else {
+        format!("Episode {episode}: {}", download.error)
+    };
+    let news = News {
+        title: title.clone(),
+        text,
+        image: download.image.clone(),
+        media: Some((MediaKind::Anime, download.media_id)),
+        is_bad: !is_done,
+        ..News::default()
+    };
+    notifications::record(backend, news, backend.settings().notify.downloads);
+    if is_done {
         let text = format!("Downloaded {title}, episode {episode}");
         backend.notify(NoticeKind::Success, text);
     } else {

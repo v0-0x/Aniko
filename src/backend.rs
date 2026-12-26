@@ -14,6 +14,7 @@ use crate::history::History;
 use crate::jobs::{Pool, Task};
 use crate::library::{self, Catalogue, Index, LocalFile, ScanProgress, ScanResult, Watcher};
 use crate::manga::{self, MangaDownloads};
+use crate::notifications::{self, News, Notifications};
 use crate::player::TrackStore;
 use crate::settings::Settings;
 use crate::torrents::{self, Torrents};
@@ -48,6 +49,7 @@ pub struct Backend {
     pub extensions: Extensions,
     pub manga_downloads: MangaDownloads,
     pub torrents: Torrents,
+    pub notifications: Notifications,
     settings: RwLock<Arc<Settings>>,
     files: RwLock<Arc<Index>>,
     /// Goes up with every change to the list, library or history: what was
@@ -109,6 +111,7 @@ impl Backend {
             extensions: Extensions::new(Arc::clone(&db)),
             manga_downloads: MangaDownloads::default(),
             torrents: Torrents::new(dir.join("streams")),
+            notifications: Notifications::default(),
             settings: RwLock::new(Arc::new(Settings::load(&db))),
             files: RwLock::new(Arc::new(files)),
             revision: AtomicU64::new(1),
@@ -132,6 +135,7 @@ impl Backend {
         }
         downloads::start(self);
         torrents::start(self);
+        notifications::start(self);
         if self.settings().extensions.auto_update {
             self.run(|b| extensions::update_all(b));
         }
@@ -283,7 +287,14 @@ impl Backend {
         match result {
             Ok(result) => {
                 if let Some(text) = describe(&result) {
-                    self.notify(NoticeKind::Success, text);
+                    let news = News {
+                        title: "Library".to_owned(),
+                        text: text.clone(),
+                        ..News::default()
+                    };
+                    let is_said = result.added > 0 && settings.notify.downloads;
+                    notifications::record(self, news, is_said);
+                    self.notify(NoticeKind::Success, format!("Library: {text}"));
                 }
                 for root in &result.missing {
                     let text = format!("{} is empty. Is its drive connected?", root.display());
@@ -449,7 +460,7 @@ fn describe(result: &ScanResult) -> Option<String> {
         .into_iter()
         .flatten()
         .collect();
-    (!parts.is_empty()).then(|| format!("Library: {}", parts.join(", ")))
+    (!parts.is_empty()).then(|| parts.join(", "))
 }
 
 /// The scanner's anime come from the user's list and AniList's search.

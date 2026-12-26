@@ -63,6 +63,29 @@ pub fn ago(unix: i64) -> String {
     )
 }
 
+/// Like "1 h 20 min".
+pub fn duration(minutes: f64) -> String {
+    let minutes = minutes.round() as i64;
+    match (minutes / 60, minutes % 60) {
+        (0, m) => format!("{m} min"),
+        (h, 0) => format!("{} h", thousands(h)),
+        (h, m) => format!("{} h {m} min", thousands(h)),
+    }
+}
+
+/// A number with its thousands apart, like "12,345".
+pub fn thousands(n: i64) -> String {
+    let digits = n.unsigned_abs().to_string();
+    let mut text = String::new();
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            text.push(',');
+        }
+        text.push(digit);
+    }
+    if n < 0 { format!("-{text}") } else { text }
+}
+
 /// `1 file`, `2 files`.
 pub fn count(n: usize, noun: &str) -> String {
     format!("{n} {noun}{}", if n == 1 { "" } else { "s" })
@@ -135,6 +158,8 @@ mod tests {
         assert_eq!(clock(3723.0), "1:02:03");
         assert_eq!(countdown(2 * 86_400 + 7 * 3600), "2d 7h");
         assert_eq!(countdown(20), "1m");
+        assert_eq!(duration(80.4), "1 h 20 min");
+        assert_eq!(duration(123_480.0), "2,058 h");
     }
 
     #[test]

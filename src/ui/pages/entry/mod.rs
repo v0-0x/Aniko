@@ -2,6 +2,7 @@
 
 mod details;
 mod online;
+mod order;
 mod torrents;
 
 use std::sync::Arc;
@@ -9,23 +10,28 @@ use std::sync::Arc;
 use lucide_icons::Icon;
 
 use online::OnlineTab;
+use order::OrderTab;
 use torrents::TorrentsTab;
 
 use super::media_head::{Head, over_art, set_progress};
 use crate::anilist::{Media, MediaId};
+use crate::backend::Backend;
 use crate::episodes::{self, Episodes};
+use crate::filler::{self, Filler};
 use crate::jobs::Fetch;
 use crate::player::Play;
+use crate::playlists::Item;
 use crate::ui::cards::{self, EPISODE_WIDTH, EpisodeAction, Offer, episode_card};
-use crate::ui::cx::{Cx, Page};
+use crate::ui::cx::{Action, Cx, Page};
 use crate::ui::widgets::{Look, button, choices, empty, grid, heading, loading, menu_item, tabs};
-use crate::views::{self, EntryView, EpisodeView};
+use crate::views::{self, EntryView, EpisodeView, Tag};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Tab {
     Library,
     Online,
     Torrents,
+    Order,
     Details,
 }
 
@@ -34,12 +40,15 @@ pub struct EntryPage {
     is_started: bool,
     media: Fetch<Arc<Media>>,
     episodes: Fetch<Episodes>,
+    filler: Fetch<Filler>,
+    asked_for_filler: bool,
     /// What's shown, and the backend's revision it was made from.
     view: Option<(u64, EntryView)>,
     /// The library's when there's something in it, until one is chosen.
     tab: Option<Tab>,
     online: OnlineTab,
     torrents: TorrentsTab,
+    order: OrderTab,
     head: Head,
     /// Also the episodes there's no file of.
     shows_all: bool,
@@ -52,10 +61,13 @@ impl EntryPage {
             is_started: false,
             media: Fetch::default(),
             episodes: Fetch::default(),
+            filler: Fetch::default(),
+            asked_for_filler: false,
             view: None,
             tab: None,
             online: OnlineTab::default(),
             torrents: TorrentsTab::default(),
+            order: OrderTab::default(),
             head: Head::default(),
             shows_all: false,
         }
@@ -79,6 +91,18 @@ impl EntryPage {
             .start(backend.run(move |b| episodes::fetch(&b.db, id)));
     }
 
+    /// Looks up which episodes are filler, once it's known what the anime is.
+    fn find_filler(&mut self, cx: &Cx<'_>) {
+        let has_titles = |m: &&Arc<Media>| !m.is_movie() && m.id_mal.is_some();
+        let media = self.media.get().filter(has_titles);
+        if let (false, Some(media)) = (self.asked_for_filler, media) {
+            self.asked_for_filler = true;
+            let media = Arc::clone(media);
+            let find = move |b: &Arc<Backend>| Ok(filler::fetch(&b.db, &media));
+            self.filler.start(cx.backend.run(find));
+        }
+    }
+
     /// Makes the view anew when something it's made from changed.
     fn update(&mut self, cx: &Cx<'_>) {
         if !self.is_started {
@@ -87,6 +111,8 @@ impl EntryPage {
         }
         let mut is_new = self.media.poll();
         is_new |= self.episodes.poll();
+        self.find_filler(cx);
+        is_new |= self.filler.poll();
         let revision = cx.backend.revision();
         is_new |= self
             .view
@@ -95,7 +121,10 @@ impl EntryPage {
         if is_new && let Some(media) = self.media.get() {
             let none = Episodes::default();
             let info = self.episodes.get().unwrap_or(&none);
-            let view = views::entry(cx.backend, Arc::clone(media), info);
+            let mut view = views::entry(cx.backend, Arc::clone(media), info);
+            if let Some(filler) = self.filler.get() {
+                tag_filler(&mut view, filler);
+            }
             self.view = Some((revision, view));
         }
     }
@@ -136,6 +165,7 @@ impl EntryPage {
                 (Tab::Library, "Library", library),
                 (Tab::Online, "Watch online", None),
                 (Tab::Torrents, "Torrents", None),
+                (Tab::Order, "Watch order", None),
                 (Tab::Details, "Details", None),
             ];
             tabs(ui, &mut tab, &options);
@@ -147,6 +177,7 @@ impl EntryPage {
                 Tab::Library => self.library_tab(ui, cx, view, here),
                 Tab::Online => self.online.show(ui, cx, view),
                 Tab::Torrents => self.torrents.show(ui, cx, view),
+                Tab::Order => self.order.show(ui, cx, view.media.id),
                 Tab::Details => details::show(ui, cx, &view.media),
             }
         });
@@ -238,6 +269,18 @@ fn play_button(ui: &mut egui::Ui, cx: &mut Cx<'_>, view: &EntryView) {
     ui.add_space(4.0);
 }
 
+fn tag_filler(view: &mut EntryView, filler: &Filler) {
+    for episode in &mut view.episodes {
+        episode.tag = if filler.filler.contains(&episode.number) {
+            Some(Tag::Filler)
+        } else if filler.recap.contains(&episode.number) {
+            Some(Tag::Recap)
+        } else {
+            None
+        };
+    }
+}
+
 /// Plays an episode, or changes how far the anime was watched.
 fn act_on(
     cx: &mut Cx<'_>,
@@ -253,6 +296,21 @@ fn act_on(
         }
         EpisodeAction::MarkWatched(false) => {
             set_progress(cx, view.media.id, episode.number - 1);
+        }
+        EpisodeAction::AddToPlaylist => {
+            let media = &view.media;
+            let (title, image) = (cx.title(media), &*episode.image);
+            let (id, number) = (media.id, episode.number);
+            let item = match (&play, &episode.file) {
+                (Play::Online(.., via), _) => Item::online(id, number, title, image, via),
+                (_, Some(file)) => Item::local(id, number, title, image, &file.path),
+                // Then as the anime is watched online.
+                _ => {
+                    let via = crate::online::via_for(cx.backend, id);
+                    Item::online(id, number, title, image, &via)
+                }
+            };
+            cx.actions.push(Action::AddToPlaylist(vec![item]));
         }
         EpisodeAction::Download | EpisodeAction::FindTorrent => {}
     }

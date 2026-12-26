@@ -26,6 +26,11 @@ pub fn home() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
+/// Where the user's pictures go.
+pub fn pictures_dir() -> PathBuf {
+    env_dir("XDG_PICTURES_DIR").unwrap_or_else(|| home().join("Pictures"))
+}
+
 /// Creates a folder only this user can read (it holds the AniList token).
 pub fn create_private_dir(dir: &Path) -> std::io::Result<()> {
     fs::create_dir_all(dir)?;

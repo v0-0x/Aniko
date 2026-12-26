@@ -10,10 +10,11 @@ use serde::{Deserialize, Serialize};
 use super::release::plain_resolution;
 use super::search::search_words;
 use super::{add, folder_for, magnet, provider};
-use crate::anilist::{Media, MediaId};
+use crate::anilist::{Media, MediaId, MediaKind};
 use crate::backend::{Backend, NoticeKind};
 use crate::db::{Db, to_json};
 use crate::library;
+use crate::notifications::{self, News};
 use crate::providers::TorrentResult;
 use crate::util::text::{first_non_empty, normalize_title, similarity};
 use crate::util::{Error, Result, unix_now};
@@ -219,6 +220,13 @@ fn run_rule(backend: &Backend, rule: &Rule) -> Result<usize> {
         // Without a client the other episodes would fail the same way.
         add(backend, &[link], &folder)?;
         remember(&backend.db, rule, episode, &result.name)?;
+        let news = News {
+            title: rule.title.clone(),
+            text: format!("The auto downloader took {}", result.name),
+            media: Some((MediaKind::Anime, rule.media_id)),
+            ..News::default()
+        };
+        notifications::record(backend, news, backend.settings().notify.downloads);
         let text = format!("Auto downloader: added {}", result.name);
         backend.notify(NoticeKind::Success, text);
         added += 1;
