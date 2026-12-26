@@ -74,22 +74,8 @@ function Stop-Trying([string]$why) {
     Stop-Process -Name Sabiko -Force -ErrorAction SilentlyContinue
     exit 1
 }
-# Starts it for a moment, and says how that went.
-function Show-Start([string]$how, [string[]]$arguments) {
-    $given = if ($arguments) { @{ ArgumentList = $arguments } } else { @{} }
-    $one = Start-Process $program @given -PassThru -RedirectStandardError "$log.3" -RedirectStandardOutput "$log.out"
-    $null = $one.Handle
-    $went = if ($one.WaitForExit(8000)) { "ends with $($one.ExitCode)" } else { Stop-Process $one -Force; 'goes on' }
-    Write-Host "::notice::${how}: it $went. $(Get-Content "$log.3" -ErrorAction SilentlyContinue | Select-Object -First 3)"
-}
 # Where in the program it ended, by Microsoft's debugger.
 function Show-Cause {
-    Show-Start 'only serving' 'serve', '--port', '47931'
-    if ($OpenGL) {
-        Get-ChildItem $OpenGL -Filter *.dll | ForEach-Object { Remove-Item "$folder\$($_.Name)" }
-        Show-Start 'with the OpenGL of Windows'
-        Copy-Item "$OpenGL\*.dll" $folder
-    }
     $debugger = "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64\cdb.exe"
     if (-not (Test-Path $debugger)) { Write-Host '::notice::there is no debugger here'; return }
     Set-Content "$Pictures\debug.txt" @'
@@ -121,7 +107,11 @@ foreach ($file in $program, "$folder\libmpv-2.dll", "$folder\vulkan-1.dll", "$fo
 $offered = Get-ItemProperty 'HKCU:\Software\Classes\.mkv\OpenWithProgids' -Name 'Sabiko.Video' -ErrorAction SilentlyContinue
 if (-not $offered) { Stop-Trying "Sabiko isn't offered for videos" }
 Write-Host "::notice::installed Sabiko $((Get-Item $program).VersionInfo.ProductVersion)"
-if ($OpenGL) { Copy-Item "$OpenGL\*.dll" $folder }
+if ($OpenGL) {
+    Copy-Item "$OpenGL\*.dll" $folder
+    # By itself Mesa would draw with Direct3D, which fails on such computers.
+    $env:GALLIUM_DRIVER = 'llvmpipe'
+}
 
 # Its window
 $sabiko = Start-Process $program -PassThru -RedirectStandardError $log -RedirectStandardOutput "$log.out"
