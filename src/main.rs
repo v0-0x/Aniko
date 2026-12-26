@@ -53,6 +53,7 @@ use backend::Backend;
 use desktop::{Call, IN_BACKGROUND, Instance, LockScreen, Program, Request, Wanted};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    desktop::share_memory();
     // Now, as an update puts another file in its place.
     let program = Program::this()?;
     let in_background = env::args().any(|arg| arg == IN_BACKGROUND);
