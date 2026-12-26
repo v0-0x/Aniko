@@ -33,8 +33,10 @@ pub fn choose_library(cx: &Cx<'_>) {
     cx.backend.run(|b| {
         if let Some(folder) = rfd::FileDialog::new().pick_folder() {
             let mut settings = (*b.settings()).clone();
-            settings.library.folders.push(folder);
-            b.save_settings(settings);
+            if !settings.library.folders.contains(&folder) {
+                settings.library.folders.push(folder);
+                b.save_settings(settings);
+            }
         }
     });
 }

@@ -15,6 +15,7 @@ use crate::backend::Backend;
 use crate::db::Db;
 use crate::paths;
 use crate::settings::TitleLanguage;
+use crate::updates::VERSION;
 use crate::util::{Error, Result};
 
 /// The most anime a franchise is followed to.
@@ -129,7 +130,7 @@ fn report(order: &WatchOrder, id: MediaId, edit: &Edit, note: &str, at: DateTime
     };
     let lines = |entries: &[Entry]| -> Vec<Value> { entries.iter().map(line).collect() };
     json!({
-        "sabiko": env!("CARGO_PKG_VERSION"),
+        "sabiko": VERSION,
         "at": at.to_rfc3339_opts(SecondsFormat::Secs, true),
         "key": order.key,
         "animeId": id,
