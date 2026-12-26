@@ -46,6 +46,7 @@ export async function downloads(root) {
           ? iconButton("close", "Cancel", act(one, "cancel"))
           : !one.isThere && iconButton("trash", "Take off this page", act(one, "remove")),
       );
+    const where = host ? " on this computer" : "";
     const active = all.filter((d) => d.isActive);
     const done = all.filter((d) => !d.isActive);
     const clear = word("trash", "Clear these", () => attempt(() => api("downloads", undefined, "DELETE")).then(update));
@@ -61,8 +62,8 @@ export async function downloads(root) {
           there.length > 0 && [heading(`On ${host}`, there.length), el("div.lines.rows", null, there.map((one) => line(Object.assign({ isThere: true }, one))))],
         ],
         !all.length && !there.length && !error && empty("download", "Nothing downloaded", "Download episodes from an anime's page, under Watch online."),
-        active.length > 0 && [heading("Under way", active.length), el("div.lines.rows", null, active.map(line))],
-        done.length > 0 && [heading("Finished", done.length, clear), el("div.lines.rows", null, done.map(line))],
+        active.length > 0 && [heading("Under way" + where, active.length), el("div.lines.rows", null, active.map(line))],
+        done.length > 0 && [heading("Finished" + where, done.length, clear), el("div.lines.rows", null, done.map(line))],
       ),
     );
   };
@@ -124,7 +125,7 @@ export async function torrentList(root) {
     const body = !client
       ? empty("magnet", "Connect a torrent client", "Sabiko works with qBittorrent and Transmission.", filled("settings", "Set it up", () => go("/settings?tab=torrents")))
       : error
-        ? empty("magnet", `${client} doesn't answer`, error, state.app.isHere && filled("play", `Start ${client}`, start))
+        ? empty("magnet", `${client} doesn't answer`, error, state.app.isHere && filled("play", "Start it", start))
         : [
             el(
               "div.controls",

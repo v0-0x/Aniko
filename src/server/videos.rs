@@ -419,7 +419,7 @@ impl Video {
                 position.min(duration)
             };
             let source = self.request.source;
-            (backend.history).save((id, episode), position, duration, source)?;
+            backend.save_position((id, episode), position, duration, source);
         }
         if progress.is_stopped || progress.has_ended {
             backend.changed();

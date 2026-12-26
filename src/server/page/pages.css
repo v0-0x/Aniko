@@ -8,6 +8,10 @@
   justify-content: space-between;
 }
 
+.title h1 {
+  margin-right: 1.5rem;
+}
+
 .title .tabs {
   margin: 0;
   border: 0;
@@ -269,6 +273,18 @@ p.unmatched > .word {
 
 /* --- other devices ------------------------------------------------------------------------ */
 
+.content > div > .notes {
+  margin-bottom: 1.4rem;
+}
+
+.notes > .line {
+  flex-wrap: wrap;
+}
+
+.notes > .line > span {
+  min-width: 14rem;
+}
+
 .notes .icon {
   flex: none;
   margin-right: 0.9rem;
@@ -285,6 +301,7 @@ p.unmatched > .word {
 }
 
 .device > .line {
+  margin-top: 0.4rem;
   flex-wrap: wrap;
 }
 
@@ -321,8 +338,20 @@ p.unmatched > .word {
   margin: 0 0 1rem;
 }
 
-.dialog .genres {
+.dialog .select {
+  white-space: normal;
+  max-width: 100%;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.rules > h2 {
+  padding-top: 1.4rem;
+}
+
+.rules > .genres {
   flex-wrap: wrap;
+  margin: 0 0 0.6rem;
 }
 
 /* --- the settings ------------------------------------------------------------------------ */
