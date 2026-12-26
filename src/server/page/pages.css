@@ -656,3 +656,38 @@ h2 .holiday-icon {
     margin-bottom: 1rem;
   }
 }
+
+/* --- other devices ---------------------------------------------------------------------- */
+
+.device {
+  padding-bottom: 0.6rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.device > .setting,
+.device > .note {
+  margin-left: 1.3rem;
+}
+
+.dot {
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-right: 0.8rem;
+  border-radius: 50%;
+  background: var(--line);
+}
+
+.dot.on {
+  background: var(--good);
+}
+
+.device-notes:empty {
+  display: none;
+}
+
+.device-notes .icon {
+  flex: none;
+  margin-right: 1rem;
+  color: var(--muted);
+}

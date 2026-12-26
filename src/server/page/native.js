@@ -7,12 +7,15 @@ import { app } from "./shell.js";
 /** How long to wait before the next try, in seconds. */
 const WAITS = [1, 2, 4, 8, 15];
 
+/** Milliseconds until a seek surely shows. */
+const SETTLES = 1500;
+
 /** With this much left, the end came too early. */
 const TOO_EARLY = 15;
 
 /** How the settings' looks of plain subtitles are called by mpv. */
 const SIZES = { s: 0.8, m: 1, l: 1.25, xl: 1.6 };
-const GROUNDS = { none: "#00000000", box: "#99000000", solid: "#FF000000" };
+const GROUNDS = { none: "#00000000", box: "#8C000000", solid: "#FF000000" };
 
 let count = 0;
 
@@ -50,7 +53,10 @@ export class Native {
     this.loaded = 0;
     this.waits = {};
     this.audio = 0;
-    this.sub = null;
+    /** Those that aren't in the video. */
+    this.others = info.tracks;
+    this.look = null;
+    this.delay = 0;
     this.tries = 0;
     this.video = makeScreen(this);
     this.hear = (e) => e.detail.id === this.id && this.heard(e.detail);
@@ -102,6 +108,8 @@ export class Native {
     this.set("mute", this.isMuted);
     this.set("volume", this.volume);
     this.set("speed", this.speed);
+    this.setDelay(this.delay);
+    if (this.look) this.setLook(this.look);
     this.on.change();
   }
 
@@ -115,6 +123,7 @@ export class Native {
     const at = Math.max(0, Math.min(to, end));
     if (this.hasEnded) return this.load(at);
     this.wanted = at;
+    this.wantedAt = performance.now();
     if (this.isLoaded) this.ask("seek", { at });
     return undefined;
   }
@@ -129,17 +138,21 @@ export class Native {
     this.set("aid", index + 1);
   }
 
-  setSub(id) {
-    this.sub = id;
-    this.set("sid", id || "no");
+  /** One of the tracks, or a file's `text`; without one there are none. */
+  setSub(track) {
+    if (track && track.text) this.ask("subtitles", { text: track.text, title: track.label, lang: "" });
+    else this.set("sid", track ? track.id : "no");
   }
 
   setDelay(seconds) {
+    this.delay = seconds;
     this.set("sub-delay", seconds);
   }
 
   /** How subtitles look that don't say so themselves. */
-  setLook({ size, background, position }) {
+  setLook(look) {
+    const { size, background, position } = look;
+    this.look = look;
     this.set("sub-scale", SIZES[size] || 1);
     this.set("sub-pos", position === "raised" ? 90 : 100);
     this.set("sub-border-style", background === "none" ? "outline-and-shadow" : "background-box");
@@ -148,7 +161,7 @@ export class Native {
 
   /** Adds subtitles that aren't in the video. */
   addSubs() {
-    this.info.others.forEach(({ id, label, lang, isStyled }) => {
+    this.others.forEach(({ id, label, lang, isStyled }) => {
       const path = "/api/" + this.path("subtitles/" + id, isStyled ? { styled: 1 } : {});
       this.ask("subtitles", { path, title: label, lang });
     });
@@ -156,17 +169,24 @@ export class Native {
 
   /** What there is only shows once it plays: the server chooses from it. */
   async chooseTracks() {
-    if (!this.isLoaded || !this.found) return;
+    // Those that aren't in the video come after it.
+    const isAll = this.found && this.found.filter((t) => t.external).length >= this.others.length;
+    if (!this.isLoaded || !isAll) return;
     const mine = this.id;
     const chosen = await api(this.path("tracks"), this.found).catch(() => null);
     if (!chosen || mine !== this.id) return;
+    const selected = (kind) => (this.found.find((t) => t.type === kind && t.selected) || {}).id;
     // By hand is by hand.
-    if (!this.hasChosen) {
-      this.hasChosen = true;
-      if (chosen.audio) this.setAudio(chosen.audio - 1);
-      this.setSub(chosen.sub);
+    if (this.chosenFor !== mine) {
+      this.chosenFor = mine;
+      const [audio, sub] = this.byHand || [chosen.audio, chosen.sub];
+      if (audio) this.setAudio(audio - 1);
+      this.set("sid", sub || "no");
+      return this.on.tracks(chosen.tracks, sub);
     }
-    this.on.tracks(chosen.tracks);
+    this.audio = (selected("audio") || 1) - 1;
+    this.byHand = [selected("audio"), selected("sub")];
+    return this.on.tracks(chosen.tracks, selected("sub"));
   }
 
   // --- what it says ------------------------------------------------------------
@@ -208,6 +228,8 @@ export class Native {
         if (!isNumber || !this.isLoaded) break;
         this.place = value;
         this.placeAt = performance.now();
+        // A seek that was over at once isn't told of.
+        if (this.wanted != null && !this.waits.seek && performance.now() - this.wantedAt > SETTLES) this.wanted = null;
         break;
       case "duration":
         if (isNumber) this.length = value;

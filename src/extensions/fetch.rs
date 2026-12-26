@@ -35,7 +35,7 @@ static RUNTIME: LazyLock<Option<Runtime>> = LazyLock::new(|| {
 
 /// The certificates this computer trusts.
 static TRUSTED: LazyLock<Option<CertStore>> =
-    LazyLock::new(|| CertStore::from_der_certs(trust::certificates()).ok());
+    LazyLock::new(|| CertStore::from_der_certs(&trust::certificates()).ok());
 
 pub fn runtime() -> Result<&'static Runtime> {
     let runtime = RUNTIME.as_ref();

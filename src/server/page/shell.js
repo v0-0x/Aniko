@@ -1,7 +1,7 @@
 // Sabiko's app for Android, when the page is shown in it (android/): what it
 // does for the page, and what it says of the remote and of itself.
 
-import { api, state, topmost } from "./ui.js";
+import { state, topmost } from "./ui.js";
 
 /** What the app can be asked for; nothing in a browser. */
 export const app = window.SabikoApp || null;
@@ -65,12 +65,6 @@ function key(name) {
 }
 
 const tell = (name) => (detail) => dispatchEvent(new CustomEvent(name, { detail }));
-
-/** Hands an update that's there to Android, which asks before it installs it. */
-export async function installUpdate() {
-  const { file } = await api("updates/file");
-  app.install(file);
-}
 
 export function startShell() {
   if (!app) return;

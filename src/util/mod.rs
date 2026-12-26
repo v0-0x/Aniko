@@ -5,6 +5,8 @@ pub mod checksum;
 pub mod files;
 pub mod format;
 pub mod http;
+#[cfg(target_os = "android")]
+mod interfaces;
 pub mod log;
 pub mod picture;
 pub mod process;

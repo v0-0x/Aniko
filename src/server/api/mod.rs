@@ -7,6 +7,7 @@ mod browse;
 mod cards;
 mod computer;
 mod data;
+mod devices;
 mod manga;
 mod online;
 mod pictures;
@@ -46,6 +47,7 @@ pub fn routes() -> Router<Arc<Backend>> {
         .merge(settings::routes())
         .merge(computer::routes())
         .merge(data::routes())
+        .merge(devices::routes())
         .merge(updates::routes())
         .merge(pictures::routes())
         .merge(video::routes())

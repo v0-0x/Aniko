@@ -1,5 +1,6 @@
 //! Getting programs from their releases on GitHub.
 
+use std::borrow::Cow;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -124,8 +125,9 @@ impl<'a> Work<'a> {
         let couldnt = |e: String| Error(format!("The download couldn't be unpacked. {e}"));
         let mut zip = ZipArchive::new(File::open(archive)?).map_err(|e| couldnt(e.to_string()))?;
         for name in names {
-            let is_it = |path: &&str| path.rsplit('/').next() == Some(*name);
-            let path = zip.file_names().find(is_it).map(str::to_owned);
+            let is_it = |path: &String| path.rsplit('/').next() == Some(*name);
+            let paths = zip.file_names().flatten().map(Cow::into_owned);
+            let path = { paths }.find(is_it);
             let path = path.ok_or_else(|| couldnt(format!("There's no {name} in it.")))?;
             let mut entry = zip.by_name(&path).map_err(|e| couldnt(e.to_string()))?;
             let part = self.dir.join(format!("part-{name}"));

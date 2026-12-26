@@ -25,6 +25,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * the user first, and answers with an intent for {@link MainActivity}.
  */
 final class Installer {
+    /** Where the program puts it, among its data. */
+    private static final String UPDATE = "update/Sabiko.apk";
     private static final String ANSWER = "app.sabiko.INSTALLED";
     private static final String SECRET = "app.sabiko.SECRET";
 
@@ -36,10 +38,10 @@ final class Installer {
     private Installer() {
     }
 
-    static void install(Activity activity, String path) {
-        File update = new File(path);
-        if (!isOurs(activity, update)) {
-            say(activity, "That isn't an update of Sabiko.");
+    static void install(Activity activity) {
+        File update = new File(Program.data(activity), UPDATE);
+        if (!update.isFile()) {
+            say(activity, "The update isn't there any more. Download it again.");
             return;
         }
         if (Build.VERSION.SDK_INT >= 26 && !activity.getPackageManager().canRequestPackageInstalls()) {
@@ -60,17 +62,6 @@ final class Installer {
                 IS_COPYING.set(false);
             }
         }, "install").start();
-    }
-
-    /** Whether it's a package among the app's own files. */
-    private static boolean isOurs(Context context, File update) {
-        try {
-            String own = context.getFilesDir().getCanonicalPath() + File.separator;
-            String path = update.getCanonicalPath();
-            return path.startsWith(own) && path.endsWith(".apk") && update.isFile();
-        } catch (IOException e) {
-            return false;
-        }
     }
 
     private static void askToAllow(Activity activity) {

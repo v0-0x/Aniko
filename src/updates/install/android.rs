@@ -21,13 +21,11 @@ pub fn is_possible() -> Result<&'static str, String> {
     Ok("Android asks before it installs the new version.")
 }
 
+/// Where the app looks for it (android/java/app/sabiko/Installer.java).
+const FILE: &str = "Sabiko.apk";
+
 fn dir() -> PathBuf {
     paths::data_dir().join("update")
-}
-
-/// The app that was downloaded, if one was.
-pub fn downloaded() -> Option<PathBuf> {
-    Some(dir().join("Sabiko.apk")).filter(|file| file.is_file())
 }
 
 /// Removes what the last update left.
@@ -39,7 +37,7 @@ pub fn install(backend: &Backend, version: &Version) -> Result<()> {
     clean_up();
     fs::create_dir_all(dir())?;
     let file = download_release(backend, version, &dir())?;
-    fs::rename(file, dir().join("Sabiko.apk"))?;
+    fs::rename(file, dir().join(FILE))?;
     let text = "Android asks before it installs the new version.";
     step(backend, Stage::Ready, None, text);
     Ok(())

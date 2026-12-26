@@ -98,11 +98,16 @@ final class Program {
         listener.start();
     }
 
+    /** Where it keeps everything of the user's. */
+    static File data(Context context) {
+        return new File(context.getFilesDir(), "sabiko");
+    }
+
     void setUp(Map<String, String> environment) {
         File cache = context.getCacheDir();
         environment.put("HOME", context.getFilesDir().getPath());
         environment.put("TMPDIR", cache.getPath());
-        environment.put("SABIKO_DATA_DIR", new File(context.getFilesDir(), "sabiko").getPath());
+        environment.put("SABIKO_DATA_DIR", data(context).getPath());
         environment.put("XDG_CACHE_HOME", cache.getPath());
         environment.put("TZ", TimeZone.getDefault().getID());
         environment.put("SABIKO_KEY", key);

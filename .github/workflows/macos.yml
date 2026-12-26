@@ -1,0 +1,205 @@
+# Tests Sabiko on a Mac, and makes its app: a disk image and a zip for both
+# kinds of Mac.
+#
+# A Mac's minutes cost ten times as much as others': it only runs for commits
+# whose message has [build] in it, or by hand. One with [release] in it also
+# publishes the app as a beta, tagged macos-v0.1.<commits>; with [stable] in
+# it too, for everyone. The newest 10 of each are kept.
+name: macOS
+
+on:
+  push:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish it as a release
+        type: boolean
+        default: false
+      stable:
+        description: For everyone, not only for those who want betas
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      || contains(github.event.head_commit.message, '[build]')
+      || contains(github.event.head_commit.message, '[release]')
+    runs-on: macos-latest
+    timeout-minutes: 75
+    env:
+      CARGO_TERM_COLOR: never
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+      MACOSX_DEPLOYMENT_TARGET: "13.0"
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      APP: dist/Sabiko.app
+    steps:
+      # The version counts the commits.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Pick the version
+        id: version
+        env:
+          MESSAGE: ${{ github.event.head_commit.message }}
+          PUBLISH: ${{ inputs.publish }}
+          STABLE: ${{ inputs.stable }}
+        run: |
+          version="0.1.$(git rev-list --count HEAD)"
+          publish=false stable=false
+          if [ "$PUBLISH" = true ] || [[ $MESSAGE == *'[release]'* ]]; then publish=true; fi
+          if [ "$STABLE" = true ] || [[ $MESSAGE == *'[stable]'* ]]; then stable=true; fi
+          {
+            echo "version=$version"
+            echo "name=Sabiko-$version-macos-universal"
+            echo "publish=$publish"
+            echo "stable=$stable"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "SABIKO_VERSION=$version"
+            echo "SABIKO_COMMIT=$GITHUB_SHA"
+          } >> "$GITHUB_ENV"
+          # Making it smaller takes long: only for others to download.
+          if [ $publish = false ]; then
+            {
+              echo "CARGO_PROFILE_RELEASE_LTO=off"
+              echo "CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16"
+            } >> "$GITHUB_ENV"
+          fi
+
+      - name: Set up Rust
+        run: |
+          rustup toolchain install stable --profile minimal --target aarch64-apple-darwin,x86_64-apple-darwin
+          rustup default stable
+          command -v nasm || brew install --quiet nasm
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: macos-${{ steps.version.outputs.publish }}-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
+          restore-keys: |
+            macos-${{ steps.version.outputs.publish }}-${{ hashFiles('Cargo.lock') }}-
+            macos-${{ steps.version.outputs.publish }}-
+
+      - uses: actions/cache@v4
+        id: libmpv
+        with:
+          path: libmpv
+          key: macos-libmpv-${{ hashFiles('packaging/macos/libmpv.*') }}
+
+      - name: Make libmpv
+        if: steps.libmpv.outputs.cache-hit != 'true'
+        run: packaging/macos/libmpv.sh libmpv
+
+      # What went wrong is also said where it can be read without the log.
+      - name: Test
+        run: |
+          export DYLD_FALLBACK_LIBRARY_PATH="$PWD/libmpv"
+          say() {
+            grep -E "^error|^  *--> src|panicked at|^test .* FAILED|^test result" "$1" |
+              grep -vE "could not compile|test result: ok" | head -${2:-24} | cut -c1-300 | sed 's/^/::error::/'
+          }
+          # The rest is still built after an error, for the next time.
+          if ! cargo test --locked --no-run --keep-going > build.txt 2>&1; then
+            tail -60 build.txt
+            say build.txt
+            exit 1
+          fi
+          if ! cargo test --locked --no-fail-fast > test.txt 2>&1; then
+            cat test.txt
+            say test.txt
+            exit 1
+          fi
+          tail -5 test.txt
+
+      - name: Build for both kinds of Mac
+        run: |
+          for kind in aarch64 x86_64; do
+            if ! cargo build --release --locked --target $kind-apple-darwin > build.txt 2>&1; then
+              tail -60 build.txt
+              grep -E "^error" -A6 build.txt | head -9 | cut -c1-300 | sed 's/^/::error::/'
+              exit 1
+            fi
+          done
+
+      - name: Make the app
+        run: |
+          mkdir -p dist
+          packaging/macos/app.sh "$SABIKO_VERSION" libmpv/libmpv.2.dylib dist --release \
+            target/{aarch64,x86_64}-apple-darwin/release/sabiko
+          for file in "$APP/Contents/MacOS/sabiko" "$APP/Contents/Frameworks/libmpv.2.dylib"; do
+            lipo "$file" -verify_arch arm64 x86_64
+          done
+          ls -l dist "$APP/Contents"/*
+          otool -L "$APP/Contents/MacOS/sabiko"
+
+      # A video with sound and subtitles, made by the ffmpeg that Sabiko
+      # installs on Macs too.
+      - name: Try the app
+        timeout-minutes: 6
+        run: |
+          curl -fsSL --retry 3 https://github.com/eugeneware/ffmpeg-static/releases/latest/download/ffmpeg-darwin-arm64.gz | gunzip > ffmpeg
+          chmod +x ffmpeg
+          printf '1\n00:00:00,500 --> 00:00:40,000\nSubtitles are here\n' > subtitles.srt
+          ./ffmpeg -v error -y -f lavfi -i testsrc2=size=1280x720:rate=24 -f lavfi -i sine=440 -i subtitles.srt \
+            -t 40 -c:v libx264 -pix_fmt yuv420p -c:a aac -c:s srt "Sabiko test 01.mkv"
+          packaging/macos/try.sh "$APP" "Sabiko test 01.mkv" pictures
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-pictures
+          path: pictures
+          if-no-files-found: ignore
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ steps.version.outputs.name }}
+          path: dist/Sabiko-*
+          compression-level: 0
+          if-no-files-found: ignore
+
+      - name: Publish it
+        if: steps.version.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NAME: ${{ steps.version.outputs.name }}
+          STABLE: ${{ steps.version.outputs.stable }}
+        run: |
+          tag="macos-v$SABIKO_VERSION" title="Sabiko $SABIKO_VERSION for macOS" beta=()
+          if [ "$STABLE" = false ]; then
+            title="Sabiko $SABIKO_VERSION beta for macOS" beta=(--prerelease)
+          fi
+          cat > notes.md <<EOF
+          For macOS 13 Ventura or newer, on Apple silicon and Intel Macs.
+
+          Open **$NAME.dmg** and drag Sabiko to Applications. The zip has the same app: updates from inside Sabiko use it.
+
+          Apple hasn't checked Sabiko (that takes a paid account), so macOS asks the first time. Open it once, then go to **System Settings › Privacy & Security** and click **Open Anyway**. On macOS 13 and 14, Control-click Sabiko in Applications and choose **Open** instead. Or run \`xattr -dr com.apple.quarantine /Applications/Sabiko.app\` in Terminal.
+          EOF
+          gh release create "$tag" "dist/$NAME.dmg" "dist/$NAME.zip" --target "$GITHUB_SHA" \
+            --title "$title" --notes-file notes.md --latest=false "${beta[@]}"
+          for is_beta in true false; do
+            gh release list --limit 200 --json tagName,isPrerelease \
+              --jq ".[] | select(.isPrerelease == $is_beta) | .tagName | select(startswith(\"macos-v\"))" |
+              sort -V -r | tail -n +11 | while read -r old; do
+                gh release delete "$old" --cleanup-tag --yes
+              done
+          done

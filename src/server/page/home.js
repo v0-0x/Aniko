@@ -7,6 +7,8 @@ import { address, continueCard, poster, posters, row } from "./cards.js";
 import { banner } from "./banner.js";
 import { pickSomething } from "./picker.js";
 import { missingPrograms } from "./system.js";
+import { deviceNotes } from "./devices.js";
+import { app as shell } from "./shell.js";
 import { showUnseenNews, updateBanner } from "./updates.js";
 import { addLibraryFolder } from "./folders.js";
 import { scan, scanAll } from "./browse.js";
@@ -50,7 +52,10 @@ function welcome() {
   const save = (folders) =>
     attempt(() => api("settings", { library: { folders } })).then(() => dispatchEvent(new Event("changed")));
   const here = "Your files are found and matched by themselves.";
-  const folder = app.isHere
+  const computers = "It plays what your computers at home share: turn on library sharing there, in Settings › Devices.";
+  const folder = shell
+    ? step("devices", "Find your computers", computers, false, "Devices", () => go("/settings?tab=devices"))
+    : app.isHere
     ? step("folder", "Choose your library folder", here, app.hasFolders, "Choose a folder", () => addLibraryFolder(app.folders, save))
     : step("folder", "Choose your library folder", "Under Settings › Library, on the computer Sabiko runs on. " + here, app.hasFolders);
   return el(
@@ -113,7 +118,7 @@ function more(look, choose) {
 export async function home(root) {
   const look = Object.assign({ order: "activity", isHere: false }, JSON.parse(localStorage.getItem(LOOK) || "{}"));
   let genre = null;
-  const [newer, programs] = [updateBanner(), missingPrograms()];
+  const [newer, programs, notes] = [updateBanner(), missingPrograms(), deviceNotes()];
 
   const show = async () => {
     const { rows, unknown } = await api("home" + query({ order: look.order }));
@@ -167,6 +172,7 @@ export async function home(root) {
         { class: top ? "over" : "" },
         !top && !isEmpty && el("h1", null, "Home"),
         newer,
+        notes,
         isEmpty && welcome(),
         unknown > 0 && el("p", null, `${looking} still being looked up on AniList.`),
         programs,

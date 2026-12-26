@@ -236,6 +236,7 @@ impl GitHub {
 
     /// The source at a commit, as a `.tar.gz`, and how large it is if GitHub
     /// says so.
+    #[cfg(target_os = "linux")]
     pub fn source(&self, commit: &str) -> Result<Response<Body>, Failure> {
         let path = format!("/tarball/{}", encoded(commit));
         self.get_as(&path, "application/vnd.github+json", DOWNLOAD)

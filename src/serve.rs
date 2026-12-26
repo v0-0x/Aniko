@@ -4,6 +4,7 @@
 use std::env;
 use std::ffi::OsString;
 use std::io;
+use std::sync::mpsc;
 use std::thread;
 
 use crate::backend::Backend;
@@ -79,7 +80,7 @@ pub fn run(
             ask(Request::Quit);
         });
     }
-    while backend.requests().wait() != Request::Quit {}
+    wait_for_end(&backend);
     backend.sharing.stop(&backend);
     backend.server.stop();
     backend.downloads.close();
@@ -91,6 +92,19 @@ pub fn run(
         return Err(format!("Sabiko couldn't start again: {e}").into());
     }
     Ok(())
+}
+
+fn wait_for_end(backend: &Backend) {
+    let (tell, told) = mpsc::channel();
+    backend.requests().on_new(move || {
+        // Only fails once nobody waits any more.
+        let _ = tell.send(());
+    });
+    while backend.requests().take() != Some(Request::Quit) {
+        if told.recv().is_err() {
+            return;
+        }
+    }
 }
 
 #[cfg(test)]

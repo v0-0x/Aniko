@@ -10,6 +10,8 @@ import { addLibraryFolder, chooseFolder } from "./folders.js";
 import { badge, computer, data, desktop, howToGet } from "./system.js";
 import { updates } from "./updates.js";
 import { network } from "./network.js";
+import { devices } from "./devices.js";
+import { app, tvWidth } from "./shell.js";
 
 const named = (list) => list.map((one) => [one.id, one.name]);
 
@@ -295,6 +297,7 @@ function appearance(make) {
     colors,
     accent,
     make.one("ui", "cardSize", "Covers", null, [["sm", "Small"], ["md", "Medium"], ["lg", "Large"]]),
+    app && state.isTv && make.line("Size on the TV", "How large everything is.", select(tvWidth.all, tvWidth.get(), (width) => tvWidth.set(Number(width)))),
     onOff("ui", "reducedMotion", "Less motion"),
     heading("Holiday themes"),
     holidays,
@@ -347,8 +350,9 @@ export const SECTIONS = [
   { id: "torrents", name: "Torrents", about: "qbittorrent transmission nyaa rss", show: torrents },
   { id: "manga", name: "Manga", about: "reader", show: manga },
   { id: "look", name: "Appearance", about: "ui look", show: appearance },
-  { id: "desktop", name: "Desktop app", about: "programs install", show: desktop, isHere: true },
-  { id: "network", name: "Network", about: "web page browser phone tv transcoding ffmpeg", show: network },
+  { id: "desktop", name: "Desktop app", about: "programs install", show: desktop, isHere: true, isComputers: true },
+  { id: "devices", name: "Devices", about: "sharing other computers tv hub sync", show: devices, isHere: true },
+  { id: "network", name: "Network", about: "web page browser phone tv transcoding ffmpeg", show: network, isComputers: true },
   { id: "account", name: "Account", about: "anilist login notifications alerts", show: account },
   { id: "data", name: "Data", about: "backup cache logs", show: data },
   { id: "updates", name: "Updates", about: "version about beta", show: updates },

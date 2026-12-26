@@ -13,6 +13,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::backend::Backend;
+use crate::player::tracks::Track;
 use crate::player::{TrackKind, delay_key, prepare};
 use crate::server::body::{Local, kind_of, send, send_converted, send_file};
 use crate::server::guard::Caller;
@@ -43,6 +44,7 @@ pub fn routes() -> Router<Arc<Backend>> {
         .route("/api/video/{key}/skips", get(skips))
         .route("/api/video/{key}/progress", post(progress))
         .route("/api/video/{key}/track", post(choose_track))
+        .route("/api/video/{key}/tracks", post(found_tracks))
         .route("/api/video/{key}/delay", post(set_delay))
         .route("/api/video/{key}/torrent", get(torrent))
 }
@@ -54,6 +56,9 @@ fn find(backend: &Backend, key: &str) -> Answer<Arc<Video>> {
     backend.server.video(key).ok_or_else(gone)
 }
 
+/// What players say they can play that are mpv themselves: everything.
+const NATIVE: &str = "native";
+
 #[derive(Deserialize)]
 struct Play {
     play: Wanted,
@@ -64,7 +69,10 @@ struct Play {
 async fn play(State(backend): Of, Json(ask): Json<Play>) -> Answer<Json<Value>> {
     json(backend, move |b| {
         let play = ask.play.into_play(b)?;
-        let video = b.server.videos.add(prepare(b, &play)?)?;
+        let video = b
+            .server
+            .videos
+            .add(prepare(b, &play)?, ask.caps == NATIVE)?;
         Ok(video.describe(b, &ask.caps))
     })
     .await
@@ -388,6 +396,16 @@ async fn choose_track(
     json(backend, move |b| video.remember(b, chosen.kind, chosen.id)).await
 }
 
+/// The tracks mpv found, for a player that is one. Answers which to play.
+async fn found_tracks(
+    State(backend): Of,
+    Path(key): Path<String>,
+    Json(found): Json<Vec<Track>>,
+) -> Answer<Json<Value>> {
+    let video = find(&backend, &key)?;
+    json(backend, move |b| Ok(video.found(b, found))).await
+}
+
 #[derive(Deserialize)]
 struct Delay {
     seconds: f64,
@@ -414,9 +432,13 @@ async fn set_delay(
 /// How the torrent that's played is doing.
 async fn torrent(State(backend): Of, Path(key): Path<String>) -> Answer<Json<Value>> {
     find(&backend, &key)?;
-    let status = backend.torrents.streamer.status();
-    Ok(Json(status.map_or(
-        Value::Null,
-        |s| json!({"progress": s.progress, "speed": s.speed, "peers": s.peers}),
-    )))
+    json(backend, |b| -> Result<Value> {
+        let own = b.torrents.streamer.status();
+        let status = own.or_else(|| b.sharing.torrent_there(b));
+        Ok(status.map_or(
+            Value::Null,
+            |s| json!({"progress": s.progress, "speed": s.speed, "peers": s.peers}),
+        ))
+    })
+    .await
 }

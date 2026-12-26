@@ -49,7 +49,7 @@ impl ParentalHere {
             ui,
             format!(
                 "{}. Change them on {names}. Library sharing stays on meanwhile.",
-                kept_away(&controls.rules)
+                controls.rules.describe()
             ),
         );
         if controls.has_pin {
@@ -72,25 +72,6 @@ impl ParentalHere {
         }
         ui.add_space(20.0);
     }
-}
-
-/// What rules keep away, in a sentence without its end.
-fn kept_away(rules: &Rules) -> String {
-    let mut parts = Vec::new();
-    if rules.only_allowed {
-        parts.push("Only some anime are allowed".to_owned());
-    } else {
-        if rules.no_adult {
-            parts.push("18+ anime are blocked".to_owned());
-        }
-        if !rules.genres.is_empty() {
-            parts.push(format!("Blocked genres: {}", rules.genres.join(", ")));
-        }
-    }
-    if !rules.blocked.is_empty() {
-        parts.push(format!("{} anime blocked", rules.blocked.len()));
-    }
-    parts.join(" · ")
 }
 
 // --- another device's ---------------------------------------------------------------

@@ -6,8 +6,10 @@
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::ptr;
 
+use image::RgbaImage;
+
 use super::ffi::{self, Lib};
-use super::source;
+use super::{picture, source};
 use crate::util::{Error, Result};
 
 /// A property's value, in the form it was observed in.
@@ -36,10 +38,16 @@ pub enum Event {
     /// It couldn't be played, for this reason.
     Failed(String),
     Property(&'static str, Value),
+    /// What [`Mpv::ask_for_picture`] asked for, if there is one.
+    Picture(Option<RgbaImage>),
 }
 
 /// Told, from any thread, when something is new.
 pub type Notify = Box<dyn Fn() + Send + Sync>;
+
+/// The number the answer to `screenshot-raw` comes with. All others are of
+/// commands nobody waits for.
+const PICTURE: u64 = 1;
 
 pub struct Mpv {
     pub(super) lib: &'static Lib,
@@ -132,11 +140,22 @@ impl Mpv {
     }
 
     pub fn command(&self, args: &[&str]) {
+        self.send(args, 0);
+    }
+
+    /// Has the picture that's shown now, with its subtitles, come as an
+    /// [`Event::Picture`].
+    pub fn ask_for_picture(&self) {
+        self.send(&["screenshot-raw", "subtitles"], PICTURE);
+    }
+
+    /// `number` is what the answer comes with.
+    fn send(&self, args: &[&str], number: u64) {
         let args: Vec<CString> = args.iter().map(|a| c_string(a)).collect();
         let mut pointers: Vec<*const c_char> = args.iter().map(|a| a.as_ptr()).collect();
         pointers.push(ptr::null());
         // SAFETY: a null-terminated array of strings, which mpv copies.
-        let code = unsafe { (self.lib.command_async)(self.handle, 0, pointers.as_ptr()) };
+        let code = unsafe { (self.lib.command_async)(self.handle, number, pointers.as_ptr()) };
         self.log_failure("command", code);
     }
 
@@ -233,6 +252,15 @@ impl Mpv {
                         // Stopped, or replaced by another file.
                         _ => {}
                     }
+                }
+                ffi::EVENT_COMMAND_REPLY if event.reply_userdata == PICTURE => {
+                    let picture = (event.error >= 0).then(|| {
+                        // SAFETY: what `data` is for this event.
+                        let answer = unsafe { &*event.data.cast::<ffi::EventCommand>() };
+                        // SAFETY: mpv's, until the next event.
+                        unsafe { picture::read(&answer.result) }
+                    });
+                    return Some(Event::Picture(picture.flatten()));
                 }
                 ffi::EVENT_LOG_MESSAGE => {
                     // SAFETY: what `data` is for this event.

@@ -6,6 +6,8 @@ mod awake;
 mod instance;
 #[cfg_attr(target_os = "android", path = "android/lock_screen.rs")]
 mod lock_screen;
+#[cfg(not(target_os = "android"))]
+mod main_thread;
 #[cfg_attr(target_os = "android", path = "android/media_keys.rs")]
 mod media_keys;
 pub mod notice;
@@ -14,7 +16,7 @@ mod tray;
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use crate::anilist::{MediaId, MediaKind};
 use crate::backend::Backend;
@@ -23,6 +25,10 @@ use crate::notifications::{self, News};
 pub use awake::Awake;
 pub use instance::{Call, Instance};
 pub use lock_screen::LockScreen;
+#[cfg(not(target_os = "android"))]
+pub use main_thread::MainThread;
+#[cfg(target_os = "macos")]
+pub use main_thread::picked_keys;
 pub use media_keys::MediaKeys;
 #[cfg(not(target_os = "android"))]
 pub use media_keys::{OnAir, Order};
@@ -75,56 +81,78 @@ pub enum Wanted {
 
 /// The window that's open now, if one is. All copies are of the same.
 #[derive(Clone, Default)]
-pub struct Window(Arc<Mutex<Option<Redraw>>>);
+pub struct Window(Arc<Mutex<Option<Arc<dyn Shown>>>>);
 
-/// Has the window drawn again.
-type Redraw = Arc<dyn Fn() + Send + Sync>;
+/// What an open window can be told by anyone.
+pub trait Shown: Send + Sync {
+    /// To draw itself again.
+    fn redraw(&self);
+
+    #[cfg(target_os = "macos")]
+    fn command(&self, command: egui::ViewportCommand);
+}
+
+#[cfg(not(target_os = "android"))]
+impl Shown for egui::Context {
+    fn redraw(&self) {
+        self.request_repaint();
+    }
+
+    #[cfg(target_os = "macos")]
+    fn command(&self, command: egui::ViewportCommand) {
+        self.send_viewport_cmd(command);
+    }
+}
 
 impl Window {
-    pub fn set(&self, redraw: Option<Redraw>) {
-        *lock(&self.0) = redraw;
+    pub fn set(&self, window: Option<Arc<dyn Shown>>) {
+        *lock(&self.0) = window;
     }
 
     /// Draws it again.
     pub fn redraw(&self) {
         // Not while the lock is held: egui has locks of its own.
-        let redraw = lock(&self.0).clone();
-        if let Some(redraw) = redraw {
-            redraw();
+        let window = lock(&self.0).clone();
+        if let Some(window) = window {
+            window.redraw();
+        }
+    }
+
+    /// Has it do something, if one is open.
+    #[cfg(target_os = "macos")]
+    pub fn command(&self, command: egui::ViewportCommand) {
+        let window = lock(&self.0).clone();
+        if let Some(window) = window {
+            window.command(command);
         }
     }
 }
 
 /// Where requests wait: the window looks after each frame, and without one
-/// `main` waits here.
+/// [`MainThread`] waits for them.
 #[derive(Default)]
 pub struct Requests {
     waiting: Mutex<VecDeque<Request>>,
-    came: Condvar,
+    /// Told of each.
+    listener: OnceLock<Box<dyn Fn() + Send + Sync>>,
 }
 
 impl Requests {
     pub fn add(&self, request: Request) {
         lock(&self.waiting).push_back(request);
-        self.came.notify_all();
+        if let Some(listener) = self.listener.get() {
+            listener();
+        }
+    }
+
+    /// Has `listener` told of each request. Only the first one is.
+    pub fn on_new(&self, listener: impl Fn() + Send + Sync + 'static) {
+        // Those that came before wait to be looked at.
+        let _ = self.listener.set(Box::new(listener));
     }
 
     pub fn take(&self) -> Option<Request> {
         lock(&self.waiting).pop_front()
-    }
-
-    /// The next one, whenever it comes.
-    pub fn wait(&self) -> Request {
-        let mut waiting = lock(&self.waiting);
-        loop {
-            if let Some(request) = waiting.pop_front() {
-                return request;
-            }
-            waiting = self
-                .came
-                .wait(waiting)
-                .unwrap_or_else(PoisonError::into_inner);
-        }
     }
 }
 
@@ -160,7 +188,7 @@ mod tests {
         let requests = Requests::default();
         requests.add(Request::Open(None));
         requests.add(Request::Quit);
-        assert_eq!(requests.wait(), Request::Open(None));
+        assert_eq!(requests.take(), Some(Request::Open(None)));
         assert_eq!(requests.take(), Some(Request::Quit));
         assert_eq!(requests.take(), None);
     }

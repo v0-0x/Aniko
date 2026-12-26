@@ -61,6 +61,8 @@ final class Video implements SurfaceHolder.Callback, MPVLib.EventObserver, MPVLi
         {"idle", "yes"},
         {"input-default-bindings", "no"},
         {"osd-level", "0"},
+        // Styled subtitles look as they were made.
+        {"sub-ass-override", "no"},
         {"ytdl", "no"},
     };
 
@@ -155,10 +157,7 @@ final class Video implements SurfaceHolder.Callback, MPVLib.EventObserver, MPVLi
                 mpv.command(new String[] {"seek", String.valueOf(ask.getDouble("at")), "absolute"});
                 break;
             case "subtitles":
-                if (ask.getString("path").startsWith(VIDEOS)) {
-                    mpv.command(new String[] {"sub-add", Program.ADDRESS + ask.getString("path"), "auto",
-                        ask.getString("title"), ask.getString("lang")});
-                }
+                addSubtitles(ask);
                 break;
             case "close":
                 close();
@@ -166,6 +165,15 @@ final class Video implements SurfaceHolder.Callback, MPVLib.EventObserver, MPVLi
             default:
                 break;
         }
+    }
+
+    /** Those of a file the user chose are given as text, and shown at once. */
+    private void addSubtitles(JSONObject ask) throws JSONException {
+        boolean isChosen = ask.has("text");
+        if (!isChosen && !ask.getString("path").startsWith(VIDEOS)) return;
+        String from = isChosen ? "memory://" + ask.getString("text") : Program.ADDRESS + ask.getString("path");
+        mpv.command(new String[] {"sub-add", from, isChosen ? "select" : "auto",
+            ask.getString("title"), ask.getString("lang")});
     }
 
     private void set(String name, String value) {

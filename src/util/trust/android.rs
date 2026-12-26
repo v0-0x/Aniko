@@ -9,6 +9,7 @@ pub fn roots() -> RootCerts {
 }
 
 /// The same as certificates.
-pub fn certificates() -> Vec<impl AsRef<[u8]>> {
-    TLS_SERVER_ROOT_CERTS.to_vec()
+pub fn certificates() -> Vec<Vec<u8>> {
+    let all = TLS_SERVER_ROOT_CERTS.iter();
+    all.map(|certificate| certificate.to_vec()).collect()
 }

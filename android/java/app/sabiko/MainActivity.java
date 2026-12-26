@@ -269,8 +269,8 @@ public final class MainActivity extends Activity implements PageView.App, PageVi
     }
 
     @Override
-    public void install(String path) {
-        Installer.install(this, path);
+    public void install() {
+        Installer.install(this);
     }
 
     /** On a phone, a video is shown sideways and without Android's bars. */

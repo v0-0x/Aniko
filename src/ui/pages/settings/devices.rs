@@ -1,8 +1,6 @@
 //! The other computers and TVs at home: what each gets from this one, and
 //! what this one uses of theirs.
 
-use std::cmp::Ordering;
-
 use egui::{Key, RichText, Ui, vec2};
 use lucide_icons::Icon;
 
@@ -10,7 +8,7 @@ use super::{committed_field, looking, setting, setting_row, toggle};
 use crate::backend::NoticeKind;
 use crate::jobs::Task;
 use crate::settings::{Settings, SharingSettings};
-use crate::share::{Device, Grant, VERSION};
+use crate::share::{Device, Grant};
 use crate::ui::cx::{Action, Cx};
 use crate::ui::devices::{Around, wake};
 use crate::ui::dialogs::Question;
@@ -20,7 +18,7 @@ use crate::ui::widgets::{
     Look, button, dropdown, heading, icon_button, line, list_row, muted, name_and_facts, rows,
     switch, text_field,
 };
-use crate::util::format::{ago, count, time_of_day};
+use crate::util::format::time_of_day;
 
 /// What a device is looked for by.
 const ABOUT: &str = "other computers tv devices on this network share my library with \
@@ -134,7 +132,7 @@ impl DevicesSection {
     /// A device, and below it what goes with it.
     fn device(&self, ui: &mut Ui, cx: &Cx<'_>, device: &Device) -> Option<Act> {
         let mut act = None;
-        let facts = facts(device);
+        let facts = device.facts();
         let (row, rect) = list_row(ui, 62.0, 400.0, |ui| {
             if !device.is_online && icon_button(ui, Icon::X, "Remove").clicked() {
                 let question = Question::RemoveDevice(device.id.clone(), device.name.clone());
@@ -192,7 +190,10 @@ impl DevicesSection {
         let mut act = None;
         ui.spacing_mut().item_spacing.y = 0.0;
         ui.add_space(8.0);
-        version_note(ui, device);
+        if let Some(note) = device.version_note() {
+            muted(ui, note);
+            ui.add_space(12.0);
+        }
         if device.is_hub {
             act = self.hub(ui, cx, device);
         } else if device.is_allowed {
@@ -421,55 +422,4 @@ fn goes_to(ui: &mut Ui, sharing: &mut SharingSettings, devices: &[Device]) {
         }
         dropdown(ui, "download to", &mut sharing.download_to, &options);
     });
-}
-
-fn facts(device: &Device) -> String {
-    let mut facts = Vec::new();
-    facts.extend(device.address.clone());
-    if device.is_hub {
-        facts.push("Hub".to_owned());
-    } else if !device.version.is_empty() {
-        let on = match device.platform.as_str() {
-            "android" => " for Android",
-            _ => "",
-        };
-        facts.push(format!("{}{on}", device.version));
-    }
-    if !device.is_online && device.seen > 0 {
-        facts.push(format!("seen {}", ago(device.seen)));
-    }
-    if device.shares {
-        facts.push(match device.files {
-            0 => "shares its library with you".to_owned(),
-            n => format!("shares its library with you ({})", count(n, "file")),
-        });
-    }
-    if device.offers {
-        facts.push("offers its library".to_owned());
-    }
-    if device.is_silent {
-        facts.push("doesn't answer".to_owned());
-    } else if device.has_no_beacons {
-        facts.push(
-            "found by its address only: check its firewall, or a network set to Public".to_owned(),
-        );
-    }
-    facts.join(" · ")
-}
-
-/// Another version of Sabiko than this one: some things need both up to date.
-fn version_note(ui: &mut Ui, device: &Device) {
-    let here = VERSION.trim_end_matches("-sabiko");
-    let text = match device.age {
-        Some(Ordering::Less) => format!(
-            "Older than this one ({here}). Update Sabiko on {}.",
-            device.name
-        ),
-        Some(Ordering::Greater) => {
-            format!("Newer than this one ({here}). Update here in Settings › Updates.")
-        }
-        _ => return,
-    };
-    muted(ui, text);
-    ui.add_space(12.0);
 }

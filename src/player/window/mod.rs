@@ -3,6 +3,7 @@
 mod ffi;
 mod look;
 mod mpv;
+mod picture;
 mod preview;
 mod render;
 mod session;

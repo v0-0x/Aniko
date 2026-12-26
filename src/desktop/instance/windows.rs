@@ -1,61 +1,85 @@
-//! Calling the Sabiko that runs through an event of Windows'.
+//! Calling the Sabiko that runs through a pipe of its own.
 
+use std::ffi::{OsStr, OsString};
+use std::fs::{self, File, OpenOptions};
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::io::{self, Result};
+use std::io::{self, Read, Result, Write};
+use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::Path;
-use std::{fs, ptr};
+use std::ptr;
 
-use windows_sys::Win32::Foundation::WAIT_OBJECT_0;
-use windows_sys::Win32::System::Threading::{
-    CreateEventW, INFINITE, SetEvent, WaitForSingleObject,
+use windows_sys::Win32::Foundation::{ERROR_PIPE_CONNECTED, INVALID_HANDLE_VALUE};
+use windows_sys::Win32::Storage::FileSystem::{FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_INBOUND};
+use windows_sys::Win32::System::Pipes::{
+    ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PIPE_REJECT_REMOTE_CLIENTS,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow};
 
-use super::Call;
-use crate::util::windows::wide;
+use crate::util::windows::{check, wide};
 
-pub struct Calls(OwnedHandle);
+/// Paths aren't longer than this, in bytes.
+const LONGEST: u32 = 64 << 10;
+
+pub struct Calls(File);
 
 impl Calls {
     pub fn listen(dir: &Path) -> Result<Self> {
-        event(dir).map(Self)
+        let name = wide(name(dir)?);
+        // SAFETY: a name that ends in a zero; the handle is checked, then
+        // owned. Without more, only this user can write to it.
+        unsafe {
+            let pipe = CreateNamedPipeW(
+                name.as_ptr(),
+                PIPE_ACCESS_INBOUND | FILE_FLAG_FIRST_PIPE_INSTANCE,
+                PIPE_REJECT_REMOTE_CLIENTS,
+                1,
+                0,
+                LONGEST,
+                0,
+                ptr::null(),
+            );
+            if pipe == INVALID_HANDLE_VALUE {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(Self(OwnedHandle::from_raw_handle(pipe).into()))
+        }
     }
 
-    /// Does `on_call` for each, for as long as Sabiko runs.
-    pub fn answer(self, on_call: impl Fn(Call)) {
-        // SAFETY: the handle is open.
-        while unsafe { WaitForSingleObject(self.0.as_raw_handle(), INFINITE) } == WAIT_OBJECT_0 {
-            on_call(Call::default());
-        }
+    /// Waits for a call, and returns what it says.
+    pub fn next(&self) -> Result<OsString> {
+        let pipe = self.0.as_raw_handle();
+        // SAFETY: the handle is open, here and below.
+        let connected = check(unsafe { ConnectNamedPipe(pipe, ptr::null_mut()) });
+        // It may have called before it was waited for.
+        let is_early = |e: &io::Error| e.raw_os_error() == Some(ERROR_PIPE_CONNECTED.cast_signed());
+        let mut said = Vec::new();
+        let read = match connected {
+            Err(e) if !is_early(&e) => Err(e),
+            _ => (&self.0).take(LONGEST.into()).read_to_end(&mut said),
+        };
+        unsafe { DisconnectNamedPipe(pipe) };
+        read?;
+        let (pairs, _) = said.as_chunks();
+        let units: Vec<u16> = pairs.iter().map(|pair| u16::from_le_bytes(*pair)).collect();
+        Ok(OsString::from_wide(&units))
     }
 }
 
-/// Asks the Sabiko that runs to show its window.
-pub fn call(dir: &Path, _: &Call) {
+/// Says something to the Sabiko that runs.
+pub fn call(dir: &Path, text: &OsStr) -> Result<()> {
     // It may not come to the front by itself, but this one was just started
     // by the user and can let it.
     // SAFETY: only says so.
     unsafe { AllowSetForegroundWindow(ASFW_ANY) };
-    // An event that's set stays so until the other looks.
-    // SAFETY: the handle is open.
-    let called = event(dir).map(|event| unsafe { SetEvent(event.as_raw_handle()) });
-    if !matches!(called, Ok(is_set) if is_set != 0) {
-        crate::log!("Sabiko runs already, but doesn't answer");
-    }
+    let bytes: Vec<u8> = text.encode_wide().flat_map(u16::to_le_bytes).collect();
+    let mut pipe = OpenOptions::new().write(true).open(name(dir)?)?;
+    pipe.write_all(&bytes)
 }
 
-/// The event of the Sabiko with this data folder. Whoever asks first makes it.
-fn event(dir: &Path) -> Result<OwnedHandle> {
+/// The pipe of the Sabiko with this data folder.
+fn name(dir: &Path) -> Result<String> {
     let mut hasher = DefaultHasher::new();
     fs::canonicalize(dir)?.hash(&mut hasher);
-    let name = wide(format!(r"Local\Sabiko-{:016x}", hasher.finish()));
-    // SAFETY: a name that ends in a zero; the handle is checked, then owned.
-    unsafe {
-        let event = CreateEventW(ptr::null(), 0, 0, name.as_ptr());
-        if event.is_null() {
-            return Err(io::Error::last_os_error());
-        }
-        Ok(OwnedHandle::from_raw_handle(event))
-    }
+    Ok(format!(r"\\.\pipe\sabiko-{:016x}", hasher.finish()))
 }

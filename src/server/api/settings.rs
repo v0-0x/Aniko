@@ -118,6 +118,18 @@ const HERE: &[Section] = &[
     ("server", &["allowLan", "port", "password"]),
     ("transcode", &["ffmpegPath", "ffprobePath", "vaapiNode"]),
     ("offline", &[]),
+    (
+        "sharing",
+        &[
+            "enabled",
+            "name",
+            "downloadTo",
+            "keepAwake",
+            "autoSync",
+            "syncPrefs",
+            "syncLists",
+        ],
+    ),
     ("library", &["off", "folders", "downloadDir"]),
     ("mpv", &["path", "extraArgs"]),
     ("aniCli", &["path", "downloadDir"]),

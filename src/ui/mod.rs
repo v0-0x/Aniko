@@ -44,8 +44,8 @@ use std::thread;
 use std::time::Duration;
 
 use egui::{
-    ColorImage, Event, Key, Modifiers, PointerButton, ScrollArea, TextureHandle, TextureOptions,
-    ViewportCommand,
+    ColorImage, Event, Key, KeyboardShortcut, Modifiers, PointerButton, ScrollArea, TextureHandle,
+    TextureOptions, ViewportCommand,
 };
 
 use crate::anilist::MediaKind;
@@ -145,9 +145,7 @@ impl App {
         logo: ColorImage,
     ) -> Result<Self> {
         let ui = &cc.egui_ctx;
-        let window = ui.clone();
-        let redraw = move || window.request_repaint();
-        backend.window().set(Some(Arc::new(redraw)));
+        backend.window().set(Some(Arc::new(ui.clone())));
         theme::install_fonts(ui);
         // Kept with the settings instead.
         ui.options_mut(|o| o.zoom_with_keyboard = false);
@@ -276,15 +274,21 @@ impl App {
         }
     }
 
-    /// Back and forward with Alt and the arrows, or a mouse's buttons.
+    /// Back and forward with Alt and the arrows (Command and the brackets on a
+    /// Mac), or a mouse's buttons. Settings with a comma.
     fn keys(&mut self, ui: &egui::Context) {
+        let (back, forward) = if cfg!(target_os = "macos") {
+            let command = |key| KeyboardShortcut::new(Modifiers::COMMAND, key);
+            (command(Key::OpenBracket), command(Key::CloseBracket))
+        } else {
+            let alt = |key| KeyboardShortcut::new(Modifiers::ALT, key);
+            (alt(Key::ArrowLeft), alt(Key::ArrowRight))
+        };
         let goes_back = ui.input_mut(|i| {
-            i.consume_key(Modifiers::ALT, Key::ArrowLeft)
-                || i.pointer.button_clicked(PointerButton::Extra1)
+            i.consume_shortcut(&back) || i.pointer.button_clicked(PointerButton::Extra1)
         });
         let goes_forward = ui.input_mut(|i| {
-            i.consume_key(Modifiers::ALT, Key::ArrowRight)
-                || i.pointer.button_clicked(PointerButton::Extra2)
+            i.consume_shortcut(&forward) || i.pointer.button_clicked(PointerButton::Extra2)
         });
         if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F11)) {
             theater::toggle_fullscreen(ui);
@@ -293,6 +297,12 @@ impl App {
             self.back(ui);
         } else if goes_forward && let Some(visit) = self.left.pop() {
             self.visits.push(visit);
+        }
+        let is_settings = |v: &Visit| matches!(v.route, Route::Settings | Route::SettingsAt(_));
+        if ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Comma))
+            && !self.visits.last().is_some_and(is_settings)
+        {
+            self.open(Route::Settings);
         }
     }
 
@@ -484,6 +494,11 @@ impl eframe::App for App {
         self.backend.media_keys.show(&self.backend, None);
         Awake::keep(&self.backend, false);
         self.place.save(&self.backend.db);
+    }
+
+    #[cfg(target_os = "macos")]
+    fn raw_input_hook(&mut self, _: &egui::Context, input: &mut egui::RawInput) {
+        input.events.extend(crate::desktop::picked_keys());
     }
 
     fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {

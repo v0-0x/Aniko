@@ -22,6 +22,7 @@ import { tools } from "./tools.js";
 import { settings } from "./settings.js";
 import { player } from "./player.js";
 import { startRemote } from "./remote.js";
+import { startShell } from "./shell.js";
 
 /** How often the server is asked whether something changed. */
 const EVERY = 3000;
@@ -428,8 +429,10 @@ async function start() {
   look();
   fill(app, main);
   startRemote();
+  startShell();
   addEventListener("hashchange", open);
   addEventListener("changed", refresh);
+  addEventListener("app-resumed", refresh);
   addEventListener("moved", () => shown && (shown.address = location.hash));
   addEventListener("scroll", onScroll, { passive: true });
   addEventListener("keydown", (e) => {

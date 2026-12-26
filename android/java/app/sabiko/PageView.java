@@ -30,7 +30,7 @@ final class PageView extends WebView {
 
         String videoFacts();
 
-        void install(String path);
+        void install();
 
         void fillScreen(boolean isFull);
     }
@@ -206,8 +206,8 @@ final class PageView extends WebView {
         }
 
         @JavascriptInterface
-        public void install(String path) {
-            post(() -> app.install(path));
+        public void install() {
+            post(app::install);
         }
 
         @JavascriptInterface

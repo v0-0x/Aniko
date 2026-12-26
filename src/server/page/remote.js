@@ -2,6 +2,7 @@
 // what's nearest that way.
 
 import { closeLast, state, topmost } from "./ui.js";
+import { app } from "./shell.js";
 
 const WAYS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 const CAN = "a[href], button, input, [tabindex='0']";
@@ -9,6 +10,7 @@ const CAN = "a[href], button, input, [tabindex='0']";
 const BACK = [10009, 461];
 
 function findTv() {
+  if (app) return app.isTv();
   const asked = new URLSearchParams(location.search).get("tv");
   if (asked) localStorage.setItem("tv", asked);
   const kept = localStorage.getItem("tv");
@@ -81,7 +83,7 @@ export function startRemote() {
   document.body.classList.toggle("tv", state.isTv);
   addEventListener("keydown", (e) => {
     const isBack = BACK.includes(e.keyCode) || e.key === "GoBack" || e.key === "BrowserBack";
-    if (isBack || (state.isTv && e.key === "Escape")) {
+    if (isBack || ((app || state.isTv) && e.key === "Escape")) {
       e.preventDefault();
       if (!closeLast() && location.hash.length > 2) history.back();
       return;

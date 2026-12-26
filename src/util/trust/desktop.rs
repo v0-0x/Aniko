@@ -8,6 +8,7 @@ pub fn roots() -> RootCerts {
 }
 
 /// The same as certificates.
-pub fn certificates() -> Vec<impl AsRef<[u8]>> {
-    load_native_certs().certs
+pub fn certificates() -> Vec<Vec<u8>> {
+    let all = load_native_certs().certs.into_iter();
+    all.map(|certificate| certificate.to_vec()).collect()
 }

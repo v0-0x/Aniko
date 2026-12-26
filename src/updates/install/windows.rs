@@ -159,12 +159,7 @@ fn tell_windows(folder: &Path, version: &Version) -> io::Result<()> {
     let is_this = registry_text(HKEY_CURRENT_USER, INSTALLED, "InstallLocation")
         .is_some_and(|installed| Path::new(&installed) == folder);
     if is_this {
-        set_registry_text(
-            HKEY_CURRENT_USER,
-            INSTALLED,
-            "DisplayVersion",
-            version.name(),
-        )?;
+        set_registry_text(INSTALLED, "DisplayVersion", version.name())?;
     }
     Ok(())
 }
