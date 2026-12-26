@@ -17,17 +17,15 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeek, AsyncSeekExt};
 use tokio::runtime::Runtime;
 use tokio::sync::Notify;
 
-use super::serve::Served;
+use super::{Opened, PROTOCOL, Status};
 use crate::library::{self, Kind};
 use crate::player::Source;
+use crate::torrents::serve::Served;
 use crate::util::http::check_online;
 use crate::util::{Error, Result};
 
 /// How long to wait for someone to tell what's in a torrent.
 const DETAILS_TIMEOUT: Duration = Duration::from_secs(90);
-
-/// The start of the addresses mpv gets for what's played from a torrent.
-pub const PROTOCOL: &str = "torrent";
 
 pub struct Streamer {
     /// Where torrents are kept while they're played.
@@ -56,33 +54,14 @@ struct File {
     size: u64,
 }
 
-/// A torrent's file that's ready to be played.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Opened {
-    /// What mpv is told to open.
-    pub url: String,
-    /// The file's name, and how many bytes it has.
-    pub name: String,
-    pub size: u64,
-    /// The episodes there are in the torrent.
-    pub episodes: Vec<i32>,
-}
-
-/// How the torrent that's played is doing.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct Status {
-    /// How much of the file is here, 0 to 1.
-    pub progress: f32,
-    /// Bytes per second.
-    pub speed: u64,
-    pub peers: usize,
-}
-
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl Streamer {
+    /// Whether torrents can be played by this device itself.
+    pub const IS_HERE: bool = true;
+
     pub fn new(dir: PathBuf) -> Self {
         // What's there is from a run that ended badly.
         let _ = std::fs::remove_dir_all(&dir);

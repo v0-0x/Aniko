@@ -30,6 +30,7 @@ mod rules;
 mod streaming;
 mod sync;
 mod tiles;
+mod torrent_there;
 mod upload;
 mod video;
 
@@ -37,6 +38,7 @@ mod video;
 mod tests;
 
 use std::collections::HashMap;
+use std::env;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
@@ -74,6 +76,9 @@ pub use upload::{Item, MANGA, Progress, Sent, find_items, find_manga};
 /// versions it can't be compared to.
 pub const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "-sabiko");
 
+/// What the others call this one, if it has no better name.
+const NAME: &str = "SABIKO_DEVICE_NAME";
+
 /// How often this computer says that it's there.
 const ANNOUNCE_EVERY: Duration = Duration::from_secs(5);
 /// After how many of those it looks for networks that came up since.
@@ -106,6 +111,7 @@ pub struct Sharing {
     applying: Mutex<()>,
     /// When a player elsewhere last had something to say for the log.
     noted: Mutex<Option<Instant>>,
+    torrent_there: Mutex<Option<torrent_there::Playing>>,
 }
 
 /// What's sent a little later, so that what comes close together goes at
@@ -181,17 +187,19 @@ impl Sharing {
             following: Mutex::default(),
             applying: Mutex::default(),
             noted: Mutex::default(),
+            torrent_there: Mutex::default(),
         })
     }
 
     /// What the others call this computer.
     pub fn name(&self, b: &Backend) -> String {
         let name = clean_name(&b.settings().sharing.name);
-        if name.is_empty() {
-            clean_name(&gethostname::gethostname().to_string_lossy())
-        } else {
-            name
+        if !name.is_empty() {
+            return name;
         }
+        // Android has no name for programs, but its app tells one.
+        let own = env::var_os(NAME).unwrap_or_else(gethostname::gethostname);
+        clean_name(&own.to_string_lossy())
     }
 
     pub fn is_on(&self) -> bool {
@@ -327,7 +335,7 @@ impl Sharing {
         Beacon {
             id: self.identity.id.clone(),
             name: self.name(b),
-            port: b.settings().server.port,
+            port: b.server.port(b),
             key: self.identity.public_key(),
             version: VERSION.to_owned(),
             platform: std::env::consts::OS.to_owned(),
@@ -391,7 +399,7 @@ impl Sharing {
     fn asker(&self, b: &Backend) -> Asker {
         Asker {
             name: self.name(b),
-            port: b.settings().server.port,
+            port: b.server.port(b),
             user: b.account(),
         }
     }

@@ -14,9 +14,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::request::{Request, prepare};
-use super::session::{header_list, read_tracks};
 use super::tracker::Tracker;
-use super::tracks::{self, SubChoice, Track, TrackKind};
+use super::tracks::{self, SubChoice, Track, TrackKind, header_list, read_tracks};
 use crate::aniskip::{self, Skip};
 use crate::backend::{Backend, NoticeKind};
 use crate::jobs::Task;

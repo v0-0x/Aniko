@@ -71,7 +71,7 @@ mod tests {
     use std::ptr;
 
     use super::*;
-    use crate::player::ffi::NodeData;
+    use crate::player::window::ffi::NodeData;
 
     fn number(number: i64) -> Node {
         Node {

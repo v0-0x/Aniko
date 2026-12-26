@@ -8,6 +8,7 @@ import {
 import { redraw, whileShown } from "./live.js";
 import { controlsHere, parentalControls } from "./parental.js";
 import { upload } from "./upload.js";
+import { app } from "./shell.js";
 
 /** How often they're looked at again, in seconds. */
 const AGAIN = 2;
@@ -103,8 +104,8 @@ function around(make, found, list, update) {
     here,
     line("Library sharing", "Watch the libraries of your other computers with Sabiko or Aniko, and let them and your TV watch this one. Turn it on on each.", isShared),
     found.isOn && [settings(make, found), list, goesTo(make, found), byAddress(line, update)],
-    heading("While other devices watch"),
-    onOff(
+    !app && heading("While other devices watch"),
+    !app && onOff(
       "sharing",
       "keepAwake",
       "Keep this computer awake",
@@ -134,8 +135,11 @@ function goesTo({ line, change }, { devices: all, downloadTo: chosen }) {
   const hosts = all.filter((one) => one.takesDownloads || one.id === chosen).map((one) => [one.id, one.name]);
   if (!hosts.length && !chosen) return null;
   if (!hosts.length) hosts.push([chosen, "A device that's gone"]);
+  const [name, text, none] = app
+    ? ["Downloads go to", "Episodes and torrents. That computer also plays torrents for this device.", "Nowhere"]
+    : ["Downloads from this computer go to", "Episodes, torrents and what the auto downloader takes.", "This computer"];
   const choose = (id) => change("sharing", "downloadTo", id);
-  return line("Downloads from this computer go to", "Episodes, torrents and what the auto downloader takes.", select([["", "This computer"]].concat(hosts), chosen, choose));
+  return line(name, text, select([["", none]].concat(hosts), chosen, choose));
 }
 
 function byAddress(line, update) {

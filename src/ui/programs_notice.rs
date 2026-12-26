@@ -1,11 +1,14 @@
 //! Says that programs Sabiko uses aren't installed, and how to get them.
 
+use std::sync::Arc;
+
 use egui::RichText;
 use lucide_icons::Icon;
 
 use super::cx::Cx;
 use super::theme::{self, Theme};
 use super::widgets::{Look, button, empty, icon, icon_button, line, muted, progress_line};
+use crate::backend::Backend;
 use crate::jobs::Fetch;
 use crate::programs::{self, Program, Progress};
 
@@ -73,8 +76,8 @@ impl ProgramsNotice {
     }
 
     fn look(&mut self, cx: &Cx<'_>) {
-        self.missing
-            .start(cx.backend.run(|b| Ok(programs::missing(b))));
+        let look = |b: &Arc<Backend>| Ok(programs::missing(b));
+        self.missing.start(cx.backend.run(look));
     }
 }
 

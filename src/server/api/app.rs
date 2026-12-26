@@ -22,7 +22,7 @@ use crate::server::guard::{Caller, LOGIN};
 use crate::server::login::{COOKIE, is_same};
 use crate::server::reply::{Answer, Failure, json, only_here, work};
 use crate::settings::Holiday;
-use crate::ui::theme::Theme;
+use crate::theme::Theme;
 use crate::util::Error;
 
 /// Whoever guesses passwords waits this long for every one.

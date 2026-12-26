@@ -1,4 +1,4 @@
-//! Linux has packages for that.
+//! Linux has packages for that, and Android has no programs.
 
 use crate::backend::Backend;
 use crate::util::{Error, Result};

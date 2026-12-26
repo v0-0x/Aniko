@@ -15,7 +15,6 @@ use super::transcode::{self, Caps, How, Input, Method, Plan, Probe};
 use super::{Server, guard};
 use crate::aniskip::{self, Skip};
 use crate::backend::Backend;
-use crate::history::Source;
 use crate::online::Via;
 use crate::player::tracker::Tracker;
 use crate::player::tracks::{self, SubChoice, Track};
@@ -147,6 +146,11 @@ pub struct Video {
     pub key: String,
     pub request: Request,
     pub from: From,
+    /// The player is mpv itself: it reads the video as it is, and says what's
+    /// in it.
+    is_native: bool,
+    /// The tracks it found.
+    found: Mutex<Vec<Track>>,
     probe: OnceLock<Probe>,
     tracker: Mutex<Tracker>,
 }
@@ -182,11 +186,11 @@ impl Default for Progress {
 pub struct Videos(Mutex<VecDeque<Arc<Video>>>);
 
 impl Videos {
-    pub fn add(&self, request: Request) -> Result<Arc<Video>> {
+    pub fn add(&self, request: Request, is_native: bool) -> Result<Arc<Video>> {
         let url = &request.stream.url;
         let from = if url.starts_with(crate::torrents::stream::PROTOCOL) {
             From::Torrent
-        } else if url.starts_with("http") && request.source == Source::Local {
+        } else if request.is_shared() {
             From::Shared
         } else if url.starts_with("http") {
             From::Web(proxy::is_list(&request.stream)?)
@@ -197,6 +201,8 @@ impl Videos {
             key: random_key()?,
             request,
             from,
+            is_native,
+            found: Mutex::default(),
             probe: OnceLock::new(),
             tracker: Mutex::default(),
         });
@@ -265,7 +271,7 @@ impl Video {
 
     /// Its tracks with mpv's numbers: from 1, each kind on its own. Files
     /// next to it come after what's in it.
-    pub fn tracks(&self, probe: Option<&Probe>) -> Vec<Track> {
+    fn tracks(&self, probe: Option<&Probe>) -> Vec<Track> {
         let track = |kind, id: usize, stream: &transcode::Stream| Track {
             id: id as i64 + 1,
             kind,
@@ -330,6 +336,8 @@ impl Video {
         let settings = &backend.settings().transcode;
         let index = id.checked_sub(1).ok_or_else(no_subtitles)?;
         let own = match self.from {
+            // mpv has those that are in it.
+            _ if self.is_native => 0,
             // Finding out would take longer than playing it.
             From::Web(_) if self.probe.get().is_none() => 0,
             _ => self.probe(backend)?.subtitles.len(),
@@ -365,6 +373,31 @@ impl Video {
         tracks::choose_for(backend, &self.request, tracks)
     }
 
+    /// Keeps the tracks mpv found, and says which to play.
+    pub fn found(&self, backend: &Backend, tracks: Vec<Track>) -> Value {
+        let choice = self.choice(backend, &tracks);
+        // Without a wish it's the one mpv chose.
+        let selected = |kind| {
+            let mut of_kind = tracks.iter().filter(|track| track.kind == kind);
+            of_kind.find(|track| track.selected).map(|track| track.id)
+        };
+        let sub = match choice.sub {
+            Some(SubChoice::Track(id)) => Some(id),
+            Some(SubChoice::Off) => None,
+            None => selected(TrackKind::Sub),
+        };
+        let shown: Vec<Value> = tracks
+            .iter()
+            .map(|track| {
+                let pictures = ["hdmv_pgs_subtitle", "dvd_subtitle", "dvb_subtitle"];
+                describe_track(track, pictures.contains(&track.codec.as_str()))
+            })
+            .collect();
+        let audio = choice.audio.or_else(|| selected(TrackKind::Audio));
+        *lock(&self.found) = tracks;
+        json!({"tracks": shown, "audio": audio, "sub": sub})
+    }
+
     /// Remembers a track chosen by hand for the anime's next episodes.
     pub fn remember(&self, backend: &Backend, kind: TrackKind, id: Option<i64>) -> Result<()> {
         let Some(media) = &self.request.media else {
@@ -373,7 +406,11 @@ impl Video {
         if !backend.settings().playback.remember_tracks {
             return Ok(());
         }
-        let tracks = self.tracks(self.probe.get());
+        let tracks = if self.is_native {
+            lock(&self.found).clone()
+        } else {
+            self.tracks(self.probe.get())
+        };
         let prefs = backend.tracks.get(media.id).with_choice(&tracks, kind, id);
         backend.tracks.save(media.id, &prefs)
     }
@@ -431,6 +468,7 @@ impl Video {
         // be another wait, and mostly for nothing.
         let probed = match self.from {
             From::Web(_) => None,
+            _ if self.is_native => None,
             _ => Some(self.probe(backend)),
         };
         let (probe, trouble) = match probed {
@@ -457,16 +495,7 @@ impl Video {
             .map(|track| {
                 let own = usize::try_from(track.id - 1).ok();
                 let own = own.and_then(|i| own_subtitles.get(i));
-                let is_sub = track.kind == TrackKind::Sub;
-                let is_ass = matches!(track.codec.as_str(), "ass" | "ssa");
-                json!({
-                    "id": track.id,
-                    "kind": track.kind,
-                    "label": track.label(),
-                    "lang": track.lang,
-                    "isPicture": is_sub && own.is_some_and(transcode::Stream::is_picture),
-                    "isStyled": is_sub && is_ass,
-                })
+                describe_track(track, own.is_some_and(transcode::Stream::is_picture))
             })
             .collect();
         let sub = match choice.sub {
@@ -517,6 +546,18 @@ impl Video {
             })),
         })
     }
+}
+
+fn describe_track(track: &Track, is_picture: bool) -> Value {
+    let is_sub = track.kind == TrackKind::Sub;
+    json!({
+        "id": track.id,
+        "kind": track.kind,
+        "label": track.label(),
+        "lang": track.lang,
+        "isPicture": is_sub && is_picture,
+        "isStyled": is_sub && matches!(track.codec.as_str(), "ass" | "ssa"),
+    })
 }
 
 fn no_subtitles() -> Error {

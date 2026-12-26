@@ -3,7 +3,7 @@
 //! in Aniko's words.
 
 use data_encoding::HEXLOWER;
-use egui::Color32;
+use ecolor::Color32;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256};
 use super::remote::{from_word, word};
 use crate::db::{Db, to_json};
 use crate::settings::Settings;
-use crate::ui::theme::{THEMES, Theme};
+use crate::theme::{THEMES, Theme};
 use crate::util::Result;
 
 const CHANGED: &str = "share:prefs-at";

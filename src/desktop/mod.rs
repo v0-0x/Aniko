@@ -4,8 +4,11 @@
 pub mod autostart;
 mod awake;
 mod instance;
+#[cfg_attr(target_os = "android", path = "android/lock_screen.rs")]
 mod lock_screen;
+#[cfg(not(target_os = "android"))]
 mod main_thread;
+#[cfg_attr(target_os = "android", path = "android/media_keys.rs")]
 mod media_keys;
 pub mod notice;
 mod program;
@@ -22,10 +25,13 @@ use crate::notifications::{self, News};
 pub use awake::Awake;
 pub use instance::{Call, Instance};
 pub use lock_screen::LockScreen;
-pub use main_thread::MainThread;
 #[cfg(target_os = "macos")]
 pub use main_thread::picked_keys;
-pub use media_keys::{MediaKeys, OnAir, Order};
+#[cfg(not(target_os = "android"))]
+pub use main_thread::{MainThread, say_it_failed};
+pub use media_keys::MediaKeys;
+#[cfg(not(target_os = "android"))]
+pub use media_keys::{OnAir, Order};
 pub use program::Program;
 pub use tray::Tray;
 
@@ -80,10 +86,31 @@ pub enum Wanted {
 
 /// The window that's open now, if one is. All copies are of the same.
 #[derive(Clone, Default)]
-pub struct Window(Arc<Mutex<Option<egui::Context>>>);
+pub struct Window(Arc<Mutex<Option<Arc<dyn Shown>>>>);
+
+/// What an open window can be told by anyone.
+pub trait Shown: Send + Sync {
+    /// To draw itself again.
+    fn redraw(&self);
+
+    #[cfg(target_os = "macos")]
+    fn command(&self, command: egui::ViewportCommand);
+}
+
+#[cfg(not(target_os = "android"))]
+impl Shown for egui::Context {
+    fn redraw(&self) {
+        self.request_repaint();
+    }
+
+    #[cfg(target_os = "macos")]
+    fn command(&self, command: egui::ViewportCommand) {
+        self.send_viewport_cmd(command);
+    }
+}
 
 impl Window {
-    pub fn set(&self, window: Option<egui::Context>) {
+    pub fn set(&self, window: Option<Arc<dyn Shown>>) {
         *lock(&self.0) = window;
     }
 
@@ -92,7 +119,7 @@ impl Window {
         // Not while the lock is held: egui has locks of its own.
         let window = lock(&self.0).clone();
         if let Some(window) = window {
-            window.request_repaint();
+            window.redraw();
         }
     }
 
@@ -101,7 +128,7 @@ impl Window {
     pub fn command(&self, command: egui::ViewportCommand) {
         let window = lock(&self.0).clone();
         if let Some(window) = window {
-            window.send_viewport_cmd(command);
+            window.command(command);
         }
     }
 }
@@ -154,18 +181,6 @@ pub fn give_back_memory() {
     // SAFETY: only has the allocator let go of what nobody uses.
     unsafe {
         libc::malloc_trim(0);
-    }
-}
-
-/// Says why Sabiko can't run where nobody sees what a program prints.
-pub fn say_it_failed(why: &str) {
-    if cfg!(not(target_os = "linux")) {
-        let text = format!("Sabiko can't go on: {why}");
-        rfd::MessageDialog::new()
-            .set_level(rfd::MessageLevel::Error)
-            .set_title("Sabiko")
-            .set_description(text)
-            .show();
     }
 }
 

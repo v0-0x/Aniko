@@ -5,6 +5,8 @@ pub mod checksum;
 pub mod files;
 pub mod format;
 pub mod http;
+#[cfg(target_os = "android")]
+mod interfaces;
 pub mod log;
 #[cfg(target_os = "macos")]
 pub mod macos;
@@ -12,6 +14,7 @@ pub mod picture;
 pub mod process;
 pub mod socket;
 pub mod text;
+pub mod trust;
 #[cfg(windows)]
 pub mod windows;
 

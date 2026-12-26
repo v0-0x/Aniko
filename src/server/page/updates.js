@@ -5,6 +5,7 @@ import {
   ago, api, attempt, dialog, el, fill, filled, heading, icon, iconButton, plural, state, word,
 } from "./ui.js";
 import { copy, waitForRestart } from "./system.js";
+import { app } from "./shell.js";
 
 /** How often it's asked how an update goes on, in milliseconds. */
 const EVERY = 1500;
@@ -18,7 +19,7 @@ function panel(all, isOnHome, look) {
   const { stage, latest } = all;
   const title = {
     idle: `Sabiko ${latest.name} is available`,
-    ready: all.command ? `Sabiko ${latest.name} is ready to install` : `Sabiko ${latest.name} is installed`,
+    ready: all.command || app ? `Sabiko ${latest.name} is ready to install` : `Sabiko ${latest.name} is installed`,
     failed: "Sabiko couldn't be updated",
   }[stage] || `Updating to Sabiko ${latest.name}`;
   const since = all.changeCount > 0 && `${plural(all.changeCount, "change")} since your version`;
@@ -31,7 +32,7 @@ function panel(all, isOnHome, look) {
   const button = {
     idle: all.canInstall && filled("download", "Update", install),
     failed: all.canInstall && filled("refresh", "Try again", install),
-    ready: filled("refresh", "Restart Sabiko", restart),
+    ready: app ? filled("download", "Install", () => app.install()) : filled("refresh", "Restart Sabiko", restart),
   }[stage];
   const { isHere } = state.app;
   const left = all.changeCount - all.changes.length;

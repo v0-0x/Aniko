@@ -118,6 +118,18 @@ const HERE: &[Section] = &[
     ("server", &["allowLan", "port", "password"]),
     ("transcode", &["ffmpegPath", "ffprobePath", "vaapiNode"]),
     ("offline", &[]),
+    (
+        "sharing",
+        &[
+            "enabled",
+            "name",
+            "downloadTo",
+            "keepAwake",
+            "autoSync",
+            "syncPrefs",
+            "syncLists",
+        ],
+    ),
     ("library", &["off", "folders", "downloadDir"]),
     ("mpv", &["path", "extraArgs"]),
     ("aniCli", &["path", "downloadDir"]),
@@ -268,7 +280,7 @@ fn code(address: &str) -> Option<Value> {
 async fn network(State(backend): Of, Extension(caller): Extension<Caller>) -> Answer<Json<Value>> {
     only_here(caller)?;
     json(backend, |b| {
-        let port = b.settings().server.port;
+        let port = b.server.port(b);
         let addresses = home::addresses(port);
         Ok(json!({
             // For a phone's camera.

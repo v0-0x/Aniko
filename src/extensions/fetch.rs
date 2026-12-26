@@ -20,7 +20,7 @@ use wreq_util::{Emulation, Platform, Profile};
 
 use super::reach::{self, Reach};
 use crate::util::http::check_online;
-use crate::util::{Error, Result};
+use crate::util::{Error, Result, trust};
 
 const TIMEOUT: Duration = Duration::from_secs(35);
 const MAX_BODY: usize = 64 << 20;
@@ -34,10 +34,8 @@ static RUNTIME: LazyLock<Option<Runtime>> = LazyLock::new(|| {
 });
 
 /// The certificates this computer trusts.
-static TRUSTED: LazyLock<Option<CertStore>> = LazyLock::new(|| {
-    let found = rustls_native_certs::load_native_certs();
-    CertStore::from_der_certs(&found.certs).ok()
-});
+static TRUSTED: LazyLock<Option<CertStore>> =
+    LazyLock::new(|| CertStore::from_der_certs(&trust::certificates()).ok());
 
 pub fn runtime() -> Result<&'static Runtime> {
     let runtime = RUNTIME.as_ref();

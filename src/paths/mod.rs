@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::{env, fs};
 
+#[cfg_attr(target_os = "android", path = "android.rs")]
 #[cfg_attr(target_os = "linux", path = "linux.rs")]
 #[cfg_attr(target_os = "macos", path = "macos.rs")]
 #[cfg_attr(windows, path = "windows.rs")]
@@ -20,7 +21,7 @@ pub fn image_cache_dir() -> PathBuf {
 }
 
 /// The programs Sabiko installed for itself, where there are no packages.
-#[cfg(not(target_os = "linux"))]
+#[cfg(any(windows, target_os = "macos"))]
 pub fn programs_dir() -> PathBuf {
     data_dir().join("bin")
 }

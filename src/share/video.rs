@@ -19,6 +19,7 @@ use serde_json::{Value, json};
 
 use super::awake::Awake;
 use super::caller::{Allowed, Answer, Caller, Downloader, Refused, is_shared, work};
+use super::playing::TORRENT;
 use super::routes::read;
 use super::streaming::Streamed;
 use crate::backend::Backend;
@@ -27,9 +28,6 @@ use crate::server::random_key;
 use crate::server::transcode::{self, How, Input, Method, Probe, Start, Stream};
 use crate::torrents::search::magnet_from_hash;
 use crate::util::Result;
-
-/// How the address of a torrent that's played from here starts.
-const TORRENT: &str = "torrent:";
 
 /// Larger than any of these requests are.
 const MAX_WISH: usize = 64 << 10;

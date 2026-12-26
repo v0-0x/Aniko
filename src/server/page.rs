@@ -165,11 +165,11 @@ static FILES: LazyLock<BTreeMap<&str, File>> = LazyLock::new(|| {
         ("air.js", SCRIPT, include_bytes!("page/air.js")),
         ("themes.js", SCRIPT, include_bytes!("page/themes.js")),
         ("sections.js", SCRIPT, include_bytes!("page/sections.js")),
-        ("devices.js", SCRIPT, include_bytes!("page/devices.js")),
         ("parental.js", SCRIPT, include_bytes!("page/parental.js")),
         ("upload.js", SCRIPT, include_bytes!("page/upload.js")),
         ("server.js", SCRIPT, include_bytes!("page/server.js")),
         ("network.js", SCRIPT, include_bytes!("page/network.js")),
+        ("devices.js", SCRIPT, include_bytes!("page/devices.js")),
         ("system.js", SCRIPT, include_bytes!("page/system.js")),
         ("updates.js", SCRIPT, include_bytes!("page/updates.js")),
         (
@@ -181,6 +181,8 @@ static FILES: LazyLock<BTreeMap<&str, File>> = LazyLock::new(|| {
         ("tree.js", SCRIPT, include_bytes!("page/tree.js")),
         ("player.js", SCRIPT, include_bytes!("page/player.js")),
         ("source.js", SCRIPT, include_bytes!("page/source.js")),
+        ("native.js", SCRIPT, include_bytes!("page/native.js")),
+        ("shell.js", SCRIPT, include_bytes!("page/shell.js")),
         ("ass.js", SCRIPT, include_bytes!("page/ass.js")),
         ("remote.js", SCRIPT, include_bytes!("page/remote.js")),
         ("icons.js", SCRIPT, icons.as_bytes()),
@@ -190,7 +192,7 @@ static FILES: LazyLock<BTreeMap<&str, File>> = LazyLock::new(|| {
             include_bytes!("page/page.webmanifest"),
         ),
         ("logo.png", "image/png", crate::desktop::LOGO),
-        ("inter.ttf", "font/ttf", crate::ui::theme::INTER),
+        ("inter.ttf", "font/ttf", crate::theme::INTER),
         ("icons.ttf", "font/ttf", lucide_icons::LUCIDE_FONT_BYTES),
     ];
     let file = |(name, kind, content): &(&'static str, &'static str, &[u8])| {

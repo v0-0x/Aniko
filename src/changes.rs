@@ -1,7 +1,7 @@
 //! What's new in Sabiko, the newest first: shown once after an update. New
 //! notes get the next id.
 
-use crate::ui::cx::{Route, Section};
+use crate::routes::{Route, Section};
 
 pub struct Release {
     pub id: u32,

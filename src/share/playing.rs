@@ -6,12 +6,13 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::Duration;
 
 use serde::Deserialize;
 use ureq::BodyReader;
 use url::form_urlencoded;
 
-use super::call::{AGENT, Call};
+use super::call::{AGENT, Call, PATIENCE};
 use super::peers::Peer;
 use super::{Sharing, lock};
 use crate::backend::Backend;
@@ -24,6 +25,12 @@ use crate::util::{Error, Result, unix_now};
 /// The most subtitle files taken of a video, and larger than any of them is.
 const MOST: usize = 20;
 const MAX: u64 = 32 << 20;
+
+/// How the path of a torrent that a computer plays for others starts.
+pub(super) const TORRENT: &str = "torrent:";
+
+/// How long a torrent may take there until its start has come.
+const TORRENT_PATIENCE: Duration = Duration::from_secs(100);
 
 /// Something on another computer, ready to play.
 #[derive(Debug, Default)]
@@ -49,7 +56,12 @@ impl Sharing {
         let target = self.target_if(id, |peer: &Peer| peer.known.shares)?;
         // It may be asleep: that's better said now than by the player.
         let probe = with_query("/api/peer/local/probe", &[("path", there), ("brief", "1")]);
-        let probe: Probe = Call::get(&probe).json(b, &target)?;
+        let patience = if there.starts_with(TORRENT) {
+            TORRENT_PATIENCE
+        } else {
+            PATIENCE
+        };
+        let probe: Probe = Call::get(&probe).within(patience).json(b, &target)?;
         let subtitles = self.fetch_subtitles(b, &target, there, &probe.external_subs);
 
         let path = with_query("/api/peer/local/file", &[("path", there)]);

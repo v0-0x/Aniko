@@ -3,6 +3,7 @@
 
 import { api, attempt, choices, el, empty, field, fill, heading, select, state, tabs, toggle } from "./ui.js";
 import { SECTIONS } from "./sections.js";
+import { app } from "./shell.js";
 
 /** A setting: its name and what it does at the left, how it's set at the right. */
 export const line = (name, text, ...control) =>
@@ -64,7 +65,7 @@ export async function settings(root, params, asked) {
     },
   };
 
-  const names = SECTIONS.filter((section) => isHere || !section.isHere);
+  const names = SECTIONS.filter((section) => (isHere || !section.isHere) && !(app && section.isComputers));
   const panel = el("div.panel");
   const nav = el("div");
 

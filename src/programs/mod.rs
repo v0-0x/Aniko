@@ -1,6 +1,7 @@
 //! The programs Sabiko uses of what's on the computer, and how to get those
 //! that aren't.
 
+#[cfg_attr(target_os = "android", path = "android.rs")]
 #[cfg_attr(target_os = "linux", path = "linux.rs")]
 #[cfg_attr(target_os = "macos", path = "macos.rs")]
 #[cfg_attr(windows, path = "windows.rs")]
@@ -81,22 +82,24 @@ impl Program {
 /// The names of those the user doesn't want to hear of.
 const HIDDEN: &str = "programs-notice-hidden";
 
-fn names<'a>(programs: impl IntoIterator<Item = &'a Program>) -> String {
+fn names<'p>(programs: impl IntoIterator<Item = &'p Program>) -> String {
     let names: Vec<_> = programs.into_iter().map(|p| p.name).collect();
     names.join(",")
 }
 
 /// Those without which something can't be watched or downloaded, unless the
 /// user hid that.
-pub fn missing(b: &Backend) -> Vec<Program> {
-    let settings = b.settings();
-    if !settings.online_stream.enabled {
+pub fn missing(backend: &Backend) -> Vec<Program> {
+    let settings = backend.settings();
+    // Android lets nobody install them.
+    if !settings.online_stream.enabled || cfg!(target_os = "android") {
         return Vec::new();
     }
-    let ani_cli = b.sharing.lacks_ani_cli(b).then_some(ANI_CLI);
-    let ffmpeg = Some(FFMPEG).filter(|p| !p.is_installed(&settings));
+    // Another computer's ani-cli does too.
+    let ani_cli = backend.sharing.lacks_ani_cli(backend).then_some(ANI_CLI);
+    let ffmpeg = (!FFMPEG.is_installed(&settings)).then_some(FFMPEG);
     let missing: Vec<_> = ani_cli.into_iter().chain(ffmpeg).collect();
-    let hidden: String = b.db.get_kv(HIDDEN).unwrap_or_default();
+    let hidden: String = backend.db.get_kv(HIDDEN).unwrap_or_default();
     if hidden == names(&missing) {
         Vec::new()
     } else {
@@ -105,6 +108,6 @@ pub fn missing(b: &Backend) -> Vec<Program> {
 }
 
 /// Doesn't say that these are missing again.
-pub fn hide<'a>(db: &Db, missing: impl IntoIterator<Item = &'a Program>) -> Result<()> {
+pub fn hide<'p>(db: &Db, missing: impl IntoIterator<Item = &'p Program>) -> Result<()> {
     db.set_kv(HIDDEN, &names(missing))
 }

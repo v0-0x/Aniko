@@ -28,6 +28,9 @@ use crate::settings::Settings;
 /// What a program Sabiko started shows, to read what it's told to.
 pub const OWN_KEY: &str = "x-sabiko-key";
 
+/// Where the app for Android keeps the same, for its page.
+const KEY_COOKIE: &str = "sabiko_app";
+
 /// Where devices give the password.
 pub const LOGIN: &str = "/api/login";
 
@@ -76,6 +79,8 @@ struct Asked<'a> {
     method: &'a Method,
     uri: &'a Uri,
     headers: &'a HeaderMap,
+    /// That this computer's other programs are strangers too.
+    needs_key: bool,
 }
 
 impl Asked<'_> {
@@ -103,12 +108,13 @@ impl Asked<'_> {
 
     fn caller(&self, settings: &Settings) -> Result<Caller, Refusal> {
         let is_local = self.from.is_loopback();
-        if is_local && !self.is_forwarded() {
+        if is_local && !self.is_forwarded() && !self.needs_key {
             return Ok(Caller::Here(self.from));
         }
         let is_open = settings.server.allow_lan
             || settings.sharing.enabled && self.uri.path().starts_with(PEERS);
-        if is_open && (is_local || is_at_home(self.from)) {
+        let is_near = is_local && !self.needs_key || is_at_home(self.from);
+        if is_open && is_near {
             return Ok(Caller::Home(self.from));
         }
         Err(Refusal::Stranger)
@@ -216,13 +222,19 @@ pub async fn check(
         method: request.method(),
         uri: request.uri(),
         headers: request.headers(),
+        needs_key: backend.server.needs_key(),
     };
     let is_api = asked.is_api();
-    let is_ours = backend.server.is_own_key(asked.header(OWN_KEY));
+    let server = &backend.server;
+    let is_ours = server.is_own_key(asked.header(OWN_KEY))
+        || !asked.is_from_other_site()
+            && asked
+                .cookie(KEY_COOKIE)
+                .is_some_and(|c| server.is_own_key(c));
     let checked = if asked.from.is_loopback() && is_ours {
         Ok(Caller::Here(asked.from))
     } else {
-        let settings = backend.settings();
+        let settings = server.settings(&backend);
         let session = backend.server.session(&backend);
         asked.check(&settings, session.as_deref())
     };
@@ -300,6 +312,7 @@ mod tests {
             method: &method,
             uri: &path.parse().unwrap(),
             headers: &map,
+            needs_key: false,
         };
         asked.check(&settings, Some("known"))
     }
@@ -323,6 +336,25 @@ mod tests {
         let forwarded = [("x-forwarded-for", "8.8.8.8")];
         assert_eq!(get(closed, "127.0.0.1", &forwarded), Err(Refusal::Stranger));
         assert!(get(open, "127.0.0.1", &forwarded).is_ok_and(|caller| !caller.is_here()));
+    }
+
+    #[test]
+    fn asks_programs_here_for_the_key() {
+        let mut settings = Settings::default();
+        settings.server.web_ui = true;
+        settings.server.allow_lan = true;
+        let caller = |from: &str| {
+            let asked = Asked {
+                from: from.parse().unwrap(),
+                method: &Method::GET,
+                uri: &Uri::from_static("/api/status"),
+                headers: &HeaderMap::new(),
+                needs_key: true,
+            };
+            asked.caller(&settings)
+        };
+        assert_eq!(caller("127.0.0.1"), Err(Refusal::Stranger));
+        assert!(caller(HOME).is_ok_and(|caller| !caller.is_here()));
     }
 
     #[test]

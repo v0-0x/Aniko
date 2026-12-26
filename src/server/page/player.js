@@ -7,11 +7,16 @@ import {
 import { Plain, Styled, loadFonts, readVtt } from "./ass.js";
 import { move } from "./remote.js";
 import { Source, caps, inSoftware } from "./source.js";
+import { Native } from "./native.js";
+import { app, hasOwnPlayer } from "./shell.js";
 import { keepTorrent, torrentOf } from "./torrents.js";
 
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 
 /** What's to be played, from the page's address. */
+/** What can be played here: anything by the app's player. */
+const playable = () => (hasOwnPlayer ? "native" : caps());
+
 function wantedOf([kind, first, second, provider, mode]) {
   const [id, episode] = [Number(first), Number(second)];
   switch (kind) {
@@ -44,7 +49,7 @@ export async function player(root, params) {
   const wanted = wantedOf(params);
   const text = wanted.kind === "torrent" ? "Getting the video from other people. That may take a minute." : null;
   fill(root, el("div.player.active", null, iconButton("back", "Back", () => history.back()), loading(), text && el("p.said", null, text)));
-  const info = await api("play", { play: wanted, caps: caps() });
+  const info = await api("play", { play: wanted, caps: playable() });
   if (!root.isConnected) return {};
   let theater = null;
   /** Another source of the same is another video. */
@@ -72,13 +77,18 @@ class Theater {
     this.hasEnded = false;
     this.isShut = false;
     this.speed = 1;
-    this.build();
-    this.source = new Source(this.video, info, {
+    const on = {
       change: () => this.update(),
       wait: (isWaiting) => this.wait(isWaiting),
       fail: (e) => this.fail(e),
       end: () => this.end(),
-    });
+      tracks: (tracks, sub) => this.takeTracks(tracks, sub),
+    };
+    const native = hasOwnPlayer && new Native(info, on);
+    this.isNative = Boolean(native);
+    this.video = native ? native.video : el("video", { playsinline: true, preload: "auto" });
+    this.build();
+    this.source = native || new Source(this.video, info, on);
     this.listen();
     this.setVolume(Number(localStorage.getItem("volume") || 100), localStorage.getItem("muted") === "1");
     this.start();
@@ -87,7 +97,12 @@ class Theater {
   async start() {
     const { info } = this;
     const at = info.start || 0;
-    const chosen = info.tracks.find((t) => t.kind === "sub" && t.id === info.sub);
+    // The app's player says what's in the video once it's open.
+    const chosen = !this.isNative && info.tracks.find((t) => t.kind === "sub" && t.id === info.sub);
+    if (this.isNative) {
+      this.source.setLook(this.settings.subtitles);
+      this.source.setDelay(this.delay);
+    }
     // Drawn on the picture, they're a part of how it's converted.
     if (chosen && chosen.isPicture) {
       this.source.burn = this.subIndex(chosen);
@@ -106,7 +121,6 @@ class Theater {
 
   build() {
     const { info } = this;
-    this.video = el("video", { playsinline: true, preload: "auto" });
     this.subBox = el("div.subs");
     this.spinner = el("i.spinner.big");
     this.said = el("div.said");
@@ -122,9 +136,10 @@ class Theater {
     this.muteButton = iconButton("volume", "Mute", () => this.setVolume(null, !this.video.muted), { class: "small-out" });
     const audio = info.tracks.filter((t) => t.kind === "audio");
     this.audioButton = iconButton("audio", "Audio", (e) => this.chooseAudio(e.currentTarget), { hidden: audio.length < 2 });
-    this.fullButton = iconButton("fullscreen", "Full screen", () => this.fullscreen());
+    // A TV has nothing else on its screen.
+    this.fullButton = iconButton("fullscreen", "Full screen", () => this.fullscreen(), { hidden: Boolean(app && state.isTv) });
     const can = this.video;
-    const hasPip = document.pictureInPictureEnabled || can.webkitSupportsPresentationMode;
+    const hasPip = !app && (document.pictureInPictureEnabled || can.webkitSupportsPresentationMode);
     this.top = el(
       "header",
       null,
@@ -236,7 +251,7 @@ class Theater {
     this.hint.hidden = false;
     this.hint.style.left = `clamp(5rem, ${share * 100}%, 100% - 5rem)`;
     const part = this.skips.find((s) => at >= s.start && at < s.end);
-    const hasThumbs = this.info.from === "file" && !this.noThumbs;
+    const hasThumbs = this.info.from === "file" && !this.isNative;
     fill(this.hint, hasThumbs && this.thumb, el("b", null, clock(at)), part && el("em", null, part.kind));
     if (hasThumbs) this.loadThumb(at);
   }
@@ -297,7 +312,7 @@ class Theater {
 
   /** Goes on from another of the places it can be watched from. */
   async choose(source) {
-    const asked = { source, at: this.source.at, caps: caps() };
+    const asked = { source, at: this.source.at, caps: playable() };
     try {
       const info = await api(this.source.path("source"), asked);
       if (!this.isShut) this.change(Object.assign(info, { isChanged: true }));
@@ -371,7 +386,8 @@ class Theater {
       localStorage.setItem("volume", this.level);
     }
     localStorage.setItem("muted", isMuted ? "1" : "0");
-    this.video.volume = Math.min(1, this.level / 100);
+    if (this.isNative) this.source.setVolume(this.level);
+    else this.video.volume = Math.min(1, this.level / 100);
     this.video.muted = isMuted;
     this.volume.value = isMuted ? 0 : this.level;
     if (this.level > 100) this.wake();
@@ -383,7 +399,7 @@ class Theater {
   wake() {
     const Context = window.AudioContext || window.webkitAudioContext;
     if (this.sound) this.sound.resume();
-    if (this.gain || this.level <= 100 || !Context) return;
+    if (this.isNative || this.gain || this.level <= 100 || !Context) return;
     this.sound = new Context();
     this.gain = this.sound.createGain();
     this.sound.createMediaElementSource(this.video).connect(this.gain);
@@ -393,11 +409,19 @@ class Theater {
 
   fullscreen() {
     const root = document.documentElement;
-    if (document.fullscreenElement) document.exitFullscreen();
+    if (app) this.fillScreen(!this.isFull);
+    else if (document.fullscreenElement) document.exitFullscreen();
     else if (root.requestFullscreen) root.requestFullscreen().catch(() => {});
     else if (root.webkitRequestFullscreen) root.webkitRequestFullscreen();
     // An iPhone only has its own player for that.
     else if (this.video.webkitEnterFullscreen) this.video.webkitEnterFullscreen();
+  }
+
+  /** The app makes room for it, and turns a phone on its side. */
+  fillScreen(isFull) {
+    this.isFull = isFull;
+    app.fillScreen(isFull);
+    fill(this.fullButton, icon(isFull ? "windowed" : "fullscreen"));
   }
 
   pip() {
@@ -454,6 +478,14 @@ class Theater {
     return this.info.tracks.filter((t) => t.kind === "sub").concat(this.ownFiles);
   }
 
+  /** What the app's player found in the video, and which subtitles it shows. */
+  takeTracks(tracks, sub) {
+    this.info.tracks = tracks;
+    this.audioButton.hidden = tracks.filter((t) => t.kind === "audio").length < 2;
+    this.sub = tracks.find((t) => t.kind === "sub" && t.id === sub) || null;
+    this.lastSub = this.sub || this.lastSub;
+  }
+
   subIndex(track) {
     return this.info.tracks.filter((t) => t.kind === "sub").indexOf(track);
   }
@@ -464,7 +496,8 @@ class Theater {
       choices(options, subtitles[key], (value) => {
         subtitles[key] = value;
         attempt(() => api("settings", { playback: { subtitles } }));
-        if (this.sub && !this.sub.isStyled) this.setSub(this.sub, true);
+        if (this.isNative) this.source.setLook(subtitles);
+        else if (this.sub && !this.sub.isStyled) this.setSub(this.sub, true);
       });
     const items = [{ label: "Off", isOn: !this.sub, act: () => this.setSub(null) }].concat(
       this.subs().map((track) => ({ label: track.label, isOn: track === this.sub, act: () => this.setSub(track) })),
@@ -498,7 +531,8 @@ class Theater {
     this.flash("Subtitles " + this.delayText());
     this.keepDelay = this.keepDelay || later(() => api(this.source.path("delay"), { seconds: this.delay }).catch(() => {}), 800);
     this.keepDelay();
-    this.showOnScreen();
+    if (this.isNative) this.source.setDelay(this.delay);
+    else this.showOnScreen();
   }
 
   async setSub(track, isFirst) {
@@ -509,6 +543,7 @@ class Theater {
     this.subtitles = null;
     this.cues = null;
     if (!isFirst && (!track || !track.text)) this.remember("sub", track ? track.id : null);
+    if (this.isNative) return this.source.setSub(track);
     if (track && track.isPicture) {
       if (!isFirst) this.source.setBurn(this.subIndex(track));
       return;
@@ -560,7 +595,8 @@ class Theater {
       const text = await file.text();
       const isStyled = /\.(ass|ssa)$/i.test(file.name);
       const track = { label: file.name, isStyled, text };
-      this.ownFiles.push(track);
+      // The app's player lists it with the others.
+      if (!this.isNative) this.ownFiles.push(track);
       this.setSub(track);
     });
     input.click();
@@ -599,7 +635,7 @@ class Theater {
   showOptions(anchor) {
     const { from, sources, source } = this.info;
     const canNot = from === "list" || this.source.isDirect;
-    const canConvert = ["file", "shared", "torrent"].includes(from) && this.source.shown !== "transcode";
+    const canConvert = !this.isNative && ["file", "shared", "torrent"].includes(from) && this.source.shown !== "transcode";
     const { volumeBoost } = this.settings;
     const software = toggle(inSoftware.get(), "Convert without the graphics card", (isOn) => this.source.setSoftware(isOn));
     menu(anchor, [
@@ -609,10 +645,10 @@ class Theater {
     ].concat(sources.length > 1 ? sources.map((name, i) => ({ label: name || `Source ${i + 1}`, isOn: i === source, act: () => this.choose(i) })) : [], [
       { heading: "Video" },
       { icon: "previous", label: "Start over", act: () => this.seek(0) },
-      state.app.isHere && { icon: "open", label: "Go on in mpv", act: () => this.goOutside() },
+      state.app.isHere && !app && { icon: "open", label: "Go on in mpv", act: () => this.goOutside() },
       { label: "Volume up to 300%", isOn: volumeBoost, act: () => this.boost(!volumeBoost) },
       { label: "How it plays", isOn: !this.stats.hidden, act: () => this.showStats(this.stats.hidden) },
-      { icon: "picture", label: "Save a screenshot", act: () => this.screenshot() },
+      !this.isNative && { icon: "picture", label: "Save a screenshot", act: () => this.screenshot() },
       canConvert && { icon: "refresh", label: "Doesn't play right? Convert the video", act: () => this.source.convert() },
       !canNot && el("label.line", null, "Grey or no picture? Convert it without the graphics card", software),
     ]));
@@ -636,6 +672,7 @@ class Theater {
     if (!isShown) return;
     const count = async () => {
       const { info, source, video } = this;
+      if (this.isNative) return void (this.stats.textContent = source.facts().filter(Boolean).join("\n"));
       const quality = video.getVideoPlaybackQuality ? video.getVideoPlaybackQuality() : {};
       const ways = { direct: "As it is", remux: "Packed anew", transcode: "Converted" };
       const lines = [
@@ -862,6 +899,8 @@ class Theater {
       [window, "resize", () => this.fit()],
       [window, "keydown", (e) => this.key(e), true],
       [window, "pagehide", () => this.report(true)],
+      [window, "app-paused", () => this.report(true)],
+      [window, "remote", (e) => this.press(e)],
       [document, "visibilitychange", () => document.hidden && this.report(true)],
       [document, "fullscreenchange", () => fill(this.fullButton, icon(document.fullscreenElement ? "windowed" : "fullscreen"))],
     ];
@@ -942,7 +981,7 @@ class Theater {
       f: () => this.fullscreen(),
       m: () => this.setVolume(null, !this.video.muted),
       s: () => this.skip(),
-      S: () => this.screenshot(),
+      S: () => this.isNative || this.screenshot(),
       i: () => this.showStats(this.stats.hidden),
       z: () => this.setDelay(this.delay - 0.1),
       x: () => this.setDelay(this.delay + 0.1),
@@ -951,7 +990,11 @@ class Theater {
       e: () => this.info.media && this.showEpisodes(),
       c: () => this.setSub(this.sub ? null : this.lastSub || this.subs()[0] || null),
       q: () => this.back(),
-      Escape: () => (document.fullscreenElement ? document.exitFullscreen() : this.back()),
+      Escape: () => {
+        if (this.isFull) this.fillScreen(false);
+        else if (document.fullscreenElement) document.exitFullscreen();
+        else this.back();
+      },
       "<": () => this.faster(-1),
       ">": () => this.faster(1),
     };
@@ -975,6 +1018,27 @@ class Theater {
     if (!SPEEDS[at]) return;
     this.setSpeed(SPEEDS[at]);
     this.flash(`${this.speed}×`);
+  }
+
+  /** A button of the remote, or of headphones, that the app heard. */
+  press(e) {
+    const { next, previous } = this.info;
+    const act = {
+      toggle: () => this.toggle(),
+      play: () => this.source.play(),
+      pause: () => this.video.pause(),
+      stop: () => this.back(),
+      next: () => next && goTo(next.play),
+      previous: () => previous && goTo(previous),
+      rewind: () => this.step(-10),
+      forward: () => this.step(10),
+      subtitles: () => this.setSub(this.sub ? null : this.lastSub || this.subs()[0] || null),
+      menu: () => topmost() || this.showOptions(this.playButton),
+    }[e.detail];
+    if (!act) return;
+    e.preventDefault();
+    act();
+    this.show();
   }
 
   /** A remote has arrows and one button: gives whether it's done with one. */
@@ -1024,6 +1088,7 @@ class Theater {
     this.events.forEach(([where, name, act, isFirst]) => where.removeEventListener(name, act, isFirst));
     if (this.session) this.session.forEach((name) => navigator.mediaSession.setActionHandler(name, null));
     this.source.close();
+    if (this.isFull) app.fillScreen(false);
     if (this.sound) this.sound.close();
     document.title = "Sabiko";
     closeAll();

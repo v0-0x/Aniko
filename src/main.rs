@@ -20,6 +20,7 @@ mod extensions;
 mod filler;
 mod folders;
 mod history;
+mod holidays;
 mod images;
 mod import;
 mod jobs;
@@ -36,12 +37,15 @@ mod programs;
 mod providers;
 mod recommended;
 mod removed;
+mod routes;
 mod searches;
+mod serve;
 mod server;
 mod settings;
 mod share;
 mod shelf;
 mod stats;
+mod theme;
 mod torrents;
 mod ui;
 mod updates;
@@ -61,6 +65,13 @@ use backend::Backend;
 use desktop::{Call, IN_BACKGROUND, Instance, LockScreen, MainThread, Program, Request, Wanted};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut arguments = env::args_os().skip(1);
+    if arguments
+        .next()
+        .is_some_and(|first| first == serve::COMMAND)
+    {
+        return serve::run(arguments);
+    }
     start().inspect_err(|e| desktop::say_it_failed(&e.to_string()))
 }
 

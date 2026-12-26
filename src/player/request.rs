@@ -15,6 +15,7 @@ use crate::providers::TorrentResult;
 use crate::settings::PlaybackSettings;
 use crate::share::Playable;
 use crate::torrents;
+use crate::torrents::stream::Streamer;
 use crate::util::text::{first_non_empty, folded};
 use crate::util::{Error, Result, files};
 
@@ -115,7 +116,7 @@ impl Request {
 
     /// It's another computer's file, so the connection to it can be lost.
     pub fn is_shared(&self) -> bool {
-        self.source == Source::Local && !self.stream.headers.is_empty()
+        (self.source == Source::Local || self.torrent.is_some()) && !self.stream.headers.is_empty()
     }
 
     /// The source after the one that plays.
@@ -320,22 +321,31 @@ fn from_torrent(
     }
     let media = backend.media(id)?;
     let magnet = torrents::magnet(backend, &torrent.result)?;
-    let opened = backend.torrents.streamer.open(&magnet, episode)?;
+    let (stream, episodes) = if Streamer::IS_HERE {
+        let opened = backend.torrents.streamer.open(&magnet, episode)?;
+        let stream = Stream {
+            url: opened.url,
+            ..Stream::default()
+        };
+        (stream, opened.episodes)
+    } else {
+        let there = backend
+            .sharing
+            .play_torrent_there(backend, &magnet, episode)?;
+        (there.stream, torrent.episodes.clone())
+    };
     Ok(Request {
         title: episode_title(backend, id, episode).unwrap_or_default(),
         media: Some(media),
         episode,
         source: Source::Online,
-        stream: Stream {
-            url: opened.url,
-            ..Stream::default()
-        },
+        stream,
         sources: Vec::new(),
         subtitles: Vec::new(),
         start: resume_at(backend, id, episode),
         via: online::via_for(backend, id),
         torrent: Some(TorrentPlay {
-            episodes: opened.episodes,
+            episodes,
             ..torrent.clone()
         }),
         previous: None,

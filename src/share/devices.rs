@@ -244,7 +244,7 @@ impl Sharing {
 
     /// Where the others reach this computer.
     pub fn addresses(&self, b: &Backend) -> Vec<String> {
-        network::addresses(b.settings().server.port)
+        network::addresses(b.server.port(b))
     }
 
     /// Gives another one something, or takes it back.

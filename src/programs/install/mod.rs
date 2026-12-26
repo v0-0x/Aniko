@@ -1,9 +1,10 @@
 //! Installing programs that are missing, for Sabiko alone: into its own
-//! folder, without a password. On Linux its packages do that instead.
+//! folder, without a password. On Linux its packages do that instead, and
+//! Android has none.
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(any(windows, target_os = "macos"))]
 mod download;
-#[cfg_attr(target_os = "linux", path = "linux.rs")]
+#[cfg_attr(any(target_os = "linux", target_os = "android"), path = "linux.rs")]
 #[cfg_attr(target_os = "macos", path = "macos.rs")]
 #[cfg_attr(windows, path = "windows.rs")]
 mod system;

@@ -1,0 +1,226 @@
+# Makes Sabiko's app for Android, one file for TVs, phones and tablets of
+# every kind, and tries it in an emulator.
+#
+# It only runs for commits whose message has [build] in it (or [build
+# android], for this alone), or by hand. One with [release] in it also
+# publishes the app as a beta, tagged android-v0.1.<commits>; with [stable] in
+# it too, for everyone. The newest 10 of each are kept.
+#
+# Published apps are signed with the key in the repository's secrets
+# ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and
+# ANDROID_KEY_PASSWORD, which packaging/android/new-signing-key.sh makes.
+# Without them nothing is published, and what's tried gets a key that's thrown
+# away after.
+name: Android
+
+on:
+  push:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish it as a release
+        type: boolean
+        default: false
+      stable:
+        description: For everyone, not only for those who want betas
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-${{ github.ref }}
+  # Not by a push that doesn't build it.
+  cancel-in-progress: >-
+    ${{ contains(github.event.head_commit.message, '[build]')
+    || contains(github.event.head_commit.message, '[build android]')
+    || contains(github.event.head_commit.message, '[release]') }}
+
+jobs:
+  android:
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      || contains(github.event.head_commit.message, '[build]')
+      || contains(github.event.head_commit.message, '[build android]')
+      || contains(github.event.head_commit.message, '[release]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      CARGO_TERM_COLOR: never
+      CARGO_INCREMENTAL: 0
+    steps:
+      # The version counts the commits.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Pick the version
+        id: version
+        env:
+          MESSAGE: ${{ github.event.head_commit.message }}
+          PUBLISH: ${{ inputs.publish }}
+          STABLE: ${{ inputs.stable }}
+        run: |
+          code=$(git rev-list --count HEAD)
+          version="0.1.$code"
+          publish=false stable=false
+          if [ "$PUBLISH" = true ] || [[ $MESSAGE == *'[release]'* ]]; then publish=true; fi
+          if [ "$STABLE" = true ] || [[ $MESSAGE == *'[stable]'* ]]; then stable=true; fi
+          {
+            echo "publish=$publish"
+            echo "stable=$stable"
+            echo "name=Sabiko-$version-android"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "SABIKO_VERSION=$version"
+            echo "SABIKO_COMMIT=$GITHUB_SHA"
+            echo "CODE=$code"
+            echo "APK=dist/Sabiko-$version-android.apk"
+            echo "ANDROID_NDK_HOME=$(ls -d "$ANDROID_HOME"/ndk/28.* | sort -V | tail -1)"
+          } >> "$GITHUB_ENV"
+          # Making it smaller takes long: only for others to download.
+          if [ $publish = false ]; then
+            {
+              echo "CARGO_PROFILE_RELEASE_LTO=off"
+              echo "CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16"
+            } >> "$GITHUB_ENV"
+          fi
+
+      - name: Set up Rust
+        run: |
+          rustup toolchain install stable --profile minimal \
+            --target aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+          rustup default stable
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cache/sabiko-android
+            target
+          key: android-${{ steps.version.outputs.publish }}-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
+          restore-keys: |
+            android-${{ steps.version.outputs.publish }}-${{ hashFiles('Cargo.lock') }}-
+            android-${{ steps.version.outputs.publish }}-
+
+      # What went wrong is also said where it can be read without the log.
+      - name: Build for every kind of device
+        run: |
+          status=0
+          while read -r abi target; do
+            if ! packaging/android/cargo.sh $abi build --release --locked > build.txt 2>&1; then
+              tail -60 build.txt
+              grep -E "^error|undefined symbol|unable to find" -A6 build.txt | head -24 | cut -c1-300 | sed "s/^/::error::$abi: /"
+              status=1
+              continue
+            fi
+            mkdir -p programs/$abi
+            cp target/$target/release/sabiko-android programs/$abi/libsabiko.so
+          done <<< "x86_64 x86_64-linux-android
+          arm64-v8a aarch64-linux-android
+          armeabi-v7a armv7-linux-androideabi"
+          ls -l programs/*
+          exit $status
+
+      - name: Make the app
+        env:
+          PUBLISH: ${{ steps.version.outputs.publish }}
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          export KEYSTORE="$RUNNER_TEMP/sabiko.p12"
+          trap 'rm -f "$KEYSTORE"' EXIT
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            base64 -d <<< "$KEYSTORE_BASE64" > "$KEYSTORE"
+          elif [ "$PUBLISH" = true ]; then
+            echo "::error::The repository's secrets have no key to sign it with: run packaging/android/new-signing-key.sh once"
+            exit 1
+          else
+            export KEYSTORE_PASSWORD=$(openssl rand -hex 24) KEY_ALIAS=trial
+            export KEY_PASSWORD=$KEYSTORE_PASSWORD
+            keytool -genkeypair -keystore "$KEYSTORE" -storetype PKCS12 -storepass "$KEYSTORE_PASSWORD" \
+              -alias $KEY_ALIAS -keyalg RSA -keysize 2048 -validity 30 -dname "CN=Sabiko trial" 2> /dev/null
+          fi
+          mkdir -p dist
+          if ! packaging/android/build-apk.sh programs "$SABIKO_VERSION" "$CODE" "$APK" > apk.txt 2>&1; then
+            cat apk.txt
+            tail -12 apk.txt | cut -c1-300 | sed 's/^/::error::/'
+            exit 1
+          fi
+          tail -1 apk.txt
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs "$APK" | head -3
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.version.outputs.name }}
+          path: dist/Sabiko-*.apk
+          compression-level: 0
+
+      - name: Set up the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          echo "$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$tools" | tr : '\n' >> "$GITHUB_PATH"
+          (yes || true) | "$tools/sdkmanager" --licenses > /dev/null
+          "$tools/sdkmanager" emulator platform-tools \
+            "system-images;android-34;default;x86_64" "system-images;android-22;default;x86_64" > /dev/null
+          for version in 22 34; do
+            echo no | "$tools/avdmanager" create avd -n android$version -d pixel -k "system-images;android-$version;default;x86_64"
+          done
+
+      - name: Try it
+        timeout-minutes: 15
+        run: |
+          sudo apt-get install -y -qq ffmpeg > /dev/null
+          printf '1\n00:00:00,500 --> 00:01:30,000\nSubtitles are here\n' > subtitles.srt
+          ffmpeg -v error -y -f lavfi -i testsrc2=size=1280x720:rate=24 -f lavfi -i sine=440 -f lavfi -i sine=880 -i subtitles.srt \
+            -t 90 -map 0 -map 1 -map 2 -map 3 -c:v libx264 -pix_fmt yuv420p -c:a aac -c:s srt \
+            -metadata:s:a:0 language=jpn -metadata:s:a:1 language=eng -metadata:s:s:0 language=eng video.mkv
+          packaging/android/emulator.sh android34 node packaging/android/try.mjs "$APK" video.mkv pictures
+
+      # The oldest it's for. The page needs a newer browser than this one's,
+      # which real devices got since: only the program is started.
+      - name: Try the program on Android 5.1
+        timeout-minutes: 6
+        run: packaging/android/emulator.sh android22 packaging/android/try-program.sh "$APK"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-pictures
+          path: pictures
+          if-no-files-found: ignore
+
+      - name: Publish it
+        if: steps.version.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          STABLE: ${{ steps.version.outputs.stable }}
+        run: |
+          tag="android-v$SABIKO_VERSION" title="Sabiko $SABIKO_VERSION for Android" beta=()
+          if [ "$STABLE" = false ]; then
+            title="Sabiko $SABIKO_VERSION beta for Android" beta=(--prerelease)
+          fi
+          cat > notes.md <<EOF
+          For Android and Fire TVs, phones and tablets with Android 5.1 or newer.
+
+          Open **${APK##*/}** on the device, and allow it to install apps when it asks. On a Fire TV, the Downloader app gets it there; see android/README.md. Sabiko updates itself after that.
+
+          It plays what your computers at home share: turn on **Library sharing** in Sabiko there, under Settings › Devices.
+          EOF
+          gh release create "$tag" "$APK" --target "$GITHUB_SHA" --title "$title" --notes-file notes.md --latest=false "${beta[@]}"
+          for is_beta in true false; do
+            gh release list --limit 200 --json tagName,isPrerelease \
+              --jq ".[] | select(.isPrerelease == $is_beta) | .tagName | select(startswith(\"android-v\"))" |
+              sort -V -r | tail -n +11 | while read -r old; do
+                gh release delete "$old" --cleanup-tag --yes
+              done
+          done

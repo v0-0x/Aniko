@@ -15,6 +15,13 @@
   --line: rgba(255, 255, 255, 0.25);
 }
 
+/* The app plays the video behind the page. */
+html.native,
+html.native body,
+html.native .player {
+  background: transparent;
+}
+
 .player.active {
   cursor: auto;
 }
