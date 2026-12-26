@@ -775,6 +775,8 @@ class Theater {
 
   hide() {
     if (this.video.paused || topmost() || this.box.classList.contains("failed")) return;
+    // Not from under the mouse.
+    if (!this.wasTouched && !state.isTv && (this.bottom.matches(":hover") || this.top.matches(":hover"))) return this.show();
     this.box.classList.remove("active");
     if (this.bottom.contains(document.activeElement) || this.top.contains(document.activeElement)) document.activeElement.blur();
   }
