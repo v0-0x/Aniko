@@ -4,11 +4,13 @@
 pub mod autostart;
 mod awake;
 mod instance;
+mod lock_screen;
+mod media_keys;
+mod program;
 mod tray;
 
 use std::collections::VecDeque;
-use std::path::Path;
-use std::process::Command;
+use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
 use crate::anilist::{MediaId, MediaKind};
@@ -16,7 +18,10 @@ use crate::backend::Backend;
 use crate::notifications::{self, News};
 
 pub use awake::Awake;
-pub use instance::Instance;
+pub use instance::{Call, Instance};
+pub use lock_screen::LockScreen;
+pub use media_keys::{MediaKeys, OnAir, Order};
+pub use program::Program;
 pub use tray::Tray;
 
 /// Starts Sabiko without its window, if it's to keep running without one.
@@ -48,11 +53,19 @@ pub fn say_it_goes_on(backend: &Backend) {
 }
 
 /// What's asked of the running Sabiko, from outside its window.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Request {
-    /// Show the window, maybe with the page of an anime or manga.
-    Open(Option<(MediaKind, MediaId)>),
+    /// Show the window, maybe with something in it.
+    Open(Option<Wanted>),
     Quit,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Wanted {
+    /// The page of an anime or manga.
+    Page(MediaKind, MediaId),
+    /// A video of the user's.
+    File(PathBuf),
 }
 
 /// The window that's open now, if one is. All copies are of the same.
@@ -111,24 +124,22 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// Has all threads share a little pool of memory. With one each, what a closed
+/// window leaves in them adds up. To be called before there are any.
+pub fn share_memory() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    // SAFETY: only sets one of the allocator's limits.
+    unsafe {
+        libc::mallopt(libc::M_ARENA_MAX, 2);
+    }
+}
+
 /// Gives what the window took back to the system, which `free` alone doesn't.
 pub fn give_back_memory() {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     // SAFETY: only has the allocator let go of what nobody uses.
     unsafe {
         libc::malloc_trim(0);
-    }
-}
-
-/// Becomes the Sabiko that's installed now, a newer one maybe.
-pub fn start_again(program: &Path) -> std::io::Error {
-    let mut command = Command::new(program);
-    #[cfg(unix)]
-    return std::os::unix::process::CommandExt::exec(&mut command);
-    #[cfg(not(unix))]
-    match crate::util::process::detach(&mut command) {
-        Ok(()) => std::process::exit(0),
-        Err(e) => e,
     }
 }
 

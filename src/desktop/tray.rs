@@ -71,10 +71,10 @@ impl ksni::Tray for Menu {
     }
 
     fn menu(&self) -> Vec<MenuItem<Self>> {
-        let item = |label: &str, request| {
+        let item = |label: &str, request: Request| {
             StandardItem {
                 label: label.to_owned(),
-                activate: Box::new(move |menu: &mut Self, _| (menu.ask)(request)),
+                activate: Box::new(move |menu: &mut Self, _| (menu.ask)(Request::clone(&request))),
                 ..StandardItem::default()
             }
             .into()
