@@ -110,7 +110,8 @@ impl Trash {
             let Some(index) = left.iter().position(|i| i.is_at == item.is_at) else {
                 continue;
             };
-            let result = put_back(&left[index]).and_then(|()| store.add(&left[index].file));
+            let result = put_back(&left[index])
+                .and_then(|()| store.save(std::slice::from_ref(&left[index].file)));
             if outcome.note(item.file.size, result) {
                 left.remove(index);
                 self.save(&left)?;
@@ -360,7 +361,7 @@ mod tests {
                         size: 10,
                         ..LocalFile::default()
                     };
-                    store.add(&file).unwrap();
+                    store.save(std::slice::from_ref(&file)).unwrap();
                 }
             }
             let trash = Trash::new(db);
@@ -444,7 +445,7 @@ mod tests {
             let file = library.store.all().unwrap().remove(0);
             library
                 .store
-                .add(&LocalFile { path: link, ..file })
+                .save(&[LocalFile { path: link, ..file }])
                 .unwrap();
             assert_eq!(library.put("1.mkv").failed, 1);
             assert!(library.path("1.mkv").exists());

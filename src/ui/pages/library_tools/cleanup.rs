@@ -6,16 +6,15 @@ use std::path::PathBuf;
 use egui::{ComboBox, Rect, vec2};
 use lucide_icons::Icon;
 
-use super::content;
 use crate::anilist::MediaId;
 use crate::cleanup::{self, Overview, WatchedFile};
 use crate::jobs::{Fetch, Task};
 use crate::library::trash::Item;
-use crate::ui::cx::{Cx, Page, Route};
+use crate::ui::cx::{Cx, Route};
 use crate::ui::theme::Theme;
 use crate::ui::widgets::{
     Look, button, check_box, dialog, empty, heading, line, list_row, loading, muted,
-    name_and_facts, page_title, progress_line, rows,
+    name_and_facts, progress_line, rows,
 };
 use crate::util::format::{ago, count, file_size, ranges};
 use crate::util::unix_now;
@@ -31,7 +30,7 @@ const AGES: [(i64, &str); 5] = [
     (0, "any time"),
 ];
 
-pub struct CleanupPage {
+pub struct CleanUp {
     overview: Fetch<Overview>,
     /// The state of things the overview is of.
     revision: Option<u64>,
@@ -43,7 +42,7 @@ pub struct CleanupPage {
     moving: Option<Task<bool>>,
 }
 
-impl Default for CleanupPage {
+impl Default for CleanUp {
     fn default() -> Self {
         Self {
             overview: Fetch::default(),
@@ -57,8 +56,8 @@ impl Default for CleanupPage {
     }
 }
 
-impl Page for CleanupPage {
-    fn show(&mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>) {
+impl CleanUp {
+    pub fn show(&mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>) {
         self.overview.poll();
         if self.moving.as_ref().is_some_and(|m| m.take().is_some()) {
             self.moving = None;
@@ -71,20 +70,16 @@ impl Page for CleanupPage {
         }
         // Taken out for as long as it's shown: its rows change the rest.
         let overview = std::mem::take(&mut self.overview);
-        content(ui, |ui| {
-            page_title(ui, "Clean up");
-            let Some(overview) = overview.get() else {
-                return loading(ui);
-            };
+        if let Some(overview) = overview.get() {
             space(ui, overview);
             self.watched(ui, cx, overview);
             self.copies(ui, cx, overview);
             self.trash(ui, cx, &overview.trash);
-        });
-        if self.asks_to_empty
-            && let Some(overview) = overview.get()
-        {
-            self.empty_dialog(ui, cx, &overview.trash);
+            if self.asks_to_empty {
+                self.empty_dialog(ui, cx, &overview.trash);
+            }
+        } else {
+            loading(ui);
         }
         self.overview = overview;
     }
@@ -133,7 +128,7 @@ fn toggle<T: std::hash::Hash + Eq + Clone>(set: &mut HashSet<T>, item: &T) {
     }
 }
 
-impl CleanupPage {
+impl CleanUp {
     /// The button that moves what's chosen. Says whether it was clicked.
     fn move_button(&self, ui: &mut egui::Ui, files: usize, bytes: i64) -> bool {
         let label = match files {

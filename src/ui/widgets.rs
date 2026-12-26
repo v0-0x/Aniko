@@ -607,6 +607,30 @@ pub fn list_row(
     (response, rect.with_max_x(buttons.left() - 12.0))
 }
 
+/// Passes over a row that can't be seen. Says whether it did.
+pub fn is_unseen(ui: &mut Ui, height: f32) -> bool {
+    let size = vec2(ui.available_width(), height);
+    let is_unseen = !ui.is_rect_visible(Rect::from_min_size(ui.cursor().min, size));
+    if is_unseen {
+        ui.allocate_space(size);
+    }
+    is_unseen
+}
+
+/// Any number of rows as high as each other, of which only those that can be
+/// seen are made.
+pub fn seen_rows(ui: &mut Ui, height: f32, count: usize, mut show: impl FnMut(&mut Ui, usize)) {
+    let size = vec2(ui.available_width(), height * count as f32);
+    let (area, _) = ui.allocate_exact_size(size, Sense::hover());
+    let seen = ui.clip_rect();
+    let row_at = |y: f32| ((y - area.top()) / height).max(0.0) as usize;
+    for index in row_at(seen.top())..(row_at(seen.bottom()) + 1).min(count) {
+        let top = area.top() + index as f32 * height;
+        let row = Rect::from_min_size(pos2(area.left(), top), vec2(size.x, height));
+        inside(ui, ("row", index), row, |ui| show(ui, index));
+    }
+}
+
 /// What something is and more about it, on two lines in the middle of `rect`.
 pub fn name_and_facts(ui: &Ui, rect: Rect, name: &str, facts: &str, color: Color32) {
     let theme = Theme::of(ui.ctx());

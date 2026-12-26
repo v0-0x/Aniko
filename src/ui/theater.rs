@@ -1014,7 +1014,7 @@ fn plays_outside(settings: &PlaybackSettings, request: &Request) -> bool {
         Source::Local => settings.screen,
         Source::Online => settings.stream_screen,
     };
-    screen == Screen::Mpv && request.torrent.is_none()
+    (screen == Screen::Mpv) != request.is_elsewhere && request.torrent.is_none()
 }
 
 fn torrent_status(status: Option<Status>) -> String {
