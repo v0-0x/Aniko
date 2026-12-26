@@ -186,6 +186,19 @@ jobs:
           $setup = Get-Item target\windows\Sabiko-Setup-*.exe
           packaging/windows/try.ps1 -Setup $setup -Video 'Sabiko test 01.mkv' -Pictures pictures -OpenGL mesa
 
+      # Small ones, for who can only read the log.
+      - name: Show the pictures
+        if: always()
+        run: |
+          shopt -s nullglob
+          ffmpeg=$(cygpath "$RUNNER_TEMP")/programs/bin/ffmpeg.exe
+          [ -f "$ffmpeg" ] || ffmpeg=ffmpeg
+          for picture in pictures/*.png; do
+            echo "::group::$picture"
+            "$ffmpeg" -v error -i "$picture" -vf "scale='min(1000,iw)':-2" -q:v 6 -f mjpeg - < /dev/null | base64 -w 200
+            echo "::endgroup::"
+          done
+
       # Also after an error: the next one starts from there.
       - uses: actions/cache/save@v4
         if: always()
