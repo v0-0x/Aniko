@@ -25,10 +25,10 @@ use crate::notifications::{self, News};
 pub use awake::Awake;
 pub use instance::{Call, Instance};
 pub use lock_screen::LockScreen;
-#[cfg(not(target_os = "android"))]
-pub use main_thread::{MainThread, say_it_failed};
 #[cfg(target_os = "macos")]
 pub use main_thread::picked_keys;
+#[cfg(not(target_os = "android"))]
+pub use main_thread::{MainThread, say_it_failed};
 pub use media_keys::MediaKeys;
 #[cfg(not(target_os = "android"))]
 pub use media_keys::{OnAir, Order};

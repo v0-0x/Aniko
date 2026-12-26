@@ -4,6 +4,7 @@
 //! PIN.
 
 use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use rusqlite::params;
@@ -13,7 +14,7 @@ use super::call::Call;
 use super::peers::Peer;
 use super::rules::{Reason, Rules, hash_pin};
 use super::{Sharing, lock};
-use crate::anilist::MediaId;
+use crate::anilist::{Media, MediaId};
 use crate::backend::Backend;
 use crate::db::Db;
 use crate::history::Entry;
@@ -24,6 +25,9 @@ const KEY: &str = "parental:received";
 /// How many a device may tell of at once, and how many are kept of each.
 const MAX_TOLD: usize = 500;
 const KEEP: i64 = 3000;
+
+/// How much of what a device watched is shown.
+const MOST_WATCHED: i64 = 200;
 
 /// After this many wrong PINs none is taken for a while.
 const MAX_WRONG: usize = 5;
@@ -138,6 +142,23 @@ impl From<Entry> for Watched {
     }
 }
 
+impl Watched {
+    /// How it was watched.
+    pub fn how(&self) -> &'static str {
+        match self.source.as_str() {
+            "local" => "From a library",
+            "torrent" => "Torrent",
+            _ => "Streamed",
+        }
+    }
+}
+
+/// What's known of the anime of the lists, and what the device watched.
+pub struct Known {
+    pub media: HashMap<MediaId, Arc<Media>>,
+    pub watched: Vec<Watched>,
+}
+
 /// Keeps what a device says it watched.
 pub fn keep_watched(db: &Db, device: &str, all: Vec<Watched>) -> Result<()> {
     let latest = unix_now() + 24 * 3600;
@@ -169,7 +190,7 @@ pub fn keep_watched(db: &Db, device: &str, all: Vec<Watched>) -> Result<()> {
 }
 
 /// What a device watched, the latest first.
-pub fn watched_by(db: &Db, device: &str, limit: i64) -> Result<Vec<Watched>> {
+fn watched_by(db: &Db, device: &str, limit: i64) -> Result<Vec<Watched>> {
     let conn = db.conn();
     let mut stmt = conn.prepare_cached(
         "SELECT media_id, episode, position, duration, source, at
@@ -231,6 +252,20 @@ impl Sharing {
         let peers = lock(&self.peers);
         let rules = peers.get(id).and_then(|peer| peer.known.rules.clone());
         rules.unwrap_or_default()
+    }
+
+    /// The anime of a device's rules, and what it watched.
+    pub fn look_up(&self, b: &Backend, device: &str) -> Result<Known> {
+        let watched = watched_by(&b.db, device, MOST_WATCHED)?;
+        let rules = self.rules_of(device);
+        let mut ids = [rules.allowed, rules.blocked].concat();
+        ids.extend(watched.iter().map(|w| w.media_id));
+        ids.sort_unstable();
+        ids.dedup();
+        Ok(Known {
+            media: b.anilist.media_batch(&ids),
+            watched,
+        })
     }
 
     // --- for this computer -------------------------------------------------------

@@ -7,12 +7,12 @@ import { address, continueCard, poster, posters, row } from "./cards.js";
 import { banner } from "./banner.js";
 import { pickSomething } from "./picker.js";
 import { missingPrograms } from "./system.js";
-import { deviceNotes } from "./devices.js";
 import { app as shell } from "./shell.js";
 import { showUnseenNews, updateBanner } from "./updates.js";
 import { addLibraryFolder } from "./folders.js";
 import { scan, scanAll } from "./browse.js";
 import { slot } from "./plugins.js";
+import { deviceNotes, syncButton } from "./devices.js";
 
 const ORDERS = [
   ["activity", "Recent activity"],
@@ -160,6 +160,7 @@ export async function home(root) {
       "div.tools",
       null,
       iconButton("dice", "What should I watch?", pickSomething),
+      state.status.canSync && syncButton(),
       iconButton("refresh", "Refresh the library", scan),
       iconButton("more", "Show, sort and more", more(look, choose)),
     );

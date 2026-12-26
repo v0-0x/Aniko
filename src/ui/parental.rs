@@ -1,7 +1,6 @@
 //! Parental controls: setting them for another device, and lifting those that
 //! are on here.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use egui::{Context, Key, Rect, RichText, ScrollArea, Ui, vec2};
@@ -18,14 +17,10 @@ use super::widgets::{
 use crate::anilist::{Media, MediaId};
 use crate::backend::{Backend, NoticeKind};
 use crate::jobs::{Fetch, Task};
-use crate::share::{Controls, GENRES, Pin, Rules, Watched, watched_by};
-use crate::util::Result;
+use crate::share::{Controls, GENRES, Known, Pin, Rules, Watched};
 use crate::util::format::ago;
 
 const WIDTH: f32 = 600.0;
-
-/// How much of what a device watched is shown.
-const MOST_WATCHED: i64 = 200;
 
 // --- those on this computer ---------------------------------------------------------
 
@@ -49,7 +44,7 @@ impl ParentalHere {
             ui,
             format!(
                 "{}. Change them on {names}. Library sharing stays on meanwhile.",
-                controls.rules.describe()
+                controls.rules.in_words()
             ),
         );
         if controls.has_pin {
@@ -89,12 +84,6 @@ enum List {
     Blocked,
 }
 
-/// What's known of the anime of the lists, and what the device watched.
-struct Known {
-    media: HashMap<MediaId, Arc<Media>>,
-    watched: Vec<Watched>,
-}
-
 pub struct ParentalDialog {
     id: String,
     name: String,
@@ -115,13 +104,7 @@ impl ParentalDialog {
         let rules = backend.sharing.rules_of(&id);
         let mut known = Fetch::default();
         let device = id.clone();
-        let ids: Vec<_> = rules
-            .allowed
-            .iter()
-            .chain(&rules.blocked)
-            .copied()
-            .collect();
-        known.start(backend.run(move |b| look_up(b, &device, ids)));
+        known.start(backend.run(move |b| b.sharing.look_up(b, &device)));
         Self {
             id,
             name,
@@ -381,11 +364,7 @@ fn watched_row(ui: &mut Ui, cx: &Cx<'_>, watched: &Watched, media: Option<&Arc<M
         Some(media) => cx.title(media).to_owned(),
         None => format!("Anime {}", watched.media_id),
     };
-    let from = match watched.source.as_str() {
-        "local" => "From a library",
-        "torrent" => "Torrent",
-        _ => "Streamed",
-    };
+    let from = watched.how();
     let facts = format!("Episode {} · {} · {from}", watched.episode, ago(watched.at));
     name_and_facts(ui, rect, &title, &facts, theme.muted);
     if watched.duration > 0.0 {
@@ -394,17 +373,6 @@ fn watched_row(ui: &mut Ui, cx: &Cx<'_>, watched: &Watched, media: Option<&Arc<M
         let bar = Rect::from_min_size(at, vec2(rect.width() * 0.5, 3.0));
         progress_line(ui.painter(), bar, share);
     }
-}
-
-fn look_up(b: &Backend, device: &str, mut ids: Vec<MediaId>) -> Result<Known> {
-    let watched = watched_by(&b.db, device, MOST_WATCHED)?;
-    ids.extend(watched.iter().map(|w| w.media_id));
-    ids.sort_unstable();
-    ids.dedup();
-    Ok(Known {
-        media: b.anilist.media_batch(&ids),
-        watched,
-    })
 }
 
 /// A heading of a part, and what it does.

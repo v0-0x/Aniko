@@ -1,22 +1,16 @@
-//! What's said of the other devices: a line about each, and what the user is
-//! to know or to answer on Home.
+//! What Home says about the other computers and TVs: that one is asleep, is
+//! new, or runs another version.
 
 use std::cmp::Ordering;
 use std::sync::Arc;
 
-use super::devices::{Device, Grant, Question};
-use super::{Sharing, VERSION};
+use super::devices::here;
+use super::{Device, Grant, Question, Sharing};
 use crate::backend::Backend;
-use crate::util::format::{ago, count};
-use crate::util::{Error, Result};
+use crate::util::Result;
 
-/// The notes that were put away, as `id@version`.
+/// Those that were put away, as `id@version`.
 const PUT_AWAY: &str = "share:notes-put-away";
-
-/// This version, without which program it's of.
-fn here() -> &'static str {
-    VERSION.trim_end_matches("-sabiko")
-}
 
 /// What Home says about a device.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,13 +32,13 @@ impl Note {
             None => {
                 let is_paired = device.is_allowed || device.shares;
                 let age = device.age.filter(|age| age.is_ne() && is_paired)?;
-                (!put_away.contains(&device.mark())).then_some(Self::Differs(age))
+                (!put_away.contains(&mark(device))).then_some(Self::Differs(age))
             }
         }
     }
 
-    /// What it says, and more about that.
-    pub fn text(self, device: &Device) -> (String, String) {
+    /// What it says, and what that means.
+    pub fn text(&self, device: &Device) -> (String, String) {
         let Device { name, version, .. } = device;
         let here = here();
         match self {
@@ -81,96 +75,42 @@ impl Note {
     }
 }
 
-impl Device {
-    fn mark(&self) -> String {
-        format!("{}@{}", self.id, self.version)
-    }
-
-    /// Where it is, what it runs and what it shares, in a line.
-    pub fn facts(&self) -> String {
-        let mut facts = Vec::new();
-        facts.extend(self.address.clone());
-        if self.is_hub {
-            facts.push("Hub".to_owned());
-        } else if !self.version.is_empty() {
-            let on = match self.platform.as_str() {
-                "android" => " for Android",
-                _ => "",
-            };
-            facts.push(format!("{}{on}", self.version));
-        }
-        if !self.is_online && self.seen > 0 {
-            facts.push(format!("seen {}", ago(self.seen)));
-        }
-        if self.shares {
-            facts.push(match self.files {
-                0 => "shares its library with you".to_owned(),
-                n => format!("shares its library with you ({})", count(n, "file")),
-            });
-        }
-        if self.offers {
-            facts.push("offers its library".to_owned());
-        }
-        if self.is_silent {
-            facts.push("doesn't answer".to_owned());
-        } else if self.has_no_beacons {
-            facts.push(
-                "found by its address only: check its firewall, or a network set to Public"
-                    .to_owned(),
-            );
-        }
-        facts.join(" · ")
-    }
-
-    /// That it has another version than this one, if so: some things need
-    /// both up to date.
-    pub fn version_note(&self) -> Option<String> {
-        let here = here();
-        match self.age? {
-            Ordering::Less => Some(format!(
-                "Older than this one ({here}). Update Sabiko on {}.",
-                self.name
-            )),
-            Ordering::Greater => Some(format!(
-                "Newer than this one ({here}). Update here in Settings › Updates."
-            )),
-            Ordering::Equal => None,
-        }
-    }
+fn mark(device: &Device) -> String {
+    format!("{}@{}", device.id, device.version)
 }
 
 impl Sharing {
-    /// The devices that are asleep, new, or on another version.
-    pub fn notes(&self, b: &Backend) -> Vec<(Device, Note)> {
-        let settings = b.settings();
-        if !settings.sharing.enabled {
-            return Vec::new();
-        }
-        let library = &settings.library;
-        let has_library = !library.off && !library.folders.is_empty();
+    pub fn notes(&self, b: &Backend, devices: &[Device]) -> Vec<(Device, Note)> {
         let put_away: Vec<String> = b.db.get_kv(PUT_AWAY).unwrap_or_default();
-        let devices = self.devices(b).into_iter();
-        devices
-            .filter_map(|device| {
-                let note = Note::of(&device, &put_away, has_library)?;
-                Some((device, note))
-            })
-            .collect()
+        let library = &b.settings().library;
+        let has_library = !library.off && !library.folders.is_empty();
+        let note = |d: &Device| Some((d.clone(), Note::of(d, &put_away, has_library)?));
+        devices.iter().filter_map(note).collect()
     }
 
-    /// Does what the user answered, and says what that means.
-    pub fn answer(&self, b: &Arc<Backend>, id: &str, is_yes: bool) -> Result<Option<String>> {
+    /// Doesn't say again that a device runs the version it has now.
+    pub fn put_note_away(&self, b: &Backend, id: &str) -> Result<()> {
+        let mut put_away: Vec<String> = b.db.get_kv(PUT_AWAY).unwrap_or_default();
+        put_away.retain(|note| note.split('@').next() != Some(id));
         let devices = self.devices(b);
-        let device = devices.iter().find(|device| device.id == id);
-        let device = device.ok_or_else(|| Error::new("That device isn't there any more."))?;
-        let Some(question) = device.question() else {
-            return Ok(None);
-        };
+        put_away.extend(devices.iter().filter(|d| d.id == id).map(mark));
+        b.db.set_kv(PUT_AWAY, &put_away)
+    }
+
+    /// Does what the user says to a question about a device. Says what was
+    /// done, unless that's nothing.
+    pub fn answer(
+        &self,
+        b: &Arc<Backend>,
+        id: &str,
+        question: Question,
+        is_yes: bool,
+    ) -> Result<Option<String>> {
         if !is_yes {
             self.decline(b, id)?;
             return Ok(None);
         }
-        let name = &device.name;
+        let name = self.name_of(id)?;
         Ok(Some(match question {
             Question::Share => {
                 self.grant(b, id, Grant::Library, true)?;
@@ -182,14 +122,29 @@ impl Sharing {
             }
         }))
     }
+}
 
-    /// Doesn't say again that its version is another one.
-    pub fn put_away_note(&self, b: &Backend, id: &str) -> Result<()> {
-        let mut put_away: Vec<String> = b.db.get_kv(PUT_AWAY).unwrap_or_default();
-        put_away.retain(|note| note.split('@').next() != Some(id));
-        let devices = self.devices(b);
-        let device = devices.iter().find(|device| device.id == id);
-        put_away.extend(device.map(Device::mark));
-        b.db.set_kv(PUT_AWAY, &put_away)
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn says_what_matters_about_a_device() {
+        let mut device = Device {
+            id: "a".to_owned(),
+            version: "Sabiko 0.0.1".to_owned(),
+            is_online: true,
+            ..Device::default()
+        };
+        let of = |device: &Device, has_library| Note::of(device, &[], has_library);
+        assert_eq!(of(&device, true), Some(Note::Asks(Question::Share)));
+        assert_eq!(of(&device, false), None);
+        device.is_allowed = true;
+        assert_eq!(of(&device, true), None);
+        device.age = Some(Ordering::Less);
+        assert_eq!(of(&device, true), Some(Note::Differs(Ordering::Less)));
+        assert_eq!(Note::of(&device, &[mark(&device)], true), None);
+        device.is_asleep = true;
+        assert_eq!(of(&device, true), Some(Note::Asleep));
     }
 }

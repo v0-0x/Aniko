@@ -112,8 +112,13 @@ impl<'a> Subject<'a> {
 }
 
 impl Rules {
+    /// Whether they keep anything away.
+    pub fn is_active(&self) -> bool {
+        self.no_adult || self.only_allowed || !self.genres.is_empty() || !self.blocked.is_empty()
+    }
+
     /// What they keep away, in a sentence without its end.
-    pub fn describe(&self) -> String {
+    pub fn in_words(&self) -> String {
         let mut parts = Vec::new();
         if self.only_allowed {
             parts.push("Only some anime are allowed".to_owned());
@@ -129,11 +134,6 @@ impl Rules {
             parts.push(format!("{} anime blocked", self.blocked.len()));
         }
         parts.join(" · ")
-    }
-
-    /// Whether they keep anything away.
-    pub fn is_active(&self) -> bool {
-        self.no_adult || self.only_allowed || !self.genres.is_empty() || !self.blocked.is_empty()
     }
 
     /// Whether they depend on more than an anime's id.

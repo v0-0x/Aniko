@@ -367,7 +367,7 @@ function audioChoice(media) {
 }
 
 function libraryTab(media, found, audio, showsAll, act) {
-  const { episodes, others, gaps } = found;
+  const { episodes, others, gaps, where } = found;
   const here = episodes.filter((episode) => episode.isHere);
   if (!here.length && !others.length) {
     return empty(
@@ -394,11 +394,11 @@ function libraryTab(media, found, audio, showsAll, act) {
     el(
       "div.controls",
       null,
-      el("em", null, `${here.length} of ${episodes.length} here`),
+      el("em", null, `${here.length} of ${episodes.length} ${where}`),
       gaps.length > 0 && word("magnet", `Missing ${ranges(gaps)}`, () => act.torrents(gaps[0]), { title: "Find torrents" }),
       audio,
       episodes.length > here.length && word(null, showsAll ? "Only those here" : "All episodes", act.showAll),
-      word("folder", "Files", filesMenu(media)),
+      found.hasOwn && word("folder", "Files", filesMenu(media)),
     ),
     grid("episodes", showsAll ? episodes : here, card),
     others.length > 0 && [

@@ -7,7 +7,6 @@ mod browse;
 mod cards;
 mod computer;
 mod data;
-mod devices;
 mod extensions;
 mod manga;
 mod online;
@@ -16,11 +15,13 @@ mod playlists;
 mod plugins;
 mod profile;
 mod settings;
+mod sharing;
 mod stats;
 mod themes;
 mod tools;
 mod torrents;
 mod updates;
+mod uploads;
 mod video;
 
 use std::sync::Arc;
@@ -49,9 +50,10 @@ pub fn routes() -> Router<Arc<Backend>> {
         .merge(extensions::routes())
         .merge(plugins::routes())
         .merge(settings::routes())
+        .merge(sharing::routes())
+        .merge(uploads::routes())
         .merge(computer::routes())
         .merge(data::routes())
-        .merge(devices::routes())
         .merge(updates::routes())
         .merge(pictures::routes())
         .merge(video::routes())

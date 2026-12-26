@@ -24,6 +24,7 @@ pub fn routes() -> Router<Arc<Backend>> {
         .route("/api/online/{id}/choose", post(choose))
         .route("/api/downloads", get(list).post(queue).delete(clear))
         .route("/api/downloads/{id}/{act}", post(act))
+        .route("/api/downloads/there/{id}/{act}", post(act_there))
 }
 
 /// Where to watch something, as the page says it.
@@ -149,8 +150,27 @@ fn describe(download: &Download) -> Value {
     })
 }
 
-async fn list(State(backend): Of) -> Json<Vec<Value>> {
-    Json(backend.downloads.all().iter().map(describe).collect())
+/// The downloads of this computer, and those on the one that they go to.
+async fn list(State(backend): Of) -> Answer<Json<Value>> {
+    json(backend, |b| {
+        let own = b.downloads.all();
+        let own = own.iter().filter(|d| b.anilist.is_allowed(d.media_id));
+        let there = b.sharing.download_host(b).and_then(|host| match host {
+            Some(host) => b.sharing.downloads_on(b, &host),
+            None => Ok(Vec::new()),
+        });
+        let (there, error) = match there {
+            Ok(there) => (there, None),
+            Err(e) => (Vec::new(), Some(e.0)),
+        };
+        Ok(json!({
+            "here": own.map(describe).collect::<Vec<_>>(),
+            "host": b.sharing.download_host_name(b),
+            "there": there.iter().map(describe).collect::<Vec<_>>(),
+            "error": error,
+        }))
+    })
+    .await
 }
 
 #[derive(Deserialize)]
@@ -189,4 +209,22 @@ async fn act(State(backend): Of, Path((id, act)): Path<(String, String)>) -> Ans
         _ => return Err(Error::new("That can't be done with a download.").into()),
     }
     Ok(Json(()))
+}
+
+/// The same on the computer that downloads go to, which keeps its list.
+async fn act_there(
+    State(backend): Of,
+    Path((id, act)): Path<(String, String)>,
+) -> Answer<Json<()>> {
+    json(backend, move |b| {
+        let is_retried = match act.as_str() {
+            "cancel" => false,
+            "retry" => true,
+            _ => return Err(Error::new("That can't be done with a download.")),
+        };
+        let host = b.sharing.download_host(b)?;
+        let host = host.ok_or_else(|| Error::new("Downloads stay on this computer now."))?;
+        b.sharing.change_download(b, &host, &id, is_retried)
+    })
+    .await
 }

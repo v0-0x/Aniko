@@ -66,7 +66,10 @@ use desktop::{Call, IN_BACKGROUND, Instance, LockScreen, MainThread, Program, Re
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut arguments = env::args_os().skip(1);
-    if arguments.next().is_some_and(|first| first == serve::COMMAND) {
+    if arguments
+        .next()
+        .is_some_and(|first| first == serve::COMMAND)
+    {
         return serve::run(arguments);
     }
     start().inspect_err(|e| desktop::say_it_failed(&e.to_string()))

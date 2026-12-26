@@ -1,6 +1,5 @@
 //! What there is of an anime in the library.
 
-use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use egui::Popup;
@@ -89,7 +88,10 @@ impl FilesTab {
     ) -> Option<Leave> {
         let mut leave = None;
         let all = view.episodes.len();
-        muted(ui, format!("{} of {all} {}", here.len(), whereabouts(view)));
+        muted(
+            ui,
+            format!("{} of {all} {}", here.len(), view.whereabouts()),
+        );
         let gaps = Missing::of(&view.media, here).gaps;
         if let Some(first) = gaps.first() {
             let label = format!("Missing {}", ranges(&gaps));
@@ -110,21 +112,6 @@ impl FilesTab {
         }
         manage(ui, cx, view);
         leave
-    }
-}
-
-/// Where the episodes are: here, on other computers, or both.
-fn whereabouts(view: &EntryView) -> String {
-    let files = || view.episodes.iter().filter_map(|e| e.file.as_ref());
-    let hosts: BTreeSet<_> = files().filter_map(|f| f.host.as_ref()).collect();
-    if hosts.is_empty() {
-        return "here".to_owned();
-    }
-    let hosts: Vec<_> = hosts.into_iter().map(|h| h.name.as_str()).collect();
-    let hosts = hosts.join(", ");
-    match files().any(|f| f.host.is_none()) {
-        true => format!("here · some on {hosts}"),
-        false => format!("on {hosts}"),
     }
 }
 

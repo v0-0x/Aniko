@@ -23,7 +23,7 @@ export async function mangaList(root) {
       const box = el("div");
       const fillBox = () => {
         const some = items.filter(has(filter.toLowerCase().trim()));
-        const make = (m) => poster(m, tab === "here" ? plural(m.here, "chapter") + (m.latest ? ` · up to ${m.latest}` : "") : null);
+        const make = (m) => poster(m, tab === "here" ? [plural(m.here, "chapter"), m.latest && `up to ${m.latest}`, m.host && `on ${m.host}`].filter(Boolean).join(" · ") : null);
         const none = empty("book", "Nothing here", tab === "here" ? "Chapters you download are kept here." : "No manga to show on this list.");
         fill(box, some.length ? grid("posters.size-" + state.app.cardSize, some, make) : none);
       };
@@ -212,13 +212,13 @@ export async function manga(root, [id]) {
       chapter.language && chapter.language.toUpperCase(),
       chapter.date,
       isHere && plural(chapter.pages, "page"),
-      isHere && size(chapter.size),
+      isHere && (chapter.host ? `on ${chapter.host}` : size(chapter.size)),
       isRead(chapter) && "Read",
     ];
     const remove = () =>
       confirm(`Delete ${chapterName(chapter)}?`, "Its file is deleted from the computer.", "Delete", () => ask("delete", [chapter]));
     const act = isHere
-      ? iconButton("trash", "Delete the file", remove)
+      ? !chapter.host && iconButton("trash", "Delete the file", remove)
       : job ? el("em", null, job.of ? `${job.page} of ${job.of}` : "Waiting") : iconButton("download", "Download", () => save([chapter]));
     const link = el(
       "a",
@@ -228,7 +228,7 @@ export async function manga(root, [id]) {
     onHold(link, (anchor) =>
       menu(anchor, [
         { icon: "book", label: "Read", act: () => (location.hash = address) },
-        isHere ? { icon: "trash", label: "Delete the file…", act: remove } : { icon: "download", label: "Download", act: () => save([chapter]) },
+        isHere ? !chapter.host && { icon: "trash", label: "Delete the file…", act: remove } : { icon: "download", label: "Download", act: () => save([chapter]) },
       ]),
     );
     return el("div.line", { class: isRead(chapter) ? "past" : "" }, link, act);
@@ -236,7 +236,7 @@ export async function manga(root, [id]) {
 
   const chapters = () => {
     const providers = found.providers.map((p) => [p.id, p.name]);
-    const here = found.chapters.filter((c) => c.pages != null).length;
+    const here = found.chapters.filter((c) => c.pages != null && !c.host).length;
     const about = [here > 0 && `${here} downloaded`, found.matched && `Matched ${found.matched}`];
     const more = (e) =>
       menu(e.currentTarget, [

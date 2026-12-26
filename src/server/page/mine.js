@@ -4,39 +4,17 @@ import {
   ago, api, attempt, choices, confirm, countdown, dialog, el, empty, field, fill, filled, go, heading,
   icon, iconButton, menu, picture, plural, size, state, word,
 } from "./ui.js";
-
-/** Asks again every `seconds` while the page is open. */
-function polled(update, seconds) {
-  let isOpen = true;
-  const again = async () => {
-    if (!isOpen) return;
-    if (!document.hidden) await update().catch(() => {});
-    if (isOpen) setTimeout(again, seconds * 1000);
-  };
-  setTimeout(again, seconds * 1000);
-  return { update, leave: () => (isOpen = false) };
-}
+import { polled, redraw } from "./live.js";
 
 const progress = (share) => el("span.progress", null, el("u", { style: { width: share * 100 + "%" } }));
-
-/** What has the keyboard keeps it: these pages are drawn all the time. */
-function redraw(root, ...parts) {
-  const at = document.activeElement;
-  const all = () => Array.from(root.querySelectorAll("a, button, input"));
-  const index = root.contains(at) ? all().indexOf(at) : -1;
-  // Not while something's being typed.
-  if (index >= 0 && at.tagName === "INPUT" && at.type === "text") return;
-  fill(root, ...parts);
-  const next = index >= 0 && all()[index];
-  if (next) next.focus({ preventScroll: true });
-}
 
 // --- downloads --------------------------------------------------------------------
 
 export async function downloads(root) {
   const update = async () => {
-    const all = await api("downloads");
-    const act = (one, what) => () => attempt(() => api(`downloads/${one.id}/${what}`, null)).then(update);
+    const { here: all, host, there, error } = await api("downloads");
+    const act = (one, what) => () =>
+      attempt(() => api(`downloads/${one.isThere ? "there/" : ""}${encodeURIComponent(one.id)}/${what}`, null)).then(update);
     const text = (one) =>
       ({
         queued: "Waiting",
@@ -62,11 +40,11 @@ export async function downloads(root) {
             one.status === "downloading" && progress(one.progress),
           ),
         ),
-        one.status === "completed" && iconButton("play", "Play it", () => go(`/play/episode/${one.mediaId}/${one.episode}`)),
+        one.status === "completed" && !one.isThere && iconButton("play", "Play it", () => go(`/play/episode/${one.mediaId}/${one.episode}`)),
         (one.status === "failed" || one.status === "canceled") && iconButton("refresh", "Try again", act(one, "retry")),
         one.isActive
           ? iconButton("close", "Cancel", act(one, "cancel"))
-          : iconButton("trash", "Take off this page", act(one, "remove")),
+          : !one.isThere && iconButton("trash", "Take off this page", act(one, "remove")),
       );
     const active = all.filter((d) => d.isActive);
     const done = all.filter((d) => !d.isActive);
@@ -77,7 +55,12 @@ export async function downloads(root) {
         "div.content",
         null,
         el("h1", null, "Downloads"),
-        !all.length && empty("download", "Nothing downloaded", "Download episodes from an anime's page, under Watch online."),
+        host && [
+          el("p", null, `They go to ${host}: Settings › Devices says where.`),
+          error && empty("cloudOff", "Couldn't ask it", error),
+          there.length > 0 && [heading(`On ${host}`, there.length), el("div.lines.rows", null, there.map((one) => line(Object.assign({ isThere: true }, one))))],
+        ],
+        !all.length && !there.length && !error && empty("download", "Nothing downloaded", "Download episodes from an anime's page, under Watch online."),
         active.length > 0 && [heading("Under way", active.length), el("div.lines.rows", null, active.map(line))],
         done.length > 0 && [heading("Finished", done.length, clear), el("div.lines.rows", null, done.map(line))],
       ),

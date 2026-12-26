@@ -190,8 +190,8 @@ impl DevicesSection {
         let mut act = None;
         ui.spacing_mut().item_spacing.y = 0.0;
         ui.add_space(8.0);
-        if let Some(note) = device.version_note() {
-            muted(ui, note);
+        if let Some(text) = device.version_note() {
+            muted(ui, text);
             ui.add_space(12.0);
         }
         if device.is_hub {

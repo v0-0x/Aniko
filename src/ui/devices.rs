@@ -20,6 +20,7 @@ const AGAIN: f64 = 1.0;
 #[derive(Default)]
 pub struct Around {
     devices: Rc<Vec<Device>>,
+    /// What Home says about some of them.
     notes: Rc<Vec<(Device, Note)>>,
     /// When they're to be looked at again.
     again: f64,
@@ -34,7 +35,7 @@ impl Around {
         if now >= self.again {
             self.again = now + AGAIN;
             self.devices = Rc::new(cx.backend.sharing.devices(cx.backend));
-            self.notes = Rc::new(cx.backend.sharing.notes(cx.backend));
+            self.notes = Rc::new(cx.backend.sharing.notes(cx.backend, &self.devices));
         }
         let left = Duration::from_secs_f64((self.again - now).max(0.0));
         ui.ctx().request_repaint_after(left);
@@ -57,15 +58,6 @@ pub fn wake(cx: &Cx<'_>, device: &Device) {
     });
 }
 
-fn icon(note: Note, device: &Device) -> Icon {
-    match note {
-        Note::Asleep => Icon::Moon,
-        Note::Asks(_) if device.platform == "android" => Icon::Tv,
-        Note::Asks(_) => Icon::MonitorSmartphone,
-        Note::Differs(_) => Icon::CircleArrowUp,
-    }
-}
-
 /// Those that are asleep, new, or on another version.
 pub fn notes(ui: &mut Ui, cx: &Cx<'_>, around: &mut Around) {
     around.devices(ui, cx);
@@ -74,9 +66,9 @@ pub fn notes(ui: &mut Ui, cx: &Cx<'_>, around: &mut Around) {
         return;
     }
     rows(ui, |ui| {
-        for (device, note) in &*notes {
+        for (device, note) in notes.iter() {
             ui.push_id(&device.id, |ui| {
-                if show_note(ui, cx, device, *note) {
+                if show_note(ui, cx, device, note) {
                     around.look_again();
                 }
             });
@@ -86,7 +78,7 @@ pub fn notes(ui: &mut Ui, cx: &Cx<'_>, around: &mut Around) {
 }
 
 /// Says whether anything was answered.
-fn show_note(ui: &mut Ui, cx: &Cx<'_>, device: &Device, note: Note) -> bool {
+fn show_note(ui: &mut Ui, cx: &Cx<'_>, device: &Device, note: &Note) -> bool {
     let mut is_answered = false;
     let (_, rect) = list_row(ui, 62.0, 260.0, |ui| match note {
         Note::Asleep if device.can_wake && !device.is_waking => {
@@ -101,46 +93,50 @@ fn show_note(ui: &mut Ui, cx: &Cx<'_>, device: &Device, note: Note) -> bool {
                 Question::Share => "Share my library",
                 Question::Use => "Use it",
             };
-            let answer = if button(ui, Look::Word, Some(Icon::Check), yes).clicked() {
+            let said = if button(ui, Look::Word, Some(Icon::Check), yes).clicked() {
                 Some(true)
             } else if button(ui, Look::Word, None, "Not now").clicked() {
                 Some(false)
             } else {
                 None
             };
-            if let Some(is_yes) = answer {
-                self::answer(cx, device, is_yes);
+            if let Some(is_yes) = said {
+                answer(cx, device, *question, is_yes);
                 is_answered = true;
             }
         }
         Note::Differs(_) => {
             if button(ui, Look::Word, None, "OK").clicked() {
-                put_away_note(cx, device);
+                let is_put_away = cx.backend.sharing.put_note_away(cx.backend, &device.id);
+                cx.backend.report(is_put_away);
                 is_answered = true;
             }
         }
     });
     let theme = Theme::of(ui.ctx());
     let at = rect.left_center() + egui::vec2(9.0, 0.0);
-    paint_icon(ui.painter(), at, icon(note, device), 18.0, theme.muted);
+    paint_icon(ui.painter(), at, symbol_of(note, device), 18.0, theme.muted);
     let (title, text) = note.text(device);
     let words = rect.with_min_x(rect.left() + 34.0);
     name_and_facts(ui, words, &title, &text, theme.muted);
     is_answered
 }
 
-fn answer(cx: &Cx<'_>, device: &Device, is_yes: bool) {
+fn symbol_of(note: &Note, device: &Device) -> Icon {
+    match note {
+        Note::Asleep => Icon::Moon,
+        Note::Asks(_) if device.platform == "android" => Icon::Tv,
+        Note::Asks(_) => Icon::MonitorSmartphone,
+        Note::Differs(_) => Icon::CircleArrowUp,
+    }
+}
+
+fn answer(cx: &Cx<'_>, device: &Device, question: Question, is_yes: bool) {
     let id = device.id.clone();
     cx.backend.attempt(move |b| {
-        if let Some(done) = b.sharing.answer(b, &id, is_yes)? {
+        if let Some(done) = b.sharing.answer(b, &id, question, is_yes)? {
             b.notify(NoticeKind::Success, done);
         }
         Ok(())
     });
-}
-
-fn put_away_note(cx: &Cx<'_>, device: &Device) {
-    if let Err(e) = cx.backend.sharing.put_away_note(cx.backend, &device.id) {
-        cx.backend.notify(NoticeKind::Error, e.0);
-    }
 }

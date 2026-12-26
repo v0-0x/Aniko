@@ -23,6 +23,7 @@ import { settings } from "./settings.js";
 import { extensions } from "./extensions.js";
 import { barIcons, pluginPage, startPlugins } from "./plugins.js";
 import { player } from "./player.js";
+import { server } from "./server.js";
 import { startRemote } from "./remote.js";
 import { startShell } from "./shell.js";
 
@@ -53,6 +54,7 @@ const ROUTES = {
   extensions: [extensions, "extensions"],
   plugin: [pluginPage, null],
   settings: [settings, "settings"],
+  server: [server, "server"],
   play: [player, null],
 };
 
@@ -71,7 +73,7 @@ const scrolled = {};
 
 function pages() {
   const has = state.app;
-  const { downloads = 0, torrents = 0, manga = 0 } = state.status;
+  const { downloads = 0, torrents = 0, manga = 0, hasServer } = state.status;
   return [
     ["", "Home", "home"],
     ["search", "Search", "search"],
@@ -83,6 +85,7 @@ function pages() {
     ["downloads", "Downloads", "download", downloads],
     ["torrents", "Torrents", "magnet", torrents],
     ["playlists", "Playlists", "playlist"],
+    hasServer && ["server", "Server", "server"],
   ].filter(Boolean);
 }
 
@@ -334,8 +337,10 @@ async function lookForNews() {
     const before = state.status;
     state.status = status;
     showScan(status.scan);
-    if (revision !== null && status.revision !== revision) refresh();
-    else if (["downloads", "torrents", "manga"].some((name) => before[name] !== status[name])) frame();
+    const differs = (names) => names.some((name) => (before[name] || 0) !== (status[name] || 0));
+    // Other computers come and go without anything being changed.
+    if ((revision !== null && status.revision !== revision) || differs(["canSync", "canUpload"])) refresh();
+    else if (differs(["downloads", "torrents", "manga", "hasServer"])) frame();
     revision = status.revision;
   } catch (e) {
     if (e.status === 0) document.body.classList.add("away");

@@ -18,7 +18,7 @@ use crate::backend::Backend;
 use crate::cleanup;
 use crate::folders::{self, Listed};
 use crate::library::trash::Outcome;
-use crate::library::{Kind, LocalFile, Numbering, natural_order};
+use crate::library::{Kind, LocalFile, Numbering, Source, natural_order};
 use crate::server::guard::Caller;
 use crate::server::reply::{Answer, json, only_here};
 use crate::util::format::ranges;
@@ -204,7 +204,8 @@ struct Inside {
 /// Every file but the ignored, by name, with its anime's title.
 async fn files(State(backend): Of, Query(inside): Query<Inside>) -> Answer<Json<Value>> {
     json(backend, move |b| {
-        let (index, language) = (b.files(), b.settings().ui.title_language);
+        let index = b.files().of(&Source::Here);
+        let language = b.settings().ui.title_language;
         let title = |id| match b.anilist.known_media(id) {
             Some(media) => media.title(language).to_owned(),
             None => format!("AniList {id}"),

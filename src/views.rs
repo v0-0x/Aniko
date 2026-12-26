@@ -1,7 +1,7 @@
 //! What the pages show, put together from the list, library and history.
 
 use std::cmp::Reverse;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
@@ -393,6 +393,21 @@ impl EntryView {
     pub fn next_episode(&self) -> Option<&EpisodeView> {
         let next = self.next?;
         self.episodes.iter().find(|e| e.number == next)
+    }
+
+    /// Where the episodes are: here, on other computers, or both.
+    pub fn whereabouts(&self) -> String {
+        let files = || self.episodes.iter().filter_map(|e| e.file.as_ref());
+        let hosts: BTreeSet<_> = files().filter_map(|f| f.host.as_ref()).collect();
+        if hosts.is_empty() {
+            return "here".to_owned();
+        }
+        let hosts: Vec<_> = hosts.into_iter().map(|h| h.name.as_str()).collect();
+        let hosts = hosts.join(", ");
+        match files().any(|f| f.host.is_none()) {
+            true => format!("here · some on {hosts}"),
+            false => format!("on {hosts}"),
+        }
     }
 }
 

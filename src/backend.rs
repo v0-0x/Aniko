@@ -884,13 +884,19 @@ impl Backend {
     /// Logs in with what was pasted from AniList's page.
     pub fn login(self: &Arc<Self>, pasted: String) -> Task<Result<()>> {
         self.run(move |b| {
-            let viewer = b.anilist.login(&pasted)?;
-            b.sharing.account_changed(&b.db, true);
-            b.changed();
-            b.notify(NoticeKind::Success, format!("Welcome, {}", viewer.name));
-            b.sync_list();
+            let name = b.log_in(&pasted)?;
+            b.notify(NoticeKind::Success, format!("Welcome, {name}"));
             Ok(())
         })
+    }
+
+    /// Logs in with what AniList showed the user, and says who that is.
+    pub fn log_in(self: &Arc<Self>, pasted: &str) -> Result<String> {
+        let viewer = self.anilist.login(pasted)?;
+        self.sharing.account_changed(&self.db, true);
+        self.changed();
+        self.run(|b| b.sync_list());
+        Ok(viewer.name)
     }
 
     pub fn logout(&self) {

@@ -6,6 +6,8 @@ use std::net::{SocketAddr, ToSocketAddrs};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use serde::{Deserialize, Serialize};
+
 use super::ask::Hello;
 use super::call::whoami;
 use super::identity::PeerKey;
@@ -14,6 +16,7 @@ use super::peers::{MAX_FAILS, Peer, Peers, clean_name, clean_platform, compare_v
 use super::{Sharing, VERSION, lock};
 use crate::backend::Backend;
 use crate::settings;
+use crate::util::format::{ago, count};
 use crate::util::{Error, Result};
 
 /// The port Aniko listens on, which comes with an address without one.
@@ -27,7 +30,8 @@ const CALL_AGAIN: [Duration; 2] = [Duration::from_secs(5), Duration::from_secs(2
 const REFRESH_AFTER: Duration = Duration::from_secs(3);
 
 /// Another computer or TV.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Device {
     pub id: String,
     pub name: String,
@@ -70,7 +74,13 @@ pub struct Device {
     pub is_asleep: bool,
 
     /// How its version compares to this one's, if that can be told.
+    #[serde(skip)]
     pub age: Option<Ordering>,
+}
+
+/// The version of this one, as the user sees it.
+pub fn here() -> &'static str {
+    VERSION.trim_end_matches("-sabiko")
 }
 
 impl Device {
@@ -116,7 +126,8 @@ impl Device {
 }
 
 /// What to ask the user about another one.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum Question {
     /// It's new: whether to share the library with it.
     Share,
@@ -125,6 +136,58 @@ pub enum Question {
 }
 
 impl Device {
+    /// What there is to know of it, in a line.
+    pub fn facts(&self) -> String {
+        let mut facts = Vec::new();
+        facts.extend(self.address.clone());
+        if self.is_hub {
+            facts.push("Hub".to_owned());
+        } else if !self.version.is_empty() {
+            let on = match self.platform.as_str() {
+                "android" => " for Android",
+                _ => "",
+            };
+            facts.push(format!("{}{on}", self.version));
+        }
+        if !self.is_online && self.seen > 0 {
+            facts.push(format!("seen {}", ago(self.seen)));
+        }
+        if self.shares {
+            facts.push(match self.files {
+                0 => "shares its library with you".to_owned(),
+                n => format!("shares its library with you ({})", count(n, "file")),
+            });
+        }
+        if self.offers {
+            facts.push("offers its library".to_owned());
+        }
+        if self.is_silent {
+            facts.push("doesn't answer".to_owned());
+        } else if self.has_no_beacons {
+            facts.push(
+                "found by its address only: check its firewall, or a network set to Public"
+                    .to_owned(),
+            );
+        }
+        facts.join(" · ")
+    }
+
+    /// That it runs another version than this one: some things need both up
+    /// to date.
+    pub fn version_note(&self) -> Option<String> {
+        let here = here();
+        match self.age? {
+            Ordering::Less => Some(format!(
+                "Older than this one ({here}). Update Sabiko on {}.",
+                self.name
+            )),
+            Ordering::Greater => Some(format!(
+                "Newer than this one ({here}). Update here in Settings › Updates."
+            )),
+            Ordering::Equal => None,
+        }
+    }
+
     pub fn question(&self) -> Option<Question> {
         if !self.is_online || self.is_declined {
             None
@@ -139,7 +202,8 @@ impl Device {
 }
 
 /// Something of the user's that another one may have.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum Grant {
     Library,
     /// The AniList login.
@@ -163,6 +227,12 @@ impl Sharing {
             .collect();
         devices.sort_by_cached_key(|d| (!d.is_online, d.name.to_lowercase()));
         devices
+    }
+
+    /// What one of them is called.
+    pub fn name_of(&self, id: &str) -> Result<String> {
+        let peers = lock(&self.peers);
+        Ok(peers.name_of(peers.known(id)?))
     }
 
     /// Whether the others can find this computer.

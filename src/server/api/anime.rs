@@ -142,6 +142,9 @@ async fn episode_list(State(backend): Of, Path(id): Path<MediaId>) -> Answer<Jso
         let others = view.others.iter();
         let others = others.map(|file| json!({"name": file.name(), "path": file.path}));
         Ok(json!({
+            // Like "here", or on which other computers.
+            "where": view.whereabouts(),
+            "hasOwn": b.files().own(id).next().is_some(),
             "gaps": Missing::of(&view.media, &b.files().episodes(id)).gaps,
             "episodes": view.episodes.iter().map(describe_episode).collect::<Vec<_>>(),
             "others": others.collect::<Vec<_>>(),
@@ -303,7 +306,7 @@ async fn show(State(backend): Of, Path(id): Path<MediaId>) -> Answer<Json<()>> {
 async fn audio(State(backend): Of, Path(id): Path<MediaId>) -> Answer<Json<Value>> {
     json(backend, move |b| {
         let index = b.files();
-        let file = index.files(id).iter().find(|f| f.kind == Kind::Main);
+        let file = index.own(id).find(|f| f.kind == Kind::Main);
         let Some(names) = file.and_then(|file| dual_audio(&file.path)) else {
             return Ok(Value::Null);
         };

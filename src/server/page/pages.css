@@ -267,6 +267,64 @@ p.unmatched > .word {
   color: var(--accent);
 }
 
+/* --- other devices ------------------------------------------------------------------------ */
+
+.notes .icon {
+  flex: none;
+  margin-right: 0.9rem;
+  color: var(--muted);
+}
+
+.notes .word .icon {
+  margin-right: 0.45rem;
+  color: inherit;
+}
+
+.device {
+  border-bottom: 1px solid var(--line);
+}
+
+.device > .line {
+  flex-wrap: wrap;
+}
+
+.device > .line > span {
+  min-width: 12rem;
+}
+
+.device > .note {
+  margin: 0 0 0.8rem;
+}
+
+.lamp {
+  flex: none;
+  width: 0.55rem;
+  height: 0.55rem;
+  margin-right: 0.8rem;
+  border-radius: 50%;
+  background: rgba(var(--ink), 0.25);
+}
+
+.lamp.on {
+  background: var(--good);
+}
+
+.given {
+  padding-left: 1.35rem;
+}
+
+.given > :last-child {
+  border: 0;
+}
+
+.given > .note {
+  margin: 0 0 1rem;
+}
+
+.dialog .genres {
+  flex-wrap: wrap;
+}
+
 /* --- the settings ------------------------------------------------------------------------ */
 
 .line.folder {
@@ -655,39 +713,4 @@ h2 .holiday-icon {
   .dots {
     margin-bottom: 1rem;
   }
-}
-
-/* --- other devices ---------------------------------------------------------------------- */
-
-.device {
-  padding-bottom: 0.6rem;
-  border-bottom: 1px solid var(--line);
-}
-
-.device > .setting,
-.device > .note {
-  margin-left: 1.3rem;
-}
-
-.dot {
-  flex: none;
-  width: 0.5rem;
-  height: 0.5rem;
-  margin-right: 0.8rem;
-  border-radius: 50%;
-  background: var(--line);
-}
-
-.dot.on {
-  background: var(--good);
-}
-
-.device-notes:empty {
-  display: none;
-}
-
-.device-notes .icon {
-  flex: none;
-  margin-right: 1rem;
-  color: var(--muted);
 }

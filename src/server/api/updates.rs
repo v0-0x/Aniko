@@ -70,6 +70,7 @@ fn address(route: &Route) -> Option<String> {
         Route::Stats => "stats",
         Route::Year(_) => "year",
         Route::Manga => "manga",
+        Route::Server => "server",
         _ => return None,
     };
     Some(page.to_owned())
