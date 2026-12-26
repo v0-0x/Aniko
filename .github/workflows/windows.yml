@@ -94,6 +94,7 @@ jobs:
           exit 0
 
       - uses: actions/cache/restore@v4
+        id: cache
         with:
           path: |
             ~/.cargo/registry
@@ -107,27 +108,43 @@ jobs:
 
       # What went wrong is also said where it can be read without the log.
       # The rest is still built after an error, for the next time.
-      - name: Test
+      - name: Compile
+        id: compile
+        timeout-minutes: 60
         run: |
-          say() {
-            grep -E "^error|: error|^  *--> src|panicked at|^test .* FAILED" "$1" |
-              grep -v "could not compile" | head -30 | cut -c1-300 | sed 's/^/::error::/'
-          }
           if ! cargo test --locked --no-run --no-fail-fast > build.txt 2>&1; then
             tail -80 build.txt
-            say build.txt
+            grep -E "^error|: error|^  *--> src" build.txt | grep -v "could not compile" |
+              head -30 | cut -c1-300 | sed 's/^/::error::/'
             exit 1
           fi
-          if ! cargo test --locked --no-fail-fast > test.txt 2>&1; then
-            cat test.txt
-            say test.txt
+
+      - uses: actions/cache/save@v4
+        if: always() && steps.cache.outcome == 'success'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: windows-${{ steps.version.outputs.publish }}-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}-tests
+
+      # What's made of it is tried also when a test fails. One that hangs is
+      # the last that has been running for long.
+      - name: Test
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          set -o pipefail
+          if ! cargo test --locked --no-fail-fast 2>&1 | tee test.txt; then
+            grep -E -A2 "panicked at|^test .* FAILED|^test result: F" test.txt |
+              head -40 | cut -c1-300 | sed 's/^/::error::/'
             exit 1
           fi
-          tail -5 test.txt
 
       # Whether what Sabiko installs for its users is still where it was, and
       # runs. Others can break that, so it doesn't stop the rest.
       - name: Install the programs it uses
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
         continue-on-error: true
         timeout-minutes: 15
         run: |
@@ -139,11 +156,14 @@ jobs:
           fi
 
       - name: Make the installer and the zip
+        id: app
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
         shell: pwsh
         run: packaging/windows/build.ps1
 
       # The computer has no graphics card: Mesa draws there, for this only.
       - name: Try it
+        if: ${{ !cancelled() && steps.app.outcome == 'success' }}
         shell: pwsh
         timeout-minutes: 12
         run: |
