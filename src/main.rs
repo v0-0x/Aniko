@@ -47,34 +47,175 @@ mod shelf;
 mod stats;
 mod theme;
 mod torrents;
-#[cfg(not(target_os = "android"))]
 mod ui;
 mod updates;
 mod util;
 mod views;
 mod watch_order;
-#[cfg(not(target_os = "android"))]
-mod window;
 
 use std::env;
+use std::ffi::OsString;
+use std::path::{self, PathBuf};
+use std::sync::Arc;
+
+use egui::{ColorImage, IconData, ViewportBuilder};
+use url::Url;
+
+use backend::Backend;
+use desktop::{Call, IN_BACKGROUND, Instance, LockScreen, MainThread, Program, Request, Wanted};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut arguments = env::args_os().skip(1);
-    let first = arguments.next();
-    match first.as_ref().and_then(|a| a.to_str()) {
-        Some("--version") => {
-            println!("Sabiko {}", env!("CARGO_PKG_VERSION"));
-            Ok(())
+    if arguments.next().is_some_and(|first| first == serve::COMMAND) {
+        return serve::run(arguments);
+    }
+    start().inspect_err(|e| desktop::say_it_failed(&e.to_string()))
+}
+
+fn start() -> Result<(), Box<dyn std::error::Error>> {
+    desktop::share_memory();
+    #[cfg(target_os = "macos")]
+    util::macos::prepare();
+    // Now, as an update puts another file in its place.
+    let program = Program::this()?;
+    let in_background = env::args().any(|arg| arg == IN_BACKGROUND);
+    let call = Call {
+        file: file_to_open(env::args_os().skip(1)),
+    };
+    let dir = paths::data_dir();
+    paths::create_private_dir(&dir)?;
+    let wanted = (!in_background).then(|| call.clone());
+    let Some(mut instance) = Instance::claim(&dir, wanted)? else {
+        return Ok(());
+    };
+    let mut main_thread = MainThread::new()?;
+    let backend = loop {
+        match Backend::open() {
+            Ok(backend) => break backend,
+            Err(e) if in_background => return Err(e.into()),
+            Err(e) => {
+                if !ui::show_failure(&mut main_thread, &e.to_string())? {
+                    return Ok(());
+                }
+            }
         }
-        Some(serve::COMMAND) => serve::run(arguments),
-        _ => run(),
+    };
+    instance.answer(&backend);
+    backend.start();
+    LockScreen::watch(&backend);
+    if let Some(file) = call.file {
+        backend.ask(Request::Open(Some(Wanted::File(file))));
+    }
+    main_thread.listen(&backend)?;
+    let left = run(&mut main_thread, &backend, &program, in_background)?;
+    backend.sharing.stop(&backend);
+    backend.server.stop();
+    backend.downloads.close();
+    if backend.is_restarting() {
+        // The next one is to be the one that runs.
+        drop(instance);
+        let e = program.start_again(left.as_deref());
+        return Err(format!("Sabiko couldn't start again: {e}").into());
+    }
+    Ok(())
+}
+
+/// The video Sabiko is to open, if it was started with one.
+fn file_to_open(mut arguments: impl Iterator<Item = OsString>) -> Option<PathBuf> {
+    let file = arguments.find(|a| !a.as_encoded_bytes().starts_with(b"-"))?;
+    let address = file.to_str().and_then(|text| Url::parse(text).ok());
+    match address.filter(|address| address.scheme() == "file") {
+        Some(address) => address.to_file_path().ok(),
+        None => path::absolute(file).ok(),
     }
 }
 
-#[cfg(not(target_os = "android"))]
-use window::run;
+/// Shows the window whenever it's wanted, until Sabiko is to end. Gives the
+/// video that was to be opened, when that's left to a newer Sabiko.
+fn run(
+    main_thread: &mut MainThread,
+    backend: &Arc<Backend>,
+    program: &Program,
+    in_background: bool,
+) -> Result<Option<PathBuf>, Box<dyn std::error::Error>> {
+    program.show_icons(backend);
+    let mut has_window = !(in_background && backend.settings().desktop.keep_running);
+    loop {
+        if has_window {
+            show_window(main_thread, backend)?;
+            if backend.is_ending() || !backend.settings().desktop.keep_running {
+                return Ok(None);
+            }
+            desktop::give_back_memory();
+            desktop::say_it_goes_on(backend);
+        }
+        let Request::Open(wanted) = main_thread.wait(backend)? else {
+            return Ok(None);
+        };
+        if program.was_replaced() && backend.downloads.active_count() == 0 {
+            backend.restart();
+            return Ok(match wanted {
+                Some(Wanted::File(file)) => Some(file),
+                _ => None,
+            });
+        }
+        if wanted.is_some() {
+            // For the window, once it's there.
+            backend.ask(Request::Open(wanted));
+        }
+        has_window = true;
+    }
+}
 
-#[cfg(target_os = "android")]
-fn run() -> Result<(), Box<dyn std::error::Error>> {
-    Err("Sabiko has no window here: start it with `serve`.".into())
+/// Shows the window until it's closed.
+fn show_window(
+    main_thread: &mut MainThread,
+    backend: &Arc<Backend>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let logo = desktop::logo()?;
+    let picture =
+        ColorImage::from_rgba_unmultiplied([logo.width() as usize, logo.height() as usize], &logo);
+    // The Dock has a better one, from the app.
+    let icon = if cfg!(target_os = "macos") {
+        IconData::default()
+    } else {
+        IconData {
+            width: logo.width(),
+            height: logo.height(),
+            rgba: logo.into_raw(),
+        }
+    };
+    let window = ViewportBuilder::default()
+        .with_title("Sabiko")
+        .with_app_id("sabiko")
+        .with_icon(icon);
+    let place = ui::WindowPlace::load(&backend.db);
+    let options = eframe::NativeOptions {
+        viewport: place.put(window),
+        centered: !place.is_known(),
+        renderer: eframe::Renderer::Glow,
+        ..Default::default()
+    };
+    let backend = Arc::clone(backend);
+    let start = move |cc: &eframe::CreationContext<'_>| {
+        let app = ui::App::new(cc, backend, picture).map_err(|e| e.to_string())?;
+        Ok(Box::new(app) as Box<dyn eframe::App>)
+    };
+    main_thread.show(options, Box::new(start))?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn opens_the_file_its_started_with() {
+        let file = |arguments: &[&str]| file_to_open(arguments.iter().map(OsString::from));
+        assert_eq!(file(&["--background"]), None);
+        let video = Some(PathBuf::from("/videos/One 01.mkv"));
+        assert_eq!(file(&["--x", "/videos/One 01.mkv"]), video);
+        assert_eq!(file(&["file:///videos/One%2001.mkv"]), video);
+        assert!(file(&["01.mkv"]).is_some_and(|path| path.is_absolute()));
+    }
 }

@@ -26,7 +26,7 @@ pub use awake::Awake;
 pub use instance::{Call, Instance};
 pub use lock_screen::LockScreen;
 #[cfg(not(target_os = "android"))]
-pub use main_thread::MainThread;
+pub use main_thread::{MainThread, say_it_failed};
 #[cfg(target_os = "macos")]
 pub use main_thread::picked_keys;
 pub use media_keys::MediaKeys;
@@ -54,7 +54,12 @@ pub fn say_it_goes_on(backend: &Backend) {
     }
     let news = News {
         title: "Sabiko keeps running".to_owned(),
-        text: "Open or quit it from its icon in the tray. Starting it again brings its window back too.".to_owned(),
+        text: if cfg!(target_os = "macos") {
+            "Click it in the Dock to open its window again. Command-Q quits it."
+        } else {
+            "Open or quit it from its icon in the tray. Starting it again brings its window back too."
+        }
+        .to_owned(),
         ..News::default()
     };
     notifications::say(backend, &news);

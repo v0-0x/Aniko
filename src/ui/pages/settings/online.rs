@@ -34,7 +34,6 @@ pub fn show(ui: &mut egui::Ui, cx: &Cx<'_>, settings: &mut Settings) {
     });
     looking::part(ui, "ani-cli");
     let help = "The command, or where it is. Keep it up to date: sites change.";
-    let is_installed = AniCli::is_installed(ani_cli);
     setting(ui, "ani-cli", help, |ui| {
         committed_field(ui, "ani-cli", &mut ani_cli.path, "ani-cli", 220.0, false);
         let version = ui.data_mut(|d| {

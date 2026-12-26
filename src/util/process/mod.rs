@@ -12,6 +12,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use system::Group;
+#[cfg(target_os = "macos")]
+pub use system::usual_folders;
 
 /// How long a program gets to clean up once it's asked to stop.
 const GRACE: Duration = Duration::from_secs(5);

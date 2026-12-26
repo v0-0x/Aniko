@@ -26,4 +26,4 @@ export "CMAKE_TOOLCHAIN_FILE_$name=$here/ndk.cmake"
 export "BINDGEN_EXTRA_CLANG_ARGS_$name=--sysroot=$tools/sysroot"
 export LIBCLANG_PATH=${LIBCLANG_PATH:-$tools/lib}
 
-exec cargo "$command" --target "$target" "$@"
+exec cargo "$command" --target "$target" --bin sabiko-android --features android "$@"

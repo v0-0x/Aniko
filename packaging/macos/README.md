@@ -39,7 +39,6 @@ Or, once, in Terminal: `xattr -dr com.apple.quarantine /Applications/Sabiko.app`
 |---|---|
 | Settings, lists, artwork and extensions | `~/Library/Application Support/Sabiko` |
 | Programs it installed | `~/Library/Application Support/Sabiko/bin` |
-| What it can make again | `~/Library/Caches/Sabiko` |
 | Start at login | `~/Library/LaunchAgents/app.sabiko.desktop.login.plist` |
 
 Aniko's data is found in `~/Library/Application Support/Aniko`.
