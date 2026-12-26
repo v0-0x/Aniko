@@ -28,6 +28,7 @@ use crate::ui::theme::{self, Theme};
 use crate::ui::updates;
 use crate::ui::widgets::{
     Look, button, empty, muted, page_title, paint_picture, secret_field, switch, tabs, text_field,
+    with_text_menu,
 };
 
 /// The sections, each with its name and other words it's looked for by.
@@ -223,7 +224,7 @@ fn committed_lines(ui: &mut egui::Ui, name: &str, value: &mut Vec<String>, width
         .desired_rows(4)
         .desired_width(width)
         .font(theme::mono(12.5));
-    let field = ui.add(field);
+    let field = with_text_menu(ui, field);
     if field.has_focus() {
         ui.data_mut(|d| d.insert_temp(id, text));
     } else {

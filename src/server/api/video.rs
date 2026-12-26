@@ -13,16 +13,17 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::backend::Backend;
+use crate::player::outside;
 use crate::player::{TrackKind, delay_key, prepare};
 use crate::server::body::{Local, kind_of, send, send_converted, send_file};
 use crate::server::guard::Caller;
 use crate::server::login::random_key;
 use crate::server::proxy;
-use crate::server::reply::{Answer, Failure, json, work};
+use crate::server::reply::{Answer, Failure, json, only_here, work};
 use crate::server::transcode::{self, How, Start};
 use crate::server::videos::{From, Progress, Video, Wanted};
 use crate::share::{Awake, RemoteFile, Sending};
-use crate::util::Result;
+use crate::util::{Error, Result};
 
 type Of = State<Arc<Backend>>;
 
@@ -44,6 +45,8 @@ pub fn routes() -> Router<Arc<Backend>> {
         .route("/api/video/{key}/progress", post(progress))
         .route("/api/video/{key}/track", post(choose_track))
         .route("/api/video/{key}/delay", post(set_delay))
+        .route("/api/video/{key}/source", post(choose_source))
+        .route("/api/video/{key}/mpv", post(go_outside))
         .route("/api/video/{key}/torrent", get(torrent))
 }
 
@@ -68,6 +71,50 @@ async fn play(State(backend): Of, Json(ask): Json<Play>) -> Answer<Json<Value>> 
         Ok(video.describe(b, &ask.caps))
     })
     .await
+}
+
+#[derive(Deserialize)]
+struct Other {
+    /// Which of the video's sources.
+    source: usize,
+    at: f64,
+    #[serde(default)]
+    caps: String,
+}
+
+/// Goes on from another of the places it can be watched from.
+async fn choose_source(
+    State(backend): Of,
+    Path(key): Path<String>,
+    Json(ask): Json<Other>,
+) -> Answer<Json<Value>> {
+    let video = find(&backend, &key)?;
+    json(backend, move |b| {
+        let source = video.request.sources.get(ask.source);
+        let source = source.ok_or_else(|| Error::new("It has no such source."))?;
+        let video = (b.server.videos).add(video.request.at(source.clone(), ask.at.max(0.0)))?;
+        Ok(video.describe(b, &ask.caps))
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+struct Outside {
+    at: f64,
+}
+
+/// Goes on in an mpv of its own on this computer.
+async fn go_outside(
+    State(backend): Of,
+    Extension(caller): Extension<Caller>,
+    Path(key): Path<String>,
+    Json(ask): Json<Outside>,
+) -> Answer<Json<()>> {
+    only_here(caller)?;
+    let request = &find(&backend, &key)?.request;
+    let request = request.at(request.stream.clone(), ask.at.max(0.0));
+    outside::play(&backend, request);
+    Ok(Json(()))
 }
 
 /// Keeps this computer awake while another plays from it.

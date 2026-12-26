@@ -8,8 +8,8 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use egui::{
-    Align, Align2, Color32, CursorIcon, Direction, Key, Layout, Modifiers, Popup, Rect, Sense,
-    Shape, UiBuilder, Vec2, ViewportCommand, pos2, vec2,
+    Align, Color32, CursorIcon, Direction, Key, Layout, Modifiers, Popup, Rect, Sense, Shape,
+    UiBuilder, Vec2, ViewportCommand, pos2, vec2,
 };
 use lucide_icons::Icon;
 
@@ -22,7 +22,9 @@ use crate::providers::Chapter;
 use crate::settings::{MangaSettings, ReadingDirection, ReadingMode};
 use crate::ui::cx::{Action, Cx, Page, Route};
 use crate::ui::theme;
-use crate::ui::widgets::{menu_choice, menu_label, paint_icon, paint_line, video_button};
+use crate::ui::widgets::{
+    Look, button, menu_choice, menu_label, paint_icon, paint_line, video_button,
+};
 
 /// How long the buttons stay after the mouse was moved.
 const REST: f64 = 2.5;
@@ -139,6 +141,27 @@ impl MangaReaderPage {
         }
     }
 
+    /// Why there are no pages, with a way to ask again.
+    fn show_failure(&mut self, ui: &mut egui::Ui, cx: &Cx<'_>, window: Rect, text: String) {
+        let color = Color32::from_white_alpha(200);
+        let width = window.width().min(560.0);
+        let font = theme::sans(15.0);
+        let text = ui.painter().layout(text, font, color, width);
+        let place = Rect::from_center_size(window.center(), text.size());
+        ui.painter().galley(place.min, text, color);
+        let below = place.center_bottom() + vec2(0.0, 36.0);
+        let rect = Rect::from_center_size(below, vec2(130.0, 36.0));
+        ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
+            if button(ui, Look::OnArt, Some(Icon::RotateCw), "Try again").clicked() {
+                if self.reading.error().is_some() {
+                    self.is_started = false;
+                } else {
+                    self.go(cx, self.at);
+                }
+            }
+        });
+    }
+
     /// Opens a chapter at a page.
     fn go(&mut self, cx: &Cx<'_>, at: Place) {
         let Some(reading) = self.reading.get() else {
@@ -249,11 +272,8 @@ impl Page for MangaReaderPage {
                 pages = self.show_spread(ui, cx, window, is_shown);
             }
         } else if let Some(e) = self.reading.error().or(self.pages.error()) {
-            let font = theme::sans(15.0);
-            let color = Color32::from_white_alpha(200);
-            let at = window.center();
-            ui.painter()
-                .text(at, Align2::CENTER_CENTER, e.to_string(), font, color);
+            let text = e.to_string();
+            self.show_failure(ui, cx, window, text);
         } else {
             let middle = Rect::from_center_size(window.center(), Vec2::splat(32.0));
             ui.place(middle, egui::Spinner::new().color(Color32::WHITE));

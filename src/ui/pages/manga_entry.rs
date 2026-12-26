@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use egui::{ComboBox, Popup};
+use egui::{ComboBox, CursorIcon, Popup, Rect, Sense, vec2};
 use lucide_icons::Icon;
 
 use super::manga_reader::chapter_name;
@@ -15,10 +15,10 @@ use crate::manga::{self, Found, Job, LOCAL, Match, Place, Position, Start, State
 use crate::providers::{Chapter, FoundManga};
 use crate::ui::cx::{Cx, Page, Route};
 use crate::ui::plugins;
-use crate::ui::theme::{BAD, Theme};
+use crate::ui::theme::{BAD, RADIUS, Theme};
 use crate::ui::widgets::{
     Look, button, choices, dialog, empty, heading, icon_button, line, list_row, loading, menu_item,
-    muted, name_and_facts, rows, text_field,
+    muted, name_and_facts, paint_filling, rows, scrolled_at, text_field,
 };
 use crate::util::format::{count, file_size};
 
@@ -159,6 +159,8 @@ enum Act {
     Download(Vec<Chapter>),
     Cancel(Job),
     Delete(Chapter, PathBuf),
+    /// Ask the provider again.
+    Refresh,
 }
 
 impl Page for MangaEntryPage {
@@ -225,6 +227,7 @@ impl Page for MangaEntryPage {
             Some(Act::Delete(chapter, path)) => {
                 self.dialog = Some(Dialog::Delete(chapter, path));
             }
+            Some(Act::Refresh) => self.find_chapters(cx, true),
             None => {}
         }
     }
@@ -349,7 +352,13 @@ impl MangaEntryPage {
                     ("No chapters found", text.to_owned())
                 }
             };
-            return empty(ui, Icon::BookX, title, &text);
+            empty(ui, Icon::BookX, title, &text);
+            ui.vertical_centered(|ui| {
+                if button(ui, Look::Word, Some(Icon::RotateCw), "Try again").clicked() {
+                    *act = Some(Act::Refresh);
+                }
+            });
+            return;
         }
         let title = if is_local {
             "Downloaded chapters"
@@ -515,7 +524,7 @@ impl MangaEntryPage {
     fn show_dialog(
         &mut self,
         ui: &egui::Context,
-        cx: &Cx<'_>,
+        cx: &mut Cx<'_>,
         media: &Media,
         view: &View<'_>,
         act: &mut Option<Act>,
@@ -601,10 +610,36 @@ impl MangaEntryPage {
     }
 }
 
+/// One of a provider's manga. Says whether it was chosen.
+fn found_row(ui: &mut egui::Ui, cx: &mut Cx<'_>, manga: &FoundManga) -> bool {
+    let theme = Theme::of(ui.ctx());
+    let size = vec2(ui.available_width(), 72.0);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    if response.hovered() {
+        ui.painter().rect_filled(rect, RADIUS, theme.ink(0.08));
+    }
+    let cover = Rect::from_min_size(rect.min + vec2(6.0, 5.0), vec2(43.0, 62.0));
+    ui.painter().rect_filled(cover, 4.0, theme.ink(0.06));
+    let headers = Some(&manga.image_headers);
+    let picture = cx
+        .images
+        .get_from(ui.ctx(), &manga.image, headers, cover.width());
+    if let Some(picture) = picture {
+        paint_filling(ui, &picture, cover, 4.0, 1.0);
+    }
+    let year = (manga.year > 0).then(|| manga.year.to_string());
+    let other = manga.synonyms.iter().find(|name| **name != manga.title);
+    let facts: Vec<_> = year.iter().chain(other).map(String::as_str).collect();
+    let words = rect.with_min_x(cover.right() + 12.0);
+    let color = theme.text;
+    name_and_facts(ui, words, &manga.title, &facts.join(" · "), color);
+    response.on_hover_cursor(CursorIcon::PointingHand).clicked()
+}
+
 /// A search of the provider's manga. Gives the one that was chosen.
 fn pick_match(
     ui: &mut egui::Ui,
-    cx: &Cx<'_>,
+    cx: &mut Cx<'_>,
     matching: &mut Matching,
     provider: Option<&str>,
 ) -> Option<Match> {
@@ -621,19 +656,14 @@ fn pick_match(
     }
     ui.add_space(8.0);
     let mut chosen = None;
-    let area = egui::ScrollArea::vertical().max_height(360.0);
-    area.show(ui, |ui| {
+    scrolled_at(360.0).show(ui, |ui| {
         if matching.found.is_loading() {
             ui.spinner();
         } else if let Some(e) = matching.found.error() {
             muted(ui, e.to_string());
         }
         for manga in matching.found.get().into_iter().flatten() {
-            let label = match manga.year {
-                0 => manga.title.clone(),
-                year => format!("{} ({year})", manga.title),
-            };
-            if menu_item(ui, None, &label) {
+            if found_row(ui, cx, manga) {
                 chosen = Some(Match {
                     id: manga.id.clone(),
                     title: manga.title.clone(),

@@ -4,12 +4,13 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use egui::{Rect, ScrollArea, vec2};
+use egui::{Rect, vec2};
 
 use super::cx::Cx;
 use super::theme::Theme;
 use super::widgets::{
-    Look, button, check_box, line, list_row, loading, muted, name_and_facts, text_field,
+    Look, button, check_box, line, list_row, loading, muted, name_and_facts, scrolled_at,
+    text_field,
 };
 use crate::anilist::Media;
 use crate::folders::{self, Listed};
@@ -65,17 +66,15 @@ impl FolderPicker {
             muted(ui, "No other folders to choose from.");
         }
         ui.spacing_mut().item_spacing.y = 0.0;
-        ScrollArea::vertical()
-            .max_height(360.0)
-            .show_rows(ui, 58.0, shown.len(), |ui, seen| {
-                for listed in &shown[seen] {
-                    let dir = &listed.folder.dir;
-                    let is_on = self.chosen.contains(dir);
-                    if folder_line(ui, listed, is_on) && !self.chosen.remove(dir) {
-                        self.chosen.insert(dir.clone());
-                    }
+        scrolled_at(360.0).show_rows(ui, 58.0, shown.len(), |ui, seen| {
+            for listed in &shown[seen] {
+                let dir = &listed.folder.dir;
+                let is_on = self.chosen.contains(dir);
+                if folder_line(ui, listed, is_on) && !self.chosen.remove(dir) {
+                    self.chosen.insert(dir.clone());
                 }
-            });
+            }
+        });
         ui.add_space(12.0);
         if let Some(e) = self.files.error() {
             muted(ui, e.to_string());

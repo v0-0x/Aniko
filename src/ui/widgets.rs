@@ -5,11 +5,12 @@ use std::sync::Arc;
 
 use egui::epaint::RectShape;
 use egui::epaint::text::TextWrapping;
-use egui::text::LayoutJob;
+use egui::text::{CCursor, CCursorRange, LayoutJob};
 use egui::{
     Align, Align2, Color32, ComboBox, CornerRadius, CursorIcon, Direction, FontId, Frame, Galley,
-    Id, Layout, Margin, Modal, ModalResponse, Painter, Pos2, Rect, Response, RichText, Role, Sense,
-    Shape, Stroke, StrokeKind, TextEdit, TextFormat, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2,
+    Id, Layout, Margin, Modal, ModalResponse, Painter, Popup, Pos2, Rect, Response, RichText, Role,
+    ScrollArea, Sense, Shape, Stroke, StrokeKind, TextEdit, TextFormat, TextureHandle, Ui,
+    UiBuilder, Vec2, ViewportCommand, WidgetInfo, pos2, vec2,
 };
 use lucide_icons::Icon;
 
@@ -77,9 +78,19 @@ pub fn paint_picture(
     radius: impl Into<CornerRadius>,
     strength: f32,
 ) {
-    let Some((texture, arrived)) = images.get(ui.ctx(), url, rect.width()) else {
-        return;
-    };
+    if let Some(picture) = images.get(ui.ctx(), url, rect.width()) {
+        paint_filling(ui, &picture, rect, radius, strength);
+    }
+}
+
+/// The same for a picture that's there, and how much of it has arrived.
+pub fn paint_filling(
+    ui: &Ui,
+    (texture, arrived): &(TextureHandle, f32),
+    rect: Rect,
+    radius: impl Into<CornerRadius>,
+    strength: f32,
+) {
     let size = texture.resolution_vec2();
     let scale = (rect.width() / size.x).max(rect.height() / size.y);
     let uv = Rect::from_center_size(pos2(0.5, 0.5), rect.size() / (size * scale));
@@ -413,13 +424,12 @@ pub fn secret_field(ui: &mut Ui, text: &mut String, hint: &str, width: f32) -> R
 
 fn show_text_field(ui: &mut Ui, field: TextEdit<'_>, hint: &str, width: f32) -> Response {
     let theme = Theme::of(ui.ctx());
-    let response = ui.add(
-        field
-            .hint_text(RichText::new(hint).color(theme.faint))
-            .margin(Margin::symmetric(2, 8))
-            .frame(egui::Frame::NONE)
-            .desired_width(width),
-    );
+    let field = field
+        .hint_text(RichText::new(hint).color(theme.faint))
+        .margin(Margin::symmetric(2, 8))
+        .frame(egui::Frame::NONE)
+        .desired_width(width);
+    let response = with_text_menu(ui, field);
     let strength = if response.has_focus() {
         1.0
     } else if response.hovered() {
@@ -431,6 +441,56 @@ fn show_text_field(ui: &mut Ui, field: TextEdit<'_>, hint: &str, width: f32) -> 
     ui.painter()
         .hline(response.rect.x_range(), response.rect.bottom(), line);
     response
+}
+
+/// Something to write in, with what a right click on it usually has.
+pub fn with_text_menu(ui: &mut Ui, field: TextEdit<'_>) -> Response {
+    let mut shown = field.show(ui);
+    let id = shown.response.id;
+    let length = shown.galley.text().chars().count();
+    let selected = shown.cursor_range.filter(|range| !range.is_empty());
+    // The click itself would take the selection away.
+    let kept = id.with("selected");
+    let is_opened = shown.response.secondary_clicked();
+    if !is_opened {
+        ui.data_mut(|d| d.insert_temp(kept, selected));
+    }
+    Popup::context_menu(&shown.response).show(|ui| {
+        let selected: Option<CCursorRange> = ui.data(|d| d.get_temp(kept)).flatten();
+        let mut chosen = None;
+        for (symbol, label, needs_selection, command) in [
+            (Icon::Scissors, "Cut", true, ViewportCommand::RequestCut),
+            (Icon::Copy, "Copy", true, ViewportCommand::RequestCopy),
+            (
+                Icon::Clipboard,
+                "Paste",
+                false,
+                ViewportCommand::RequestPaste,
+            ),
+        ] {
+            let is_possible = !needs_selection || selected.is_some();
+            let show = |ui: &mut Ui| menu_item(ui, symbol, label);
+            if ui.add_enabled_ui(is_possible, show).inner {
+                chosen = Some((selected, Some(command)));
+            }
+        }
+        if menu_item(ui, Icon::TextSelect, "Select all") {
+            let all = CCursorRange::two(CCursor::new(0), CCursor::new(length));
+            chosen = Some((Some(all), None));
+        }
+        if let Some((range, command)) = chosen {
+            shown
+                .state
+                .cursor
+                .set_char_range(range.or(shown.cursor_range));
+            shown.state.clone().store(ui.ctx(), id);
+            ui.memory_mut(|m| m.request_focus(id));
+            if let Some(command) = command {
+                ui.ctx().send_viewport_cmd(command);
+            }
+        }
+    });
+    shown.response.response
 }
 
 /// Something that's on or off: a slot with a knob in it.
@@ -603,6 +663,13 @@ pub fn dialog(
             ui.label(RichText::new(title).font(theme::bold(20.0)));
             add(ui);
         })
+}
+
+/// A part of a dialog or a menu that's scrolled once it's higher than that.
+/// They're as high as what's in them, which leaves other ones hardly any room.
+pub fn scrolled_at(height: f32) -> ScrollArea {
+    let area = ScrollArea::vertical().max_height(height);
+    area.min_scrolled_height(height)
 }
 
 /// What there is instead of nothing.

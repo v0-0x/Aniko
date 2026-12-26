@@ -1,6 +1,6 @@
 //! What Sabiko keeps on the disk, and what it said of itself.
 
-use egui::{RichText, ScrollArea};
+use egui::RichText;
 use lucide_icons::Icon;
 
 use super::backup::BackupSection;
@@ -11,7 +11,7 @@ use crate::kept::{Kept, delete_pictures};
 use crate::paths;
 use crate::ui::cx::Cx;
 use crate::ui::theme::{self, Theme};
-use crate::ui::widgets::{Look, button};
+use crate::ui::widgets::{Look, button, scrolled_at};
 use crate::util::format::{count, file_size};
 use crate::util::log;
 use crate::util::process::open_folder;
@@ -136,9 +136,7 @@ fn show_log(ui: &mut egui::Ui) {
         .corner_radius(theme::RADIUS)
         .inner_margin(12);
     frame.show(ui, |ui| {
-        let list = ScrollArea::vertical()
-            .max_height(320.0)
-            .stick_to_bottom(true);
+        let list = scrolled_at(320.0).stick_to_bottom(true);
         list.auto_shrink([false, true]).show(ui, |ui| {
             for line in &lines {
                 ui.label(RichText::new(line).font(theme::mono(11.5)));

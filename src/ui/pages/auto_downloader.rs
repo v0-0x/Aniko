@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use egui::{ComboBox, DragValue, Popup, Rect, ScrollArea, vec2};
+use egui::{ComboBox, DragValue, Popup, Rect, vec2};
 use lucide_icons::Icon;
 
 use super::content;
@@ -18,7 +18,7 @@ use crate::ui::media_picker::{MediaPicker, Picked};
 use crate::ui::theme::{self, Theme};
 use crate::ui::widgets::{
     Look, button, choices, dialog, empty, heading, icon_button, line, list_row, menu_item, muted,
-    name_and_facts, page_title, paint_line, paint_picture, rows, switch, text_field,
+    name_and_facts, page_title, paint_line, paint_picture, rows, scrolled_at, switch, text_field,
 };
 use crate::util::Result;
 use crate::util::format::{ago, count, file_size};
@@ -341,7 +341,7 @@ impl AutoDownloaderPage {
                         (_, n) => format!("It would download {}.", count(n, "torrent")),
                     },
                 );
-                ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
+                scrolled_at(420.0).show(ui, |ui| {
                     rows(ui, |ui| {
                         for candidate in candidates {
                             candidate_row(ui, candidate);
