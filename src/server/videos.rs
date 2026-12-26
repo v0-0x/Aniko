@@ -275,7 +275,8 @@ impl Video {
     /// Where the player starts when it asks for `at`, and how.
     pub fn start(&self, backend: &Backend, plan: Plan, at: f64) -> (f64, Plan) {
         let settings = &backend.settings().transcode;
-        match transcode::start_of(settings, &plan, &self.input(backend), at) {
+        let clock = self.probe(backend).map_or(0.0, |probe| probe.clock);
+        match transcode::start_of(settings, &plan, &self.input(backend), clock, at) {
             Some(start) => (start, plan),
             None => (at, plan.converted()),
         }

@@ -529,8 +529,8 @@ mod tests {
         let software = line(&converted.clone().in_software(), &probe, &settings, 5.0);
         assert!(software.starts_with("-ss 5.000 -i") && software.contains("libx264"));
         settings.hw_accel = HwAccel::V4l2m2m;
-        assert!(converted.as_stream(&settings)[1].contains("delay_moov"));
-        assert!(!converted.in_software().as_stream(&settings)[1].contains("delay_moov"));
+        let waits = |plan: &Plan| plan.as_stream(&settings).join(" ").contains("delay_moov");
+        assert!(waits(&converted) && !waits(&converted.clone().in_software()));
     }
 
     #[test]

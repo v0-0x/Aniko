@@ -58,6 +58,8 @@ pub struct Probe {
     pub extension: String,
     /// Seconds.
     pub duration: f64,
+    /// What its clock says at the start: some don't begin at 0.
+    pub clock: f64,
     pub size: u64,
     pub video: Vec<Stream>,
     pub audio: Vec<Stream>,
@@ -111,6 +113,7 @@ struct Raw {
 struct RawFormat {
     format_name: String,
     duration: String,
+    start_time: String,
     size: String,
 }
 
@@ -133,6 +136,7 @@ impl From<Raw> for Probe {
         let mut probe = Self {
             container: raw.format.format_name,
             duration: raw.format.duration.parse().unwrap_or(0.0),
+            clock: raw.format.start_time.parse().unwrap_or(0.0),
             size: raw.format.size.parse().unwrap_or(0),
             ..Self::default()
         };
@@ -178,7 +182,7 @@ mod tests {
     #[test]
     fn reads_ffprobe() {
         let raw: Raw = serde_json::from_value(serde_json::json!({
-            "format": {"format_name": "matroska,webm", "duration": "1420.5", "size": "9"},
+            "format": {"format_name": "matroska,webm", "duration": "1420.5", "start_time": "1.4", "size": "9"},
             "streams": [
                 {"codec_type": "video", "codec_name": "mjpeg", "disposition": {"attached_pic": 1}},
                 {"codec_type": "video", "codec_name": "hevc", "pix_fmt": "yuv420p10le", "width": 1920},
@@ -191,7 +195,7 @@ mod tests {
         }))
         .unwrap();
         let probe = Probe::from(raw);
-        assert_eq!((probe.duration, probe.size), (1420.5, 9));
+        assert_eq!((probe.duration, probe.clock, probe.size), (1420.5, 1.4, 9));
         assert_eq!(probe.video.len(), 1);
         assert_eq!(probe.video[0].format(), "hevc-10");
         assert_eq!(probe.audio[0].lang, "jpn");

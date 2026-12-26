@@ -38,13 +38,10 @@ pub fn external_subtitles(video: &Path) -> Vec<External> {
         .filter(|file| file.file_type().is_ok_and(|kind| kind.is_file()))
         .filter_map(|file| {
             let (path, name) = (file.path(), file.file_name().into_string().ok()?);
-            let rest = Path::new(name.strip_prefix(&*stem)?);
-            let rest = rest.with_extension("").to_string_lossy().into_owned();
-            is_subtitles(&path).then(|| External {
-                lang: rest.trim_matches([' ', '.', '-', '_']).to_owned(),
-                path,
-                name,
-            })
+            let own = path.file_stem()?.to_str()?;
+            let rest = own.strip_prefix(&*stem)?.trim_matches([' ', '.', '-', '_']);
+            let lang = rest.to_owned();
+            is_subtitles(&path).then(|| External { lang, path, name })
         })
         .collect();
     found.sort_by(|a, b| a.name.cmp(&b.name));
@@ -62,7 +59,8 @@ pub fn external_file(video: &Path, name: &str) -> Result<String> {
 /// Subtitles as text, also from before UTF-8 was usual.
 fn decode(bytes: &[u8]) -> String {
     let wide = |of: fn([u8; 2]) -> u16| {
-        let units = bytes[2..].chunks_exact(2).map(|b| of([b[0], b[1]]));
+        let (units, _) = bytes[2..].as_chunks();
+        let units = units.iter().map(|unit| of(*unit));
         char::decode_utf16(units)
             .map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER))
             .collect()

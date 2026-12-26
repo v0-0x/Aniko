@@ -15,7 +15,14 @@ const AHEAD: f64 = 1.5;
 
 /// The time a plan starts at when asked for `at`. Copied video only starts at
 /// a keyframe; `None` when it isn't known which, and converting is needed.
-pub fn start_of(settings: &TranscodeSettings, plan: &Plan, input: &Input, at: f64) -> Option<f64> {
+/// `clock` is what the video's clock says at its start.
+pub fn start_of(
+    settings: &TranscodeSettings,
+    plan: &Plan,
+    input: &Input,
+    clock: f64,
+    at: f64,
+) -> Option<f64> {
     if at <= 0.0 {
         return Some(0.0);
     }
@@ -26,7 +33,15 @@ pub fn start_of(settings: &TranscodeSettings, plan: &Plan, input: &Input, at: f6
     for window in [20.0, 120.0] {
         let from = (at - window).max(0.0);
         let left = TIMEOUT.saturating_sub(started.elapsed());
-        let mut keys = keyframes(settings, input, from, at + AHEAD + 1.0, left)?;
+        // Online streams can't be asked to go to their very start.
+        let after = if from > 0.0 {
+            format!("{:.3}", clock + from)
+        } else {
+            String::new()
+        };
+        let part = format!("{after}%{:.3}", clock + at + AHEAD + 1.0);
+        let mut keys = keyframes(settings, input, &part, left)?;
+        keys.iter_mut().for_each(|key| *key -= clock);
         keys.sort_by(f64::total_cmp);
         match pick(&keys, at) {
             Some(key) => return Some(key),
@@ -40,14 +55,13 @@ pub fn start_of(settings: &TranscodeSettings, plan: &Plan, input: &Input, at: f6
 fn keyframes(
     settings: &TranscodeSettings,
     input: &Input,
-    from: f64,
-    to: f64,
+    part: &str,
     within: Duration,
 ) -> Option<Vec<f64>> {
     let mut command = ffprobe(settings).ok()?;
     command.args(["-select_streams", "v:0"]);
     command.args(["-show_entries", "packet=pts_time,flags", "-of", "csv=p=0"]);
-    command.args(["-read_intervals", &format!("{from:.3}%{to:.3}")]);
+    command.args(["-read_intervals", part]);
     let lines = output(command.args(input.arguments()), within)
         .inspect_err(|e| crate::log!("video: {e}"))
         .ok()?;

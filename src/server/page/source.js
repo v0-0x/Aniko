@@ -42,6 +42,9 @@ export function caps() {
   return names.join(",");
 }
 
+/** How much further on it's looked for a place to start, in seconds. */
+const STEP = 4;
+
 /** How long to wait before the next try, in seconds. */
 const WAITS = [1, 2, 4, 8, 15];
 
@@ -101,8 +104,11 @@ export class Source {
     return this.at;
   }
 
-  /** Plays from `at` seconds. */
-  async load(at) {
+  /**
+   * Plays from `at` seconds. What's copied only starts at some places before:
+   * going on from `before`, it has to be one after that.
+   */
+  async load(at, before) {
     const mine = (this.turn += 1);
     const isPaused = this.wasStarted && this.video.paused && !this.video.ended;
     this.wasStarted = true;
@@ -120,16 +126,15 @@ export class Source {
     } else {
       const asked = { at, audio: this.audio, burn: this.burn, caps: caps(), method: this.method };
       try {
-        const start = needsParts ? await this.openParts(asked, mine) : await this.openStream(asked);
+        const start = needsParts ? await this.openParts(asked, mine) : await this.openStream(asked, before);
         if (mine !== this.turn) return;
         this.base = start.start;
         this.shown = start.method;
         this.length = start.duration || this.length;
         this.video.src = start.address;
-        const ahead = at - start.start;
         this.whenReady(mine, () => {
-          // Copied video starts at a keyframe before.
-          if (ahead > 0.3) this.video.currentTime = ahead;
+          const ahead = at - start.start;
+          if (ahead > 0.3 && this.canSeek(ahead)) this.video.currentTime = ahead;
         });
       } catch (e) {
         if (mine !== this.turn) return;
@@ -159,9 +164,19 @@ export class Source {
     this.video.addEventListener("loadedmetadata", ready);
   }
 
-  async openStream(asked) {
+  /** Whether it can go there without being asked for again. */
+  canSeek(own) {
+    const { seekable } = this.video;
+    return seekable.length > 0 && own >= seekable.start(0) && own < seekable.end(seekable.length - 1) - 0.5;
+  }
+
+  async openStream(asked, before) {
     if (inSoftware.get()) asked.software = 1;
-    const start = await api(this.path("start", asked));
+    let start = await api(this.path("start", asked));
+    while (before != null && start.start <= before + 1 && asked.at < start.duration - STEP) {
+      asked.at += STEP;
+      start = await api(this.path("start", asked));
+    }
     // The server says how it's to be; it may have had to choose again.
     Object.assign(asked, { at: start.start, method: start.method });
     return Object.assign({ address: "/api/" + this.path("stream", asked) }, start);
@@ -195,19 +210,17 @@ export class Source {
       else this.load(at);
       return;
     }
-    const { buffered } = this.video;
-    const own = at - this.base;
-    for (let i = 0; i < buffered.length && this.wanted == null; i += 1) {
-      if (own >= buffered.start(i) && own < buffered.end(i) - 0.5) {
-        this.video.currentTime = own;
-        return;
-      }
+    if (this.wanted == null && this.canSeek(at - this.base)) {
+      this.video.currentTime = at - this.base;
+      return;
     }
     // Holding a key asks for many places: only the last one is converted.
+    if (this.wanted == null) this.from = this.at;
+    const before = at > this.from ? this.from : null;
     this.wanted = at;
     this.on.wait(true);
     clearTimeout(this.again);
-    this.again = setTimeout(() => this.load(at), 250);
+    this.again = setTimeout(() => this.load(at, before), 300);
   }
 
   setAudio(index) {
