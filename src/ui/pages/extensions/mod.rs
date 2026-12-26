@@ -278,9 +278,12 @@ fn icon_and_rest(ui: &egui::Ui, cx: &mut Cx<'_>, rect: Rect, url: &str) -> Rect 
     let center = rect.left_center() + vec2(22.0, 0.0);
     let square = Rect::from_center_size(center, vec2(44.0, 44.0));
     ui.painter().rect_filled(square, 6.0, theme.surface);
-    paint_icon(ui.painter(), center, Icon::Puzzle, 18.0, theme.faint);
-    if !url.is_empty() {
-        paint_picture(ui, cx.images, &extension_url(url), square, 6.0, 1.0);
+    let url = (!url.is_empty()).then(|| extension_url(url));
+    let mut is_there = |url: &String| cx.images.get(ui.ctx(), url, 44.0).is_some();
+    if let Some(url) = url.filter(|url| is_there(url)) {
+        paint_picture(ui, cx.images, &url, square, 6.0, 1.0);
+    } else {
+        paint_icon(ui.painter(), center, Icon::Puzzle, 18.0, theme.faint);
     }
     rect.with_min_x(square.right() + 16.0)
 }

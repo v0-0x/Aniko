@@ -250,7 +250,7 @@ pub fn icons(ui: &mut Ui, cx: &mut Cx<'_>, route: &Route, left: f32) {
     }
     let (shown, others) = spots.split_at(fitting.min(spots.len()));
     if !others.is_empty() {
-        let more = icon_button(ui, Icon::Puzzle, "More plugins");
+        let more = icon_button(ui, Icon::Ellipsis, "More plugins");
         Popup::menu(&more).show(|ui| {
             for spot in others {
                 if menu_item(ui, Icon::Puzzle, spot.name()) {

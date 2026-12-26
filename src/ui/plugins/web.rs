@@ -12,9 +12,13 @@ use egui::{
 
 use crate::extensions::browser::{self, Looks, Mouse, News, Page, Pressed};
 use crate::extensions::plugins::Message;
-use crate::ui::theme::{RADIUS, Theme};
+use crate::ui::theme::{RADIUS, Theme, rgb};
 use crate::ui::widgets::{inside, muted};
 use crate::util::Result;
+
+/// What's behind plugins' pages where the theme is light: they're made for
+/// Seanime, which is always dark.
+const DARK: Color32 = rgb(0x12_12_12);
 
 /// How long two clicks may be apart to be one double click.
 const DOUBLE_CLICK: f64 = 0.35;
@@ -87,7 +91,9 @@ impl Web {
         }
         let theme = Theme::of(ui.ctx());
         let (rect, response) = ui.allocate_exact_size(shape.size, Sense::click_and_drag());
-        let ground = if shape.runs_scripts {
+        let ground = if shape.runs_scripts && theme.is_light {
+            DARK
+        } else if shape.runs_scripts {
             theme.background
         } else {
             Color32::WHITE
