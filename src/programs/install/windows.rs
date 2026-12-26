@@ -19,8 +19,12 @@ use crate::util::text::regex;
 use crate::util::{Error, Result};
 
 const ANI_CLI: &str = "https://raw.githubusercontent.com/pystardust/ani-cli/master/ani-cli";
-/// How long Git gets to unpack itself.
-const UNPACKING: Duration = Duration::from_secs(12 * 60);
+/// How Git is asked to unpack itself, and how long it gets: without a window
+/// and without setting itself up after, or as it does it by itself.
+const WAYS_TO_UNPACK: [(&[&str], Duration); 2] = [
+    (&["-y", "-gm2", "-nr"], Duration::from_secs(6 * 60)),
+    (&["-y"], Duration::from_secs(12 * 60)),
+];
 
 pub fn can_install(program: &str) -> bool {
     matches!(
@@ -136,18 +140,10 @@ fn git(work: &Work<'_>) -> Result<()> {
     work.say("Unpacking Git…", None);
     // Elsewhere first: half of it would look like all of it.
     let to = work.dir.join("part-git");
-    let mut unpacks = command(&archive);
-    unpacks
-        .args(["-y", "-gm2", "-nr"])
-        .raw_arg(format!("-o\"{}\"", to.display()));
-    let mut unpacks = Running::start(&mut unpacks)
+    let [first, second] = WAYS_TO_UNPACK;
+    unpack_git(&archive, &to, first)
+        .or_else(|_| unpack_git(&archive, &to, second))
         .map_err(|e| Error(format!("Git for Windows couldn't be unpacked: {e}")))?;
-    let started = Instant::now();
-    let status = unpacks.wait(|| started.elapsed() > UNPACKING)?;
-    let is_done = status.is_some_and(|status| status.success());
-    if !is_done || !to.join(r"bin\bash.exe").is_file() {
-        return Err(Error::new("Git for Windows couldn't be unpacked."));
-    }
     let place = work.dir.join("git");
     if place.exists() {
         fs::remove_dir_all(&place)?;
@@ -155,6 +151,23 @@ fn git(work: &Work<'_>) -> Result<()> {
     move_patiently(&to, &place)?;
     let _ = fs::remove_file(archive);
     Ok(())
+}
+
+fn unpack_git(archive: &Path, to: &Path, (how, limit): (&[&str], Duration)) -> Result<()> {
+    if to.exists() {
+        fs::remove_dir_all(to)?;
+    }
+    let mut unpacks = command(archive);
+    // It reads its line itself, and wants the quotes just there.
+    unpacks.args(how).raw_arg(format!("-o\"{}\"", to.display()));
+    let started = Instant::now();
+    let status = Running::start(&mut unpacks)?.wait(|| started.elapsed() > limit)?;
+    match status {
+        None => Err(Error::new("it took too long.")),
+        Some(status) if !status.success() => Err(Error(format!("it ended with {status}."))),
+        Some(_) if !to.join(r"bin\bash.exe").is_file() => Err(Error::new("its bash isn't there.")),
+        Some(_) => Ok(()),
+    }
 }
 
 #[cfg(test)]

@@ -52,6 +52,8 @@ Write-Host "Sabiko $version ($env:SABIKO_COMMIT)"
 
 New-Item -ItemType Directory -Force $Out | Out-Null
 $Out = Resolve-Path $Out
+# Those of other versions
+Remove-Item "$Out\Sabiko-*"
 $work = "$Out\work"
 $files = "$work\files"
 Remove-Item -Recurse -Force $files -ErrorAction SilentlyContinue
@@ -90,7 +92,6 @@ Copy-Item "$root\assets\fonts\*.txt" "$files\licenses"
 Copy-Item "$PSScriptRoot\libmpv.txt" "$files\licenses"
 
 $portable = "$Out\Sabiko-$version-windows-x64-portable.zip"
-Remove-Item $portable -ErrorAction SilentlyContinue
 & $zip a -tzip -mx=9 -bso0 $portable "$files\*"
 $setup = "$Out\Sabiko-Setup-$version-windows-x64.exe"
 Push-Location $PSScriptRoot
