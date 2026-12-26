@@ -38,7 +38,10 @@ impl MissingEpisodes {
             return;
         }
         self.shelf = Some(Arc::clone(shelf));
-        let missing = shelf.anime.iter().map(|anime| {
+        // What only others have isn't for this computer to complete.
+        let own = shelf.anime.iter();
+        let own = own.filter(|a| a.files.iter().any(|f| f.host.is_none()));
+        let missing = own.map(|anime| {
             let missing = Missing::of(&anime.media, &anime.episodes);
             let missing = missing.wanted(anime.entry.as_ref());
             (Arc::clone(&anime.media), missing)

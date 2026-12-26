@@ -34,20 +34,21 @@ pub fn show(ui: &mut egui::Ui, cx: &Cx<'_>, settings: &mut Settings) {
     });
     looking::part(ui, "ani-cli");
     let help = "The command, or where it is. Keep it up to date: sites change.";
-    let is_installed = AniCli::is_installed(ani_cli);
     setting(ui, "ani-cli", help, |ui| {
         committed_field(ui, "ani-cli", &mut ani_cli.path, "ani-cli", 220.0, false);
+        let is_installed = AniCli::is_installed(ani_cli);
         let version = ui.data_mut(|d| {
             let id = egui::Id::unique(("ani-cli version", &ani_cli.path, is_installed));
             d.get_temp_mut_or_insert_with(id, || AniCli::version(ani_cli))
                 .clone()
         });
-        match version {
-            Some(version) => _ = muted(ui, version),
-            None => badge_word(ui, is_installed),
+        match (version, cx.backend.sharing.ani_cli_from(cx.backend)) {
+            (Some(version), _) => _ = muted(ui, version),
+            (None, Some(host)) if !is_installed => _ = muted(ui, format!("Uses {host}'s")),
+            (None, _) => badge_word(ui, is_installed),
         }
     });
-    if !is_installed && looking::shows(ui, "ani-cli install") {
+    if cx.backend.sharing.lacks_ani_cli(cx.backend) && looking::shows(ui, "ani-cli install") {
         how_to_get(ui, cx, &programs::ANI_CLI);
     }
 }

@@ -9,8 +9,9 @@ use crate::anilist::MediaId;
 use crate::db::Db;
 use crate::online::Via;
 use crate::player::Play;
+use crate::removed::{Kept, changed_after};
 use crate::settings::StreamMode;
-use crate::util::{Error, Result, unix_now};
+use crate::util::{Error, Result};
 
 const PREFIX: &str = "playlist:";
 const MAX_ITEMS: usize = 1000;
@@ -23,7 +24,7 @@ pub struct Playlist {
     pub name: String,
     pub items: Vec<Item>,
     /// When it last changed, in milliseconds.
-    at: i64,
+    pub at: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -146,6 +147,29 @@ pub fn move_item(db: &Db, id: &str, from: usize, to: usize) -> Result<Playlist> 
 }
 
 pub fn delete(db: &Db, id: &str) -> Result<()> {
+    let key = format!("{PREFIX}{id}");
+    let at = db.get_kv::<Playlist>(&key).map_or(0, |list| list.at);
+    db.delete_kv(&key)?;
+    Kept::Playlists.note_removed(db, id, changed_after(at))
+}
+
+/// Takes one from another device, as it was changed there.
+pub fn take(db: &Db, id: &str, name: &str, items: Vec<Item>, at: i64) -> Result<()> {
+    let is_odd = |c: char| !(c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+    if id.is_empty() || id.len() > 64 || id.contains(is_odd) || items.len() > MAX_ITEMS {
+        return Err(Error::new("that isn't a playlist"));
+    }
+    let list = Playlist {
+        id: id.to_owned(),
+        name: clean_name(name)?,
+        items,
+        at,
+    };
+    db.set_kv(&format!("{PREFIX}{id}"), &list)
+}
+
+/// Forgets one that was removed on another device.
+pub fn drop_taken(db: &Db, id: &str) -> Result<()> {
     db.delete_kv(&format!("{PREFIX}{id}"))
 }
 
@@ -163,7 +187,7 @@ fn save(db: &Db, mut list: Playlist) -> Result<Playlist> {
             "A playlist holds {MAX_ITEMS} episodes at most."
         )));
     }
-    list.at = (unix_now() * 1000).max(list.at + 1000);
+    list.at = changed_after(list.at);
     db.set_kv(&format!("{PREFIX}{}", list.id), &list)?;
     Ok(list)
 }

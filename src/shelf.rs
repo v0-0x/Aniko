@@ -29,7 +29,7 @@ pub struct Shelved {
     pub added: i64,
     pub resolutions: BTreeSet<String>,
     pub groups: BTreeSet<String>,
-    /// Where most of its files are.
+    /// Where most of its files on this computer are; empty without any.
     pub dir: PathBuf,
     pub unwatched: usize,
     /// The first episode that wasn't watched.
@@ -59,7 +59,7 @@ pub fn is_watched(entry: Option<&ListEntry>, episode: i32) -> bool {
 }
 
 /// The folder most files are in.
-pub fn main_folder(files: &[LocalFile]) -> PathBuf {
+pub fn main_folder<'a>(files: impl IntoIterator<Item = &'a LocalFile>) -> PathBuf {
     let mut counts: BTreeMap<PathBuf, usize> = BTreeMap::new();
     for file in files {
         *counts.entry(file.dir()).or_default() += 1;
@@ -85,7 +85,7 @@ impl Shelved {
             added: files.iter().map(|f| f.mod_time).max().unwrap_or(0),
             resolutions: words(|f| &f.parsed.resolution),
             groups: words(|f| &f.parsed.release_group),
-            dir: main_folder(files),
+            dir: main_folder(files.iter().filter(|f| f.host.is_none())),
             unwatched: unique(&mut unwatched()).len(),
             next: unwatched().next().cloned(),
             files: files.to_vec(),

@@ -220,6 +220,8 @@ impl App {
         }
         events.run_app_on_demand(&mut Started)?;
         if let Some(listener) = &listener {
+            // It had started before, if there was a window already.
+            listen(listener);
             let main = listener.mtm();
             let app = NSApplication::sharedApplication(main);
             Menus { main, listener }.show(&app);

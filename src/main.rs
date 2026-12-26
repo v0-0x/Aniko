@@ -32,9 +32,11 @@ mod playlists;
 mod programs;
 mod providers;
 mod recommended;
+mod removed;
 mod searches;
 mod server;
 mod settings;
+mod share;
 mod shelf;
 mod stats;
 mod torrents;
@@ -61,6 +63,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 fn start() -> Result<(), Box<dyn std::error::Error>> {
     desktop::share_memory();
+    #[cfg(target_os = "macos")]
+    util::macos::prepare();
     // Now, as an update puts another file in its place.
     let program = Program::this()?;
     let in_background = env::args().any(|arg| arg == IN_BACKGROUND);
@@ -73,12 +77,13 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
     let Some(mut instance) = Instance::claim(&dir, wanted)? else {
         return Ok(());
     };
+    let mut main_thread = MainThread::new()?;
     let backend = loop {
         match Backend::open() {
             Ok(backend) => break backend,
             Err(e) if in_background => return Err(e.into()),
             Err(e) => {
-                if !ui::show_failure(&e.to_string())? {
+                if !ui::show_failure(&mut main_thread, &e.to_string())? {
                     return Ok(());
                 }
             }
@@ -90,7 +95,9 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(file) = call.file {
         backend.ask(Request::Open(Some(Wanted::File(file))));
     }
-    let left = run(&backend, &program, in_background)?;
+    main_thread.listen(&backend)?;
+    let left = run(&mut main_thread, &backend, &program, in_background)?;
+    backend.sharing.stop(&backend);
     backend.server.stop();
     backend.downloads.close();
     if backend.is_restarting() {
@@ -115,23 +122,23 @@ fn file_to_open(mut arguments: impl Iterator<Item = OsString>) -> Option<PathBuf
 /// Shows the window whenever it's wanted, until Sabiko is to end. Gives the
 /// video that was to be opened, when that's left to a newer Sabiko.
 fn run(
+    main_thread: &mut MainThread,
     backend: &Arc<Backend>,
     program: &Program,
     in_background: bool,
 ) -> Result<Option<PathBuf>, Box<dyn std::error::Error>> {
     program.show_icons(backend);
-    let mut main_thread = MainThread::new(backend)?;
     let mut has_window = !(in_background && backend.settings().desktop.keep_running);
     loop {
         if has_window {
-            show_window(&mut main_thread, backend)?;
+            show_window(main_thread, backend)?;
             if backend.is_ending() || !backend.settings().desktop.keep_running {
                 return Ok(None);
             }
             desktop::give_back_memory();
             desktop::say_it_goes_on(backend);
         }
-        let Request::Open(wanted) = main_thread.wait()? else {
+        let Request::Open(wanted) = main_thread.wait(backend)? else {
             return Ok(None);
         };
         if program.was_replaced() && backend.downloads.active_count() == 0 {

@@ -1,6 +1,8 @@
 //! The user's AniList account and AniList's catalogue.
 
 mod client;
+mod controls;
+mod local;
 mod post;
 mod progress;
 mod service;
@@ -8,6 +10,7 @@ mod social;
 mod types;
 
 pub use client::{MediaPage, SearchParams, Tag};
+pub use local::LocalEntry;
 pub use post::plain_post;
 pub use service::{AniList, Discover};
 pub use social::{

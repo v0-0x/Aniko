@@ -12,7 +12,8 @@ mod watcher;
 
 use std::collections::HashMap;
 use std::fs::Metadata;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
@@ -59,6 +60,31 @@ impl Kind {
     }
 }
 
+/// Another computer at home, whose library is shown with this one's.
+#[derive(Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Host {
+    pub name: String,
+    pub id: String,
+}
+
+impl Host {
+    /// Named after what Aniko was called first.
+    const SCHEME: &str = "kumo://";
+
+    /// How a file of another computer is called here.
+    pub fn path(id: &str, there: &str) -> PathBuf {
+        format!("{}{id}/{there}", Self::SCHEME).into()
+    }
+
+    /// The computer a file is on, and what it's called there; `None` for one
+    /// that's here.
+    pub fn parse(path: &Path) -> Option<(&str, &str)> {
+        let rest = path.to_str()?.strip_prefix(Self::SCHEME)?;
+        let (id, there) = rest.split_once('/')?;
+        (!id.is_empty() && !there.is_empty()).then_some((id, there))
+    }
+}
+
 /// A video in one of the library folders.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -76,6 +102,9 @@ pub struct LocalFile {
     pub locked: bool,
     pub ignored: bool,
     pub match_score: f64,
+    /// Set for one that's on another computer.
+    #[serde(skip)]
+    pub host: Option<Arc<Host>>,
 }
 
 impl LocalFile {
@@ -111,6 +140,11 @@ impl LocalFile {
     }
 
     pub fn name(&self) -> String {
+        if let Some((_, there)) = Host::parse(&self.path) {
+            // Its system may separate folders otherwise than this one's.
+            let name = there.rsplit(['/', '\\']).next();
+            return name.unwrap_or(there).to_owned();
+        }
         self.path
             .file_name()
             .unwrap_or_default()
@@ -123,10 +157,31 @@ impl LocalFile {
     }
 
     /// Whether to play this one rather than `other` when both are the same
-    /// episode: one matched by hand, then the surer match, then the bigger.
+    /// episode: one that's here, one matched by hand, then the surer match,
+    /// then the bigger.
     fn is_better_than(&self, other: &Self) -> bool {
-        let rank = |f: &Self| (f.locked, f.match_score, f.size);
+        let rank = |f: &Self| (f.host.is_none(), f.locked, f.match_score, f.size);
         rank(self) > rank(other)
+    }
+}
+
+/// Whose files are looked at.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub enum Source {
+    #[default]
+    All,
+    Here,
+    /// The id of a computer that shares its library.
+    Host(String),
+}
+
+impl Source {
+    pub fn has(&self, file: &LocalFile) -> bool {
+        match (self, &file.host) {
+            (Self::All, _) | (Self::Here, None) => true,
+            (Self::Host(id), Some(host)) => *id == host.id,
+            _ => false,
+        }
     }
 }
 
@@ -178,6 +233,20 @@ impl Index {
             .reduce(|best, f| if f.is_better_than(best) { f } else { best })
     }
 
+    /// Those of an anime that are on this computer.
+    pub fn own(&self, id: MediaId) -> impl Iterator<Item = &LocalFile> {
+        self.files(id).iter().filter(|f| f.host.is_none())
+    }
+
+    /// What comes from one of the libraries only.
+    pub fn of(&self, source: &Source) -> Self {
+        Self::new(self.all().filter(|f| source.has(f)).cloned())
+    }
+
+    pub fn find(&self, path: &Path) -> Option<&LocalFile> {
+        self.all().find(|f| f.path == path)
+    }
+
     /// The numbers of an anime's episodes that are here, in order.
     pub fn episodes(&self, id: MediaId) -> Vec<i32> {
         let mut numbers: Vec<i32> = self
@@ -219,5 +288,26 @@ mod tests {
         };
         let index = Index::new([sure, by_hand.clone()]);
         assert_eq!(index.episode(1, 11), Some(&by_hand));
+
+        let elsewhere = LocalFile {
+            host: Some(Arc::default()),
+            size: 9,
+            ..by_hand.clone()
+        };
+        let index = Index::new([elsewhere, by_hand.clone()]);
+        assert_eq!(index.episode(1, 11), Some(&by_hand));
+    }
+
+    #[test]
+    fn tells_whose_a_file_is() {
+        let path = Host::path("abc", "/anime/A 1.mkv");
+        assert_eq!(Host::parse(&path), Some(("abc", "/anime/A 1.mkv")));
+        assert_eq!(Host::parse(Path::new("/anime/A 1.mkv")), None);
+        assert_eq!(Host::parse(Path::new("kumo://abc")), None);
+        let windows = LocalFile {
+            path: Host::path("abc", r"D:\Anime\A 2.mkv"),
+            ..LocalFile::default()
+        };
+        assert_eq!(windows.name(), "A 2.mkv");
     }
 }

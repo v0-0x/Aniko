@@ -8,11 +8,13 @@ use crate::paths;
 
 /// Where programs may be that aren't in `PATH`.
 pub fn usual_folders() -> Vec<PathBuf> {
-    let shared = ["/usr/local/bin", "/opt/homebrew/bin"].map(PathBuf::from);
-    [paths::home().join(".local/bin")]
-        .into_iter()
-        .chain(shared)
-        .collect()
+    vec![
+        #[cfg(target_os = "macos")]
+        paths::programs_dir(),
+        paths::home().join(".local/bin"),
+        "/usr/local/bin".into(),
+        "/opt/homebrew/bin".into(),
+    ]
 }
 
 /// Nothing opens a window by itself here.

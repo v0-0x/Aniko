@@ -2,7 +2,6 @@
 //! tray and the Dock would hang if nobody listened. The same event loop runs
 //! with a window and without one, as there can only be one.
 
-use std::sync::Arc;
 use std::time::Instant;
 
 use eframe::{AppCreator, NativeOptions, UserEvent};
@@ -19,19 +18,25 @@ use crate::util::Error;
 
 pub struct MainThread {
     events: EventLoop<UserEvent>,
-    backend: Arc<Backend>,
     #[cfg(target_os = "macos")]
-    _app: super::macos::App,
+    app: Option<super::macos::App>,
 }
 
 impl MainThread {
-    pub fn new(backend: &Arc<Backend>) -> eframe::Result<Self> {
+    pub fn new() -> eframe::Result<Self> {
         let mut builder = EventLoop::with_user_event();
         #[cfg(target_os = "macos")]
         super::macos::prepare(&mut builder);
-        #[cfg_attr(not(target_os = "macos"), expect(unused_mut))]
-        let mut events = builder.build()?;
-        let proxy = events.create_proxy();
+        Ok(Self {
+            events: builder.build()?,
+            #[cfg(target_os = "macos")]
+            app: None,
+        })
+    }
+
+    /// Hears of what's asked from now on.
+    pub fn listen(&mut self, backend: &Backend) -> eframe::Result {
+        let proxy = self.events.create_proxy();
         backend.requests().on_new(move || {
             let wake = UserEvent::RequestRepaint {
                 viewport_id: ViewportId::ROOT,
@@ -41,12 +46,11 @@ impl MainThread {
             // Only fails once the loop is gone.
             let _ = proxy.send_event(wake);
         });
-        Ok(Self {
-            #[cfg(target_os = "macos")]
-            _app: super::macos::App::start(&mut events, backend)?,
-            events,
-            backend: Arc::clone(backend),
-        })
+        #[cfg(target_os = "macos")]
+        {
+            self.app = Some(super::macos::App::start(&mut self.events, backend)?);
+        }
+        Ok(())
     }
 
     /// Shows the window until it's closed.
@@ -73,9 +77,9 @@ impl MainThread {
     }
 
     /// The next thing that's asked, whenever that is.
-    pub fn wait(&mut self) -> eframe::Result<Request> {
+    pub fn wait(&mut self, backend: &Backend) -> eframe::Result<Request> {
         let mut waiting = Waiting {
-            backend: &self.backend,
+            backend,
             request: None,
         };
         self.events.run_app_on_demand(&mut waiting)?;

@@ -7,9 +7,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use windows_sys::Win32::System::Registry::HKEY_CURRENT_USER;
-use zip::ZipArchive;
 
-use super::release::download_release;
+use super::release::{download_release, unpack};
 use super::{Channel, step};
 use crate::backend::Backend;
 use crate::updates::{COMMIT, Stage, Version};
@@ -26,8 +25,6 @@ const PROGRAM: &str = "Sabiko.exe";
 /// Where the new files are until they're all there, and then the old ones.
 const NEW: &str = "update.new";
 const OLD: &str = "update.old";
-/// Far more than Sabiko has.
-const LARGEST: u64 = 2 << 30;
 /// What the installer tells Windows of itself.
 const INSTALLED: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Sabiko";
 
@@ -96,38 +93,6 @@ pub fn install(backend: &Backend, version: &Version) -> Result<()> {
     Ok(())
 }
 
-/// Unpacks a version, and returns the names of what's at its top.
-fn unpack(archive: impl io::Read + io::Seek, to: &Path) -> Result<Vec<String>> {
-    let couldnt = |e: String| Error(format!("The new version couldn't be unpacked. {e}"));
-    let mut archive = ZipArchive::new(archive).map_err(|e| couldnt(e.to_string()))?;
-    let mut names: Vec<String> = Vec::new();
-    let mut room = LARGEST;
-    for index in 0..archive.len() {
-        let entry = archive.by_index(index);
-        let mut entry = entry.map_err(|e| couldnt(e.to_string()))?;
-        let inside = entry.enclosed_name();
-        let path = inside.ok_or_else(|| couldnt("One of its names isn't allowed.".into()))?;
-        let first = path.components().next();
-        let first = first.map(|c| c.as_os_str().to_string_lossy().into_owned());
-        names.extend(first.filter(|first| !names.contains(first)));
-        let path = to.join(path);
-        if entry.is_dir() {
-            fs::create_dir_all(path)?;
-            continue;
-        }
-        room = (room.checked_sub(entry.size())).ok_or_else(|| couldnt("It's too large.".into()))?;
-        if let Some(dir) = path.parent() {
-            fs::create_dir_all(dir)?;
-        }
-        let size = entry.size();
-        io::copy(
-            &mut io::Read::take(&mut entry, size),
-            &mut File::create(path)?,
-        )?;
-    }
-    Ok(names)
-}
-
 /// Moves the old files aside and the new ones to where they were, all or none.
 fn swap(folder: &Path, new: &Path, old: &Path, names: &[String]) -> Result<()> {
     let mut done = Vec::new();
@@ -166,22 +131,8 @@ fn tell_windows(folder: &Path, version: &Version) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use std::io::{Cursor, Write};
-
-    use zip::ZipWriter;
-    use zip::write::SimpleFileOptions;
-
     use super::*;
-
-    fn archive(files: &[&str]) -> Cursor<Vec<u8>> {
-        let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
-        for name in files {
-            let options = SimpleFileOptions::default();
-            archive.start_file(*name, options).unwrap();
-            archive.write_all(b"new").unwrap();
-        }
-        archive.finish().unwrap()
-    }
+    use crate::updates::install::release::testing::archive;
 
     #[test]
     fn replaces_all_files_or_none() {
@@ -204,15 +155,5 @@ mod tests {
         assert_eq!(read(PROGRAM), "new");
         assert_eq!(read("licenses/a.txt"), "new");
         assert_eq!(fs::read_to_string(old.join(PROGRAM)).unwrap(), "old");
-    }
-
-    #[test]
-    fn stays_in_its_folder() {
-        let dir = tempfile::tempdir().unwrap();
-        for name in ["../evil", r"..\evil", "/evil", r"C:\evil"] {
-            let inside = dir.path().join("in");
-            let _ = unpack(archive(&[name]), &inside);
-            assert!(!dir.path().join("evil").exists(), "{name}");
-        }
     }
 }

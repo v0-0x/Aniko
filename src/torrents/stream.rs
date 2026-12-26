@@ -61,6 +61,9 @@ struct File {
 pub struct Opened {
     /// What mpv is told to open.
     pub url: String,
+    /// The file's name, and how many bytes it has.
+    pub name: String,
+    pub size: u64,
     /// The episodes there are in the torrent.
     pub episodes: Vec<i32>,
 }
@@ -201,8 +204,11 @@ impl Engine {
         let files = files_of(&details);
         let index =
             pick(&files, episode).ok_or_else(|| Error::new("There's no video in this torrent."))?;
+        let name = files[index].path.file_name().unwrap_or_default();
         let opened = Opened {
             url: format!("{PROTOCOL}://{hash}/{index}"),
+            name: name.to_string_lossy().into_owned(),
+            size: files[index].size,
             episodes: episodes_of(&files),
         };
 

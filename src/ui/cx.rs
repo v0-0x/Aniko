@@ -50,6 +50,8 @@ pub enum Route {
     /// One of them, by its id.
     Playlist(String),
     Stats,
+    /// The hub at home.
+    Server,
     /// What was watched in a year; the one that's running without one.
     Year(Option<i32>),
     Manga,
@@ -90,6 +92,7 @@ pub enum Section {
     Desktop,
     Network,
     Account,
+    Devices,
     Data,
     Updates,
 }
@@ -112,6 +115,10 @@ pub enum Action {
     /// Downloads episodes missing from the library.
     DownloadMissing(Arc<Media>, Missing),
     Ask(Question),
+    /// Sends files to another computer's library, or any that takes them.
+    Upload(Option<String>),
+    /// Says what the device of this id and name may watch.
+    Control(String, String),
     /// Picks an anime to watch.
     PickAnime,
     /// Shows what's new in Sabiko.

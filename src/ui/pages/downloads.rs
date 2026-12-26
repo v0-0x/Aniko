@@ -1,20 +1,30 @@
 //! What's being downloaded, and what was.
 
+use std::time::Duration;
+
 use egui::{Popup, Rect, Sense, vec2};
 use lucide_icons::Icon;
 
 use super::content;
 use crate::downloads::{Download, Status, download_dir, mode_name};
+use crate::jobs::Fetch;
 use crate::ui::cx::{Cx, Page, Route};
 use crate::ui::theme::{self, BAD, Theme};
 use crate::ui::widgets::{
-    Look, button, empty, heading, icon_button, menu_item, muted, page_title, paint_line,
+    Look, button, empty, heading, icon_button, loading, menu_item, muted, page_title, paint_line,
     paint_picture, progress_line,
 };
 use crate::util::process::open_folder;
 
+/// How often the computer that downloads go to is asked, in seconds.
+const EVERY: f64 = 2.0;
+
 #[derive(Default)]
-pub struct DownloadsPage;
+pub struct DownloadsPage {
+    /// Those on the computer that downloads go to, and when to ask again.
+    elsewhere: Fetch<Vec<Download>>,
+    ask_at: f64,
+}
 
 /// What can be done with a download.
 #[derive(Clone, Copy)]
@@ -41,6 +51,18 @@ impl Act {
         }
     }
 
+    /// The same on the computer that downloads go to, which keeps its list.
+    fn run_there(self, cx: &Cx<'_>, id: &str) {
+        let id = id.to_owned();
+        cx.backend.attempt(move |b| {
+            let Some(host) = b.sharing.download_host(b)? else {
+                return Ok(());
+            };
+            let is_retried = matches!(self, Self::Retry);
+            b.sharing.change_download(b, &host, &id, is_retried)
+        });
+    }
+
     fn run(self, cx: &Cx<'_>, id: &str) {
         let downloads = &cx.backend.downloads;
         match self {
@@ -53,22 +75,31 @@ impl Act {
 
 impl Page for DownloadsPage {
     fn show(&mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>) {
-        let (active, finished): (Vec<_>, Vec<_>) = cx
-            .backend
-            .downloads
-            .all()
-            .into_iter()
+        let all = cx.backend.downloads.all().into_iter();
+        let (active, finished): (Vec<_>, Vec<_>) = all
+            .filter(|d| cx.backend.anilist.is_allowed(d.media_id))
             .partition(|d| d.status.is_active());
+        let host = cx.backend.sharing.download_host_name(cx.backend);
+        if host.is_some() {
+            self.ask(ui, cx);
+        }
         content(ui, |ui| {
             page_title(ui, "Downloads");
-            let dir = download_dir(&cx.settings.library);
-            muted(
-                ui,
-                match dir {
+            if let Some(host) = &host {
+                self.elsewhere(ui, cx, host);
+                if active.is_empty() && finished.is_empty() {
+                    return;
+                }
+                ui.add_space(26.0);
+                heading(ui, "On this computer", None);
+            }
+            if host.is_none() {
+                let text = match download_dir(&cx.settings.library) {
                     Some(dir) => format!("They go to {}", dir.display()),
                     None => "They need a library folder: add one in Settings.".to_owned(),
-                },
-            );
+                };
+                muted(ui, text);
+            }
             if active.is_empty() && finished.is_empty() {
                 let text = "Download episodes from an anime's Watch online tab.";
                 return empty(ui, Icon::Download, "No downloads yet", text);
@@ -79,7 +110,9 @@ impl Page for DownloadsPage {
                 // The next one first.
                 ui.scope(|ui| {
                     for download in active.iter().rev() {
-                        row(ui, cx, download);
+                        if let Some(act) = row(ui, cx, download, true) {
+                            act.run(cx, &download.id);
+                        }
                     }
                 });
             }
@@ -88,7 +121,9 @@ impl Page for DownloadsPage {
                 heading(ui, "Before", Some(finished.len()));
                 ui.scope(|ui| {
                     for download in &finished {
-                        row(ui, cx, download);
+                        if let Some(act) = row(ui, cx, download, true) {
+                            act.run(cx, &download.id);
+                        }
                     }
                 });
                 ui.add_space(12.0);
@@ -100,10 +135,58 @@ impl Page for DownloadsPage {
     }
 }
 
+impl DownloadsPage {
+    fn ask(&mut self, ui: &egui::Ui, cx: &Cx<'_>) {
+        self.elsewhere.poll();
+        let now = ui.input(|i| i.time);
+        if now >= self.ask_at && !self.elsewhere.is_loading() {
+            self.ask_at = now + EVERY;
+            self.elsewhere.start(cx.backend.run(|b| {
+                let host = b.sharing.download_host(b)?;
+                host.map_or(Ok(Vec::new()), |host| b.sharing.downloads_on(b, &host))
+            }));
+        }
+        let left = Duration::from_secs_f64((self.ask_at - now).max(0.1));
+        ui.ctx().request_repaint_after(left);
+    }
+
+    /// What's on the computer that downloads go to.
+    fn elsewhere(&self, ui: &mut egui::Ui, cx: &mut Cx<'_>, host: &str) {
+        muted(
+            ui,
+            format!("They go to {host}: Settings › Devices says where."),
+        );
+        if let Some(e) = self.elsewhere.error() {
+            return empty(ui, Icon::CloudOff, "Couldn't ask it", &e.to_string());
+        }
+        let Some(all) = self.elsewhere.get() else {
+            return loading(ui);
+        };
+        if all.is_empty() {
+            let text = "Download episodes from an anime's Watch online tab.";
+            return empty(ui, Icon::Download, "No downloads yet", text);
+        }
+        ui.add_space(20.0);
+        heading(ui, &format!("On {host}"), Some(all.len()));
+        ui.scope(|ui| {
+            for download in all {
+                if let Some(act) = row(ui, cx, download, false) {
+                    act.run_there(cx, &download.id);
+                }
+            }
+        });
+    }
+}
+
 const COVER: egui::Vec2 = vec2(44.0, 64.0);
 
-fn row(ui: &mut egui::Ui, cx: &mut Cx<'_>, download: &Download) {
+/// Says what's to be done with a download, on this computer or another.
+fn row(ui: &mut egui::Ui, cx: &mut Cx<'_>, download: &Download, is_here: bool) -> Option<Act> {
     let theme = Theme::of(ui.ctx());
+    let acts = Act::of(download).iter();
+    // What's on another computer's list is for that one to take off.
+    let acts = acts.filter(|act| is_here || !matches!(act, Act::Remove));
+    let acts: Vec<Act> = acts.copied().collect();
     let mut act = None;
     ui.spacing_mut().item_spacing.y = 0.0;
     let size = vec2(ui.available_width(), COVER.y + 24.0);
@@ -117,14 +200,14 @@ fn row(ui: &mut egui::Ui, cx: &mut Cx<'_>, download: &Download) {
     let buttons = rect.with_min_x(rect.right() - 80.0);
     let layout = egui::Layout::right_to_left(egui::Align::Center);
     let builder = egui::UiBuilder::new().max_rect(buttons).layout(layout);
-    ui.scope_builder(builder, |ui| {
-        for option in Act::of(download).iter().rev() {
-            let (symbol, label) = option.look();
-            if icon_button(ui, symbol, label).clicked() {
-                act = Some(*option);
-            }
+    // Not a scope: that would move where the next row goes.
+    let mut beside = ui.new_child(builder);
+    for option in acts.iter().rev() {
+        let (symbol, label) = option.look();
+        if icon_button(&mut beside, symbol, label).clicked() {
+            act = Some(*option);
         }
-    });
+    }
 
     let text = Rect::from_min_max(cover.right_top() + vec2(16.0, 0.0), buttons.left_bottom());
     let painter = ui.painter();
@@ -168,13 +251,14 @@ fn row(ui: &mut egui::Ui, cx: &mut Cx<'_>, download: &Download) {
         if menu_item(ui, Icon::Info, "The anime's page") {
             cx.open(Route::Anime(download.media_id));
         }
-        if download.status == Status::Completed
+        if is_here
+            && download.status == Status::Completed
             && let Some(folder) = download.path.parent()
             && menu_item(ui, Icon::FolderOpen, "Open folder")
         {
             cx.backend.report(open_folder(folder));
         }
-        for option in Act::of(download) {
+        for option in &acts {
             let (symbol, label) = option.look();
             if menu_item(ui, symbol, label) {
                 act = Some(*option);
@@ -191,9 +275,7 @@ fn row(ui: &mut egui::Ui, cx: &mut Cx<'_>, download: &Download) {
     {
         cx.open(Route::Anime(download.media_id));
     }
-    if let Some(act) = act {
-        act.run(cx, &download.id);
-    }
+    act
 }
 
 /// What it is and how it's going.
