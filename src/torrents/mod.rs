@@ -6,7 +6,7 @@ pub mod client;
 mod nyaa;
 pub mod release;
 pub mod search;
-mod serve;
+pub mod serve;
 pub mod stream;
 
 use std::path::{Path, PathBuf};

@@ -14,27 +14,20 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::de::DeserializeOwned;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use super::account::{Sealed, tag_of};
 use super::ask::Hello;
-use super::awake::Awake;
-use super::caller::{Allowed, Answer, Caller, Paired, Refused, SharedFile, prove, work};
+use super::caller::{Allowed, Answer, Caller, Paired, Refused, prove, work};
 use super::parental::{Watched, keep_watched};
-use super::subtitles::{self, Subtitles};
 use super::sync::BATCH;
-use super::{Sharing, VERSION, helping, json, manga, network, sending};
+use super::{Sharing, VERSION, helping, json, manga, network, video};
 use crate::anicli::AniCli;
 use crate::backend::Backend;
 use crate::history::Entry;
 
 /// Everything under `/api/peer/`. A request is read, and who it's from
 /// proven, before it gets anywhere: [`prove`].
-///
-/// Playing for who can't play the files as they are, like Aniko's TV app and
-/// browsers, needs videos converted: `local/{transcode,seekpoint,thumb}`,
-/// `local/hls`, the rest of what `local/probe` says and subtitles as WebVTT.
-/// That's for these routes too, next to [`probe`], for a [`SharedFile`].
 pub fn routes(b: &Arc<Backend>) -> Router<Arc<Backend>> {
     let library = Router::new()
         .route("/whoami", get(whoami))
@@ -44,13 +37,11 @@ pub fn routes(b: &Arc<Backend>) -> Router<Arc<Backend>> {
         .route("/anilist", get(login))
         .route("/parental/watched", post(watched))
         .route("/prefs", post(super::hub::take_prefs))
-        .route("/blobs/{kind}", post(super::hub::take_blob))
-        .route("/local/file", get(file))
-        .route("/local/probe", get(probe))
-        .route("/local/subtitle", get(subtitle));
+        .route("/blobs/{kind}", post(super::hub::take_blob));
     let all = library
         .merge(helping::routes())
         .merge(manga::routes())
+        .merge(video::routes())
         .fallback(|| async { Refused::missing("this computer can't do that") });
     Router::new()
         .nest("/api/peer", all)
@@ -221,50 +212,6 @@ async fn watched(
         Ok(Json(Value::Null))
     })
     .await
-}
-
-// --- playing -------------------------------------------------------------------------
-
-async fn file(
-    State(b): State<Arc<Backend>>,
-    SharedFile(file): SharedFile,
-    headers: HeaderMap,
-) -> Answer<Response> {
-    let awake = Awake::hold(&b);
-    sending::send(&file.path, &headers, awake).await
-}
-
-/// What a player has to know of a file that it can't see in it.
-async fn probe(State(b): State<Arc<Backend>>, SharedFile(file): SharedFile) -> Answer<Json<Value>> {
-    work(b, move |_| {
-        let path = &file.path;
-        let there = path.metadata();
-        let there = there.map_err(|_| Refused::missing("that file isn't there any more"))?;
-        Ok(Json(json!({
-            "path": path,
-            "container": path.extension().unwrap_or_default().to_string_lossy().to_lowercase(),
-            "size": there.len(),
-            "externalSubs": subtitles::next_to(path),
-        })))
-    })
-    .await
-}
-
-/// One of a video's own subtitle files, as it is.
-async fn subtitle(
-    State(b): State<Arc<Backend>>,
-    SharedFile(file): SharedFile,
-    Query(wanted): Query<HashMap<String, String>>,
-) -> Answer<Response> {
-    let found = work(b, move |_| {
-        let wanted = wanted.get("external").map(String::as_str);
-        let is_it = |s: &Subtitles| Some(&*s.path.to_string_lossy()) == wanted;
-        let found = subtitles::next_to(&file.path);
-        let found = found.into_iter().find(is_it);
-        found.ok_or_else(|| Refused::missing("those subtitles aren't there"))
-    })
-    .await?;
-    sending::send(&found.path, &HeaderMap::new(), ()).await
 }
 
 #[cfg(test)]

@@ -26,15 +26,16 @@ mod reception;
 mod remote;
 mod routes;
 mod rules;
-mod sending;
-mod subtitles;
+mod streaming;
 mod sync;
 mod upload;
+mod video;
 
 #[cfg(test)]
 mod tests;
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread::{self, Thread};
@@ -53,6 +54,7 @@ use identity::{Asker, Identity};
 use parental::Received;
 use peers::{Peer, Peers, clean_name};
 
+pub use awake::{Awake, Sending};
 pub use devices::{Device, Grant, Question};
 pub use hub::{Hub, Status};
 pub use manga::SharedPage;
@@ -91,7 +93,8 @@ pub struct Sharing {
     running: Mutex<Option<Running>>,
     /// The library as the others get it.
     shared: Mutex<files::Made>,
-    awake: awake::Awake,
+    awake: Awake,
+    streaming: streaming::Streaming,
     reception: reception::Reception,
     pub uploads: upload::Uploads,
     following: Mutex<hub::Following>,
@@ -157,7 +160,8 @@ impl Drop for Running {
 }
 
 impl Sharing {
-    pub fn load(db: &Db) -> Result<Self> {
+    /// `dir` is for torrents that are played for others.
+    pub fn load(db: &Db, dir: PathBuf) -> Result<Self> {
         Ok(Self {
             identity: Identity::load(db)?,
             peers: Mutex::new(Peers::load(db)),
@@ -166,7 +170,8 @@ impl Sharing {
             waiting: Mutex::default(),
             running: Mutex::default(),
             shared: Mutex::default(),
-            awake: awake::Awake::default(),
+            awake: Awake::default(),
+            streaming: streaming::Streaming::new(dir),
             reception: reception::Reception::default(),
             uploads: upload::Uploads::default(),
             following: Mutex::default(),
@@ -195,7 +200,7 @@ impl Sharing {
         if !b.settings().sharing.enabled {
             if running.take().is_some() {
                 drop(running);
-                self.awake.update(false);
+                self.streaming.stop();
                 self.forget_libraries();
                 b.reload_files();
             }
@@ -212,7 +217,8 @@ impl Sharing {
 
     /// Ends it, after sending on what was watched last.
     pub fn stop(&self, b: &Backend) {
-        self.awake.update(false);
+        self.awake.stop();
+        self.streaming.stop();
         let running = lock(&self.running).take();
         let positions = std::mem::take(&mut lock(&self.waiting).positions.all);
         if running.is_some() && !positions.is_empty() {
@@ -288,7 +294,7 @@ impl Sharing {
         }
         self.ask_due(b, now);
         self.follow_changes(b, now);
-        self.awake.update(b.settings().sharing.keep_awake);
+        self.streaming.forget_idle();
         let (positions, watched) = {
             let mut waiting = lock(&self.waiting);
             (waiting.positions.due(now), waiting.watched.due(now))

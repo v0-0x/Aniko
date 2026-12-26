@@ -3,12 +3,11 @@
 //! gave that one is answered.
 
 use std::net::SocketAddr;
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
 use axum::body::{Body, Bytes, to_bytes};
-use axum::extract::{ConnectInfo, FromRequestParts, Query, Request, State};
+use axum::extract::{ConnectInfo, FromRequestParts, Request, State};
 use axum::http::header::{CONTENT_LENGTH, CONTENT_SECURITY_POLICY, DATE, X_CONTENT_TYPE_OPTIONS};
 use axum::http::request::Parts;
 use axum::http::{HeaderValue, StatusCode};
@@ -16,7 +15,6 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json, RequestPartsExt};
 use chrono::Utc;
-use serde::Deserialize;
 use serde_json::json;
 
 use super::identity::{Asked, REPLY};
@@ -182,37 +180,6 @@ impl<S: Send + Sync> FromRequestParts<S> for Downloader {
             ));
         }
         Ok(Self(caller))
-    }
-}
-
-/// A file of the library that who asks for it may have. Nothing else on this
-/// computer is ever given out by its path.
-pub struct SharedFile(pub LocalFile);
-
-impl FromRequestParts<Arc<Backend>> for SharedFile {
-    type Rejection = Refused;
-
-    async fn from_request_parts(parts: &mut Parts, b: &Arc<Backend>) -> Answer<Self> {
-        #[derive(Deserialize)]
-        struct Wanted {
-            path: PathBuf,
-        }
-        let Allowed(caller) = parts.extract().await?;
-        let Query(wanted) = parts
-            .extract::<Query<Wanted>>()
-            .await
-            .map_err(|e| Refused::bad(e.body_text()))?;
-        work(Arc::clone(b), move |b| {
-            let file = b
-                .files()
-                .find(&wanted.path)
-                .filter(|file| is_shared(file))
-                .cloned()
-                .ok_or_else(|| Refused::missing("that file isn't shared"))?;
-            caller.check(b, file.media_id)?;
-            Ok(Self(file))
-        })
-        .await
     }
 }
 

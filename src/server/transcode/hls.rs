@@ -36,7 +36,7 @@ pub struct Start {
     pub plan: Plan,
     pub probe: Probe,
     pub input: Input,
-    /// Seconds, as [`start_of`](super::start_of) gave them.
+    /// Seconds, as [`start`](super::start) gave them.
     pub start: f64,
     /// One player: what it played before ends.
     pub client: String,

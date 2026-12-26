@@ -173,7 +173,7 @@ impl Backend {
             awake: Awake::default(),
             updates: Updates::default(),
             server: Server::new(dir.join("converted")),
-            sharing: Sharing::load(&db)?,
+            sharing: Sharing::load(&db, dir.join("streams-for-others"))?,
             restarts: AtomicBool::new(false),
             is_quitting: AtomicBool::new(false),
             tray: Mutex::default(),

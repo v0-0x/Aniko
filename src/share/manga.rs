@@ -16,11 +16,11 @@ use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use super::Sharing;
 use super::call::{Call, Target};
 use super::caller::{Allowed, Answer, Refused, work};
 use super::peers::Peer;
 use super::playing::with_query;
-use super::{Sharing, sending};
 use crate::anilist::MediaId;
 use crate::backend::Backend;
 use crate::library::Host;
@@ -28,6 +28,7 @@ use crate::manga::archive::{Archive, picture_type};
 use crate::manga::{self, Library, Series, Shelf, Volume};
 use crate::paths;
 use crate::providers::Chapter;
+use crate::server::body::send_file;
 use crate::util::{Error, Result};
 
 /// How long the others are waited for before the page shows without theirs.
@@ -192,15 +193,16 @@ async fn cover(
     Allowed(caller): Allowed,
     Path(id): Path<MediaId>,
 ) -> Answer<Response> {
-    let file = work(b, move |b| {
+    work(b, move |b| {
         caller.check(b, id)?;
         let shelves = library(b).shelves()?;
         let shelf = shelves.into_iter().find(|s| s.series.anilist_id == id);
         let cover = shelf.and_then(|shelf| shelf.cover);
-        cover.ok_or_else(|| Refused::missing("it has no cover"))
+        cover
+            .and_then(|cover| send_file(&cover, &HeaderMap::new(), ()).ok())
+            .ok_or_else(|| Refused::missing("it has no cover"))
     })
-    .await?;
-    sending::send(&file, &HeaderMap::new(), ()).await
+    .await
 }
 
 #[derive(Deserialize)]

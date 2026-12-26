@@ -2,7 +2,7 @@
 //! ask for it.
 
 mod api;
-mod body;
+pub mod body;
 mod guard;
 pub mod home;
 mod login;
@@ -20,6 +20,8 @@ use axum::Router;
 use tokio::net::TcpListener;
 use tokio::runtime::Runtime;
 use tokio::task::JoinHandle;
+
+pub use self::login::random_key;
 
 use self::login::Tries;
 use self::transcode::{Hls, Thumbs};
@@ -109,8 +111,8 @@ pub struct Server {
     session: Mutex<Option<(String, String)>>,
     tries: Tries,
     videos: Videos,
-    hls: Hls,
-    thumbs: Thumbs,
+    pub hls: Hls,
+    pub thumbs: Thumbs,
     dir: PathBuf,
 }
 

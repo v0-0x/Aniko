@@ -1,7 +1,8 @@
-//! Keeps this computer from sleeping while others play from it: not its
-//! screen, which may go off.
+//! Keeps this computer from sleeping while other devices play from it: not
+//! its screen, which may go off.
 
 use std::sync::{Arc, Mutex, Weak};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use super::lock;
@@ -9,6 +10,8 @@ use crate::backend::Backend;
 
 /// How long it stays awake after the last one: the next episode comes soon.
 const LINGER: Duration = Duration::from_secs(15 * 60);
+/// How often it's looked at whether it may sleep again.
+const LOOK_EVERY: Duration = Duration::from_secs(20);
 
 #[derive(Default)]
 pub struct Awake(Mutex<State>);
@@ -32,20 +35,40 @@ impl Awake {
         state.sending += 1;
         state.last = Some(Instant::now());
         if state.kept.is_none() && b.settings().sharing.keep_awake {
-            state.kept = inhibitor::Kept::start()
-                .inspect_err(|e| crate::log!("staying awake: {e}"))
-                .ok();
+            match inhibitor::Kept::start() {
+                Ok(kept) => {
+                    state.kept = Some(kept);
+                    let b = Arc::downgrade(b);
+                    thread::spawn(move || {
+                        loop {
+                            thread::sleep(LOOK_EVERY);
+                            if b.upgrade().is_none_or(|b| b.sharing.awake.may_sleep(&b)) {
+                                return;
+                            }
+                        }
+                    });
+                }
+                Err(e) => crate::log!("staying awake: {e}"),
+            }
         }
         Sending(Arc::downgrade(b))
     }
 
-    /// Lets it sleep again once nobody plays anything any more.
-    pub fn update(&self, is_wanted: bool) {
+    /// Lets it sleep again once nobody plays anything any more, or the user
+    /// doesn't want it to be kept awake; says whether that's now.
+    fn may_sleep(&self, b: &Backend) -> bool {
         let mut state = lock(&self.0);
         let is_recent = state.last.is_some_and(|at| at.elapsed() < LINGER);
-        if !is_wanted || state.sending == 0 && !is_recent {
+        let is_used = state.sending > 0 || is_recent;
+        if !is_used || !b.settings().sharing.keep_awake {
             state.kept = None;
         }
+        state.kept.is_none()
+    }
+
+    /// The same whatever is played: Sabiko ends.
+    pub fn stop(&self) {
+        lock(&self.0).kept = None;
     }
 
     /// Whether another device keeps it awake now.

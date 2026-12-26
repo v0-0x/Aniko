@@ -154,6 +154,69 @@ fn shares_with_who_may_have_it() {
 }
 
 #[test]
+fn makes_something_only_of_what_it_shares() {
+    let (host, guest, _dir) = pair();
+    let video = add_video(&host, "Show - 01.mkv", 1, 1);
+    let subtitles = video.with_extension("en.srt");
+    let line = "1\n00:00:01,000 --> 00:00:02,000\nA line\n";
+    fs::write(&subtitles, line).unwrap();
+    share(&host, &guest);
+    let target = guest.sharing.target_if(id(&host), |_| true).unwrap();
+    let get = |what: &str, values: &[(&str, &str)]| {
+        let path = playing::with_query(&format!("/api/peer/{what}"), values);
+        let bytes = call::Call::get(&path).ask(&guest, &target)?.bytes()?;
+        Ok::<_, Error>(String::from_utf8_lossy(&bytes).into_owned())
+    };
+    let refused = |what: &str, values: &[(&str, &str)]| get(what, values).unwrap_err().0;
+
+    let (video, subtitles) = (video.to_string_lossy(), subtitles.to_string_lossy());
+    let of_it = [("path", &*video), ("external", &*subtitles)];
+    let vtt = get("local/subtitle", &of_it).unwrap();
+    assert!(vtt.starts_with("WEBVTT"), "{vtt}");
+    assert!(vtt.contains("00:00:01.000 --> 00:00:02.000\nA line"));
+    let odd = [("path", &*video), ("external", "/etc/hostname")];
+    assert!(refused("local/subtitle", &odd).contains("aren't there"));
+
+    for what in [
+        "file",
+        "probe",
+        "transcode",
+        "seekpoint",
+        "subtitle",
+        "thumb",
+    ] {
+        let why = refused(&format!("local/{what}"), &[("path", &*subtitles)]);
+        assert!(why.contains("isn't shared"), "{what}: {why}");
+        let why = refused(&format!("local/{what}"), &[("path", "torrent:1")]);
+        assert!(why.contains("play it again"), "{what}: {why}");
+    }
+    let parts = |path: &str| {
+        let wish = serde_json::json!({ "path": path, "caps": null });
+        let call = call::Call::post("/api/peer/local/hls", &wish);
+        call.ask(&guest, &target).map(|_| ()).unwrap_err().0
+    };
+    assert!(parts("/etc/hostname").contains("isn't shared"));
+    // What's made for another isn't given to this one.
+    let why = refused("local/hls/1-another/index.m3u8", &[]);
+    assert!(why.contains("ended"), "{why}");
+
+    let torrent = |wish: serde_json::Value| {
+        let call = call::Call::post("/api/peer/torrents/stream", &wish);
+        call.ask(&guest, &target).map(|_| ()).unwrap_err().0
+    };
+    let address = serde_json::json!({ "magnet": "http://127.0.0.1/a.torrent" });
+    assert!(torrent(address.clone()).contains("magnet link"));
+    let rules = Rules {
+        genres: vec!["Horror".into()],
+        ..Rules::default()
+    };
+    let pin = Pin::New("1234".to_owned());
+    let set = host.sharing.set_rules(&host, id(&guest), rules, &pin);
+    set.unwrap();
+    assert!(torrent(address).contains("parental controls"));
+}
+
+#[test]
 fn keeps_away_what_the_rules_say() {
     let (host, guest, _dir) = pair();
     let kept = add_video(&host, "Show - 01.mkv", 1, 1);

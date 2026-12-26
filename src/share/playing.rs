@@ -10,7 +10,6 @@ use url::form_urlencoded;
 
 use super::call::Call;
 use super::peers::Peer;
-use super::subtitles::{MAX, Subtitles};
 use super::{Sharing, lock};
 use crate::backend::Backend;
 use crate::library::{Host, is_subtitles};
@@ -18,8 +17,9 @@ use crate::online::Stream;
 use crate::paths;
 use crate::util::{Error, Result, unix_now};
 
-/// The most subtitle files taken of a video.
+/// The most subtitle files taken of a video, and larger than any of them is.
 const MOST: usize = 20;
+const MAX: u64 = 32 << 20;
 
 /// Something on another computer, ready to play.
 #[derive(Debug, Default)]
@@ -44,7 +44,7 @@ impl Sharing {
             .ok_or_else(|| Error::new("That isn't a file on another computer."))?;
         let target = self.target_if(id, |peer: &Peer| peer.known.shares)?;
         // It may be asleep: that's better said now than by the player.
-        let probe = with_query("/api/peer/local/probe", &[("path", there)]);
+        let probe = with_query("/api/peer/local/probe", &[("path", there), ("brief", "1")]);
         let probe: Probe = Call::get(&probe).json(b, &target)?;
         let subtitles = self.fetch_subtitles(b, &target, there, &probe.external_subs);
 
@@ -117,4 +117,12 @@ impl Sharing {
 #[serde(default, rename_all = "camelCase")]
 struct Probe {
     external_subs: Vec<Subtitles>,
+}
+
+/// A subtitle file next to a video.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Subtitles {
+    name: String,
+    path: PathBuf,
 }
