@@ -1,0 +1,88 @@
+# Sabiko for Android
+
+For TVs (Fire TV, Android TV and Google TV), phones and tablets with Android
+5.1 or newer. It mainly plays what your computers at home share, and installs
+next to Aniko.
+
+## Install
+
+1. Download the newest `Sabiko-…-android.apk` from the
+   [releases](https://github.com/v0-0x/anikorust/releases) (their tags start
+   with `android-v`) on the device, and open it.
+2. Android asks whether the browser may install apps: allow it.
+3. On your computers, turn on **Settings › Devices › Library sharing**. Sabiko
+   on the device finds them by itself; say there what it gets.
+
+On a Fire TV, the *Downloader* app from its store opens the file's address.
+Allow it to install apps in **Settings › My Fire TV › Developer options ›
+Install unknown apps**.
+
+Sabiko says when there's a newer version and installs it: Android asks first.
+
+## With a remote
+
+| Button | What it does |
+|---|---|
+| Arrows, OK | Go to something, and choose it |
+| Back | Closes what's open, goes back, or leaves Sabiko |
+| Menu | What can be done with something |
+| Play, pause, stop | The same for the video |
+| Rewind, fast forward | 10 seconds; hold them for more |
+| Next, previous | The other episodes |
+
+**Settings › Appearance** has how large everything is on the TV.
+
+## How it works
+
+The app starts the same program as on a computer, without its window (`sabiko
+serve`), and shows the page that serves. Android only lets apps run programs
+that come as libraries, so it's in there as `libsabiko.so`.
+
+- `java/app/sabiko/MainActivity.java`: the screen, and the remote's buttons.
+- `Program.java` starts the program, which ends with the app. Only the app
+  knows the key that the program answers to: every app on a device can reach
+  it. `Trouble.java` finds out why it ended.
+- `PageView.java`: the page, and what it may ask of the app (`SabikoApp`, used
+  by `src/server/page/shell.js` and `native.js`).
+- `Video.java`: mpv, which plays videos behind the page: every format, sound
+  track and styled subtitle, without another computer converting them. It
+  needs Android 7; before that the page plays what the browser can.
+- `Installer.java`: hands an update to Android.
+
+Torrents aren't downloaded on the device: the computer chosen under **Settings
+› Devices › Downloads go to** plays them for it.
+
+## Build it
+
+With Rust, a JDK, the Android SDK and its NDK 28:
+
+```sh
+rustup target add aarch64-linux-android
+export ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358
+packaging/android/cargo.sh arm64-v8a build --release
+mkdir -p programs/arm64-v8a
+cp target/aarch64-linux-android/release/sabiko-android programs/arm64-v8a/libsabiko.so
+KEYSTORE=key.p12 KEYSTORE_PASSWORD=… KEY_ALIAS=… KEY_PASSWORD=… \
+  packaging/android/build-apk.sh programs 0.1.1 1 Sabiko.apk
+```
+
+The app has as many kinds of devices as `programs` has folders:
+`armeabi-v7a` (`armv7-linux-androideabi`) is what most Fire TV sticks need.
+`.github/workflows/android.yml` does all of this on GitHub, and tries the app
+in an emulator.
+
+## The key it's signed with
+
+Android only takes an update that's signed with the same key. Make yours once,
+on your own computer:
+
+```sh
+packaging/android/new-signing-key.sh
+```
+
+It's kept in `~/.local/share/sabiko-android-key`: keep a copy of that folder,
+as without it everyone has to uninstall Sabiko to get a new version. The
+script also puts the key into the repository's secrets, or says what to paste
+where: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`,
+`ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`. Nothing is published without
+them. The key itself never belongs in the repository.
