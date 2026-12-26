@@ -6,12 +6,19 @@ mod bell;
 mod cards;
 mod charts;
 mod cx;
+mod dialogs;
+mod download_missing;
+mod folder_choice;
+mod folder_picker;
 mod holiday;
+mod library_menu;
 mod login;
+mod match_files;
 mod media_picker;
 mod now_playing;
 mod pages;
 mod place;
+mod programs_notice;
 mod quick_search;
 mod theater;
 pub mod theme;
@@ -31,7 +38,7 @@ use egui::{
 };
 
 use crate::anilist::{MediaId, MediaKind};
-use crate::backend::{Backend, NoticeKind};
+use crate::backend::Backend;
 use crate::desktop::{Awake, Request};
 use crate::images::Images;
 use crate::jobs::Task;
@@ -43,7 +50,10 @@ use crate::views::{self, Home};
 use add_to_playlist::AddToPlaylist;
 use bar::Bar;
 use cx::{Action, Cx, Page, Route};
+use dialogs::Dialog;
+use download_missing::DownloadMissing;
 use login::Login;
+use match_files::MatchFiles;
 use place::Place;
 use quick_search::QuickSearch;
 use theater::Theater;
@@ -101,6 +111,7 @@ pub struct App {
     toasts: Toasts,
     login: Login,
     add_to_playlist: Option<AddToPlaylist>,
+    dialog: Option<Box<dyn Dialog>>,
     quick_search: Option<QuickSearch>,
     watch_picker: Option<WatchPicker>,
     news: Option<WhatsNew>,
@@ -134,6 +145,7 @@ impl App {
             toasts: Toasts::default(),
             login: Login::default(),
             add_to_playlist: None,
+            dialog: None,
             quick_search: None,
             watch_picker: None,
             news: WhatsNew::unseen(&backend.db, backend.was_used()),
@@ -213,6 +225,12 @@ impl App {
             Action::AddToPlaylist(items) => {
                 self.add_to_playlist = Some(AddToPlaylist::new(&self.backend, items));
             }
+            Action::MatchFiles(files) => self.dialog = Some(Box::new(MatchFiles::new(files))),
+            Action::AddFiles(media) => self.dialog = Some(Box::new(MatchFiles::of(media))),
+            Action::DownloadMissing(media, missing) => {
+                self.dialog = Some(Box::new(DownloadMissing::new(media, missing)));
+            }
+            Action::Ask(question) => self.dialog = Some(Box::new(question)),
             Action::ShowNews => self.news = Some(WhatsNew::all()),
             Action::PickAnime => self.watch_picker = Some(WatchPicker::default()),
         }
@@ -272,9 +290,8 @@ impl eframe::App for App {
         self.place.update(ui);
         self.zoom(ui);
         let settings = self.backend.settings();
-        let mut notices = self.backend.take_notices();
-        notices.retain(|n| !settings.ui.mute_notices || n.kind == NoticeKind::Error);
-        self.toasts.add(ui, notices);
+        let notices = self.backend.take_notices();
+        self.toasts.add(ui, notices, settings.ui.mute_notices);
         let holiday = settings.ui.holiday.now();
         let theme = holiday.dress(Theme::find(&settings.ui.theme).with_accent(&settings.ui.accent));
         let moves = !settings.ui.reduced_motion;
@@ -340,6 +357,8 @@ impl eframe::App for App {
         // Each says whether it stays.
         self.add_to_playlist
             .take_if(|dialog| !dialog.show(ui.ctx(), &cx));
+        self.dialog
+            .take_if(|dialog| !dialog.show(ui.ctx(), &mut cx));
         self.watch_picker
             .take_if(|picker| !picker.show(ui.ctx(), &mut cx));
         self.quick_search
@@ -350,7 +369,7 @@ impl eframe::App for App {
         }
         // Above the player's buttons.
         let bottom = if self.theater.is_full() { 90.0 } else { 20.0 };
-        self.toasts.show(ui.ctx(), bottom);
+        self.toasts.show(ui.ctx(), &self.backend, bottom);
 
         if goes_back {
             self.back(ui.ctx());

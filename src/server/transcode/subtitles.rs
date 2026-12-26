@@ -41,7 +41,7 @@ pub fn external_subtitles(video: &Path) -> Vec<External> {
             let own = path.file_stem()?.to_str()?;
             let rest = own.strip_prefix(&*stem)?.trim_matches([' ', '.', '-', '_']);
             let lang = rest.to_owned();
-            is_subtitles(&path).then(|| External { lang, path, name })
+            is_subtitles(&path).then_some(External { lang, path, name })
         })
         .collect();
     found.sort_by(|a, b| a.name.cmp(&b.name));

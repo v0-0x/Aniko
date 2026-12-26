@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use super::matcher::{Catalogue, MATCHER_VERSION, Matcher};
-use super::parse::{is_video, parse};
+use super::parse::is_video;
 use super::{LocalFile, Store};
 use crate::db::Db;
 use crate::settings::LibrarySettings;
@@ -77,16 +77,7 @@ pub fn scan(
             continue;
         }
         result.added += usize::from(old.is_none());
-        let parsed = parse(path, &settings.folders);
-        let mut file = LocalFile {
-            path: path.clone(),
-            size,
-            mod_time,
-            episode: parsed.episode.max(0),
-            kind: parsed.kind,
-            parsed,
-            ..LocalFile::default()
-        };
+        let mut file = LocalFile::found(path.clone(), meta, &settings.folders);
         if let Some(old) = old.filter(|f| f.locked || f.ignored) {
             file = LocalFile {
                 size,
@@ -140,7 +131,7 @@ fn keep_earlier_matches(files: &mut [LocalFile], before: &HashMap<PathBuf, Local
     }
 }
 
-fn modified(meta: &Metadata) -> i64 {
+pub(super) fn modified(meta: &Metadata) -> i64 {
     meta.modified()
         .ok()
         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
@@ -242,10 +233,14 @@ fn is_gone(path: &Path) -> bool {
 }
 
 fn is_ignored(name: &str, patterns: &[String]) -> bool {
+    ignored_by(name, patterns).is_some()
+}
+
+/// The first pattern a name is skipped for.
+pub(super) fn ignored_by<'a>(name: &str, patterns: &'a [String]) -> Option<&'a str> {
     let name: Vec<char> = name.to_lowercase().chars().collect();
-    patterns
-        .iter()
-        .any(|p| wildcard(&p.to_lowercase().chars().collect::<Vec<_>>(), &name))
+    let is_match = |p: &&String| wildcard(&p.to_lowercase().chars().collect::<Vec<_>>(), &name);
+    patterns.iter().find(is_match).map(String::as_str)
 }
 
 /// Matches `*` (anything) and `?` (any one character).
@@ -382,9 +377,8 @@ mod tests {
     fn matches_made_by_hand_survive_a_full_scan() {
         let f = Fixture::new(&["Mushishi/Mushishi - 01.mkv"]);
         f.scan(true, false).unwrap();
-        f.store
-            .set_match(&[f.path("Mushishi/Mushishi - 01.mkv")], 42)
-            .unwrap();
+        let by_hand = f.files()[0].clone().matched(42, 1);
+        f.store.save(&[by_hand]).unwrap();
         f.scan(true, true).unwrap();
         assert_eq!(f.files()[0].media_id, 42);
     }

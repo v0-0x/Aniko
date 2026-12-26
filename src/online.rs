@@ -121,6 +121,10 @@ fn extension(backend: &Backend, id: &str) -> Result<Arc<dyn OnlineProvider>> {
         .ok_or_else(|| Error(format!("The extension “{id}” isn't installed or is off.")))
 }
 
+pub fn supports_dub(backend: &Backend, provider: &str) -> bool {
+    provider == ANI_CLI || extension(backend, provider).is_ok_and(|p| p.supports_dub())
+}
+
 /// Finds an anime and its episodes.
 pub fn find(backend: &Backend, media: &Media, via: Via, refresh: bool) -> Result<Online> {
     if via.provider == ANI_CLI {
@@ -175,6 +179,29 @@ fn find_with_ani_cli(backend: &Backend, media: &Media, via: Via) -> Result<Onlin
         choices: ani_cli_choices(&matched.query, matched.results),
         episodes,
     })
+}
+
+/// Whether ani-cli has an episode in a language: it lists those it hasn't,
+/// too.
+pub fn is_on_ani_cli(
+    backend: &Backend,
+    media: &Media,
+    episode: &OnlineEpisode,
+    mode: StreamMode,
+) -> Result<bool> {
+    let settings = &backend.settings().ani_cli;
+    let matched = backend.anicli.find(&backend.db, settings, media, mode)?;
+    let Some(m) = matched.mapping else {
+        return Ok(false);
+    };
+    let stream = backend
+        .anicli
+        .resolve(settings, &m.query, m.index, &episode.id, mode);
+    match stream {
+        Ok(_) => Ok(true),
+        Err(e) if e.0.to_lowercase().contains("no sources found") => Ok(false),
+        Err(e) => Err(e),
+    }
 }
 
 fn ani_cli_choices(query: &str, results: Vec<anicli::Found>) -> Vec<Choice> {

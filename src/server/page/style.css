@@ -962,7 +962,8 @@ img.picture.shown {
   flex: none;
 }
 
-.line.past {
+.line.past,
+.episode.past {
   opacity: 0.55;
 }
 

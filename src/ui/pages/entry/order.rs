@@ -12,10 +12,11 @@ use crate::ui::cards::format_name;
 use crate::ui::cx::{Cx, Route};
 use crate::ui::theme::{self, Theme};
 use crate::ui::widgets::{
-    Look, button, choices, empty, icon_button, line, list_row, loading, muted, name_and_facts,
-    paint_picture, rows,
+    Look, button, choices, dialog, empty, icon_button, line, list_row, loading, muted,
+    name_and_facts, paint_picture, rows, text_field,
 };
 use crate::util::format::count;
+use crate::util::process::open_folder;
 use crate::watch_order::{self, Edit, Entry, WatchOrder};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -33,6 +34,8 @@ pub struct OrderTab {
     view: View,
     /// The story's order while it's being changed.
     edit: Option<Edit>,
+    /// What's wrong with it, while that's being told.
+    report: Option<String>,
     shows_extras: bool,
 }
 
@@ -199,11 +202,53 @@ impl OrderTab {
                 save(None);
             }
             is_canceled = button(ui, Look::Word, None, "Cancel").clicked();
+            if button(ui, Look::Word, Some(Icon::Flag), "Report a wrong order…").clicked() {
+                self.report = Some(String::new());
+            }
         });
+        self.report_dialog(ui, cx, id, &edit);
         if done {
             self.find(cx, id, false);
         } else if !is_canceled {
             self.edit = Some(edit);
+        }
+    }
+
+    /// Asks what's wrong, and keeps that with both orders in a file.
+    fn report_dialog(&mut self, ui: &egui::Ui, cx: &Cx<'_>, id: MediaId, edit: &Edit) {
+        let Some(note) = &mut self.report else {
+            return;
+        };
+        let mut is_done = false;
+        let title = "Report a wrong order";
+        let shown = dialog(ui.ctx(), "report order", title, 460.0, |ui| {
+            muted(
+                ui,
+                "Saves a file with the order Sabiko found and yours, to attach to a bug report.",
+            );
+            ui.add_space(6.0);
+            let field = text_field(ui, note, "What's wrong with it? (optional)", f32::INFINITY);
+            if ui.memory(|m| m.focused().is_none()) {
+                field.request_focus();
+            }
+            ui.add_space(12.0);
+            line(ui, |ui| {
+                if button(ui, Look::Filled, Some(Icon::Check), "Save the file").clicked() {
+                    let (edit, note) = (edit.clone(), note.clone());
+                    cx.backend.attempt(move |b| {
+                        let folder = watch_order::save_report(b, id, &edit, &note)?;
+                        b.offer("Report saved", "Open folder", move |b| {
+                            b.report(open_folder(&folder));
+                        });
+                        Ok(())
+                    });
+                    is_done = true;
+                }
+                is_done |= button(ui, Look::Word, None, "Cancel").clicked();
+            });
+        });
+        if is_done || shown.should_close() {
+            self.report = None;
         }
     }
 }

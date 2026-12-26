@@ -102,6 +102,7 @@ impl Wanted {
 
     pub fn of(play: &Play) -> Self {
         match play {
+            Play::Once(play, _) => Self::of(play),
             Play::Episode(id, episode) => Self::Episode {
                 id: *id,
                 episode: *episode,

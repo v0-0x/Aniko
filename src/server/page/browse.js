@@ -1,10 +1,12 @@
 // Home, Discover, the lists, the library and the schedule.
 
 import {
-  api, attempt, confirm, el, empty, field, fill, filled, go, heading, icon, iconButton, picture,
-  plural, state, tabs, timeOfDay, word,
+  ago, api, attempt, confirm, el, empty, field, fill, filled, go, heading, icon, iconButton, onHold,
+  picture, plural, query, select, size, state, tabs, timeOfDay, word,
 } from "./ui.js";
-import { address, continueCard, pickMedia, poster, posters, row } from "./cards.js";
+import {
+  address, continueCard, mediaMenu, pickMedia, poster, posters, row, statusName,
+} from "./cards.js";
 
 const pick = (items) => items[Math.floor(Math.random() * items.length)];
 
@@ -269,16 +271,67 @@ function unmatched(files) {
   );
 }
 
+const SORTS = [
+  ["Added", "Recently added"],
+  ["Title", "Title"],
+  ["Unwatched", "Most unwatched"],
+  ["Episodes", "Most episodes"],
+  ["Size", "Largest on the disk"],
+];
+const FORMATS = { Series: "Series", Movie: "Movies", Extra: "OVAs, ONAs and specials" };
+
+const listName = (list) => (list === "None" ? "Not on my list" : statusName(list.On));
+
+/** Episodes that came on the same day. */
+function newCard({ media, episodes, isOne, added, path, isWatched }) {
+  const name = media.format === "MOVIE" ? "Movie" : `${isOne ? "Episode" : "Episodes"} ${episodes}`;
+  const card = el(
+    "a.episode",
+    { href: "#/play/file/" + encodeURIComponent(path), class: isWatched ? "past" : "" },
+    el("span.still", null, picture(media.banner || media.cover), el("i.go", null, icon("play"))),
+    el("strong", null, media.title),
+    el("em", null, `${name} · added ${ago(added)}`),
+  );
+  onHold(card, mediaMenu(media, [{ icon: "info", label: "Details", act: () => (location.hash = address(media)) }]));
+  return card;
+}
+
+/** An anime with what's of it on the disk. */
+function onDisk(media) {
+  const { size: bytes, unwatched: left, resolutions, groups } = media.shelf;
+  const facts = [plural(media.here, "episode"), left > 0 && `${left} unwatched`, size(bytes), ...resolutions, ...groups];
+  const line = el(
+    "a.line",
+    { href: address(media) },
+    picture(media.cover),
+    el("span", null, el("strong", null, media.title), el("em", null, facts.filter(Boolean).join(" · "))),
+  );
+  onHold(line, mediaMenu(media));
+  return line;
+}
+
 export async function library(root) {
   let filter = "";
+  const look = Object.assign({ sort: "Added" }, JSON.parse(localStorage.getItem("library-look") || "{}"));
+  const choose = (changes) => {
+    localStorage.setItem("library-look", JSON.stringify(Object.assign(look, changes)));
+    update();
+  };
   const update = async () => {
-    const found = await api("library");
+    const found = await api("library" + query({ look: JSON.stringify(look) }));
     const grid = el("div");
     const show = () => {
       const items = found.items.filter(has(filter.toLowerCase().trim()));
-      const none = empty("folder", "No anime here", "Add video files to your folders, then refresh.");
-      fill(grid, items.length ? posters(items) : none);
+      const none = found.lists.length
+        ? empty("filter", "Nothing here", "Try another list or title.")
+        : empty("folder", "No anime here", "Add video files to your folders, then refresh.");
+      if (!items.length) fill(grid, none);
+      else fill(grid, look.is_list ? el("div.lines.rows", null, items.map(onDisk)) : posters(items));
     };
+    const name = (list) => (list ? JSON.stringify(list) : "");
+    const total = found.lists.reduce((all, [, count]) => all + count, 0);
+    const lists = [["", "All", total]].concat(found.lists.map(([list, count]) => [name(list), listName(list), count]));
+    const formats = [[null, "All kinds"]].concat(found.formats.map(([format]) => [format, FORMATS[format]]));
     const search = field("Filter by title", filter, null, { class: "narrow" });
     search.addEventListener("input", () => {
       filter = search.value;
@@ -301,8 +354,24 @@ export async function library(root) {
         el("h1", null, "Library"),
         found.hasFolders
           ? [
-              el("div.controls", null, search, word("refresh", "Refresh", scan), word("link", "Match everything again", again)),
+              el(
+                "div.controls",
+                null,
+                found.anime > 0 && el("em", null, [`${found.anime} anime`, plural(found.episodes, "episode"), size(found.size)].join(" · ")),
+                word("refresh", "Refresh", scan),
+                word("link", "Match everything again", again),
+              ),
               found.unmatched.length > 0 && unmatched(found.unmatched),
+              row("Recently added", found.new, newCard),
+              found.anime > 0 && tabs(lists, name(found.list), (list) => choose({ list: list ? JSON.parse(list) : null })),
+              el(
+                "div.controls",
+                null,
+                search,
+                (formats.length > 2 || found.format) && select(formats, found.format, (format) => choose({ format })),
+                select(SORTS, look.sort, (sort) => choose({ sort })),
+                word(null, look.is_list ? "Show covers" : "Show rows", () => choose({ is_list: !look.is_list })),
+              ),
               grid,
             ]
           : missing,

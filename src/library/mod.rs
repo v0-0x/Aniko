@@ -1,6 +1,9 @@
 //! The anime on this computer.
 
+pub mod folders;
 mod matcher;
+mod missing;
+mod numbering;
 mod parse;
 mod scanner;
 mod store;
@@ -8,13 +11,17 @@ pub mod trash;
 mod watcher;
 
 use std::collections::HashMap;
+use std::fs::Metadata;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
 use crate::anilist::MediaId;
+use crate::util::text::first_non_empty;
 
 pub use matcher::Catalogue;
+pub use missing::Missing;
+pub use numbering::{Numbering, natural_order};
 pub use parse::{
     Parsed, Release, SUBTITLE_EXTENSIONS, is_subtitles, is_video, parse, parse_release,
 };
@@ -72,6 +79,37 @@ pub struct LocalFile {
 }
 
 impl LocalFile {
+    /// A file as it's found, not matched to anything yet.
+    pub fn found(path: PathBuf, meta: &Metadata, folders: &[PathBuf]) -> Self {
+        let parsed = parse(&path, folders);
+        Self {
+            path,
+            size: meta.len() as i64,
+            mod_time: scanner::modified(meta),
+            episode: parsed.episode.max(0),
+            kind: parsed.kind,
+            parsed,
+            ..Self::default()
+        }
+    }
+
+    /// The same file once it's matched by hand.
+    pub fn matched(self, id: MediaId, episode: i32) -> Self {
+        Self {
+            media_id: id,
+            episode,
+            locked: true,
+            ignored: false,
+            match_score: 1.0,
+            ..self
+        }
+    }
+
+    /// The title it goes by, for looking its anime up.
+    pub fn title(&self) -> &str {
+        first_non_empty([&*self.parsed.folder_title, &self.parsed.title])
+    }
+
     pub fn name(&self) -> String {
         self.path
             .file_name()
@@ -97,13 +135,17 @@ impl LocalFile {
 pub struct Index {
     by_media: HashMap<MediaId, Vec<LocalFile>>,
     pub unmatched: Vec<LocalFile>,
+    /// Those the user left out of the library.
+    pub ignored: Vec<LocalFile>,
 }
 
 impl Index {
     pub fn new(files: impl IntoIterator<Item = LocalFile>) -> Self {
         let mut index = Self::default();
-        for file in files.into_iter().filter(|f| !f.ignored) {
-            if file.media_id == 0 {
+        for file in files {
+            if file.ignored {
+                index.ignored.push(file);
+            } else if file.media_id == 0 {
                 index.unmatched.push(file);
             } else {
                 index.by_media.entry(file.media_id).or_default().push(file);
@@ -117,6 +159,11 @@ impl Index {
 
     pub fn files(&self, id: MediaId) -> &[LocalFile] {
         self.by_media.get(&id).map_or(&[], Vec::as_slice)
+    }
+
+    /// Every file but the ignored.
+    pub fn all(&self) -> impl Iterator<Item = &LocalFile> {
+        self.by_media.values().flatten().chain(&self.unmatched)
     }
 
     pub fn media_ids(&self) -> impl Iterator<Item = MediaId> {

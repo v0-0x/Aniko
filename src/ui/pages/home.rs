@@ -11,6 +11,8 @@ use crate::player::Play;
 use crate::settings::HomeRow;
 use crate::ui::cards::{self, CONTINUE_WIDTH};
 use crate::ui::cx::{Action, Cx, Page, Route};
+use crate::ui::folder_choice::choose_library;
+use crate::ui::programs_notice::ProgramsNotice;
 use crate::ui::theme::{self, Theme};
 use crate::ui::updates;
 use crate::ui::widgets::{
@@ -28,6 +30,7 @@ pub struct HomePage {
     shown: usize,
     /// Only this genre's anime are in the lists.
     genre: Option<String>,
+    programs: ProgramsNotice,
 }
 
 impl Page for HomePage {
@@ -51,6 +54,7 @@ impl Page for HomePage {
             if mine.lists.is_empty() && mine.library.is_empty() && mine.manga.is_empty() {
                 welcome(ui, cx);
             }
+            self.programs.show(ui, cx);
             let settings = &cx.settings.ui;
             let rows = settings.home_rows().into_iter();
             let rows: Vec<HomeRow> = rows.filter(|r| settings.shows_on_home(*r)).collect();
@@ -328,10 +332,10 @@ fn welcome(ui: &mut egui::Ui, cx: &mut Cx<'_>) {
             Icon::Folder,
             "Choose your library folder",
             text,
-            "Open settings",
+            "Choose a folder",
             has_folder,
         ) {
-            cx.open(Route::Settings);
+            choose_library(cx);
         }
     });
 }
