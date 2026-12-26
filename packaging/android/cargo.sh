@@ -16,6 +16,10 @@ case $abi in
     *) echo "There's no app for $abi." >&2; exit 1 ;;
 esac
 
+# What reads AVIF pictures asks a 32-bit processor what it can with something
+# that isn't settled in Rust yet: only this one crate may use such.
+[ "$abi" = armeabi-v7a ] && export RUSTC_BOOTSTRAP=rav1d
+
 tools=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64
 name=${target//-/_}
 clang=$tools/bin/$clang$SABIKO_ANDROID_API-clang
