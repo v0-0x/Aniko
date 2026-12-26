@@ -63,8 +63,8 @@ fn section(route: &Route) -> &Route {
         Route::List(..) => &Route::Lists,
         Route::Playlist(_) => &Route::Playlists,
         Route::Year(_) => &Route::Stats,
-        Route::Cleanup => &Route::Library,
-        Route::Appearance | Route::Updates => &Route::Settings,
+        Route::LibraryTools(_) => &Route::Library,
+        Route::SettingsAt(_) => &Route::Settings,
         route => route,
     }
 }

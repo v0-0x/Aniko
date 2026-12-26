@@ -138,6 +138,54 @@ pub struct RelationEdge {
     pub node: Option<Arc<Media>>,
 }
 
+/// Something it's about, and how much, in percent.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct MediaTag {
+    pub name: String,
+    pub rank: Option<i32>,
+    #[serde(deserialize_with = "or_default")]
+    pub is_media_spoiler: bool,
+}
+
+/// Its place in one of AniList's charts.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Ranking {
+    pub rank: i32,
+    /// Like `most popular all time`.
+    pub context: String,
+    #[serde(deserialize_with = "or_default")]
+    pub season: String,
+    pub year: Option<i32>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Trailer {
+    #[serde(deserialize_with = "or_default")]
+    pub id: String,
+    #[serde(deserialize_with = "or_default")]
+    pub site: String,
+    #[serde(deserialize_with = "or_default")]
+    pub thumbnail: String,
+}
+
+impl Trailer {
+    /// Where to watch it.
+    pub fn address(&self) -> Option<String> {
+        let is_part_of_id = |c: char| c.is_ascii_alphanumeric() || "-_".contains(c);
+        if self.id.is_empty() || !self.id.chars().all(is_part_of_id) {
+            return None;
+        }
+        match self.site.as_str() {
+            "youtube" => Some(format!("https://www.youtube.com/watch?v={}", self.id)),
+            "dailymotion" => Some(format!("https://www.dailymotion.com/video/{}", self.id)),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Recommendation {
@@ -224,6 +272,13 @@ pub struct Media {
     pub recommendations: Nodes<Recommendation>,
     #[serde(deserialize_with = "or_default")]
     pub characters: Edges<CharacterEdge>,
+    #[serde(deserialize_with = "or_default")]
+    pub end_date: FuzzyDate,
+    #[serde(deserialize_with = "or_default")]
+    pub tags: Vec<MediaTag>,
+    #[serde(deserialize_with = "or_default")]
+    pub rankings: Vec<Ranking>,
+    pub trailer: Option<Trailer>,
 }
 
 impl Media {

@@ -168,6 +168,7 @@ impl Search {
                 ("2160", "2160p"),
                 ("1080", "1080p"),
                 ("720", "720p"),
+                ("480", "480p"),
             ]
             .map(|(resolution, name)| (resolution.to_owned(), name));
             starts |= choices(ui, &mut self.resolution, &resolutions);
@@ -184,12 +185,16 @@ impl Search {
     fn results(&mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>, media: &Arc<Media>) {
         let Some(results) = self.found.get() else {
             return match self.found.error() {
-                Some(e) => empty(
-                    ui,
-                    Icon::CloudOff,
-                    "Couldn't search for torrents",
-                    &e.to_string(),
-                ),
+                Some(e) => {
+                    let title = "Couldn't search for torrents";
+                    empty(ui, Icon::CloudOff, title, &e.to_string());
+                    let again = |ui: &mut egui::Ui| {
+                        button(ui, Look::Word, Some(Icon::RefreshCw), "Try again").clicked()
+                    };
+                    if ui.vertical_centered(again).inner {
+                        self.start(cx, media);
+                    }
+                }
                 None => loading(ui),
             };
         };

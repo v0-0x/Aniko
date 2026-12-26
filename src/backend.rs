@@ -1,5 +1,6 @@
 //! Everything behind the window: the one place that ties the parts together.
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
@@ -14,8 +15,11 @@ use crate::downloads::{self, Downloads};
 use crate::extensions::{self, Extensions};
 use crate::history::History;
 use crate::jobs::{Pool, Task};
+use crate::library::folders::{self, Folder};
 use crate::library::trash::{Item, Outcome, Trash};
-use crate::library::{self, Catalogue, Index, LocalFile, ScanProgress, ScanResult, Watcher};
+use crate::library::{
+    self, Catalogue, Index, LocalFile, Numbering, ScanProgress, ScanResult, Watcher,
+};
 use crate::manga::{self, MangaDownloads};
 use crate::notifications::{self, News, Notifications, Topic};
 use crate::player::TrackStore;
@@ -64,6 +68,7 @@ pub struct Offer {
     pub accept: Accept,
 }
 
+/// What a notice's button does.
 type Accept = Box<dyn FnOnce(&Arc<Backend>) + Send>;
 
 pub struct Backend {
@@ -503,29 +508,107 @@ impl Backend {
         *lock(&self.watcher) = watcher;
     }
 
-    /// Adds a file whose anime and episode are known.
-    pub fn add_file(&self, file: &LocalFile) -> Result<()> {
-        self.library.add(file)?;
+    /// Saves what's known of files.
+    pub fn save_files(&self, files: &[LocalFile]) -> Result<()> {
+        self.library.save(files)?;
         self.reload_files();
         Ok(())
     }
 
-    /// Matches files to an anime by hand; to 0 to match them again.
-    pub fn match_files(self: &Arc<Self>, paths: Vec<PathBuf>, id: MediaId) {
-        self.run(move |b| {
-            b.report(b.library.set_match(&paths, id));
-            b.reload_files();
-            if id == 0 {
-                b.scan(false);
-            }
+    /// Matches files to an anime by hand. Scans leave them alone from then on.
+    pub fn match_files(
+        self: &Arc<Self>,
+        files: Vec<LocalFile>,
+        media: Arc<Media>,
+        numbering: Numbering,
+    ) {
+        self.attempt(move |b| {
+            let episodes = numbering.episodes(&files, &media);
+            let matched = files.into_iter().zip(episodes);
+            let matched: Vec<_> = matched
+                .map(|(file, episode)| file.matched(media.id, episode))
+                .collect();
+            b.save_files(&matched)?;
+            let title = media.title(b.settings().ui.title_language);
+            let text = format!("Matched {} to {title}", count(matched.len(), "file"));
+            b.notify(NoticeKind::Success, text);
+            Ok(())
         });
     }
 
-    pub fn ignore_files(self: &Arc<Self>, paths: Vec<PathBuf>) {
-        self.run(move |b| {
-            b.report(b.library.ignore(&paths));
-            b.reload_files();
+    /// Takes files off their anime. They stay off it, until they're matched
+    /// again by hand.
+    pub fn unmatch_files(self: &Arc<Self>, files: Vec<LocalFile>) {
+        self.attempt(move |b| {
+            let unmatched = files.into_iter().map(|file| LocalFile {
+                match_score: 0.0,
+                ..file.matched(0, 0)
+            });
+            let unmatched: Vec<_> = unmatched.collect();
+            b.save_files(&unmatched)?;
+            let text = format!("Unmatched {}", count(unmatched.len(), "file"));
+            b.notify(NoticeKind::Success, text);
+            Ok(())
         });
+    }
+
+    /// Leaves files out of the library, on the disk as they are.
+    pub fn ignore_files(self: &Arc<Self>, files: Vec<LocalFile>) {
+        self.attempt(move |b| {
+            let ignored = files.iter().cloned().map(|file| LocalFile {
+                ignored: true,
+                ..file
+            });
+            b.save_files(&ignored.collect::<Vec<_>>())?;
+            let text = format!("Ignoring {}", count(files.len(), "file"));
+            b.offer(text, "Undo", move |b| b.restore_files(files));
+            Ok(())
+        });
+    }
+
+    /// Takes ignored files back in, as they were. Those that aren't of an
+    /// anime are matched again.
+    pub fn restore_files(self: &Arc<Self>, files: Vec<LocalFile>) {
+        self.attempt(move |b| {
+            let restored = files.into_iter().map(|file| LocalFile {
+                ignored: false,
+                locked: file.locked && file.media_id != 0,
+                ..file
+            });
+            let restored: Vec<_> = restored.collect();
+            b.save_files(&restored)?;
+            if restored.iter().any(|f| f.media_id == 0) {
+                b.scan(false);
+            }
+            Ok(())
+        });
+    }
+
+    /// Keeps what the user made of a file. Scans leave it so.
+    pub fn edit_file(self: &Arc<Self>, file: LocalFile) {
+        self.attempt(move |b| {
+            b.save_files(&[LocalFile {
+                locked: file.media_id != 0,
+                ..file
+            }])
+        });
+    }
+
+    /// The library's folders, with what's in them and why there's nothing to
+    /// match in some.
+    pub fn folders(&self) -> Result<Vec<Folder>> {
+        let library = &self.settings().library;
+        if library.off {
+            return Ok(Vec::new());
+        }
+        Ok(folders::look(library, self.library.all()?))
+    }
+
+    /// Every file of these folders, also those no scan has added yet.
+    pub fn files_in(&self, dirs: &HashSet<PathBuf>) -> Result<Vec<LocalFile>> {
+        let files = folders::index(&self.library, &self.settings().library, dirs)?;
+        self.reload_files();
+        Ok(files)
     }
 
     /// Moves files of the library to its trash.

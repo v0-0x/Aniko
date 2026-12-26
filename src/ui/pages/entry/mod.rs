@@ -1,6 +1,7 @@
 //! An anime's page: what it is, its episodes, and what's like it.
 
 mod details;
+mod files;
 mod online;
 mod order;
 mod torrents;
@@ -9,6 +10,7 @@ use std::sync::Arc;
 
 use lucide_icons::Icon;
 
+use files::{FilesTab, Leave};
 use online::OnlineTab;
 use order::OrderTab;
 use torrents::TorrentsTab;
@@ -19,11 +21,13 @@ use crate::backend::Backend;
 use crate::episodes::{self, Episodes};
 use crate::filler::{self, Filler};
 use crate::jobs::Fetch;
+use crate::online::via_for;
 use crate::player::Play;
 use crate::playlists::Item;
-use crate::ui::cards::{self, EPISODE_WIDTH, EpisodeAction, Offer, episode_card};
+use crate::ui::cards::EpisodeAction;
 use crate::ui::cx::{Action, Cx, Page};
-use crate::ui::widgets::{Look, button, choices, empty, grid, heading, loading, menu_item, tabs};
+use crate::ui::library_menu::open_folder;
+use crate::ui::widgets::{Look, button, empty, loading, menu_item, tabs};
 use crate::views::{self, EntryView, EpisodeView, Tag};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,9 +53,8 @@ pub struct EntryPage {
     online: OnlineTab,
     torrents: TorrentsTab,
     order: OrderTab,
+    files: FilesTab,
     head: Head,
-    /// Also the episodes there's no file of.
-    shows_all: bool,
 }
 
 impl EntryPage {
@@ -68,8 +71,17 @@ impl EntryPage {
             online: OnlineTab::default(),
             torrents: TorrentsTab::default(),
             order: OrderTab::default(),
+            files: FilesTab::default(),
             head: Head::default(),
-            shows_all: false,
+        }
+    }
+
+    /// Open where torrents of an episode are.
+    pub fn with_torrents(id: MediaId, episode: i32) -> Self {
+        Self {
+            tab: Some(Tab::Torrents),
+            torrents: TorrentsTab::for_episode(episode),
+            ..Self::new(id)
         }
     }
 
@@ -188,7 +200,11 @@ impl EntryPage {
             }
             ui.add_space(12.0);
             match tab {
-                Tab::Library => self.library_tab(ui, cx, view, here),
+                Tab::Library => match self.files.show(ui, cx, view) {
+                    Some(Leave::Online) => self.tab = Some(Tab::Online),
+                    Some(Leave::Torrents(episode)) => self.find_torrent(episode),
+                    None => {}
+                },
                 Tab::Online => self.online.show(ui, cx, view),
                 Tab::Torrents => self.torrents.show(ui, cx, view),
                 Tab::Order => self.order.show(ui, cx, view.media.id),
@@ -197,82 +213,42 @@ impl EntryPage {
         });
     }
 
+    fn find_torrent(&mut self, episode: Option<i32>) {
+        if let Some(episode) = episode {
+            self.torrents = TorrentsTab::for_episode(episode);
+        }
+        self.tab = Some(Tab::Torrents);
+    }
+
     fn head(&mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>, view: &EntryView) {
         let (media, entry) = (&view.media, view.entry.as_ref());
-        let play = |ui: &mut egui::Ui, cx: &mut Cx<'_>| play_button(ui, cx, view);
-        let more = |ui: &mut egui::Ui| menu_item(ui, Icon::RefreshCw, "Refresh details");
+        let mut needs_torrent = false;
+        let play = |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
+            needs_torrent = play_button(ui, cx, view);
+        };
+        let has_files = !cx.backend.files().files(media.id).is_empty();
+        let mut opens_folder = false;
+        let more = |ui: &mut egui::Ui| {
+            opens_folder = has_files && menu_item(ui, Icon::FolderOpen, "Open folder");
+            menu_item(ui, Icon::RefreshCw, "Refresh details")
+        };
         if self.head.show(ui, cx, media, entry, play, more) {
             self.start(cx, true);
         }
-    }
-
-    fn library_tab(&mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>, view: &EntryView, here: usize) {
-        if here == 0 {
-            empty(
-                ui,
-                Icon::HardDrive,
-                "No files yet",
-                "None of your files are of this anime.",
-            );
-            ui.vertical_centered(|ui| {
-                if !cx.settings.online_stream.enabled {
-                    return;
-                }
-                if button(ui, Look::Filled, Some(Icon::Globe), "Watch online").clicked() {
-                    self.tab = Some(Tab::Online);
-                }
-            });
-            return;
+        if opens_folder {
+            open_folder(cx, media.id);
         }
-        choices(
-            ui,
-            &mut self.shows_all,
-            &[(false, "Files here"), (true, "All episodes")],
-        );
-        ui.add_space(8.0);
-        let shown: Vec<_> = view
-            .episodes
-            .iter()
-            .filter(|e| e.file.is_some() || self.shows_all)
-            .collect();
-        grid(
-            ui,
-            shown.len(),
-            EPISODE_WIDTH,
-            cards::episode_height,
-            |ui, i, rect| {
-                let episode = shown[i];
-                let offer = match episode.file {
-                    Some(_) => Offer::File,
-                    None => Offer::Missing,
-                };
-                let action = episode_card(ui, cx, episode, offer, rect);
-                if action == Some(EpisodeAction::FindTorrent) {
-                    self.torrents = TorrentsTab::for_episode(episode.number);
-                    self.tab = Some(Tab::Torrents);
-                } else if let Some(action) = action {
-                    let play = Play::Episode(view.media.id, episode.number);
-                    act_on(cx, view, episode, action, play);
-                }
-            },
-        );
-        if view.others.is_empty() {
-            return;
-        }
-        ui.add_space(26.0);
-        heading(ui, "Specials and extras", Some(view.others.len()));
-        for file in &view.others {
-            if button(ui, Look::Word, Some(Icon::Play), &file.name()).clicked() {
-                cx.play(Play::File(file.path.clone()));
-            }
+        if needs_torrent {
+            self.find_torrent(view.next);
         }
     }
 }
 
-fn play_button(ui: &mut egui::Ui, cx: &mut Cx<'_>, view: &EntryView) {
+/// Says whether there's nowhere to play the next episode from.
+fn play_button(ui: &mut egui::Ui, cx: &mut Cx<'_>, view: &EntryView) -> bool {
     let next = view.next_episode();
     let Some(next) = next.filter(|e| e.has_aired || e.file.is_some()) else {
-        return;
+        return false;
     };
     let verb = match &view.entry {
         _ if next.progress > 0.0 => "Resume",
@@ -280,10 +256,13 @@ fn play_button(ui: &mut egui::Ui, cx: &mut Cx<'_>, view: &EntryView) {
         _ => "Watch",
     };
     let label = format!("{verb} · Ep {}", next.number);
-    if button(ui, Look::OnArt, Some(Icon::Play), &label).clicked() {
+    let is_clicked = button(ui, Look::OnArt, Some(Icon::Play), &label).clicked();
+    ui.add_space(4.0);
+    let can_play = next.file.is_some() || cx.settings.online_stream.enabled;
+    if is_clicked && can_play {
         cx.play(Play::Episode(view.media.id, next.number));
     }
-    ui.add_space(4.0);
+    is_clicked && !can_play
 }
 
 fn tag_filler(view: &mut EntryView, filler: &Filler) {
@@ -298,36 +277,41 @@ fn tag_filler(view: &mut EntryView, filler: &Filler) {
     }
 }
 
-/// Plays an episode, or changes how far the anime was watched.
+/// Does what was asked for on the card of one of `episodes`. `play` is how
+/// one of them plays.
 fn act_on(
     cx: &mut Cx<'_>,
-    view: &EntryView,
-    episode: &EpisodeView,
+    media: &Media,
+    episodes: &[EpisodeView],
+    index: usize,
     action: EpisodeAction,
-    play: Play,
+    play: impl Fn(i32) -> Play,
 ) {
+    let episode = &episodes[index];
+    let item = |episode: &EpisodeView| {
+        let (title, image) = (cx.title(media), &*episode.image);
+        let (id, number) = (media.id, episode.number);
+        match (play(number), &episode.file) {
+            (Play::Online(.., via), _) => Item::online(id, number, title, image, &via),
+            (_, Some(file)) => Item::local(id, number, title, image, &file.path),
+            // Then as the anime is watched online.
+            _ => Item::online(id, number, title, image, &via_for(cx.backend, id)),
+        }
+    };
     match action {
-        EpisodeAction::Play => cx.play(play),
-        EpisodeAction::MarkWatched(true) => {
-            cx.backend.mark_watched(view.media.id, episode.number);
-        }
-        EpisodeAction::MarkWatched(false) => {
-            set_progress(cx, view.media.id, episode.number - 1);
-        }
+        EpisodeAction::Play(once) => cx.play_once(play(episode.number), once),
+        EpisodeAction::MarkWatched(true) => cx.backend.mark_watched(media.id, episode.number),
+        EpisodeAction::MarkWatched(false) => set_progress(cx, media.id, episode.number - 1),
         EpisodeAction::AddToPlaylist => {
-            let media = &view.media;
-            let (title, image) = (cx.title(media), &*episode.image);
-            let (id, number) = (media.id, episode.number);
-            let item = match (&play, &episode.file) {
-                (Play::Online(.., via), _) => Item::online(id, number, title, image, via),
-                (_, Some(file)) => Item::local(id, number, title, image, &file.path),
-                // Then as the anime is watched online.
-                _ => {
-                    let via = crate::online::via_for(cx.backend, id);
-                    Item::online(id, number, title, image, &via)
-                }
-            };
-            cx.actions.push(Action::AddToPlaylist(vec![item]));
+            let items = vec![item(episode)];
+            cx.actions.push(Action::AddToPlaylist(items));
+        }
+        EpisodeAction::AddRest => {
+            // From the same place, or it's another episode's gap.
+            let has_file = episode.file.is_some();
+            let is_it = |e: &&EpisodeView| e.file.is_some() == has_file && e.has_aired;
+            let items = episodes[index..].iter().filter(is_it).map(item).collect();
+            cx.actions.push(Action::AddToPlaylist(items));
         }
         EpisodeAction::Download | EpisodeAction::FindTorrent => {}
     }

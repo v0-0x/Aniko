@@ -2,9 +2,10 @@
 
 use lucide_icons::Icon;
 
-use super::{choose_folder, committed_lines, looking, percent, setting, toggle};
+use super::{committed_lines, looking, percent, setting, toggle};
 use crate::settings::Settings;
 use crate::ui::cx::Cx;
+use crate::ui::folder_choice::choose_folder;
 use crate::ui::theme::Theme;
 use crate::ui::widgets::{Look, icon, icon_button};
 

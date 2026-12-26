@@ -293,6 +293,12 @@ impl Page for SearchPage {
                         "Couldn't reach AniList",
                         &error.to_string(),
                     );
+                    let again = |ui: &mut egui::Ui| {
+                        button(ui, Look::Word, Some(Icon::RotateCcw), "Try again").clicked()
+                    };
+                    if ui.vertical_centered(again).inner {
+                        self.start(cx, 1);
+                    }
                 } else {
                     empty(
                         ui,

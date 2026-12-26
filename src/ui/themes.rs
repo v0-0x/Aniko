@@ -8,7 +8,7 @@ use egui::{
 };
 use lucide_icons::Icon;
 
-use super::cx::{Cx, Route};
+use super::cx::{Cx, Route, Section};
 use super::holiday;
 use super::theme::{self, RADIUS, THEMES, Theme};
 use super::widgets::{fit_text, icon_button, menu_item, menu_label, paint_icon, switch};
@@ -145,7 +145,7 @@ fn menu_of(ui: &mut Ui, cx: &mut Cx<'_>, settings: &mut UiSettings, holiday: Hol
         });
     });
     if menu_item(ui, Icon::Settings2, "More in Settings") {
-        cx.open(Route::Appearance);
+        cx.open(Route::SettingsAt(Section::Appearance));
     }
 }
 

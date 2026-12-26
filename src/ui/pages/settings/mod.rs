@@ -14,37 +14,19 @@ mod playback;
 mod torrents;
 
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
 
 use egui::{Id, RichText, Sense, Slider, TextEdit};
 use lucide_icons::Icon;
 
 use super::content;
-use crate::jobs::Task;
 use crate::settings::{NotifySettings, Settings};
-use crate::ui::cx::{Action, Cx, Page};
+use crate::ui::cx::{Action, Cx, Page, Section};
+use crate::ui::folder_choice::choose_folder;
 use crate::ui::theme::{self, Theme};
 use crate::ui::updates;
 use crate::ui::widgets::{
     Look, button, empty, muted, page_title, paint_picture, secret_field, switch, tabs, text_field,
 };
-
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-enum Section {
-    #[default]
-    Library,
-    Playback,
-    Online,
-    Downloads,
-    Torrents,
-    Manga,
-    Extensions,
-    Appearance,
-    Desktop,
-    Account,
-    Data,
-    Updates,
-}
 
 /// The sections, each with its name and other words it's looked for by.
 const SECTIONS: [(Section, &str, &str); 12] = [
@@ -79,18 +61,9 @@ pub struct SettingsPage {
 }
 
 impl SettingsPage {
-    /// Open at how Sabiko looks.
-    pub fn at_looks() -> Self {
+    pub fn at(section: Section) -> Self {
         Self {
-            section: Section::Appearance,
-            ..Self::default()
-        }
-    }
-
-    /// Open at what's about new versions.
-    pub fn at_updates() -> Self {
-        Self {
-            section: Section::Updates,
+            section,
             ..Self::default()
         }
     }
@@ -240,25 +213,6 @@ fn committed_lines(ui: &mut egui::Ui, name: &str, value: &mut Vec<String>, width
             *value = lines.map(String::from).collect();
         }
     }
-}
-
-/// A button that opens the system's window to choose a folder in, and what
-/// was chosen there once it is.
-fn choose_folder(ui: &mut egui::Ui, cx: &Cx<'_>, look: Look, label: &str) -> Option<PathBuf> {
-    type Choosing = Arc<Mutex<Task<Option<PathBuf>>>>;
-    let id = ui.scope_id().with(label);
-    let choosing = ui.data(|d| d.get_temp::<Choosing>(id));
-    let chosen = choosing.as_ref().and_then(|task| task.lock().ok()?.take());
-    if chosen.is_some() {
-        ui.data_mut(|d| d.remove::<Choosing>(id));
-    }
-    let show = |ui: &mut egui::Ui| button(ui, look, Some(Icon::FolderOpen), label).clicked();
-    if ui.add_enabled_ui(choosing.is_none(), show).inner {
-        let choose = |_: &_| rfd::FileDialog::new().pick_folder();
-        let task: Choosing = Arc::new(Mutex::new(cx.backend.run(choose)));
-        ui.data_mut(|d| d.insert_temp(id, task));
-    }
-    chosen.flatten()
 }
 
 /// A folder that has a usual place unless one is chosen.

@@ -3,7 +3,7 @@
 use egui::{Align2, Popup, PopupCloseBehavior, Rect, ScrollArea, Sense, Ui, vec2};
 use lucide_icons::Icon;
 
-use super::cx::{Cx, Route};
+use super::cx::{Cx, Route, Section};
 use super::theme::{self, BAD, Theme};
 use super::widgets::{
     Look, button, fit_text, icon_button, paint_icon, paint_line, paint_picture, tabs,
@@ -130,7 +130,7 @@ fn route_of(news: &News) -> Option<Route> {
         Topic::DownloadFailed => Some(Route::Downloads),
         Topic::Scan | Topic::ScanFailed => Some(Route::Library),
         Topic::AutoDownload => Some(Route::AutoDownloader),
-        Topic::Update => Some(Route::Updates),
+        Topic::Update => Some(Route::SettingsAt(Section::Updates)),
         Topic::Waiting | Topic::Error => None,
         Topic::Show | Topic::Downloaded => {
             let (kind, id) = news.media?;

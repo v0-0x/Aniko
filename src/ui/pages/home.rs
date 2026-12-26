@@ -13,6 +13,8 @@ use crate::player::Play;
 use crate::settings::HomeRow;
 use crate::ui::cards::{self, CONTINUE_WIDTH};
 use crate::ui::cx::{Action, Cx, Page, Route};
+use crate::ui::folder_choice::choose_library;
+use crate::ui::programs_notice::ProgramsNotice;
 use crate::ui::theme::{self, Theme};
 use crate::ui::updates;
 use crate::ui::widgets::{
@@ -52,6 +54,7 @@ pub struct HomePage {
     genre: Option<String>,
     /// `None` until it's read.
     chosen: Option<Chosen>,
+    programs: ProgramsNotice,
 }
 
 impl Page for HomePage {
@@ -93,6 +96,7 @@ impl Page for HomePage {
                 };
                 muted(ui, format!("{what} still being looked up on AniList."));
             }
+            self.programs.show(ui, cx);
             if !rows.contains(&HomeRow::Genres) {
                 self.genre = None;
             }
@@ -445,10 +449,10 @@ fn welcome(ui: &mut egui::Ui, cx: &mut Cx<'_>) {
             Icon::Folder,
             "Choose your library folder",
             text,
-            "Open settings",
+            "Choose a folder",
             has_folder,
         ) {
-            cx.open(Route::Settings);
+            choose_library(cx);
         }
         let text = "For anime online, more torrents and manga. Optional.";
         let has_extensions = !cx.backend.extensions.installed().is_empty();

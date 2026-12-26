@@ -2,11 +2,13 @@
 
 use std::sync::Arc;
 
+use super::dialogs::Question;
 use crate::anilist::{Media, MediaId, MediaKind, Status};
 use crate::backend::Backend;
 use crate::images::Images;
+use crate::library::{LocalFile, Missing};
 use crate::manga::Start;
-use crate::player::Play;
+use crate::player::{Once, Play};
 use crate::playlists::Item;
 use crate::settings::Settings;
 use crate::views::Home;
@@ -22,23 +24,23 @@ pub enum Route {
     Find(String),
     Discover,
     Library,
-    /// What could go from the library.
-    Cleanup,
+    /// Putting the library in order.
+    LibraryTools(ToolsTab),
     Lists,
     /// The same, open at one of them.
     List(MediaKind, Status),
     Schedule,
     Settings,
-    /// The settings, open at their part about how Sabiko looks.
-    Appearance,
-    /// The same at the one about new versions.
-    Updates,
+    /// The same, open at one of their parts.
+    SettingsAt(Section),
     /// What a user of AniList does there, by their name; or the one who's
     /// logged in.
     Profile(Option<String>),
     Anime(MediaId),
     /// The same, open at what it's about.
     AnimeDetails(MediaId),
+    /// An anime's page, looking for torrents of an episode.
+    AnimeTorrents(MediaId, i32),
     Downloads,
     Torrents,
     AutoDownloader,
@@ -56,6 +58,35 @@ pub enum Route {
     MangaReader(MediaId, Start),
 }
 
+/// The parts of the library's tools.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToolsTab {
+    Folders,
+    Unmatched,
+    Missing,
+    CleanUp,
+    Files,
+    Ignored,
+}
+
+/// The parts of the settings.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum Section {
+    #[default]
+    Library,
+    Playback,
+    Online,
+    Downloads,
+    Torrents,
+    Manga,
+    Extensions,
+    Appearance,
+    Desktop,
+    Account,
+    Data,
+    Updates,
+}
+
 /// Something for the window to do once the page is drawn.
 #[derive(Debug, Clone)]
 pub enum Action {
@@ -67,6 +98,13 @@ pub enum Action {
     LogIn,
     /// Asks which playlist to put these in.
     AddToPlaylist(Vec<Item>),
+    /// Finds the anime of files.
+    MatchFiles(Vec<LocalFile>),
+    /// Finds files of an anime in the library's folders.
+    AddFiles(Arc<Media>),
+    /// Downloads episodes missing from the library.
+    DownloadMissing(Arc<Media>, Missing),
+    Ask(Question),
     /// Picks an anime to watch.
     PickAnime,
     /// Shows what's new in Sabiko.
@@ -97,6 +135,14 @@ impl Cx<'_> {
 
     pub fn play(&mut self, play: Play) {
         self.actions.push(Action::Play(play));
+    }
+
+    /// The same another way, if there is one.
+    pub fn play_once(&mut self, play: Play, once: Option<Once>) {
+        self.play(match once {
+            Some(once) => Play::Once(Box::new(play), once),
+            None => play,
+        });
     }
 
     /// An anime's name, in the language the user wants.
