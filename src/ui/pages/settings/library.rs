@@ -22,9 +22,9 @@ pub fn show(ui: &mut egui::Ui, cx: &Cx<'_>, settings: &mut Settings) {
     let help = "Where your anime is. Nothing in them changes unless you clean up.";
     setting(ui, "Folders", help, |ui| {
         let chosen = choose_folder(ui, cx, Look::Filled, "Add a folder");
-        library
-            .folders
-            .extend(chosen.filter(|dir| !library.folders.contains(dir)));
+        if let Some(folder) = chosen {
+            library.add_folder(folder);
+        }
     });
     let mut removed = None;
     for (index, folder) in library.folders.iter().enumerate() {

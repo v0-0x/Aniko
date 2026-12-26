@@ -11,6 +11,7 @@ use super::parse::is_video;
 use super::{LocalFile, Store};
 use crate::db::Db;
 use crate::settings::LibrarySettings;
+use crate::util::text::folded;
 use crate::util::{Error, Result};
 
 const VERSION_KEY: &str = "library:matcher-version";
@@ -63,23 +64,26 @@ pub fn scan(
         .into_iter()
         .map(|f| (f.path.clone(), f))
         .collect();
+    let respelled = respelled(&before, &found);
     let matched_with = db.get_kv::<u32>(VERSION_KEY).unwrap_or(0);
     let rematch = full || matched_with < MATCHER_VERSION;
 
     let mut result = ScanResult::default();
     let mut changed = Vec::new();
     for (path, meta) in &found.files {
-        let old = before.get(path);
+        let respelled = respelled.get(path);
+        let old = before.get(path).or(respelled);
         let (size, mod_time) = (meta.len() as i64, modified(meta));
         let same = old.is_some_and(|f| f.size == size && f.mod_time == mod_time);
         let settled = old.is_some_and(|f| f.locked || f.ignored || f.media_id != 0 && !rematch);
-        if same && settled {
+        if same && settled && respelled.is_none() {
             continue;
         }
         result.added += usize::from(old.is_none());
         let mut file = LocalFile::found(path.clone(), meta, &settings.folders);
         if let Some(old) = old.filter(|f| f.locked || f.ignored) {
             file = LocalFile {
+                path: file.path,
                 size,
                 mod_time,
                 parsed: file.parsed,
@@ -105,7 +109,7 @@ pub fn scan(
         });
     });
     if matcher.incomplete {
-        keep_earlier_matches(&mut to_match, &before);
+        keep_earlier_matches(&mut to_match, &before, &respelled);
     }
     files.append(&mut to_match);
 
@@ -119,10 +123,36 @@ pub fn scan(
     Ok(result)
 }
 
+/// The files whose names, or whose folders', are only written otherwise since:
+/// in capitals, or with their accents apart. By how they're written now.
+fn respelled(before: &HashMap<PathBuf, LocalFile>, found: &Walk) -> HashMap<PathBuf, LocalFile> {
+    let fold = |path: &Path| folded(&path.to_string_lossy());
+    let new = |path: &&PathBuf| !before.contains_key(*path);
+    let mut new: HashMap<_, _> = found
+        .files
+        .keys()
+        .filter(new)
+        .map(|p| (fold(p), p))
+        .collect();
+    if new.is_empty() {
+        return HashMap::new();
+    }
+    let gone = before
+        .iter()
+        .filter(|(path, _)| !found.files.contains_key(*path));
+    gone.filter_map(|(path, file)| Some((new.remove(&fold(path))?.clone(), file.clone())))
+        .collect()
+}
+
 /// A file AniList couldn't confirm a match for this time keeps its old one.
-fn keep_earlier_matches(files: &mut [LocalFile], before: &HashMap<PathBuf, LocalFile>) {
+fn keep_earlier_matches(
+    files: &mut [LocalFile],
+    before: &HashMap<PathBuf, LocalFile>,
+    respelled: &HashMap<PathBuf, LocalFile>,
+) {
     for file in files.iter_mut().filter(|f| f.media_id == 0) {
-        if let Some(old) = before.get(&file.path).filter(|f| f.media_id != 0) {
+        let old = before.get(&file.path).or(respelled.get(&file.path));
+        if let Some(old) = old.filter(|f| f.media_id != 0) {
             file.media_id = old.media_id;
             file.episode = old.episode;
             file.kind = old.kind;
@@ -381,6 +411,31 @@ mod tests {
         f.store.save(&[by_hand]).unwrap();
         f.scan(true, true).unwrap();
         assert_eq!(f.files()[0].media_id, 42);
+    }
+
+    #[test]
+    fn matches_stay_when_a_name_is_written_otherwise() {
+        let f = Fixture::new(&["Pokémon/pokémon - 01.mkv"]);
+        f.scan(true, false).unwrap();
+        let by_hand = f.files()[0].clone().matched(42, 1);
+        f.store.save(&[by_hand]).unwrap();
+        fs::remove_dir_all(f.path("Pokémon")).unwrap();
+        f.write("Poke\u{301}mon/Poke\u{301}mon - 01.mkv");
+        f.scan(false, false).unwrap();
+        let files = f.files();
+        assert_eq!((files.len(), files[0].media_id), (1, 42));
+        assert_eq!(
+            files[0].path,
+            f.path("Poke\u{301}mon/Poke\u{301}mon - 01.mkv")
+        );
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn walks_a_folder_written_in_two_ways_once() {
+        let mut f = Fixture::new(&["Mushishi/Mushishi - 01.mkv"]);
+        f.settings.folders.push(f.dir.path().join("LIB"));
+        assert_eq!(f.scan(true, false).unwrap().added, 1);
     }
 
     #[cfg(unix)]

@@ -334,9 +334,7 @@ impl Backup {
         let library = &mut settings.library;
         library.folders.retain(|folder| folder.is_dir());
         for folder in &here.library.folders {
-            if !library.folders.contains(folder) {
-                library.folders.push(folder.clone());
-            }
+            library.add_folder(folder.clone());
         }
         if !library.download_dir.is_dir() {
             library.download_dir.clone_from(&here.library.download_dir);

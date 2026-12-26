@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use crate::anilist::{MediaKind, Status};
 use crate::db::Db;
-use crate::util::Result;
+use crate::util::{Result, files};
 
 const KEY: &str = "settings";
 
@@ -125,6 +125,18 @@ impl Default for LibrarySettings {
                 .map(String::from)
                 .to_vec(),
         }
+    }
+}
+
+impl LibrarySettings {
+    /// Adds a folder, unless it's one of them already, maybe by another path.
+    pub fn add_folder(&mut self, folder: PathBuf) -> bool {
+        let is_same = |other: &PathBuf| *other == folder || files::is_same(other, &folder);
+        let is_new = !self.folders.iter().any(is_same);
+        if is_new {
+            self.folders.push(folder);
+        }
+        is_new
     }
 }
 

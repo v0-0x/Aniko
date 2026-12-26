@@ -1,6 +1,6 @@
 //! From what the user wants to watch to something mpv can open.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::anilist::{Media, MediaId};
@@ -15,8 +15,8 @@ use crate::providers::TorrentResult;
 use crate::settings::PlaybackSettings;
 use crate::share::Playable;
 use crate::torrents;
-use crate::util::text::first_non_empty;
-use crate::util::{Error, Result};
+use crate::util::text::{first_non_empty, folded};
+use crate::util::{Error, Result, files};
 
 /// What to watch.
 #[derive(Debug, Clone, PartialEq)]
@@ -196,7 +196,10 @@ fn find(backend: &Backend, play: &Play) -> Result<Request> {
         Play::File(path) => {
             let mut files = backend.library.all()?;
             files.extend(backend.sharing.files());
-            let file = files.into_iter().find(|f| f.path == *path);
+            let known = files.iter().position(|f| f.path == *path);
+            // Others may write its path otherwise.
+            let known = known.or_else(|| files.iter().position(|f| is_same(f, path)));
+            let file = known.map(|index| files.swap_remove(index));
             let file = file.unwrap_or_else(|| LocalFile {
                 path: path.clone(),
                 ..LocalFile::default()
@@ -235,6 +238,13 @@ fn next_episode(backend: &Backend, request: &Request, id: MediaId, episode: i32)
         detail: detail.join(" · "),
         image: info.map_or_else(String::new, |i| i.image.clone()),
     })
+}
+
+/// Whether it's that file, whatever its path is like. Only looks at the disk
+/// for one with the same name.
+fn is_same(file: &LocalFile, path: &Path) -> bool {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    file.host.is_none() && folded(&file.name()) == folded(&name) && files::is_same(&file.path, path)
 }
 
 fn from_file(backend: &Backend, file: &LocalFile) -> Result<Request> {
