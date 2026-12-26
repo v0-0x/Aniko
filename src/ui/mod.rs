@@ -16,6 +16,7 @@ mod toasts;
 mod watch_picker;
 mod widgets;
 
+use std::process::Command;
 use std::sync::Arc;
 
 use egui::{
@@ -29,6 +30,7 @@ use crate::jobs::Task;
 use crate::paths;
 use crate::player::Graphics;
 use crate::util::Result;
+use crate::util::process::detach;
 use crate::views::{self, Home};
 
 use add_to_playlist::AddToPlaylist;
@@ -173,6 +175,10 @@ impl eframe::App for App {
         let is_in_front = ui.input(|i| i.focused);
         self.backend.notifications.set_in_front(is_in_front);
         self.mine.update(&self.backend);
+        self.theater.tell_discord(&self.backend);
+        if self.backend.is_restarting() {
+            ui.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
         self.toasts.add(ui, self.backend.take_notices());
         let settings = self.backend.settings();
         let theme = Theme::find(&settings.ui.theme);
@@ -248,6 +254,13 @@ impl eframe::App for App {
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
         self.backend.downloads.close();
         self.backend.torrents.streamer.stop();
+        if self.backend.is_restarting() {
+            let program = std::env::current_exe();
+            let started = program.and_then(|program| detach(&mut Command::new(program)));
+            if let Err(e) = started {
+                eprintln!("Sabiko couldn't start again: {e}");
+            }
+        }
     }
 
     fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {

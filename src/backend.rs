@@ -1,13 +1,14 @@
 //! Everything behind the window: the one place that ties the parts together.
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
 use std::thread;
 
 use crate::anicli::AniCli;
 use crate::anilist::{AniList, EntryUpdate, Media, MediaId, SearchParams};
 use crate::db::Db;
+use crate::discord::Discord;
 use crate::downloads::{self, Downloads};
 use crate::extensions::{self, Extensions};
 use crate::history::History;
@@ -52,6 +53,9 @@ pub struct Backend {
     pub manga_downloads: MangaDownloads,
     pub torrents: Torrents,
     pub notifications: Notifications,
+    pub discord: Discord,
+    /// Sabiko is to start again: it closes, and does so then.
+    restarts: AtomicBool,
     settings: RwLock<Arc<Settings>>,
     files: RwLock<Arc<Index>>,
     /// Goes up with every change to the list, library or history: what was
@@ -115,6 +119,8 @@ impl Backend {
             manga_downloads: MangaDownloads::default(),
             torrents: Torrents::new(dir.join("streams")),
             notifications: Notifications::default(),
+            discord: Discord::default(),
+            restarts: AtomicBool::new(false),
             settings: RwLock::new(Arc::new(Settings::load(&db))),
             files: RwLock::new(Arc::new(files)),
             revision: AtomicU64::new(1),
@@ -168,6 +174,15 @@ impl Backend {
         job: impl FnOnce(&Arc<Self>) -> Result<()> + Send + 'static,
     ) -> Task<bool> {
         self.run(move |b| b.report(job(b)).is_some())
+    }
+
+    pub fn restart(&self) {
+        self.restarts.store(true, Ordering::Release);
+        self.redraw();
+    }
+
+    pub fn is_restarting(&self) -> bool {
+        self.restarts.load(Ordering::Acquire)
     }
 
     // --- what the window shows ---------------------------------------------

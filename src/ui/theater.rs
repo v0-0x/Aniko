@@ -19,6 +19,7 @@ use super::widgets::{
 };
 use crate::aniskip::SkipKind;
 use crate::backend::{Backend, NoticeKind};
+use crate::discord::{self, Activity};
 use crate::jobs::Task;
 use crate::library::{SUBTITLE_EXTENSIONS, is_subtitles};
 use crate::player::{
@@ -162,6 +163,34 @@ impl Theater {
                 }
             }
         }
+    }
+
+    /// Has Discord show what's playing, if the user wants that.
+    pub fn tell_discord(&self, backend: &Backend) {
+        let settings = backend.settings();
+        let wanted = &settings.discord;
+        let shown = || {
+            if !wanted.rich_presence || wanted.client_id.is_empty() {
+                return None;
+            }
+            let player = self.player.as_ref()?;
+            let request = player.request()?;
+            let media = request.media.as_ref()?;
+            let state = player.state();
+            let detail = match request.episode {
+                0 => request.title.clone(),
+                episode => format!("Episode {episode}"),
+            };
+            let is_running = state.is_loaded() && !state.paused;
+            Some(Activity {
+                application: wanted.client_id.clone(),
+                title: media.title(settings.ui.title_language).to_owned(),
+                detail,
+                image: media.cover().to_owned(),
+                times: is_running.then(|| discord::times(state.position, state.duration)),
+            })
+        };
+        backend.discord.show(shown());
     }
 
     pub fn show(&mut self, ui: &mut Ui, frame: &mut eframe::Frame, cx: &mut Cx<'_>) {

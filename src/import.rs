@@ -169,7 +169,7 @@ fn copy_tables(conn: &mut rusqlite::Connection, tables: &[Table]) -> Result<Opti
 }
 
 /// Most settings have the same names in both apps; these don't.
-fn convert_settings(aniko: Value) -> Settings {
+pub fn convert_settings(aniko: Value) -> Settings {
     let library = &aniko["library"];
     let mut folders: Vec<PathBuf> = Vec::new();
     if library["off"] != Value::Bool(true) {

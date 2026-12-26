@@ -1,5 +1,6 @@
 //! Settings. A change is saved as it's made.
 
+mod backup;
 mod downloads;
 mod extensions;
 mod manga;
@@ -37,6 +38,7 @@ enum Section {
     Notifications,
     Appearance,
     Account,
+    Backup,
 }
 
 #[derive(Default)]
@@ -44,6 +46,7 @@ pub struct SettingsPage {
     section: Section,
     /// The system's window to choose a folder in, while it's open.
     choosing: Option<Task<Option<PathBuf>>>,
+    backup: backup::BackupSection,
 }
 
 impl Page for SettingsPage {
@@ -63,6 +66,7 @@ impl Page for SettingsPage {
                 (Section::Notifications, "Notifications", None),
                 (Section::Appearance, "Appearance", None),
                 (Section::Account, "Account", None),
+                (Section::Backup, "Backup", None),
             ];
             tabs(ui, &mut self.section, &sections);
             ui.add_space(16.0);
@@ -77,6 +81,7 @@ impl Page for SettingsPage {
                 Section::Notifications => notifications(ui, &mut settings.notify),
                 Section::Appearance => appearance(ui, &mut settings),
                 Section::Account => account(ui, cx),
+                Section::Backup => self.backup.show(ui, cx),
             }
         });
         if settings != *cx.settings {
@@ -162,7 +167,10 @@ impl SettingsPage {
                 .extend(chosen.filter(|dir| !library.folders.contains(dir)));
         }
         ui.label(RichText::new("Folders").font(theme::medium(14.0)));
-        muted(ui, "Where your anime is. Nothing in them is ever changed.");
+        muted(
+            ui,
+            "Where your anime is. Nothing in them changes unless you clean up.",
+        );
         let mut removed = None;
         for (index, folder) in library.folders.iter().enumerate() {
             ui.horizontal(|ui| {
@@ -257,6 +265,21 @@ fn playback(ui: &mut egui::Ui, settings: &mut Settings) {
         help,
         &mut playback.hardware_decoding,
     );
+    let discord = &mut settings.discord;
+    let help = "On your Discord profile, if Discord runs on this computer.";
+    toggle(
+        ui,
+        "Show what I'm watching",
+        help,
+        &mut discord.rich_presence,
+    );
+    if discord.rich_presence {
+        let name = "Discord application ID";
+        let help = "Make an application at discord.com/developers and paste its ID.";
+        setting(ui, name, help, |ui| {
+            committed_field(ui, name, &mut discord.client_id, "ID", 200.0, false);
+        });
+    }
 }
 
 /// How subtitles look that don't say so themselves.

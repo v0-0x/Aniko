@@ -26,6 +26,7 @@ pub struct Settings {
     pub manga: MangaSettings,
     pub extensions: ExtensionSettings,
     pub notify: NotifySettings,
+    pub discord: DiscordSettings,
     pub ui: UiSettings,
 }
 
@@ -51,6 +52,7 @@ impl Default for Settings {
             manga: MangaSettings::default(),
             extensions: ExtensionSettings::default(),
             notify: NotifySettings::default(),
+            discord: DiscordSettings::default(),
             ui: UiSettings::default(),
         }
     }
@@ -400,6 +402,15 @@ impl StreamMode {
             Self::Dub => Self::Sub,
         }
     }
+}
+
+/// Showing what's being watched on Discord.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct DiscordSettings {
+    pub rich_presence: bool,
+    /// The user's own application on Discord's developer page.
+    pub client_id: String,
 }
 
 /// What's said on the desktop while the window isn't in front.
