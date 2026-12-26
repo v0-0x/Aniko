@@ -44,21 +44,19 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  android:
+  version:
     if: >-
       github.event_name == 'workflow_dispatch' && !inputs.run
       || contains(github.event.head_commit.message, '[build]')
       || contains(github.event.head_commit.message, '[build android]')
       || contains(github.event.head_commit.message, '[release]')
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 5
     outputs:
       version: ${{ steps.version.outputs.version }}
+      code: ${{ steps.version.outputs.code }}
       publish: ${{ steps.version.outputs.publish }}
       stable: ${{ steps.version.outputs.stable }}
-    env:
-      CARGO_TERM_COLOR: never
-      CARGO_INCREMENTAL: 0
     steps:
       # The version counts the commits.
       - uses: actions/checkout@v4
@@ -72,6 +70,7 @@ jobs:
           MESSAGE: ${{ github.event.head_commit.message }}
           PUBLISH: ${{ inputs.publish }}
           STABLE: ${{ inputs.stable }}
+          HAS_KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
         run: |
           code=$(git rev-list --count HEAD)
           version="0.1.$code"
@@ -82,27 +81,49 @@ jobs:
             echo "version=$version"
             echo "publish=$publish"
             echo "stable=$stable"
+            echo "code=$code"
           } >> "$GITHUB_OUTPUT"
-          {
-            echo "SABIKO_VERSION=$version"
-            echo "SABIKO_COMMIT=$GITHUB_SHA"
-            echo "CODE=$code"
-            echo "APK=dist/Sabiko-$version-android.apk"
-          } >> "$GITHUB_ENV"
-          # Making it smaller takes long: only for others to download.
-          if [ $publish = false ]; then
-            {
-              echo "CARGO_PROFILE_RELEASE_LTO=off"
-              echo "CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16"
-            } >> "$GITHUB_ENV"
+          if [ $publish = true ] && [ "$HAS_KEY" = false ]; then
+            echo "::error::The repository's secrets have no key to sign it with: run packaging/android/new-signing-key.sh once"
+            exit 1
           fi
+
+  # One computer for each kind of processor, as making it small takes long.
+  program:
+    needs: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { abi: x86_64, target: x86_64-linux-android }
+          - { abi: arm64-v8a, target: aarch64-linux-android }
+          - { abi: armeabi-v7a, target: armv7-linux-androideabi }
+    env:
+      CARGO_TERM_COLOR: never
+      CARGO_INCREMENTAL: 0
+      SABIKO_VERSION: ${{ needs.version.outputs.version }}
+      SABIKO_COMMIT: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # Only for others to download, it's worth the time.
+      - name: Leave it large
+        if: needs.version.outputs.publish != 'true'
+        run: |
+          {
+            echo "CARGO_PROFILE_RELEASE_LTO=off"
+            echo "CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16"
+          } >> "$GITHUB_ENV"
 
       - name: Set up Rust and the tools
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq nasm > /dev/null
-          rustup toolchain install stable --profile minimal \
-            --target aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+          rustup toolchain install stable --profile minimal --target ${{ matrix.target }}
           rustup default stable
 
       # The version Sabiko was tried with: GitHub's computers have others.
@@ -120,29 +141,31 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: android-${{ steps.version.outputs.publish }}-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
+          key: android-${{ matrix.abi }}-${{ needs.version.outputs.publish }}-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
           restore-keys: |
-            android-${{ steps.version.outputs.publish }}-${{ hashFiles('Cargo.lock') }}-
-            android-${{ steps.version.outputs.publish }}-
+            android-${{ matrix.abi }}-${{ needs.version.outputs.publish }}-${{ hashFiles('Cargo.lock') }}-
+            android-${{ matrix.abi }}-${{ needs.version.outputs.publish }}-
 
       # What went wrong is also said where it can be read without the log.
-      - name: Build for every kind of device
+      - name: Build
+        env:
+          ABI: ${{ matrix.abi }}
+          TARGET: ${{ matrix.target }}
         run: |
-          status=0
-          while read -r abi target; do
-            if ! packaging/android/cargo.sh $abi build --release --locked > build.txt 2>&1; then
-              tail -60 build.txt
-              grep -E "^error|undefined symbol|unable to find" -A6 build.txt | head -24 | cut -c1-300 | sed "s/^/::error::$abi: /"
-              status=1
-              continue
-            fi
-            mkdir -p programs/$abi
-            cp target/$target/release/sabiko-android programs/$abi/libsabiko.so
-          done <<< "x86_64 x86_64-linux-android
-          arm64-v8a aarch64-linux-android
-          armeabi-v7a armv7-linux-androideabi"
+          if ! packaging/android/cargo.sh "$ABI" build --release --locked > build.txt 2>&1; then
+            tail -60 build.txt
+            grep -E "^error|undefined symbol|unable to find" -A6 build.txt | head -24 | cut -c1-300 | sed "s/^/::error::$ABI: /"
+            exit 1
+          fi
+          mkdir -p "programs/$ABI"
+          cp "target/$TARGET/release/sabiko-android" "programs/$ABI/libsabiko.so"
           ls -l programs/*
-          exit $status
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: program-${{ matrix.abi }}
+          path: programs
+          retention-days: 1
 
       # Also after an error, for the next time.
       - uses: actions/cache/save@v4
@@ -154,9 +177,26 @@ jobs:
             target
           key: ${{ steps.cache.outputs.cache-primary-key }}
 
+  android:
+    needs: [version, program]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: program-*
+          merge-multiple: true
+          path: programs
+
       - name: Make the app
         env:
-          PUBLISH: ${{ steps.version.outputs.publish }}
+          SABIKO_VERSION: ${{ needs.version.outputs.version }}
+          CODE: ${{ needs.version.outputs.code }}
+          PUBLISH: ${{ needs.version.outputs.publish }}
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -175,6 +215,7 @@ jobs:
             keytool -genkeypair -keystore "$KEYSTORE" -storetype PKCS12 -storepass "$KEYSTORE_PASSWORD" \
               -alias $KEY_ALIAS -keyalg RSA -keysize 2048 -validity 30 -dname "CN=Sabiko trial" 2> /dev/null
           fi
+          APK=dist/Sabiko-$SABIKO_VERSION-android.apk
           mkdir -p dist
           if ! packaging/android/build-apk.sh programs "$SABIKO_VERSION" "$CODE" "$APK" > apk.txt 2>&1; then
             cat apk.txt
@@ -186,7 +227,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Sabiko-${{ steps.version.outputs.version }}-android
+          name: Sabiko-${{ needs.version.outputs.version }}-android
           path: dist/Sabiko-*.apk
           compression-level: 0
 
@@ -278,8 +319,8 @@ jobs:
           if-no-files-found: ignore
 
   publish:
-    needs: [android, try]
-    if: needs.android.outputs.publish == 'true'
+    needs: [version, android, try]
+    if: needs.version.outputs.publish == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -295,8 +336,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          SABIKO_VERSION: ${{ needs.android.outputs.version }}
-          STABLE: ${{ needs.android.outputs.stable }}
+          SABIKO_VERSION: ${{ needs.version.outputs.version }}
+          STABLE: ${{ needs.version.outputs.stable }}
         run: |
           APK=dist/Sabiko-$SABIKO_VERSION-android.apk
           tag="android-v$SABIKO_VERSION" title="Sabiko $SABIKO_VERSION for Android" beta=()
