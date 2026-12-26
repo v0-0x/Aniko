@@ -15,7 +15,7 @@ use crate::ui::cards::{self, POSTER_WIDTH, format_name};
 use crate::ui::cx::{Cx, Page, Route};
 use crate::ui::theme::{self, Theme};
 use crate::ui::widgets::{
-    Look, button, dialog, empty, grid, heading, loading, muted, page_title, paint_line,
+    Look, button, dialog, empty, grid, heading, line, loading, muted, page_title, paint_line,
     paint_picture, text_field,
 };
 use crate::util::format::count;
@@ -36,7 +36,7 @@ impl Page for LibraryPage {
             if cx.settings.library.folders.is_empty() {
                 return no_folder(ui, cx);
             }
-            ui.horizontal(|ui| {
+            line(ui, |ui| {
                 text_field(ui, &mut self.filter, "Filter by title", 280.0);
                 ui.add_space(8.0);
                 if button(ui, Look::Word, Some(Icon::FolderSync), "Refresh").clicked() {
@@ -111,7 +111,7 @@ impl LibraryPage {
         }
         heading(ui, "Not recognised", Some(files.unmatched.len()));
         for (folder, paths) in folders {
-            ui.horizontal(|ui| {
+            line(ui, |ui| {
                 let name = folder.file_name().unwrap_or(folder.as_os_str());
                 ui.label(RichText::new(name.to_string_lossy()).font(theme::medium(14.0)))
                     .on_hover_text(folder.to_string_lossy());

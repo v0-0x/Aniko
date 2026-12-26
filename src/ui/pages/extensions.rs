@@ -14,9 +14,9 @@ use crate::jobs::{Fetch, Task};
 use crate::ui::cx::{Cx, Page};
 use crate::ui::theme::{self, BAD, Theme};
 use crate::ui::widgets::{
-    Look, button, choices, dialog, empty, heading, icon_button, list_row, loading, menu_choice,
-    menu_item, muted, name_and_facts, page_title_with, paint_icon, paint_picture, rows, switch,
-    tabs, text_field,
+    Look, button, choices, dialog, empty, heading, icon_button, line, list_row, loading,
+    menu_choice, menu_item, muted, name_and_facts, page_title_with, paint_icon, paint_picture,
+    rows, switch, tabs, text_field,
 };
 use crate::util::Result;
 use crate::util::format::count;
@@ -454,7 +454,7 @@ impl ExtensionsPage {
                 dialog(ui, "remove extension", &title, 420.0, |ui| {
                     muted(ui, "Its settings and what it kept go too.");
                     ui.add_space(10.0);
-                    ui.horizontal(|ui| {
+                    line(ui, |ui| {
                         if button(ui, Look::Filled, Some(Icon::Trash2), "Remove").clicked() {
                             let id = extension.manifest.id.clone();
                             self.act(cx, move |b| b.extensions.uninstall(&id));

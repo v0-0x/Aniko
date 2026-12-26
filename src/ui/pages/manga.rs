@@ -12,7 +12,7 @@ use crate::ui::cards::{self, POSTER_WIDTH};
 use crate::ui::cx::{Cx, Page, Route};
 use crate::ui::theme::{self, Theme};
 use crate::ui::widgets::{
-    Look, button, empty, grid, loading, muted, page_title_with, paint_icon, paint_line,
+    Look, button, empty, grid, line, loading, muted, page_title_with, paint_icon, paint_line,
     paint_picture, tabs,
 };
 use crate::util::format::count;
@@ -102,7 +102,7 @@ impl MangaPage {
         if !cx.backend.extensions.manga_providers().is_empty() {
             return;
         }
-        ui.horizontal(|ui| {
+        line(ui, |ui| {
             muted(
                 ui,
                 "Chapters come from extensions, and none is installed yet.",

@@ -15,8 +15,8 @@ use crate::torrents::{self};
 use crate::ui::cx::{Cx, Page, Route};
 use crate::ui::theme::{BAD, Theme};
 use crate::ui::widgets::{
-    Look, button, dialog, empty, icon_button, list_row, loading, menu_item, muted, name_and_facts,
-    page_title, progress_line, rows, tabs, text_field,
+    Look, button, dialog, empty, icon_button, line, list_row, loading, menu_item, muted,
+    name_and_facts, page_title, progress_line, rows, tabs, text_field,
 };
 use crate::util::Result;
 use crate::util::format::{countdown, file_size, speed};
@@ -272,7 +272,7 @@ impl TorrentsPage {
                 format!("What was downloaded of {} is deleted.", torrent.name),
             );
             ui.add_space(10.0);
-            ui.horizontal(|ui| {
+            line(ui, |ui| {
                 if button(ui, Look::Filled, Some(Icon::Trash2), "Delete").clicked() {
                     let hash = torrent.hash.clone();
                     self.act(cx, move |client| client.remove(&hash, true));

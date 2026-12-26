@@ -17,7 +17,7 @@ use crate::torrents;
 use crate::ui::cx::Cx;
 use crate::ui::theme::Theme;
 use crate::ui::widgets::{
-    Look, button, check_box, choices, empty, icon_button, list_row, loading, menu_choice,
+    Look, button, check_box, choices, empty, icon_button, line, list_row, loading, menu_choice,
     menu_item, muted, name_and_facts, rows, switch, text_field,
 };
 use crate::util::format::{ago, file_size};
@@ -172,7 +172,7 @@ impl Search {
             .map(|(resolution, name)| (resolution.to_owned(), name));
             starts |= choices(ui, &mut self.resolution, &resolutions);
         });
-        ui.horizontal(|ui| {
+        line(ui, |ui| {
             let hint = "Or search for something else";
             let field = text_field(ui, &mut self.text, hint, 360.0);
             starts |= field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
@@ -242,7 +242,7 @@ impl Search {
         results: &[TorrentResult],
         wanted: &mut Vec<TorrentResult>,
     ) {
-        ui.horizontal(|ui| {
+        line(ui, |ui| {
             ui.set_height(36.0);
             if self.sending.is_some() {
                 ui.spinner();

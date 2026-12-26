@@ -10,7 +10,7 @@ use crate::anilist::{Media, MediaKind, MediaPage, SearchParams};
 use crate::jobs::Fetch;
 use crate::ui::cards::{self, POSTER_WIDTH};
 use crate::ui::cx::{Cx, Page};
-use crate::ui::widgets::{Look, button, choices, empty, grid, loading, text_field};
+use crate::ui::widgets::{Look, button, choices, empty, grid, line, loading, text_field};
 
 /// How long typing has to stop for the search to start.
 const PAUSE: f64 = 0.35;
@@ -155,7 +155,7 @@ impl SearchPage {
     }
 
     fn filters(&mut self, ui: &mut egui::Ui, has_manga: bool) {
-        ui.horizontal(|ui| {
+        line(ui, |ui| {
             let query = &mut self.query;
             let kinds = [(MediaKind::Anime, "Anime"), (MediaKind::Manga, "Manga")];
             if has_manga && choices(ui, &mut query.kind, &kinds) {

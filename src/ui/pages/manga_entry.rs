@@ -16,7 +16,7 @@ use crate::providers::{Chapter, FoundManga};
 use crate::ui::cx::{Cx, Page, Route};
 use crate::ui::theme::{BAD, Theme};
 use crate::ui::widgets::{
-    Look, button, choices, dialog, empty, heading, icon_button, list_row, loading, menu_item,
+    Look, button, choices, dialog, empty, heading, icon_button, line, list_row, loading, menu_item,
     muted, name_and_facts, rows, text_field,
 };
 use crate::util::format::{count, file_size};
@@ -255,7 +255,7 @@ impl MangaEntryPage {
         is_local: bool,
     ) {
         let providers = cx.backend.extensions.manga_providers();
-        ui.horizontal(|ui| {
+        line(ui, |ui| {
             let mut provider = self.provider.clone().unwrap_or_default();
             if !providers.is_empty() {
                 let name = providers.iter().find(|p| p.id() == provider);
@@ -520,7 +520,7 @@ impl MangaEntryPage {
                     ];
                     choices(ui, which, &options);
                     if *which == Which::Range {
-                        ui.horizontal(|ui| {
+                        line(ui, |ui| {
                             text_field(ui, from, "First", 90.0);
                             muted(ui, "to");
                             text_field(ui, to, "Last", 90.0);
@@ -561,7 +561,7 @@ impl MangaEntryPage {
                 dialog(ui, "delete chapter", &title, 420.0, |ui| {
                     muted(ui, "Only its file here is deleted.");
                     ui.add_space(10.0);
-                    ui.horizontal(|ui| {
+                    line(ui, |ui| {
                         if button(ui, Look::Filled, Some(Icon::Trash2), "Delete").clicked() {
                             let (id, path) = (media.id, path.clone());
                             cx.backend.attempt(move |b| {
@@ -591,7 +591,7 @@ fn pick_match(
 ) -> Option<Match> {
     let is_entered = ui.input(|i| i.key_pressed(egui::Key::Enter));
     let mut is_asked = matching.found.is_idle() || is_entered;
-    ui.horizontal(|ui| {
+    line(ui, |ui| {
         text_field(ui, &mut matching.text, "A title", 360.0);
         is_asked |= button(ui, Look::Word, Some(Icon::Search), "Search").clicked();
     });

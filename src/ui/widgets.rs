@@ -20,6 +20,8 @@ use crate::images::Images;
 pub const PAGE_MARGIN: f32 = 40.0;
 /// How high the bar at the top is. It lies over the pages.
 pub const BAR_HEIGHT: f32 = 60.0;
+/// How tall buttons are.
+const BUTTON_HEIGHT: f32 = 36.0;
 
 // --- painting -------------------------------------------------------------------
 
@@ -192,7 +194,6 @@ impl Look {
 }
 
 pub fn button(ui: &mut Ui, look: Look, symbol: Option<Icon>, label: &str) -> Response {
-    const HEIGHT: f32 = 36.0;
     const ICON: f32 = 16.0;
     let padding = if matches!(look, Look::Filled | Look::OnArt) {
         16.0
@@ -204,7 +205,7 @@ pub fn button(ui: &mut Ui, look: Look, symbol: Option<Icon>, label: &str) -> Res
         .painter()
         .layout_no_wrap(label.to_owned(), theme::medium(13.0), color);
     let icon_width = symbol.map_or(0.0, |_| ICON + if label.is_empty() { 0.0 } else { 8.0 });
-    let size = vec2(text.size().x + icon_width + 2.0 * padding, HEIGHT);
+    let size = vec2(text.size().x + icon_width + 2.0 * padding, BUTTON_HEIGHT);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     let is_enabled = ui.is_enabled();
     let is_chosen = look == Look::Chosen;
@@ -465,6 +466,13 @@ pub fn menu_label(ui: &mut Ui, text: &str) {
 pub fn page_title(ui: &mut Ui, text: &str) {
     ui.label(RichText::new(text).font(theme::bold(30.0)));
     ui.add_space(6.0);
+}
+
+/// Words, fields and buttons in a row, centered on each other.
+pub fn line<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let size = vec2(ui.available_width(), BUTTON_HEIGHT);
+    let layout = Layout::left_to_right(Align::Center);
+    ui.allocate_ui_with_layout(size, layout, add).inner
 }
 
 /// A page's title with its buttons at the other end, from the right.

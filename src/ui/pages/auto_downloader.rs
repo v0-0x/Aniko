@@ -16,7 +16,7 @@ use crate::ui::cx::{Cx, Page};
 use crate::ui::media_picker::{MediaPicker, Picked};
 use crate::ui::theme::{self, Theme};
 use crate::ui::widgets::{
-    Look, button, choices, dialog, empty, heading, icon_button, list_row, menu_item, muted,
+    Look, button, choices, dialog, empty, heading, icon_button, line, list_row, menu_item, muted,
     name_and_facts, page_title, paint_line, paint_picture, rows, switch, text_field,
 };
 use crate::util::Result;
@@ -183,7 +183,7 @@ impl Page for AutoDownloaderPage {
 
 impl AutoDownloaderPage {
     fn controls(&mut self, ui: &mut egui::Ui, cx: &Cx<'_>) {
-        ui.horizontal(|ui| {
+        line(ui, |ui| {
             if button(ui, Look::Filled, Some(Icon::Plus), "New rule").clicked() {
                 let resolution = &cx.settings.torrent.preferred_resolution;
                 let is_any = resolution.is_empty() || resolution == "any";
@@ -297,7 +297,7 @@ impl AutoDownloaderPage {
         let response = dialog(ui.ctx(), "edit rule", title, 560.0, |ui| {
             editing.fields(ui);
             ui.add_space(12.0);
-            ui.horizontal(|ui| {
+            line(ui, |ui| {
                 saves = button(ui, Look::Filled, Some(Icon::Check), "Save").clicked();
                 is_done = button(ui, Look::Word, None, "Cancel").clicked();
             });
@@ -345,7 +345,7 @@ impl AutoDownloaderPage {
                 });
             }
             ui.add_space(12.0);
-            ui.horizontal(|ui| {
+            line(ui, |ui| {
                 is_done = button(ui, Look::Filled, None, "Close").clicked();
                 again = button(ui, Look::Word, Some(Icon::RefreshCw), "Again").clicked();
             });

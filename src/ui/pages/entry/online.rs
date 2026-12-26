@@ -17,8 +17,8 @@ use crate::ui::cards::{self, EPISODE_WIDTH, EpisodeAction, Offer, episode_card};
 use crate::ui::cx::Cx;
 
 use crate::ui::widgets::{
-    Look, button, choices, dialog, empty, grid, loading, menu_choice, menu_item, menu_label, muted,
-    text_field,
+    Look, button, choices, dialog, empty, grid, line, loading, menu_choice, menu_item, menu_label,
+    muted, text_field,
 };
 use crate::util::Result;
 use crate::util::format::count;
@@ -118,7 +118,7 @@ impl OnlineTab {
 
     /// Where to watch it, in which language, and what it is there.
     fn controls(&mut self, ui: &mut egui::Ui, cx: &Cx<'_>, view: &EntryView, via: &mut Via) {
-        ui.horizontal(|ui| {
+        line(ui, |ui| {
             if self.providers.len() > 1 {
                 let name = self.provider_name(via);
                 let button = button(ui, Look::Word, Some(Icon::Globe), name);
@@ -260,7 +260,7 @@ impl OnlineTab {
             let language = downloads::mode_name(via.mode).to_lowercase();
             muted(ui, format!("To your library, {language}."));
             ui.add_space(6.0);
-            ui.horizontal(|ui| {
+            line(ui, |ui| {
                 ui.label("From");
                 ui.add(DragValue::new(&mut chosen.first).range(first..=chosen.last));
                 ui.label("to");
