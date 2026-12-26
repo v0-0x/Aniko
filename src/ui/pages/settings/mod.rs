@@ -16,17 +16,17 @@ mod torrents;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use egui::{Id, RichText, Slider, TextEdit};
+use egui::{Id, RichText, Sense, Slider, TextEdit};
 use lucide_icons::Icon;
 
 use super::content;
 use crate::jobs::Task;
 use crate::settings::{NotifySettings, Settings};
 use crate::ui::cx::{Action, Cx, Page};
-use crate::ui::theme;
+use crate::ui::theme::{self, Theme};
 use crate::ui::updates;
 use crate::ui::widgets::{
-    Look, button, empty, muted, page_title, secret_field, switch, tabs, text_field,
+    Look, button, empty, muted, page_title, paint_picture, secret_field, switch, tabs, text_field,
 };
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -313,6 +313,10 @@ fn account(ui: &mut egui::Ui, cx: &mut Cx<'_>, settings: &mut Settings) {
                 if button(ui, Look::Word, Some(Icon::LogOut), "Log out").clicked() {
                     cx.backend.logout();
                 }
+                let (rect, _) = ui.allocate_exact_size(egui::Vec2::splat(36.0), Sense::hover());
+                ui.painter()
+                    .rect_filled(rect, 18.0, Theme::of(ui.ctx()).surface);
+                paint_picture(ui, cx.images, &viewer.avatar.large, rect, 18.0, 1.0);
             });
         }
         None => {
