@@ -1,12 +1,20 @@
 //! Calling the Sabiko that runs through a socket next to its data.
 
-use std::io::{ErrorKind, Result};
+use std::ffi::{OsStr, OsString};
+use std::fs;
+use std::io::{ErrorKind, Read, Result, Write};
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
 use std::time::Duration;
-use std::{fs, thread};
 
 const SOCKET: &str = "running.sock";
+
+/// Whoever calls may take this long to say what for.
+const PATIENCE: Duration = Duration::from_secs(2);
+
+/// Paths aren't longer than this, in bytes.
+const LONGEST: u64 = 8 * 1024;
 
 pub struct Calls(UnixListener);
 
@@ -21,24 +29,17 @@ impl Calls {
         UnixListener::bind(socket).map(Self)
     }
 
-    /// Does `on_call` for each, for as long as Sabiko runs.
-    pub fn answer(self, on_call: impl Fn()) {
-        for call in self.0.incoming() {
-            if call.is_ok() {
-                on_call();
-            }
-        }
+    /// Waits for a call, and returns what it says.
+    pub fn next(&self) -> Result<OsString> {
+        let (call, _) = self.0.accept()?;
+        call.set_read_timeout(Some(PATIENCE))?;
+        let mut said = Vec::new();
+        call.take(LONGEST).read_to_end(&mut said)?;
+        Ok(OsString::from_vec(said))
     }
 }
 
-/// Asks the Sabiko that runs to show its window.
-pub fn call(dir: &Path) {
-    // It may have started just now, and not listen yet.
-    for _ in 0..20 {
-        if UnixStream::connect(dir.join(SOCKET)).is_ok() {
-            return;
-        }
-        thread::sleep(Duration::from_millis(100));
-    }
-    crate::log!("Sabiko runs already, but doesn't answer");
+/// Says something to the Sabiko that runs.
+pub fn call(dir: &Path, text: &OsStr) -> Result<()> {
+    UnixStream::connect(dir.join(SOCKET))?.write_all(text.as_bytes())
 }

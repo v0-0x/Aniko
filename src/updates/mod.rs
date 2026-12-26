@@ -32,7 +32,6 @@ pub const COMMIT: &str = match option_env!("SABIKO_COMMIT") {
 
 const FIRST_CHECK: Duration = Duration::from_secs(5);
 const PAUSE: Duration = Duration::from_secs(6 * 3600);
-const MAX_LOG: usize = 20;
 
 /// The version put off with Later.
 const LATER: &str = "updates:later";
@@ -79,6 +78,7 @@ pub enum Stage {
     #[default]
     Idle,
     Downloading,
+    #[cfg_attr(not(target_os = "linux"), expect(dead_code, reason = "it comes built"))]
     Building,
     Installing,
     /// Installed: Sabiko has to start again.
@@ -330,15 +330,6 @@ pub fn install(backend: &Arc<Backend>) -> Result<()> {
 fn change(backend: &Backend, change: impl FnOnce(&mut Status)) {
     change(&mut backend.updates.lock());
     backend.redraw();
-}
-
-fn log(backend: &Backend, line: &str) {
-    change(backend, |status| {
-        if status.log.len() == MAX_LOG {
-            status.log.remove(0);
-        }
-        status.log.push(line.chars().take(300).collect());
-    });
 }
 
 /// Doesn't offer this version on Home again.

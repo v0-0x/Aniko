@@ -1,7 +1,7 @@
 //! Whether a file that was downloaded is the one that was meant.
 
 use std::fs::File;
-use std::io;
+use std::io::Read;
 use std::path::Path;
 
 use sha2::{Digest, Sha256};
@@ -12,7 +12,17 @@ use super::{Error, Result};
 /// old files have none.
 pub fn check(file: &Path, size: u64, digest: Option<&str>) -> Result<()> {
     let mut hasher = Sha256::new();
-    let real_size = io::copy(&mut File::open(file)?, &mut hasher)?;
+    let mut file = File::open(file)?;
+    let mut buffer = vec![0; 256 << 10];
+    let mut real_size = 0;
+    loop {
+        let read = file.read(&mut buffer)?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+        real_size += read as u64;
+    }
     let sum = hasher.finalize();
     let sum: String = sum.iter().map(|byte| format!("{byte:02x}")).collect();
     let is_same = digest.is_none_or(|digest| digest == format!("sha256:{sum}"));

@@ -14,9 +14,12 @@ use super::{Channel, download, step};
 use crate::backend::Backend;
 use crate::paths;
 use crate::updates::github::GitHub;
-use crate::updates::{Stage, Version, change, log};
+use crate::updates::{Stage, Version, change};
 use crate::util::process::{Running, find_program};
 use crate::util::{Error, Result};
+
+/// The last lines printed, which are shown.
+const MAX_LOG: usize = 20;
 
 pub const CHANNEL: Channel = Channel {
     tags: "v",
@@ -285,6 +288,16 @@ fn run(
         });
         Ok(running.wait(|| started.elapsed() > limit)?)
     })
+}
+
+/// Keeps what was printed last.
+fn log(backend: &Backend, line: &str) {
+    change(backend, |status| {
+        if status.log.len() == MAX_LOG {
+            status.log.remove(0);
+        }
+        status.log.push(line.chars().take(300).collect());
+    });
 }
 
 #[cfg(test)]

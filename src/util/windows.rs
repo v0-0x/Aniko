@@ -47,9 +47,8 @@ pub fn registry_value(root: HKEY, key: &str, name: &str) -> Option<Vec<u8>> {
 /// The same where it's text.
 pub fn registry_text(root: HKEY, key: &str, name: &str) -> Option<String> {
     let value = registry_value(root, key, name)?;
-    let words = value
-        .chunks_exact(2)
-        .map(|b| u16::from_le_bytes([b[0], b[1]]));
+    let (pairs, _) = value.as_chunks();
+    let words = pairs.iter().map(|pair| u16::from_le_bytes(*pair));
     let words: Vec<u16> = words.take_while(|word| *word != 0).collect();
     Some(String::from_utf16_lossy(&words))
 }

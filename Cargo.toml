@@ -71,6 +71,7 @@ tray-icon = { version = "0.29", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 tauri-winrt-notification = "0.8"
+windows = { version = "0.62", default-features = false, features = ["Foundation", "Media_Playback", "Storage_Streams", "std"] }
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Security",
@@ -81,6 +82,7 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_Pipes",
     "Win32_System_Power",
     "Win32_System_Registry",
+    "Win32_System_RemoteDesktop",
     "Win32_System_SystemServices",
     "Win32_System_Threading",
     "Win32_UI_Shell",

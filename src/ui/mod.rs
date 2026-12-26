@@ -9,6 +9,7 @@ mod charts;
 pub mod cx;
 mod dialogs;
 mod download_missing;
+mod failure;
 mod folder_choice;
 mod folder_picker;
 mod holiday;
@@ -31,23 +32,27 @@ mod watch_picker;
 mod whats_new;
 mod widgets;
 
+pub use failure::show as show_failure;
 pub use place::Place as WindowPlace;
 
 use std::sync::Arc;
+use std::thread;
+use std::time::Duration;
 
 use egui::{
-    ColorImage, Key, Modifiers, PointerButton, ScrollArea, TextureHandle, TextureOptions,
+    ColorImage, Event, Key, Modifiers, PointerButton, ScrollArea, TextureHandle, TextureOptions,
     ViewportCommand,
 };
 
-use crate::anilist::{MediaId, MediaKind};
-use crate::backend::Backend;
-use crate::desktop::{Awake, Request};
+use crate::anilist::MediaKind;
+use crate::backend::{Backend, NoticeKind};
+use crate::desktop::{self, Awake, Request, Wanted};
 use crate::extensions::browser;
 use crate::images::Images;
 use crate::jobs::Task;
+use crate::library::is_video;
 use crate::paths;
-use crate::player::Graphics;
+use crate::player::{Graphics, Play};
 use crate::settings::Holiday;
 use crate::util::Result;
 use crate::views::{self, Home};
@@ -128,12 +133,10 @@ pub struct App {
 }
 
 impl App {
-    /// The window, with the page of an anime or manga if one is given.
     pub fn new(
         cc: &eframe::CreationContext<'_>,
         backend: Arc<Backend>,
         logo: ColorImage,
-        media: Option<(MediaKind, MediaId)>,
     ) -> Result<Self> {
         let ui = &cc.egui_ctx;
         backend.window().set(Some(ui.clone()));
@@ -167,7 +170,6 @@ impl App {
             holiday::tell_once(&app.backend, Holiday::Off);
         }
         app.open(Route::Home);
-        app.open_media(media);
         Ok(app)
     }
 
@@ -184,22 +186,32 @@ impl App {
         });
     }
 
-    fn open_media(&mut self, media: Option<(MediaKind, MediaId)>) {
-        match media {
-            Some((MediaKind::Anime, id)) => self.open(Route::Anime(id)),
-            Some((MediaKind::Manga, id)) => self.open(Route::MangaEntry(id)),
-            None => {}
+    fn open_wanted(&mut self, ui: &egui::Context, wanted: Wanted) {
+        match wanted {
+            Wanted::Page(kind, id) => {
+                self.theater.make_small(ui);
+                self.open(match kind {
+                    MediaKind::Anime => Route::Anime(id),
+                    MediaKind::Manga => Route::MangaEntry(id),
+                });
+            }
+            Wanted::File(path) if is_video(&path) && path.is_file() => {
+                self.theater.play(ui, &self.backend, Play::File(path));
+            }
+            Wanted::File(path) => {
+                let text = format!("{} isn't a video Sabiko can play.", path.display());
+                self.backend.notify(NoticeKind::Error, text);
+            }
         }
     }
 
     /// Does what's asked of Sabiko from outside this window.
     fn answer(&mut self, ui: &egui::Context, request: Request) {
         match request {
-            Request::Open(media) => {
-                if media.is_some() {
-                    self.theater.make_small(ui);
+            Request::Open(wanted) => {
+                if let Some(wanted) = wanted {
+                    self.open_wanted(ui, wanted);
                 }
-                self.open_media(media);
                 ui.send_viewport_cmd(ViewportCommand::Minimized(false));
                 ui.send_viewport_cmd(ViewportCommand::Focus);
                 // Where a window can't come to the front by itself (Wayland).
@@ -260,6 +272,9 @@ impl App {
             i.consume_key(Modifiers::ALT, Key::ArrowRight)
                 || i.pointer.button_clicked(PointerButton::Extra2)
         });
+        if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F11)) {
+            theater::toggle_fullscreen(ui);
+        }
         if goes_back {
             self.back(ui);
         } else if goes_forward && let Some(visit) = self.left.pop() {
@@ -267,14 +282,47 @@ impl App {
         }
     }
 
+    /// Goes on in the video's own window when only that's left: closing this
+    /// one only puts it out of the way.
+    fn keep_for_video(&self, ui: &egui::Context) {
+        let is_closing = ui.input(|i| i.viewport().close_requested());
+        if is_closing && self.theater.is_floating() && !self.backend.is_ending() {
+            ui.send_viewport_cmd(ViewportCommand::CancelClose);
+            ui.send_viewport_cmd(ViewportCommand::Minimized(true));
+        }
+    }
+
+    /// Lets go of what's only kept to be quick, while nobody looks.
+    fn free_memory(&mut self) {
+        if self.theater.is_playing() || !self.backend.lock_screen.take_away() {
+            return;
+        }
+        self.left.clear();
+        self.images.clear();
+        self.backend.run(|_| {
+            // The pictures themselves go with the next frame.
+            thread::sleep(Duration::from_secs(1));
+            desktop::give_back_memory();
+        });
+    }
+
     /// Everything larger or smaller, like a browser does it.
     fn zoom(&self, ui: &egui::Context) {
         const STEPS: [f32; 9] = [0.7, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0];
         let is_pressed = |key| ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, key));
         let now = self.backend.settings().ui.scale;
-        let scale = if is_pressed(Key::Plus) || is_pressed(Key::Equals) {
+        let turned = ui.input(|i| {
+            let wheel = i.events.iter().map(|event| match event {
+                Event::MouseWheel {
+                    delta, modifiers, ..
+                } if modifiers.command => delta.y,
+                _ => 0.0,
+            });
+            wheel.sum::<f32>()
+        });
+        let scale = if is_pressed(Key::Plus) || is_pressed(Key::Equals) || turned > 0.0 {
             STEPS.into_iter().find(|s| *s > now + 0.01)
-        } else if is_pressed(Key::Minus) {
+        } else if is_pressed(Key::Minus) || turned < 0.0 {
             STEPS.into_iter().rfind(|s| *s < now - 0.01)
         } else {
             is_pressed(Key::Num0).then_some(1.0)
@@ -293,7 +341,7 @@ impl eframe::App for App {
         let is_in_front = ui.input(|i| i.focused);
         self.backend.notifications.set_in_front(is_in_front);
         self.mine.update(&self.backend);
-        self.theater.tell_discord(&self.backend);
+        self.theater.tell(&self.backend);
         Awake::keep(&self.backend, self.theater.is_playing());
         if self.backend.is_restarting() {
             ui.send_viewport_cmd(ViewportCommand::Close);
@@ -301,6 +349,8 @@ impl eframe::App for App {
         while let Some(request) = self.backend.requests().take() {
             self.answer(ui, request);
         }
+        self.keep_for_video(ui);
+        self.free_memory();
         self.place.update(ui);
         self.zoom(ui);
         let settings = self.backend.settings();
@@ -417,6 +467,7 @@ impl eframe::App for App {
         self.backend.torrents.streamer.stop();
         browser::close();
         self.backend.discord.show(None);
+        self.backend.media_keys.show(&self.backend, None);
         Awake::keep(&self.backend, false);
         self.place.save(&self.backend.db);
     }

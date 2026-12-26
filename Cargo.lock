@@ -6119,6 +6119,7 @@ dependencies = [
  "ureq",
  "url",
  "vello_cpu",
+ "windows",
  "windows-sys 0.61.2",
  "winit",
  "wreq",

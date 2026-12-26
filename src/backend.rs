@@ -11,7 +11,7 @@ use serde_json::json;
 use crate::anicli::AniCli;
 use crate::anilist::{AniList, EntryUpdate, Media, MediaId, SearchParams, Status};
 use crate::db::Db;
-use crate::desktop::{Awake, Request, Requests, Tray, Window};
+use crate::desktop::{Awake, LockScreen, MediaKeys, Request, Requests, Tray, Window};
 use crate::discord::Discord;
 use crate::downloads::{self, Downloads};
 use crate::extensions::{self, Extensions};
@@ -88,8 +88,10 @@ pub struct Backend {
     pub torrents: Torrents,
     pub notifications: Notifications,
     pub discord: Discord,
-    pub outside: Outside,
+    pub outside: Arc<Outside>,
     pub awake: Awake,
+    pub media_keys: MediaKeys,
+    pub lock_screen: LockScreen,
     pub updates: Updates,
     pub installer: Installer,
     pub server: Server,
@@ -129,6 +131,14 @@ fn replace<T>(lock: &RwLock<Arc<T>>, value: T) {
     *lock.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(value);
 }
 
+fn asker(requests: &Arc<Requests>, window: &Window) -> impl Fn(Request) + Send + Sync + use<> {
+    let (requests, window) = (Arc::clone(requests), window.clone());
+    move |request| {
+        requests.add(request);
+        window.redraw();
+    }
+}
+
 impl Backend {
     pub fn open() -> Result<Arc<Self>> {
         let dir = paths::data_dir();
@@ -156,6 +166,8 @@ impl Backend {
             Index::new(library.all()?)
         };
         http::set_offline(settings.offline);
+        let outside = Arc::<Outside>::default();
+        let requests = Arc::<Requests>::default();
         Ok(Arc::new(Self {
             trash: Trash::new(Arc::clone(&db)),
             anilist: AniList::new(Arc::clone(&db)),
@@ -168,8 +180,14 @@ impl Backend {
             torrents: Torrents::new(dir.join("streams")),
             notifications: Notifications::default(),
             discord: Discord::default(),
-            outside: Outside::default(),
+            media_keys: MediaKeys::new(
+                window.clone(),
+                Arc::clone(&outside),
+                asker(&requests, &window),
+            ),
+            outside,
             awake: Awake::default(),
+            lock_screen: LockScreen::default(),
             updates: Updates::default(),
             installer: Installer::default(),
             server: Server::new(dir.join("converted")),
@@ -186,7 +204,7 @@ impl Backend {
             library,
             db,
             window,
-            requests: Arc::default(),
+            requests,
         }))
     }
 
@@ -252,11 +270,7 @@ impl Backend {
 
     /// The same for who has no link to this.
     pub fn asker(&self) -> impl Fn(Request) + Send + Sync + use<> {
-        let (requests, window) = (Arc::clone(&self.requests), self.window.clone());
-        move |request| {
-            requests.add(request);
-            window.redraw();
-        }
+        asker(&self.requests, &self.window)
     }
 
     /// Shows the icon in the tray, or takes it away.

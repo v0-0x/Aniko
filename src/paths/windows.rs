@@ -26,16 +26,12 @@ pub fn cache() -> PathBuf {
 
 /// As the user has it: it can be on another drive, or in OneDrive.
 pub fn pictures() -> PathBuf {
+    let folder = FOLDERID_Pictures;
     let mut found = ptr::null_mut();
     // SAFETY: on success `found` is a string that ends in a zero; it's copied,
     // then freed the way it has to be, which also takes null.
     let path = unsafe {
-        let failed = SHGetKnownFolderPath(
-            &raw const FOLDERID_Pictures,
-            0,
-            ptr::null_mut(),
-            &raw mut found,
-        );
+        let failed = SHGetKnownFolderPath(&raw const folder, 0, ptr::null_mut(), &raw mut found);
         let path = (failed == 0 && !found.is_null()).then(|| {
             let length = (0..).take_while(|i| *found.add(*i) != 0).count();
             OsString::from_wide(std::slice::from_raw_parts(found, length))
