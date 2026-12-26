@@ -497,6 +497,10 @@ impl Player {
         if !subtitles.is_empty() {
             self.mpv.command(&["sub-add", subtitles, "select"]);
         }
+        for file in &request.subtitles {
+            let file = file.to_string_lossy();
+            self.mpv.command(&["sub-add", &file, "auto"]);
+        }
         let delay = request
             .tracked()
             .and_then(|(id, _)| self.backend.db.get_kv(&delay_key(id)));
@@ -547,15 +551,12 @@ impl Player {
             return;
         };
         if let Some(episode) = playing.request.tracked() {
-            let saved = self.backend.history.save(
+            self.backend.save_position(
                 episode,
                 self.state.position,
                 self.state.duration,
                 playing.request.source,
             );
-            if let Err(e) = saved {
-                crate::log!("history: {e}");
-            }
         }
     }
 

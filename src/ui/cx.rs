@@ -34,6 +34,8 @@ pub enum Route {
     /// One of them, by its id.
     Playlist(String),
     Stats,
+    /// The hub at home.
+    Server,
     /// What was watched in a year; the one that's running without one.
     Year(Option<i32>),
     Manga,

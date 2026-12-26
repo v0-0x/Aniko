@@ -1,0 +1,218 @@
+//! Two computers that share with each other, over this one's own network.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::io::Read;
+use std::net::TcpListener;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use super::*;
+use crate::db::Db;
+use crate::library::{Host, Kind};
+use crate::settings::Settings;
+
+/// A computer with its library in `dir`.
+fn computer(name: &str, dir: &Path) -> Arc<Backend> {
+    let library = dir.join("anime");
+    fs::create_dir_all(&library).unwrap();
+    // One that's free now.
+    let port = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = port.local_addr().unwrap().port();
+    let mut settings = Settings::default();
+    settings.sharing.enabled = true;
+    settings.sharing.name = name.to_owned();
+    settings.server.port = port;
+    settings.library.folders = vec![library];
+    let db = Db::open(&dir.join("sabiko.db")).unwrap();
+    settings.save(&db).unwrap();
+    drop(db);
+    let b = Backend::open_in(dir).unwrap();
+    b.server.follow(&b);
+    let notices = b.take_notices();
+    assert!(notices.is_empty(), "{notices:?}");
+    b
+}
+
+fn address(b: &Backend) -> String {
+    format!("127.0.0.1:{}", b.settings().server.port)
+}
+
+fn add_video(b: &Backend, name: &str, id: i64, episode: i32) -> PathBuf {
+    let path = b.settings().library.folders[0].join(name);
+    fs::write(&path, format!("the video {name}")).unwrap();
+    let file = LocalFile {
+        path: path.clone(),
+        media_id: id,
+        episode,
+        kind: Kind::Main,
+        ..LocalFile::default()
+    };
+    b.add_file(&file).unwrap();
+    path
+}
+
+/// Has one ask the others, until something is so.
+fn ask_until(b: &Arc<Backend>, is_so: impl Fn() -> bool) {
+    let started = Instant::now();
+    while !is_so() {
+        assert!(started.elapsed() < Duration::from_secs(20), "nothing came");
+        for peer in lock(&b.sharing.peers).iter_mut() {
+            peer.asked = None;
+        }
+        b.sharing.ask_due(b, Instant::now());
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+fn id(b: &Backend) -> &str {
+    &b.sharing.identity.id
+}
+
+/// The one that shares and the one that watches, with their folders.
+fn pair() -> (Arc<Backend>, Arc<Backend>, tempfile::TempDir) {
+    let dir = tempfile::tempdir().unwrap();
+    let host = computer("Desk", &dir.path().join("host"));
+    let guest = computer("Couch", &dir.path().join("guest"));
+    let found = guest.sharing.connect(&guest, &address(&host)).unwrap();
+    assert_eq!(found, "Desk");
+    host.sharing.connect(&host, &address(&guest)).unwrap();
+    (host, guest, dir)
+}
+
+fn share(host: &Arc<Backend>, guest: &Arc<Backend>) {
+    let grant = |what| host.sharing.grant(host, id(guest), what, true).unwrap();
+    grant(Grant::Library);
+    grant(Grant::Downloads);
+    let has_files = || !guest.files().files(1).is_empty();
+    ask_until(guest, has_files);
+}
+
+#[test]
+fn shares_with_who_may_have_it() {
+    let (host, guest, dir) = pair();
+    let video = add_video(&host, "Show - 01.mkv", 1, 1);
+    fs::write(video.with_extension("en.srt"), "a line").unwrap();
+    add_video(&host, "unknown.mkv", 0, 0);
+
+    // Nothing until the user allows it.
+    let target = guest.sharing.target_if(id(&host), |_| true).unwrap();
+    let files = call::Call::get("/api/peer/files");
+    assert!(files.ask(&guest, &target).is_err());
+    assert!(guest.sharing.files().is_empty());
+
+    share(&host, &guest);
+    let files = guest.sharing.files();
+    assert_eq!(files.len(), 1, "only what's of an anime");
+    let (whose, _) = Host::parse(&files[0].path).unwrap();
+    assert_eq!(whose, id(&host));
+
+    // A player gets it by its address alone, and any part of it.
+    let playable = guest.sharing.playable(&guest, &files[0].path).unwrap();
+    assert_eq!(playable.subtitles.len(), 1);
+    assert_eq!(
+        fs::read_to_string(&playable.subtitles[0]).unwrap(),
+        "a line"
+    );
+    let get = |url: &str, headers: &BTreeMap<String, String>| {
+        let mut request = ureq::get(url).header("range", "bytes=4-8");
+        for (name, value) in headers {
+            request = request.header(name, value);
+        }
+        let mut text = String::new();
+        let mut body = request.call()?.into_body();
+        body.as_reader().read_to_string(&mut text)?;
+        Ok::<_, ureq::Error>(text)
+    };
+    let stream = &playable.stream;
+    assert_eq!(get(&stream.url, &stream.headers).unwrap(), "video");
+    // But no other file with the same.
+    let other = stream.url.replace("Show", "Shew");
+    assert!(get(&other, &stream.headers).is_err());
+
+    // Nor one that isn't in the library.
+    fs::write(dir.path().join("host/secret.txt"), "secret").unwrap();
+    for odd in ["../secret.txt", "secret.txt", "../../host/sabiko.db"] {
+        let path = host.settings().library.folders[0].join(odd);
+        let path = Host::path(id(&host), &path.to_string_lossy());
+        assert!(guest.sharing.playable(&guest, &path).is_err(), "{odd}");
+    }
+
+    host.sharing
+        .grant(&host, id(&guest), Grant::Library, false)
+        .unwrap();
+    ask_until(&guest, || guest.files().files(1).is_empty());
+    assert!(guest.sharing.playable(&guest, &files[0].path).is_err());
+}
+
+#[test]
+fn keeps_away_what_the_rules_say() {
+    let (host, guest, _dir) = pair();
+    let kept = add_video(&host, "Show - 01.mkv", 1, 1);
+    let blocked = add_video(&host, "Other - 01.mkv", 2, 1);
+    share(&host, &guest);
+    assert_eq!(guest.sharing.files().len(), 2);
+
+    let rules = Rules {
+        blocked: vec![2],
+        ..Rules::default()
+    };
+    let pin = Pin::New("1234".to_owned());
+    host.sharing
+        .set_rules(&host, id(&guest), rules, &pin)
+        .unwrap();
+    ask_until(&guest, || guest.sharing.controls().is_some());
+    ask_until(&guest, || guest.sharing.files().len() == 1);
+    assert_eq!(guest.sharing.controls().unwrap().from, ["Desk"]);
+    let play = |path: &Path| {
+        let path = Host::path(id(&host), &path.to_string_lossy());
+        guest.sharing.playable(&guest, &path)
+    };
+    assert!(play(&kept).is_ok());
+    assert!(play(&blocked).is_err());
+    // Its own copy neither.
+    assert!(guest.sharing.refusal(&guest, 2).is_some());
+
+    assert!(guest.sharing.lift_rules(&guest, "4321").is_err());
+    guest.sharing.lift_rules(&guest, "1234").unwrap();
+    assert!(guest.sharing.refusal(&guest, 2).is_none());
+}
+
+#[test]
+fn takes_files_from_who_may_send_them() {
+    let (host, guest, dir) = pair();
+    add_video(&host, "Show - 01.mkv", 1, 1);
+    share(&host, &guest);
+    let folders = guest.sharing.folders_on(&guest, id(&host)).unwrap();
+    assert_eq!(folders.folders.len(), 1);
+
+    let season = dir.path().join("Season 1");
+    fs::create_dir_all(&season).unwrap();
+    let whole = vec![7_u8; 9 << 20];
+    fs::write(season.join("Show - 02.mkv"), &whole).unwrap();
+    fs::write(season.join("notes.txt"), "not for a library").unwrap();
+    let items = find_items(&[season]);
+    assert_eq!(items.len(), 1);
+    guest.sharing.upload(&guest, id(&host), "0", items);
+    let started = Instant::now();
+    while guest.sharing.uploads.is_running() {
+        assert!(started.elapsed() < Duration::from_secs(20), "it goes on");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(guest.sharing.uploads.all()[0].progress, Progress::Done);
+    let there = host.settings().library.folders[0].join("Season 1/Show - 02.mkv");
+    assert!(fs::read(there).unwrap() == whole);
+
+    host.sharing
+        .grant(&host, id(&guest), Grant::Downloads, false)
+        .unwrap();
+    assert!(
+        call::Call::get("/api/peer/upload")
+            .ask(
+                &guest,
+                &guest.sharing.target_if(id(&host), |_| true).unwrap()
+            )
+            .is_err()
+    );
+}

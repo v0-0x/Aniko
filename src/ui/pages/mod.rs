@@ -16,6 +16,7 @@ mod media_head;
 mod playlists;
 mod schedule;
 mod search;
+mod server;
 pub mod settings;
 mod stats;
 mod torrents;
@@ -43,6 +44,7 @@ pub fn open(route: &Route) -> Box<dyn Page> {
         Route::Extensions => Box::<extensions::ExtensionsPage>::default(),
         Route::Playlists => Box::<playlists::PlaylistsPage>::default(),
         Route::Playlist(id) => Box::new(playlists::PlaylistPage::new(id)),
+        Route::Server => Box::<server::ServerPage>::default(),
         Route::Stats => Box::<stats::StatsPage>::default(),
         Route::Year(year) => Box::new(year::YearPage::new(*year)),
         Route::Manga => Box::<manga::MangaPage>::default(),

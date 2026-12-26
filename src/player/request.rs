@@ -8,10 +8,11 @@ use crate::backend::Backend;
 use crate::episodes;
 use crate::filler;
 use crate::history::Source;
-use crate::library::LocalFile;
+use crate::library::{Host, LocalFile};
 use crate::online::{self, Stream, Via};
 use crate::playlists::Playlist;
 use crate::providers::TorrentResult;
+use crate::share::Playable;
 use crate::torrents;
 use crate::util::text::first_non_empty;
 use crate::util::{Error, Result};
@@ -48,6 +49,8 @@ pub struct Request {
     pub source: Source,
     /// Its address may be a file's path.
     pub stream: Stream,
+    /// More subtitles, from files that mpv doesn't find by itself.
+    pub subtitles: Vec<PathBuf>,
     /// Where to start, in seconds.
     pub start: f64,
     /// Where it's from online, and the language it was asked for in.
@@ -89,6 +92,11 @@ impl Request {
 /// Finds what there is to play. Can take as long as `ani-cli` does.
 pub fn prepare(backend: &Backend, play: &Play) -> Result<Request> {
     let mut request = find(backend, play)?;
+    if let Some(media) = &request.media
+        && let Some(reason) = backend.sharing.refusal(backend, media.id)
+    {
+        return Err(Error(reason.message()));
+    }
     if let Play::Listed(list, index) = play {
         let at = |index| Play::Listed(Arc::clone(list), index);
         request.previous = index.checked_sub(1).map(at);
@@ -108,19 +116,20 @@ pub fn prepare(backend: &Backend, play: &Play) -> Result<Request> {
 fn find(backend: &Backend, play: &Play) -> Result<Request> {
     match play {
         Play::Episode(id, episode) => match backend.files().episode(*id, *episode) {
-            Some(file) => Ok(from_file(backend, file)),
+            Some(file) => from_file(backend, file),
             None => from_online(backend, *id, *episode, online::via_for(backend, *id)),
         },
         Play::Online(id, episode, via) => from_online(backend, *id, *episode, via.clone()),
         Play::Torrent(id, episode, torrent) => from_torrent(backend, *id, *episode, torrent),
         Play::File(path) => {
-            let files = backend.library.all()?;
+            let mut files = backend.library.all()?;
+            files.extend(backend.sharing.files());
             let file = files.into_iter().find(|f| f.path == *path);
             let file = file.unwrap_or_else(|| LocalFile {
                 path: path.clone(),
                 ..LocalFile::default()
             });
-            Ok(from_file(backend, &file))
+            from_file(backend, &file)
         }
         Play::Listed(list, index) => match list.items.get(*index) {
             Some(item) => find(backend, &item.to_play()),
@@ -156,27 +165,36 @@ fn next_episode(backend: &Backend, request: &Request, id: MediaId, episode: i32)
     })
 }
 
-fn from_file(backend: &Backend, file: &LocalFile) -> Request {
+fn from_file(backend: &Backend, file: &LocalFile) -> Result<Request> {
     let title = if file.episode > 0 {
         episode_title(backend, file.media_id, file.episode).unwrap_or_default()
     } else {
         file.name()
     };
-    Request {
+    let playable = if Host::parse(&file.path).is_some() {
+        backend.sharing.playable(backend, &file.path)?
+    } else {
+        Playable {
+            stream: Stream {
+                url: file.path.to_string_lossy().into_owned(),
+                ..Stream::default()
+            },
+            subtitles: Vec::new(),
+        }
+    };
+    Ok(Request {
         media: backend.anilist.known_media(file.media_id),
         episode: file.episode,
         title,
         source: Source::Local,
-        stream: Stream {
-            url: file.path.to_string_lossy().into_owned(),
-            ..Stream::default()
-        },
+        stream: playable.stream,
+        subtitles: playable.subtitles,
         start: resume_at(backend, file.media_id, file.episode),
         via: online::via_for(backend, file.media_id),
         torrent: None,
         previous: None,
         next: None,
-    }
+    })
 }
 
 fn from_online(backend: &Backend, id: MediaId, episode: i32, via: Via) -> Result<Request> {
@@ -194,6 +212,7 @@ fn from_online(backend: &Backend, id: MediaId, episode: i32, via: Via) -> Result
         episode,
         source: Source::Online,
         stream,
+        subtitles: Vec::new(),
         start: resume_at(backend, id, episode),
         via: Via { mode, ..via },
         torrent: None,
@@ -208,6 +227,11 @@ fn from_torrent(
     episode: i32,
     torrent: &TorrentPlay,
 ) -> Result<Request> {
+    if backend.sharing.controls().is_some() {
+        return Err(Error::new(
+            "Parental controls are on: nobody knows what's in a torrent, so none is played here.",
+        ));
+    }
     let media = backend.media(id)?;
     let magnet = torrents::magnet(backend, &torrent.result)?;
     let opened = backend.torrents.streamer.open(&magnet, episode)?;
@@ -220,6 +244,7 @@ fn from_torrent(
             url: opened.url,
             ..Stream::default()
         },
+        subtitles: Vec::new(),
         start: resume_at(backend, id, episode),
         via: online::via_for(backend, id),
         torrent: Some(TorrentPlay {

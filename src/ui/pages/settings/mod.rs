@@ -4,6 +4,7 @@ mod appearance;
 mod backup;
 mod data;
 mod desktop;
+mod devices;
 mod downloads;
 mod extensions;
 mod library;
@@ -42,12 +43,13 @@ enum Section {
     Appearance,
     Desktop,
     Account,
+    Devices,
     Data,
     Updates,
 }
 
 /// The sections, each with its name and other words it's looked for by.
-const SECTIONS: [(Section, &str, &str); 12] = [
+const SECTIONS: [(Section, &str, &str); 13] = [
     (Section::Library, "Library", "scan files"),
     (Section::Playback, "Playback", "player video"),
     (Section::Online, "Watching online", "streaming ani-cli"),
@@ -62,6 +64,11 @@ const SECTIONS: [(Section, &str, &str); 12] = [
     (Section::Appearance, "Appearance", "ui look"),
     (Section::Desktop, "Desktop app", "programs install"),
     (Section::Account, "Account", "login notifications alerts"),
+    (
+        Section::Devices,
+        "Devices",
+        "sharing network tv hub sync parental",
+    ),
     (Section::Data, "Data", "backup cache logs"),
     (Section::Updates, "Updates", "version about beta"),
 ];
@@ -72,6 +79,7 @@ pub struct SettingsPage {
     /// What's being looked for in all of them.
     looked_for: String,
     data: data::DataSection,
+    devices: devices::DevicesSection,
 }
 
 impl Page for SettingsPage {
@@ -132,6 +140,7 @@ impl SettingsPage {
                 account(ui, cx, settings);
                 notifications(ui, settings);
             }
+            Section::Devices => self.devices.show(ui, cx, settings),
             Section::Data => self.data.show(ui, cx),
             Section::Updates => updates::about(ui, cx, settings),
         }
@@ -140,9 +149,13 @@ impl SettingsPage {
 
 /// A setting: its name and what it does at the left, how it's set at the right.
 pub fn setting(ui: &mut egui::Ui, name: &str, help: &str, add: impl FnOnce(&mut egui::Ui)) {
-    if !looking::shows(ui, &format!("{name} {help}")) {
-        return;
+    if looking::shows(ui, &format!("{name} {help}")) {
+        setting_row(ui, name, help, add);
     }
+}
+
+/// The same for one of several that are looked for together.
+fn setting_row(ui: &mut egui::Ui, name: &str, help: &str, add: impl FnOnce(&mut egui::Ui)) {
     ui.horizontal(|ui| {
         let width = ui.available_width();
         ui.vertical(|ui| {

@@ -12,6 +12,7 @@ use tokio::runtime::Runtime;
 
 use crate::backend::{Backend, NoticeKind};
 use crate::settings::Settings;
+use crate::share;
 use crate::util::Result;
 
 /// The threads that wait for the network. What takes long, like reading a
@@ -21,6 +22,7 @@ const THREADS: usize = 2;
 /// Every address that's served.
 fn router(backend: &Arc<Backend>) -> Router {
     Router::new()
+        .merge(share::routes(backend))
         .layer(axum::middleware::from_fn_with_state(
             Arc::clone(backend),
             guard::check,

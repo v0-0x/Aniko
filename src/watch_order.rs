@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::anilist::{Linked, Media, MediaId};
 use crate::backend::Backend;
 use crate::db::Db;
+use crate::removed::{Kept, changed_after};
 use crate::util::{Error, Result};
 
 /// The most anime a franchise is followed to.
@@ -78,8 +79,52 @@ pub struct Edit {
 
 type Nodes = BTreeMap<MediaId, Linked>;
 
+const EDITS: &str = "watch-order:";
+
+/// When each edit was made, in milliseconds.
+const CHANGED: &str = "sync:watch-order-at";
+
 fn edit_key(key: MediaId) -> String {
-    format!("watch-order:{key}")
+    format!("{EDITS}{key}")
+}
+
+fn changed(db: &Db) -> BTreeMap<String, i64> {
+    db.get_kv(CHANGED).unwrap_or_default()
+}
+
+/// The user's own orders by their franchise's key, with when they were made.
+pub fn edits(db: &Db) -> Vec<(String, i64, Edit)> {
+    let mut changed = changed(db);
+    let known = changed.len();
+    let edits = db.kv_entries::<Edit>(EDITS).into_iter();
+    let edits = edits
+        .map(|(key, edit)| {
+            // One from before that was noted: from now on.
+            let at = *changed
+                .entry(key.clone())
+                .or_insert_with(|| changed_after(0));
+            (key, at, edit)
+        })
+        .collect();
+    if changed.len() != known
+        && let Err(e) = db.set_kv(CHANGED, &changed)
+    {
+        crate::log!("watch order: {e}");
+    }
+    edits
+}
+
+/// Takes one from another device; `None` for one that was removed there.
+pub fn take_edit(db: &Db, key: MediaId, at: i64, edit: Option<&Edit>) -> Result<()> {
+    let mut changed = changed(db);
+    if let Some(edit) = edit {
+        db.set_kv(&edit_key(key), edit)?;
+        changed.insert(key.to_string(), at);
+    } else {
+        db.delete_kv(&edit_key(key))?;
+        changed.remove(&key.to_string());
+    }
+    db.set_kv(CHANGED, &changed)
 }
 
 /// Finds the franchise of an anime and puts it in order.
@@ -95,10 +140,23 @@ pub fn find(backend: &Backend, id: MediaId, refresh: bool) -> Result<WatchOrder>
 impl WatchOrder {
     /// Keeps the user's own order; `None` goes back to the one that's found.
     pub fn save_edit(&self, db: &Db, edit: Option<&Edit>) -> Result<()> {
+        let key = self.key.to_string();
+        let mut changed = changed(db);
+        let mut removed = Kept::WatchOrder.removed(db);
+        let before = changed.remove(&key).max(removed.remove(&key));
+        let at = changed_after(before.unwrap_or(0));
         match edit {
-            Some(edit) => db.set_kv(&edit_key(self.key), edit),
-            None => db.delete_kv(&edit_key(self.key)),
+            Some(edit) => {
+                db.set_kv(&edit_key(self.key), edit)?;
+                changed.insert(key, at);
+            }
+            None => {
+                db.delete_kv(&edit_key(self.key))?;
+                removed.insert(key, at);
+            }
         }
+        db.set_kv(CHANGED, &changed)?;
+        Kept::WatchOrder.set_removed(db, &removed)
     }
 }
 

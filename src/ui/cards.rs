@@ -602,6 +602,7 @@ fn facts(episode: &EpisodeView) -> String {
     if let Some(file) = &episode.file {
         facts.push(file_size(file.size));
         facts.push(file.parsed.resolution.clone());
+        facts.extend(file.host.iter().map(|host| host.name.clone()));
     } else if !episode.has_aired {
         facts.push("Not aired".to_owned());
     }

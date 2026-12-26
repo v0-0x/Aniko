@@ -11,19 +11,31 @@ use super::content;
 use super::lists::matching;
 use crate::anilist::{Media, MediaPage, SearchParams};
 use crate::jobs::Fetch;
+use crate::library::{Host, Index, LocalFile};
 use crate::ui::cards::{self, format_name};
 use crate::ui::cx::{Cx, Page, Route};
 use crate::ui::theme::{self, Theme};
 use crate::ui::widgets::{
-    Look, button, dialog, empty, grid, heading, line, loading, muted, page_title, paint_line,
-    paint_picture, text_field,
+    Look, button, choices, dialog, empty, grid, heading, line, loading, muted, page_title,
+    paint_line, paint_picture, text_field,
 };
 use crate::util::format::count;
 
 #[derive(Default)]
 pub struct LibraryPage {
     filter: String,
+    /// Whose files are shown: everyone's without one.
+    source: Source,
     matching: Option<MatchDialog>,
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+enum Source {
+    #[default]
+    All,
+    Here,
+    /// The id of a computer that shares its library.
+    Host(String),
 }
 
 impl Page for LibraryPage {
@@ -33,7 +45,9 @@ impl Page for LibraryPage {
             let Some(mine) = cx.mine else {
                 return loading(ui);
             };
-            if cx.settings.library.folders.is_empty() {
+            let files = cx.backend.files();
+            let hosts = hosts(&files);
+            if cx.settings.library.folders.is_empty() && hosts.is_empty() {
                 return no_folder(ui, cx);
             }
             line(ui, |ui| {
@@ -59,9 +73,18 @@ impl Page for LibraryPage {
                 }
             });
             ui.add_space(16.0);
+            self.choose_source(ui, hosts);
             self.unmatched(ui, cx);
 
-            let cards = matching(&mine.library, &self.filter);
+            let mut cards = matching(&mine.library, &self.filter);
+            if self.source != Source::All {
+                let is_from = |file: &LocalFile| match (&self.source, &file.host) {
+                    (Source::Host(id), Some(host)) => *id == host.id,
+                    (Source::Here, None) => true,
+                    _ => false,
+                };
+                cards.retain(|card| files.files(card.media.id).iter().any(is_from));
+            }
             if cards.is_empty() && cx.backend.scan_progress().is_none() {
                 empty(
                     ui,
@@ -99,7 +122,33 @@ fn no_folder(ui: &mut egui::Ui, cx: &mut Cx<'_>) {
     });
 }
 
+/// Those who share the library's files that aren't here.
+fn hosts(files: &Index) -> Vec<Arc<Host>> {
+    let mut hosts: Vec<_> = files.all().filter_map(|f| f.host.clone()).collect();
+    hosts.sort_by(|a, b| (&a.name, &a.id).cmp(&(&b.name, &b.id)));
+    hosts.dedup();
+    hosts
+}
+
 impl LibraryPage {
+    fn choose_source(&mut self, ui: &mut egui::Ui, hosts: Vec<Arc<Host>>) {
+        if hosts.is_empty() {
+            self.source = Source::All;
+            return;
+        }
+        let mut options = vec![
+            (Source::All, "Every library"),
+            (Source::Here, "This computer"),
+        ];
+        let shared = hosts.iter();
+        options.extend(shared.map(|h| (Source::Host(h.id.clone()), h.name.as_str())));
+        if !options.iter().any(|(source, _)| *source == self.source) {
+            self.source = Source::All;
+        }
+        choices(ui, &mut self.source, &options);
+        ui.add_space(12.0);
+    }
+
     /// The folders with files that aren't matched to an anime.
     fn unmatched(&mut self, ui: &mut egui::Ui, cx: &Cx<'_>) {
         let files = cx.backend.files();
@@ -141,7 +190,7 @@ struct MatchDialog {
 }
 
 impl MatchDialog {
-    fn new(files: &[crate::library::LocalFile], paths: Vec<PathBuf>) -> Self {
+    fn new(files: &[LocalFile], paths: Vec<PathBuf>) -> Self {
         let first = files.iter().find(|f| paths.contains(&f.path));
         Self {
             paths,

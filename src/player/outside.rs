@@ -148,6 +148,8 @@ fn arguments(settings: &Settings, request: &Request, title: &str, socket: &Path)
     if !stream.subtitles.is_empty() {
         arguments.push(format!("--sub-file={}", stream.subtitles));
     }
+    let more = request.subtitles.iter();
+    arguments.extend(more.map(|file| format!("--sub-file={}", file.display())));
     if settings.mpv.fullscreen {
         arguments.push("--fs".to_owned());
     }
@@ -410,10 +412,8 @@ impl<'a> Follower<'a> {
             && self.duration > 0.0
         {
             let (at, length) = (self.position, self.duration);
-            let history = &self.backend.history;
-            if let Err(e) = history.save(episode, at, length, self.request.source) {
-                crate::log!("history: {e}");
-            }
+            self.backend
+                .save_position(episode, at, length, self.request.source);
         }
     }
 

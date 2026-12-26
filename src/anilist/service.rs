@@ -13,12 +13,14 @@ use rusqlite::params;
 use serde::{Deserialize, Serialize};
 
 use super::client::{ApiError, Client, MediaPage, RawCollection, SearchParams, Tag};
+use super::controls::Controls;
 use super::progress;
 use super::types::{
     AiringEpisode, Collection, EntryUpdate, Link, Linked, ListEntry, Media, MediaId, MediaKind,
     Status, Viewer,
 };
 use crate::db::{Db, to_json};
+use crate::removed::{Kept, changed_after};
 use crate::util::format::anime_season;
 use crate::util::{Error, Result, unix_now};
 
@@ -33,7 +35,7 @@ const DAY: Duration = Duration::from_secs(24 * 3600);
 const YEAR: Duration = Duration::from_secs(365 * 24 * 3600);
 
 /// The most ids AniList takes in one search.
-const BATCH: usize = 50;
+pub(super) const BATCH: usize = 50;
 
 fn detail_key(id: MediaId) -> String {
     format!("media:{id}")
@@ -130,7 +132,8 @@ struct Session {
 }
 
 pub struct AniList {
-    db: Arc<Db>,
+    pub(super) db: Arc<Db>,
+    pub(super) controls: Controls,
     session: Mutex<Session>,
     /// Held while the queue is being sent.
     sending: Mutex<()>,
@@ -142,6 +145,7 @@ impl AniList {
         let viewer = token.as_ref().and_then(|_| db.get_kv::<Viewer>(VIEWER));
         let anilist = Self {
             db,
+            controls: Controls::default(),
             session: Mutex::default(),
             sending: Mutex::default(),
         };
@@ -162,7 +166,7 @@ impl AniList {
         self.session.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn client(&self) -> Client {
+    pub(super) fn client(&self) -> Client {
         Client {
             token: self.session().token.clone(),
         }
@@ -170,6 +174,11 @@ impl AniList {
 
     pub fn viewer(&self) -> Option<Viewer> {
         self.session().viewer.clone()
+    }
+
+    /// What logs in to the account.
+    pub fn token(&self) -> Option<String> {
+        self.session().token.clone()
     }
 
     /// The user's anime.
@@ -182,6 +191,11 @@ impl AniList {
     }
 
     pub fn list_of(&self, kind: MediaKind) -> Arc<Collection> {
+        self.allowed_list(kind, self.whole_list(kind))
+    }
+
+    /// The same with what parental controls keep away.
+    pub(super) fn whole_list(&self, kind: MediaKind) -> Arc<Collection> {
         Arc::clone(self.session().lists.of(kind))
     }
 
@@ -241,7 +255,9 @@ impl AniList {
     /// to do.
     pub fn refresh_lists(&self) -> Result<()> {
         let mut kinds = MediaKind::ALL.into_iter();
-        kinds.try_for_each(|kind| self.refresh_list(kind))
+        kinds.try_for_each(|kind| self.refresh_list(kind))?;
+        self.look_up_tags();
+        Ok(())
     }
 
     fn refresh_list(&self, kind: MediaKind) -> Result<()> {
@@ -325,9 +341,9 @@ impl AniList {
         match self.viewer() {
             Some(viewer) => self.queue(viewer.id, entry.media, EntryUpdate::default(), true)?,
             None => {
-                self.db
-                    .conn()
-                    .execute("DELETE FROM local_list WHERE media_id = ?1", [id])?;
+                self.remove_local_entry(id)?;
+                let at = changed_after(entry.updated_at * 1000);
+                Kept::Lists.note_removed(&self.db, &id.to_string(), at)?;
             }
         }
         self.replace_list(kind, |list| list.without(id));
@@ -496,6 +512,13 @@ impl AniList {
 
     // --- the lists without an account -------------------------------------
 
+    pub(super) fn show_local_lists(&self) {
+        let lists = self.local_lists();
+        let mut session = self.session();
+        session.changes += 1;
+        session.lists = lists;
+    }
+
     fn local_lists(&self) -> Lists {
         Lists::new(|kind| self.local_list(kind))
     }
@@ -566,19 +589,20 @@ impl AniList {
 
     /// An anime's page as last fetched, however long ago.
     pub fn known_details(&self, id: MediaId) -> Option<Arc<Media>> {
-        self.db.cached_stale(&detail_key(id))
+        let media = self.db.cached_stale(&detail_key(id))?;
+        self.allowed_page(media, false).ok()
     }
 
     /// An anime with everything its page shows.
     pub fn details(&self, id: MediaId, refresh: bool) -> Result<Arc<Media>> {
         if !refresh && let Some(media) = self.db.cached(&detail_key(id)) {
-            return Ok(media);
+            return self.allowed_page(media, true);
         }
         match self.client().media(id) {
             Ok(media) => {
                 self.db.cache(&detail_key(id), &media, 12 * HOUR);
                 self.db.cache(&lite_key(id), &media.lite(), DAY);
-                Ok(Arc::new(media))
+                self.allowed_page(Arc::new(media), true)
             }
             Err(e) => self.known_details(id).ok_or_else(|| e.into()),
         }
@@ -666,6 +690,12 @@ impl AniList {
     }
 
     pub fn search(&self, params: &SearchParams) -> Result<MediaPage> {
+        let mut page = self.search_all(params)?;
+        self.keep_allowed(&mut page.media, true);
+        Ok(page)
+    }
+
+    fn search_all(&self, params: &SearchParams) -> Result<MediaPage> {
         let key = format!("search:{}", to_json(params));
         if let Some(page) = self.db.cached(&key) {
             return Ok(page);
@@ -682,10 +712,16 @@ impl AniList {
 
     /// The Discover page as last fetched, however long ago.
     pub fn known_discover(&self) -> Option<Discover> {
-        self.db.cached_stale(DISCOVER)
+        let discover = self.db.cached_stale(DISCOVER)?;
+        Some(self.allowed_discover(discover, false))
     }
 
     pub fn discover(&self) -> Result<Discover> {
+        let discover = self.whole_discover()?;
+        Ok(self.allowed_discover(discover, true))
+    }
+
+    fn whole_discover(&self) -> Result<Discover> {
         if let Some(discover) = self.db.cached(DISCOVER) {
             return Ok(discover);
         }
@@ -737,6 +773,11 @@ impl AniList {
     }
 
     pub fn schedule(&self, start: i64, end: i64) -> Result<Vec<AiringEpisode>> {
+        let episodes = self.whole_schedule(start, end)?;
+        Ok(self.allowed_episodes(episodes))
+    }
+
+    fn whole_schedule(&self, start: i64, end: i64) -> Result<Vec<AiringEpisode>> {
         let key = format!("schedule:{start}:{end}");
         if let Some(episodes) = self.db.cached(&key) {
             return Ok(episodes);

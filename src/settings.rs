@@ -15,7 +15,7 @@ const KEY: &str = "settings";
 /// AniList's public client for Aniko; its login page shows a token to paste.
 const ANILIST_CLIENT_ID: &str = "13985";
 /// Not the one Aniko has: both can run.
-const PORT: u16 = 43311;
+pub const PORT: u16 = 43311;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]

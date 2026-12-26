@@ -5,7 +5,7 @@ use crate::anicli::AniCli;
 use crate::online;
 use crate::settings::{Settings, StreamMode};
 use crate::ui::cx::Cx;
-use crate::ui::widgets::{badge_word, choices, dropdown};
+use crate::ui::widgets::{badge_word, choices, dropdown, muted};
 
 pub fn show(ui: &mut egui::Ui, cx: &Cx<'_>, settings: &mut Settings) {
     let stream = &mut settings.online_stream;
@@ -40,6 +40,12 @@ pub fn show(ui: &mut egui::Ui, cx: &Cx<'_>, settings: &mut Settings) {
     let help = "The command, or where it is. Keep it up to date: sites change.";
     setting(ui, "ani-cli", help, |ui| {
         committed_field(ui, "ani-cli", &mut ani_cli.path, "ani-cli", 220.0, false);
-        badge_word(ui, AniCli::is_installed(ani_cli));
+        let is_installed = AniCli::is_installed(ani_cli);
+        match cx.backend.sharing.ani_cli_from(cx.backend) {
+            Some(host) if !is_installed => {
+                muted(ui, format!("Uses {host}'s"));
+            }
+            _ => badge_word(ui, is_installed),
+        }
     });
 }

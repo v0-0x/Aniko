@@ -18,7 +18,7 @@ use super::widgets::{
 use crate::util::format::count;
 
 /// The pages, the most used first: those that don't fit are under More.
-const PAGES: [(Route, &str, Icon); 13] = [
+const PAGES: [(Route, &str, Icon); 14] = [
     (Route::Home, "Home", Icon::House),
     (Route::Search, "Search", Icon::Search),
     (Route::Discover, "Discover", Icon::Compass),
@@ -32,6 +32,7 @@ const PAGES: [(Route, &str, Icon); 13] = [
     (Route::Extensions, "Extensions", Icon::Puzzle),
     (Route::Playlists, "Playlists", Icon::ListVideo),
     (Route::Stats, "Stats", Icon::ChartColumn),
+    (Route::Server, "Server", Icon::Server),
 ];
 
 /// How many of them fit in a window this wide.
@@ -92,9 +93,14 @@ impl Bar<'_> {
                 back = self.can_go_back && icon_button(ui, Icon::ArrowLeft, "Back").clicked();
             });
         });
+        let has_hub = cx.backend.sharing.has_hub();
         let pages: Vec<_> = PAGES
             .into_iter()
-            .filter(|(route, ..)| cx.settings.manga.enabled || *route != Route::Manga)
+            .filter(|(route, ..)| match route {
+                Route::Manga => cx.settings.manga.enabled,
+                Route::Server => has_hub,
+                _ => true,
+            })
             .map(|(route, name, icon)| {
                 let name = match under_way(cx, &route) {
                     0 => name.to_owned(),

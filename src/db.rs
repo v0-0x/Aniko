@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS watch_history (
     duration REAL NOT NULL DEFAULT 0,
     source TEXT NOT NULL DEFAULT '',
     updated_at INTEGER NOT NULL,
+    seq INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (media_id, episode)
 );
 CREATE TABLE IF NOT EXISTS track_prefs (
@@ -88,6 +89,16 @@ CREATE TABLE IF NOT EXISTS extension_storage (
     value TEXT NOT NULL,
     PRIMARY KEY (ext_id, key)
 );
+CREATE TABLE IF NOT EXISTS parental_watched (
+    device TEXT NOT NULL,
+    media_id INTEGER NOT NULL,
+    episode INTEGER NOT NULL,
+    position REAL NOT NULL DEFAULT 0,
+    duration REAL NOT NULL DEFAULT 0,
+    source TEXT NOT NULL DEFAULT '',
+    at INTEGER NOT NULL,
+    PRIMARY KEY (device, media_id, episode)
+);
 CREATE TABLE IF NOT EXISTS downloads (
     id TEXT PRIMARY KEY,
     data TEXT NOT NULL,
@@ -104,11 +115,40 @@ CREATE TABLE IF NOT EXISTS autodownload_items (
     created_at INTEGER NOT NULL
 );";
 
+/// Numbers what's watched in the order it's stored, whoever stores it: the
+/// other computers it's kept in step with ask for what came after what they
+/// have.
+const SEQUENCE: &str = "
+CREATE INDEX IF NOT EXISTS watch_history_seq ON watch_history(seq);
+CREATE TRIGGER IF NOT EXISTS watch_history_added AFTER INSERT ON watch_history BEGIN
+    UPDATE watch_history SET seq = (SELECT MAX(seq) + 1 FROM watch_history)
+    WHERE media_id = NEW.media_id AND episode = NEW.episode;
+END;
+CREATE TRIGGER IF NOT EXISTS watch_history_changed
+AFTER UPDATE OF position, duration, source, updated_at ON watch_history BEGIN
+    UPDATE watch_history SET seq = (SELECT MAX(seq) + 1 FROM watch_history)
+    WHERE media_id = NEW.media_id AND episode = NEW.episode;
+END;";
+
+/// For a database from before that.
+const ADD_SEQUENCE: &str = "
+ALTER TABLE watch_history ADD COLUMN seq INTEGER NOT NULL DEFAULT 0;
+UPDATE watch_history SET seq = numbered.n FROM (
+    SELECT media_id, episode, ROW_NUMBER() OVER (ORDER BY updated_at) AS n FROM watch_history
+) AS numbered
+WHERE numbered.media_id = watch_history.media_id AND numbered.episode = watch_history.episode;";
+
 /// How long an expired cache entry is kept to stand in while offline.
 const KEEP_STALE: Duration = Duration::from_secs(60 * 24 * 3600);
 
 pub struct Db {
     conn: Mutex<Connection>,
+}
+
+fn has_column(conn: &Connection, table: &str, column: &str) -> Result<bool> {
+    let sql = "SELECT COUNT(*) FROM pragma_table_info(?1) WHERE name = ?2";
+    let found: i64 = conn.query_row(sql, [table, column], |r| r.get(0))?;
+    Ok(found > 0)
 }
 
 impl Db {
@@ -130,6 +170,10 @@ impl Db {
 
     fn prepare(conn: Connection) -> Result<Self> {
         conn.execute_batch(SCHEMA)?;
+        if !has_column(&conn, "watch_history", "seq")? {
+            conn.execute_batch(ADD_SEQUENCE)?;
+        }
+        conn.execute_batch(SEQUENCE)?;
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -167,18 +211,24 @@ impl Db {
 
     /// Every value whose key starts with `prefix`.
     pub fn kv_with_prefix<T: DeserializeOwned>(&self, prefix: &str) -> Vec<T> {
+        let entries = self.kv_entries(prefix).into_iter();
+        entries.map(|(_, value)| value).collect()
+    }
+
+    /// The same, with what comes after the prefix in each key.
+    pub fn kv_entries<T: DeserializeOwned>(&self, prefix: &str) -> Vec<(String, T)> {
         let conn = self.conn();
-        let Ok(mut stmt) =
-            conn.prepare_cached("SELECT value FROM kv WHERE substr(key, 1, ?1) = ?2")
-        else {
+        let Ok(mut stmt) = conn.prepare_cached(
+            "SELECT substr(key, ?1 + 1), value FROM kv WHERE substr(key, 1, ?1) = ?2",
+        ) else {
             return Vec::new();
         };
         stmt.query_map(params![prefix.chars().count() as i64, prefix], |r| {
-            r.get::<_, String>(0)
+            Ok((r.get(0)?, r.get::<_, String>(1)?))
         })
         .map(|rows| {
             rows.flatten()
-                .filter_map(|raw| serde_json::from_str(&raw).ok())
+                .filter_map(|(key, raw)| Some((key, serde_json::from_str(&raw).ok()?)))
                 .collect()
         })
         .unwrap_or_default()

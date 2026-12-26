@@ -17,6 +17,8 @@ use crate::library::{self, Index, Kind, LocalFile};
 use crate::notifications::{self, News};
 use crate::online::{self, Stream, Via};
 use crate::settings::{LibrarySettings, StreamMode};
+use crate::share::EpisodesWish;
+use crate::util::format::count;
 use crate::util::text::file_name;
 use crate::util::{Error, Result, http};
 
@@ -77,8 +79,34 @@ fn finish(backend: &Arc<Backend>, run: &Run, result: Result<PathBuf>) {
     }
 }
 
-/// Puts episodes of an anime in the queue, all from the same place.
+/// Has episodes of an anime downloaded, all from the same place: here, or on
+/// the computer that downloads go to.
 pub fn queue(
+    backend: &Backend,
+    media: &Media,
+    via: &Via,
+    episodes: &[i32],
+    quality: &str,
+) -> Result<()> {
+    let Some(host) = backend.sharing.download_host(backend)? else {
+        return queue_here(backend, media, via, episodes, quality);
+    };
+    let wish = EpisodesWish {
+        provider: via.provider.clone(),
+        media_id: media.id,
+        episodes: episodes.iter().copied().map(f64::from).collect(),
+        dub: via.mode == StreamMode::Dub,
+        quality: quality.to_owned(),
+    };
+    backend.sharing.send_episodes(backend, &host, &wish)?;
+    let what = count(episodes.len(), "episode");
+    let text = format!("{} downloads {what}", host.name);
+    backend.notify(NoticeKind::Success, text);
+    Ok(())
+}
+
+/// Puts episodes in this computer's queue.
+pub fn queue_here(
     backend: &Backend,
     media: &Media,
     via: &Via,
@@ -209,6 +237,7 @@ fn add_to_library(backend: &Backend, path: &Path, id: MediaId, episode: i32) -> 
         locked: true,
         ignored: false,
         match_score: 1.0,
+        host: None,
     })
 }
 
@@ -257,7 +286,8 @@ pub fn download_dir(settings: &LibrarySettings) -> Option<PathBuf> {
 fn own_folder(files: &Index, id: MediaId, library: &[PathBuf]) -> Option<PathBuf> {
     let is_below = |dir: &Path| library.iter().any(|l| dir != l && dir.starts_with(l));
     let mut dirs: Vec<(usize, PathBuf)> = Vec::new();
-    for dir in files.files(id).iter().map(LocalFile::dir) {
+    let here = files.files(id).iter().filter(|file| file.host.is_none());
+    for dir in here.map(LocalFile::dir) {
         match dirs.iter_mut().find(|(_, d)| *d == dir) {
             Some((n, _)) => *n += 1,
             None if is_below(&dir) => dirs.push((1, dir)),
