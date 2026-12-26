@@ -37,6 +37,8 @@ pub enum Route {
     /// logged in.
     Profile(Option<String>),
     Anime(MediaId),
+    /// The same, open at what it's about.
+    AnimeDetails(MediaId),
     Downloads,
     Torrents,
     AutoDownloader,

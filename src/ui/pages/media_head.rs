@@ -331,7 +331,7 @@ fn score_editor(ui: &mut egui::Ui, cx: &Cx<'_>, media: &Media, score: f64) {
                         Look::Word
                     };
                     let name = out_of_ten(value);
-                    let size = vec2(38.0, 32.0);
+                    let size = vec2(38.0, 36.0);
                     let layout = egui::Layout::centered_and_justified(egui::Direction::TopDown);
                     let button = ui.allocate_ui_with_layout(size, layout, |ui| {
                         button(ui, look, None, &name).clicked()

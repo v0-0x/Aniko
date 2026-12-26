@@ -145,9 +145,14 @@ pub fn sentence(constant: &str) -> String {
 /// AniList's season name and year for a date some months from now.
 pub fn anime_season(months_ahead: u32) -> (&'static str, i32) {
     let now = Local::now();
-    let month0 = now.month0() + months_ahead;
-    let season = ["WINTER", "SPRING", "SUMMER", "FALL"][(month0 % 12 / 3) as usize];
-    (season, now.year() + (month0 / 12) as i32)
+    season_in(now.year(), now.month() + months_ahead)
+}
+
+/// The same for a month, 1 to 12 and on into the next years. December is in
+/// the winter of the year after it.
+fn season_in(year: i32, month: u32) -> (&'static str, i32) {
+    let season = ["WINTER", "SPRING", "SUMMER", "FALL"][(month % 12 / 3) as usize];
+    (season, year + (month / 12) as i32)
 }
 
 /// HTML's names for characters, as the characters.
@@ -189,6 +194,15 @@ pub fn plain_text(html: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn december_is_in_the_next_winter() {
+        assert_eq!(season_in(2026, 1), ("WINTER", 2026));
+        assert_eq!(season_in(2026, 3), ("SPRING", 2026));
+        assert_eq!(season_in(2026, 11), ("FALL", 2026));
+        assert_eq!(season_in(2026, 12), ("WINTER", 2027));
+        assert_eq!(season_in(2026, 12 + 3), ("SPRING", 2027));
+    }
 
     #[test]
     fn formats_times() {

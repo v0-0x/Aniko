@@ -316,7 +316,8 @@ fn poster_words(ui: &Ui, frame: &Frame, title: &str, media: &Media, entry: Optio
         let progress = match entry.progress {
             progress if total > 0 => format!("{progress}/{total}"),
             0 => String::new(),
-            progress => progress.to_string(),
+            chapter if media.kind() == MediaKind::Manga => format!("Ch. {chapter}"),
+            episode => episode.to_string(),
         };
         if !progress.is_empty() {
             let text = fit_text(painter, &progress, theme::sans(12.0), theme.faint, 80.0, 1);

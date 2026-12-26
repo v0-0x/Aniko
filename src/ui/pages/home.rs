@@ -162,8 +162,11 @@ impl HomePage {
         heading(ui, row.name(), Some(cards.len()));
         let height = cards::poster_height;
         let width = cards::poster_width(&cx.settings.ui);
-        grid(ui, cards.len(), width, height, |ui, i, rect| {
-            cards::my_poster(ui, cx, cards[i], rect);
+        // One can be on a list and in the library: each has its own menu.
+        ui.push_id(row.name(), |ui| {
+            grid(ui, cards.len(), width, height, |ui, i, rect| {
+                cards::my_poster(ui, cx, cards[i], rect);
+            });
         });
         cards.len()
     }

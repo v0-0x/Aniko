@@ -29,7 +29,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx<'_>) {
         .show(|ui| {
             ui.set_width(WIDTH);
             let height = ui.ctx().content_rect().height() - 90.0;
-            let menu = ScrollArea::vertical().max_height(height.min(660.0));
+            let menu = ScrollArea::vertical().min_scrolled_height(height.min(660.0));
             menu.show(ui, |ui| {
                 let mut settings = cx.settings.clone();
                 menu_of(ui, cx, &mut settings.ui, holiday);

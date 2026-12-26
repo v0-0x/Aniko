@@ -45,7 +45,8 @@ impl Page for SchedulePage {
         let mut shows_all = was_all;
         content(ui, |ui| {
             page_title_with(ui, "Schedule", |ui| {
-                let options = [(false, "My list", None), (true, "All", None)];
+                // They go from the right.
+                let options = [(true, "All", None), (false, "My list", None)];
                 tabs(ui, &mut shows_all, &options);
             });
             ui.add_space(16.0);

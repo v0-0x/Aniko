@@ -29,12 +29,10 @@ pub fn show(ui: &mut Ui, cx: &mut Cx<'_>) {
     button.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Account"));
     let line = Stroke::new(1.0, theme.ink(0.2));
     ui.painter().circle_stroke(rect.center(), 16.0, line);
-    match &viewer {
-        Some(viewer) => {
-            let picture = rect.shrink(1.0);
-            paint_picture(ui, cx.images, &viewer.avatar.large, picture, 16.0, 1.0);
-        }
-        None => paint_icon(ui.painter(), rect.center(), Icon::User, 16.0, theme.muted),
+    paint_icon(ui.painter(), rect.center(), Icon::User, 16.0, theme.muted);
+    if let Some(viewer) = &viewer {
+        let picture = rect.shrink(1.0);
+        paint_picture(ui, cx.images, &viewer.avatar.large, picture, 16.0, 1.0);
     }
     let mut button = button.on_hover_cursor(CursorIcon::PointingHand);
     if let Some(note) = &note {

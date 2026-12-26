@@ -44,6 +44,7 @@ pub fn open(route: &Route) -> Box<dyn Page> {
         Route::Updates => Box::new(settings::SettingsPage::at_updates()),
         Route::Profile(name) => Box::new(profile::ProfilePage::new(name.clone())),
         Route::Anime(id) => Box::new(entry::EntryPage::new(*id)),
+        Route::AnimeDetails(id) => Box::new(entry::EntryPage::at_details(*id)),
         Route::Downloads => Box::<downloads::DownloadsPage>::default(),
         Route::Torrents => Box::<torrents::TorrentsPage>::default(),
         Route::AutoDownloader => Box::<auto_downloader::AutoDownloaderPage>::default(),

@@ -199,7 +199,7 @@ impl Item {
                     ui.set_width((ui.available_width() - 76.0).max(100.0));
                     self.words(ui, cx, has_name);
                 });
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
                     self.heart(ui, cx);
                 });
             });
@@ -297,6 +297,7 @@ impl Item {
                 let user = &self.activity.user;
                 if self.activity.media.is_some() {
                     let (rect, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
+                    ui.painter().rect_filled(rect, 8.0, theme.surface);
                     paint_picture(ui, cx.images, &user.avatar.large, rect, 8.0, 1.0);
                 }
                 if link(ui, faint(&user.name).color(theme.muted)) {

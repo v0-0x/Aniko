@@ -404,6 +404,10 @@ fn featured_words(ui: &mut Ui, cx: &mut Cx<'_>, media: &Media, place: usize) {
         if button(ui, Look::OnArt, Some(icon), label).clicked() {
             cx.open_media(media);
         }
+        let is_anime = media.kind() == MediaKind::Anime;
+        if is_anime && button(ui, Look::Word, None, "Details").clicked() {
+            cx.open(Route::AnimeDetails(media.id));
+        }
     });
     ui.add_space(16.0);
     let season = media
