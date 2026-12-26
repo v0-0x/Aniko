@@ -16,7 +16,7 @@ use crate::ui::widgets::{
     paint_picture, rows,
 };
 use crate::util::format::count;
-use crate::watch_order::{self, Edit, Entry, Part, WatchOrder};
+use crate::watch_order::{self, Edit, Entry, WatchOrder};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 enum View {
@@ -283,14 +283,7 @@ fn row(
     facts.push(year);
     let episodes = media.length().filter(|_| !media.is_movie());
     facts.extend(episodes.map(|n| count(n as usize, "episode")));
-    let part = match entry.part {
-        Part::Story => "",
-        Part::SideStory => "Side story",
-        Part::Recap => "Recap, skippable",
-        Part::SpinOff => "Spin-off",
-        Part::Alternative => "Another version",
-    };
-    facts.push(part.to_owned());
+    facts.push(entry.part.name().to_owned());
     if entry.is_by_date {
         facts.push("Placed by its release date".to_owned());
     }

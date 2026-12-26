@@ -38,7 +38,10 @@ cbc = { version = "0.2.1", features = ["alloc"] }
 md-5 = "0.11.0"
 sha2 = "0.11.3"
 base64 = "0.23.1"
+futures-core = "0.3"
 getrandom = "0.4.4"
+gethostname = "1"
+network-interface = "2"
 zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
 ksni = { version = "0.4", features = ["blocking"] }
 zbus = { version = "5", default-features = false, features = ["blocking-api"] }

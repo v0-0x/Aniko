@@ -1,0 +1,235 @@
+//! What the page itself needs, whatever it shows: how it looks, who's logged
+//! in, and whether something changed.
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::http::header::SET_COOKIE;
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Extension, Json, Router};
+use egui::Color32;
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use super::Of;
+use crate::anilist::MediaKind;
+use crate::backend::Backend;
+use crate::notifications::{self, News};
+use crate::searches;
+use crate::server::guard::{Caller, LOGIN};
+use crate::server::login::{COOKIE, is_same};
+use crate::server::reply::{Answer, Failure, json, only_here, work};
+use crate::ui::theme::{BAD, Theme};
+use crate::util::Error;
+
+/// Whoever guesses passwords waits this long for every one.
+const WRONG_PASSWORD_WAIT: Duration = Duration::from_secs(1);
+/// How long a device needn't give the password again, in seconds.
+const REMEMBER: u32 = 365 * 86_400;
+
+pub fn routes() -> Router<Arc<Backend>> {
+    Router::new()
+        .route(LOGIN, post(login))
+        .route("/api/status", get(status))
+        .route("/api/app", get(app))
+        .route("/api/filters", get(filters))
+        .route("/api/anilist/login", post(log_in_to_anilist))
+        .route("/api/anilist/logout", post(log_out_of_anilist))
+        .route("/api/news", get(news).delete(clear_news))
+        .route("/api/news/seen", post(see_news))
+}
+
+#[derive(Deserialize)]
+struct Password {
+    password: String,
+}
+
+/// Lets a device in that has the password.
+async fn login(
+    State(backend): Of,
+    Extension(caller): Extension<Caller>,
+    Json(given): Json<Password>,
+) -> Answer<Response> {
+    let server = &backend.server;
+    if let Some(wait) = server.tries.wait(caller.ip(), Instant::now()) {
+        let minutes = wait.as_secs().div_ceil(60);
+        let text = format!("Too many wrong passwords. Try again in {minutes} min.");
+        return Err(Failure::new(StatusCode::TOO_MANY_REQUESTS, text));
+    }
+    if !is_same(&given.password, &backend.settings().server.password) {
+        server.tries.failed(caller.ip(), Instant::now());
+        tokio::time::sleep(WRONG_PASSWORD_WAIT).await;
+        return Err(Failure::new(StatusCode::UNAUTHORIZED, "Wrong password."));
+    }
+    server.tries.passed(caller.ip());
+    let session = work(backend, |b| {
+        let failed = || Error::new("The password can't be kept.");
+        Ok(b.server.session(b).ok_or_else(failed)?)
+    })
+    .await?;
+    let cookie =
+        format!("{COOKIE}={session}; Path=/; Max-Age={REMEMBER}; HttpOnly; SameSite=Strict");
+    Ok(([(SET_COOKIE, cookie)], Json(())).into_response())
+}
+
+/// Asked for every few seconds: whether something is out of date, and what
+/// goes on.
+async fn status(State(backend): Of) -> Json<Value> {
+    let scan = backend.scan_progress();
+    Json(json!({
+        "revision": backend.revision(),
+        "scan": scan.map(|s| json!({"message": s.message, "done": s.done, "total": s.total})),
+        "downloads": backend.downloads.active_count() + backend.manga_downloads.active_count(),
+        "torrents": backend.torrents.active_count(),
+    }))
+}
+
+/// A color as CSS has it.
+fn css(color: Color32) -> String {
+    format!("#{:02x}{:02x}{:02x}", color.r(), color.g(), color.b())
+}
+
+async fn app(State(backend): Of, Extension(caller): Extension<Caller>) -> Answer<Json<Value>> {
+    json(backend, move |b| {
+        let settings = b.settings();
+        let ui = &settings.ui;
+        let theme = Theme::find(&ui.theme).with_accent(&ui.accent);
+        let viewer = b.anilist.viewer();
+        let news = notifications::all(b);
+        let api = "https://anilist.co/api/v2/oauth/authorize";
+        let client = &settings.anilist.client_id;
+        Ok(json!({
+            "version": env!("CARGO_PKG_VERSION"),
+            "isHere": caller.is_here(),
+            "viewer": viewer.map(|v| json!({"name": v.name, "avatar": v.avatar.large})),
+            "loginAddress": format!("{api}?client_id={client}&response_type=token"),
+            "newShows": news.new_shows,
+            "newSystem": news.new_system,
+            "theme": {
+                "isLight": theme.is_light,
+                "background": css(theme.background),
+                "surface": css(theme.surface),
+                "text": css(theme.text),
+                "muted": css(theme.muted),
+                "faint": css(theme.faint),
+                "accent": css(theme.accent),
+                "onAccent": css(theme.on_accent),
+                "good": css(theme.good()),
+                "bad": css(BAD),
+            },
+            "blursUnwatched": ui.blur_unwatched,
+            "cardSize": ui.card_size,
+            "reducesMotion": ui.reduced_motion,
+            "hasOnline": settings.online_stream.enabled,
+            "hasManga": settings.manga.enabled,
+            "hasFolders": !settings.library.folders.is_empty(),
+            "playback": settings.playback,
+            "manga": {"mode": settings.manga.reading_mode, "direction": settings.manga.direction},
+            "torrent": {"provider": settings.torrent.default_provider,
+                "resolution": settings.torrent.preferred_resolution},
+            "quality": settings.ani_cli.quality,
+        }))
+    })
+    .await
+}
+
+/// What a search can be narrowed to.
+async fn filters() -> Json<Value> {
+    Json(json!({
+        "genres": searches::GENRES,
+        "formats": searches::FORMATS,
+        "mangaFormats": searches::MANGA_FORMATS,
+        "statuses": searches::STATUSES,
+        "countries": searches::COUNTRIES,
+        "sources": searches::SOURCES,
+        "scores": searches::SCORES,
+        "firstYear": searches::FIRST_YEAR,
+        "popularTags": searches::POPULAR_TAGS.to_vec(),
+    }))
+}
+
+// --- AniList ------------------------------------------------------------------
+
+#[derive(Deserialize)]
+struct Code {
+    code: String,
+}
+
+async fn log_in_to_anilist(
+    State(backend): Of,
+    Extension(caller): Extension<Caller>,
+    Json(given): Json<Code>,
+) -> Answer<Json<()>> {
+    // Another device may log in, but not put another account in one's place.
+    if backend.anilist.viewer().is_some() {
+        only_here(caller)?;
+    }
+    json(backend, move |b| {
+        b.anilist.login(&given.code)?;
+        b.sync_list();
+        Ok(())
+    })
+    .await
+}
+
+async fn log_out_of_anilist(
+    State(backend): Of,
+    Extension(caller): Extension<Caller>,
+) -> Answer<Json<()>> {
+    only_here(caller)?;
+    json(backend, |b| {
+        b.anilist.logout()?;
+        b.changed();
+        Ok(())
+    })
+    .await
+}
+
+// --- news -----------------------------------------------------------------------
+
+fn describe(news: &News) -> Value {
+    json!({
+        "title": news.title,
+        "text": news.text,
+        "image": news.image,
+        "at": news.at,
+        "isBad": news.is_bad,
+        "media": news.media.map(|(kind, id)| json!({
+            "id": id,
+            "isManga": kind == MediaKind::Manga,
+        })),
+    })
+}
+
+async fn news(State(backend): Of) -> Answer<Json<Value>> {
+    json(backend, |b| {
+        let news = notifications::all(b);
+        let all = |news: &[News]| news.iter().map(describe).collect::<Vec<_>>();
+        Ok(json!({
+            "shows": all(&news.shows),
+            "system": all(&news.system),
+            "newShows": news.new_shows,
+            "newSystem": news.new_system,
+        }))
+    })
+    .await
+}
+
+async fn see_news(State(backend): Of) -> Answer<Json<()>> {
+    json(backend, |b| {
+        notifications::mark_seen(b, true, true);
+        Ok(())
+    })
+    .await
+}
+
+async fn clear_news(State(backend): Of) -> Answer<Json<()>> {
+    json(backend, |b| {
+        notifications::clear_system(b);
+        Ok(())
+    })
+    .await
+}

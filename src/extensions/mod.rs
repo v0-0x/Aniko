@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use rusqlite::params;
 
-pub use self::fetch::picture;
+pub use self::fetch::{agent as public_agent, picture};
 use self::manifest::SavedConfig;
 pub use self::manifest::{ConfigField, Kind, Manifest};
 pub use self::marketplace::{Entry, marketplace, update_all, updates};

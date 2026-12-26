@@ -14,7 +14,7 @@ mod pages;
 mod place;
 mod quick_search;
 mod theater;
-mod theme;
+pub mod theme;
 mod toasts;
 mod updates;
 mod watch_picker;

@@ -3,14 +3,14 @@
 use std::sync::Arc;
 
 use rusqlite::params;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::anilist::MediaId;
 use crate::db::Db;
 use crate::settings::{PlaybackSettings, StreamMode};
 use crate::util::{Result, unix_now};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum TrackKind {
     Audio,
