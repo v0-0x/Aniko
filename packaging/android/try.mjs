@@ -14,10 +14,19 @@ const OWN = `/data/data/${APP}/files`;
 const PORT = 9322;
 
 const wait = (seconds) => new Promise((done) => setTimeout(done, seconds * 1000));
-const adb = (...args) => execFileSync("adb", args, { maxBuffer: 64 << 20, timeout: 300_000 });
+const say = (what) => console.log(`${Math.round(performance.now() / 1000)} s: ${what}`);
+const adb = (...args) => execFileSync("adb", args, { maxBuffer: 64 << 20, timeout: 120_000 });
 const shell = (command) => adb("shell", command).toString().trim();
 const press = (...keys) => keys.forEach((key) => shell(`input keyevent KEYCODE_${key}`));
 const picture = (name) => writeFileSync(`${folder}/${name}.png`, adb("exec-out", "screencap", "-p"));
+
+/** What was promised, or an error when it takes too long. */
+function within(seconds, what, promise) {
+  const late = wait(seconds).then(() => {
+    throw new Error(`${what} within ${seconds} seconds`);
+  });
+  return Promise.race([promise, late]);
+}
 
 /** Asks until there's an answer. */
 async function until(what, seconds, ask) {
@@ -44,19 +53,24 @@ class Page {
       const pid = shell(`pidof ${APP}`).split(" ")[0];
       return pid && shell("cat /proc/net/unix").match(new RegExp(`webview_devtools_remote_${pid}\\b`));
     });
+    say(`the app has the page ${socket[0]}`);
     adb("forward", `tcp:${PORT}`, `localabstract:${socket[0]}`);
     const page = await until("The page can't be asked", 60, async () => {
-      const all = await (await fetch(`http://127.0.0.1:${PORT}/json`)).json();
+      const answer = await fetch(`http://127.0.0.1:${PORT}/json`, { signal: AbortSignal.timeout(10_000) });
+      const all = await answer.json();
       return all.find((one) => one.url.startsWith("http://127.0.0.1:43311"));
     });
+    say(`its address is ${page.url}`);
     const line = new WebSocket(page.webSocketDebuggerUrl);
-    await new Promise((done, fail) => Object.assign(line, { onopen: done, onerror: fail }));
+    const opened = new Promise((done, fail) => Object.assign(line, { onopen: done, onerror: fail }));
+    await within(20, "The page's tools didn't answer", opened);
     return new Page(line);
   }
 
   constructor(line) {
     this.line = line;
     this.asked = new Map();
+    this.count = 0;
     line.onmessage = ({ data }) => {
       const { id, result, error } = JSON.parse(data);
       const answer = this.asked.get(id);
@@ -68,11 +82,12 @@ class Page {
   }
 
   ask(method, params = {}) {
-    const id = Math.random();
-    return new Promise((done, fail) => {
+    const id = ++this.count;
+    const answer = new Promise((done, fail) => {
       this.asked.set(id, { done, fail });
       this.line.send(JSON.stringify({ id, method, params }));
     });
+    return within(30, `The page didn't answer ${params.expression ?? method}`, answer);
   }
 
   async run(expression) {
@@ -148,9 +163,12 @@ async function main() {
   adb("root");
   await wait(3);
   adb("wait-for-device");
+  say("installing it");
   adb("install", "-r", apk);
   shell("logcat -c");
+  say("starting it");
   shell(`am start -W -n ${APP}/.MainActivity`);
+  picture("phone-start");
   const page = await Page.open();
   await until("The page stayed empty", 60, () => page.isThere("main *"));
   await wait(3);
