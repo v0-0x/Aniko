@@ -1,7 +1,7 @@
 //! Everything behind the window: the one place that ties the parts together.
 
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
 use std::thread;
@@ -15,7 +15,7 @@ use crate::desktop::{Awake, Request, Requests, Tray, Window};
 use crate::discord::Discord;
 use crate::downloads::{self, Downloads};
 use crate::extensions::{self, Extensions};
-use crate::history::History;
+use crate::history::{History, Source};
 use crate::jobs::{Pool, Task};
 use crate::library::folders::{self, Folder};
 use crate::library::trash::{Item, Outcome, Trash};
@@ -28,6 +28,7 @@ use crate::player::TrackStore;
 use crate::player::outside::Outside;
 use crate::server::Server;
 use crate::settings::Settings;
+use crate::share::{OthersAniCli, OthersClient, Sharing};
 use crate::torrents::{self, Torrents};
 use crate::updates::{self, Updates};
 use crate::util::format::{count, file_size};
@@ -40,6 +41,8 @@ const WORKERS: usize = 4;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NoticeKind {
     Success,
+    /// Something was begun, and shows later.
+    Info,
     Error,
 }
 
@@ -91,6 +94,7 @@ pub struct Backend {
     pub awake: Awake,
     pub updates: Updates,
     pub server: Server,
+    pub sharing: Sharing,
     /// Sabiko is to start again: it closes, and does so then.
     restarts: AtomicBool,
     is_quitting: AtomicBool,
@@ -129,7 +133,11 @@ fn replace<T>(lock: &RwLock<Arc<T>>, value: T) {
 
 impl Backend {
     pub fn open() -> Result<Arc<Self>> {
-        let dir = paths::data_dir();
+        Self::open_in(&paths::data_dir())
+    }
+
+    /// With its data in another folder than the usual one.
+    pub fn open_in(dir: &Path) -> Result<Arc<Self>> {
         let window = Window::default();
         let db = Arc::new(Db::open(&dir.join("sabiko.db"))?);
         let mut notices = Vec::new();
@@ -148,13 +156,8 @@ impl Backend {
         }
         let library = library::Store::new(Arc::clone(&db));
         let settings = Settings::load(&db);
-        let files = if settings.library.off {
-            Index::default()
-        } else {
-            Index::new(library.all()?)
-        };
         http::set_offline(settings.offline);
-        Ok(Arc::new(Self {
+        let backend = Arc::new(Self {
             trash: Trash::new(Arc::clone(&db)),
             anilist: AniList::new(Arc::clone(&db)),
             history: History::new(Arc::clone(&db)),
@@ -170,11 +173,12 @@ impl Backend {
             awake: Awake::default(),
             updates: Updates::default(),
             server: Server::new(dir.join("converted")),
+            sharing: Sharing::load(&db, dir.join("streams-for-others"))?,
             restarts: AtomicBool::new(false),
             is_quitting: AtomicBool::new(false),
             tray: Mutex::default(),
             settings: RwLock::new(Arc::new(settings)),
-            files: RwLock::new(Arc::new(files)),
+            files: RwLock::default(),
             revision: AtomicU64::new(1),
             scan: Mutex::default(),
             watcher: Mutex::default(),
@@ -184,7 +188,16 @@ impl Backend {
             db,
             window,
             requests: Arc::default(),
-        }))
+        });
+        backend
+            .anicli
+            .use_elsewhere(OthersAniCli(Arc::downgrade(&backend)));
+        backend
+            .torrents
+            .use_elsewhere(OthersClient(Arc::downgrade(&backend)));
+        // Also shows the files that are here.
+        backend.sharing.follow_rules(&backend);
+        Ok(backend)
     }
 
     /// Brings everything up to date, in the background.
@@ -196,7 +209,10 @@ impl Backend {
             self.watch_folders();
         }
         self.update_tray();
-        self.run(|b| b.server.follow(b));
+        self.run(|b| {
+            b.server.follow(b);
+            b.sharing.follow(b);
+        });
         downloads::start(self);
         torrents::start(self);
         notifications::start(self);
@@ -363,7 +379,9 @@ impl Backend {
     }
 
     /// Saves changed settings, and does what they call for.
-    pub fn save_settings(self: &Arc<Self>, settings: Settings) {
+    pub fn save_settings(self: &Arc<Self>, mut settings: Settings) {
+        // Parental controls come from who shares with this computer.
+        settings.sharing.enabled |= self.sharing.controls().is_some();
         let old = self.settings();
         if *old == settings {
             return;
@@ -390,7 +408,10 @@ impl Backend {
             self.update_tray();
         }
         if (&old.server, &old.sharing) != (&self.settings().server, &self.settings().sharing) {
-            self.run(|b| b.server.follow(b));
+            self.run(|b| {
+                b.server.follow(b);
+                b.sharing.follow(b);
+            });
         }
         if old.updates != self.settings().updates {
             self.run(|b| updates::check(b));
@@ -407,12 +428,17 @@ impl Backend {
         read(&self.files)
     }
 
+    /// Every file there is to watch: those here, and those others share.
     pub fn reload_files(&self) {
-        if self.settings().library.off {
-            replace(&self.files, Index::default());
-        } else if let Some(files) = self.report(self.library.all()) {
-            replace(&self.files, Index::new(files));
-        }
+        let own = if self.settings().library.off {
+            Some(Vec::new())
+        } else {
+            self.report(self.library.all())
+        };
+        let Some(own) = own else { return };
+        let all = own.into_iter().chain(self.sharing.files());
+        let all = all.filter(|f| self.anilist.is_allowed(f.media_id));
+        replace(&self.files, Index::new(all));
         self.changed();
     }
 
@@ -680,6 +706,21 @@ impl Backend {
 
     // --- the list ---------------------------------------------------------------
 
+    /// Remembers where an episode was left, here and on the others.
+    pub fn save_position(
+        &self,
+        episode: (MediaId, i32),
+        position: f64,
+        duration: f64,
+        source: Source,
+    ) {
+        match self.history.save(episode, position, duration, source) {
+            Ok(Some(entry)) => self.sharing.watched(self, &entry),
+            Ok(None) => {}
+            Err(e) => crate::log!("history: {e}"),
+        }
+    }
+
     /// Sends what's waiting to AniList, and fetches the account's lists.
     pub fn sync_list(&self) {
         self.send_changes();
@@ -826,17 +867,43 @@ impl Backend {
     /// Logs in with what was pasted from AniList's page.
     pub fn login(self: &Arc<Self>, pasted: String) -> Task<Result<()>> {
         self.run(move |b| {
-            let viewer = b.anilist.login(&pasted)?;
-            b.changed();
-            b.notify(NoticeKind::Success, format!("Welcome, {}", viewer.name));
-            b.sync_list();
+            let name = b.log_in(&pasted)?;
+            b.notify(NoticeKind::Success, format!("Welcome, {name}"));
             Ok(())
         })
     }
 
+    /// Logs in with what AniList showed the user, and says who that is.
+    pub fn log_in(self: &Arc<Self>, pasted: &str) -> Result<String> {
+        let viewer = self.anilist.login(pasted)?;
+        self.sharing.account_changed(&self.db, true);
+        self.changed();
+        self.run(|b| b.sync_list());
+        Ok(viewer.name)
+    }
+
     pub fn logout(&self) {
+        self.sharing.account_changed(&self.db, false);
+        self.drop_login();
+    }
+
+    /// Logs out without it being the user's own doing.
+    pub fn drop_login(&self) {
         self.report(self.anilist.logout());
         self.changed();
+    }
+
+    /// Logs in with another computer's login.
+    pub fn take_login(self: &Arc<Self>, token: &str) -> Result<()> {
+        self.anilist.login(token)?;
+        self.changed();
+        self.run(|b| b.sync_list());
+        Ok(())
+    }
+
+    /// The AniList account's id; 0 without one.
+    pub fn account(&self) -> i64 {
+        self.anilist.viewer().map_or(0, |viewer| viewer.id)
     }
 
     /// An anime known here, or as AniList has it.

@@ -87,6 +87,9 @@ async fn status(State(backend): Of) -> Json<Value> {
         "downloads": backend.downloads.active_count(),
         "manga": backend.manga_downloads.active_count(),
         "torrents": if shows_torrents { backend.torrents.active_count() } else { 0 },
+        "hasServer": backend.sharing.has_hub(),
+        "canSync": backend.sharing.has_company(),
+        "canUpload": !backend.sharing.takers().is_empty(),
     }))
 }
 
@@ -125,6 +128,7 @@ async fn app(State(backend): Of, Extension(caller): Extension<Caller>) -> Answer
             "hasOnline": settings.online_stream.enabled,
             "hasManga": settings.manga.enabled,
             "hasFolders": !settings.library.folders.is_empty(),
+            "hasLibrary": !settings.library.off,
             "folders": if caller.is_here() { &settings.library.folders[..] } else { &[] },
             "hasExtensions": !b.extensions.installed().is_empty(),
             "playback": settings.playback,
@@ -169,8 +173,7 @@ async fn log_in_to_anilist(
         only_here(caller)?;
     }
     json(backend, move |b| {
-        b.anilist.login(&given.code)?;
-        b.sync_list();
+        b.log_in(&given.code)?;
         Ok(())
     })
     .await
@@ -182,8 +185,7 @@ async fn log_out_of_anilist(
 ) -> Answer<Json<()>> {
     only_here(caller)?;
     json(backend, |b| {
-        b.anilist.logout()?;
-        b.changed();
+        b.logout();
         Ok(())
     })
     .await

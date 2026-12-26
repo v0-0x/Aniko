@@ -74,7 +74,7 @@ impl Page for LibraryToolsPage {
                 ToolsTab::Unmatched => self.unmatched.show(ui, cx, &index),
                 ToolsTab::Missing => self.missing.show(ui, cx),
                 ToolsTab::CleanUp => self.clean_up.show(ui, cx),
-                ToolsTab::Files => self.files.show(ui, cx, &index),
+                ToolsTab::Files => self.files.show(ui, cx),
                 ToolsTab::Ignored => ignored::show(ui, cx, &index.ignored),
             }
         });

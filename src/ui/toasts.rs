@@ -35,7 +35,7 @@ impl Toasts {
             let seconds = match notice.kind {
                 _ if notice.offer.is_some() => 12.0,
                 NoticeKind::Error => 8.0,
-                NoticeKind::Success => 4.0,
+                NoticeKind::Success | NoticeKind::Info => 4.0,
             };
             self.toasts.push(Toast {
                 notice,
@@ -83,6 +83,7 @@ fn show_notice(ui: &mut Ui, notice: &Notice) -> Option<bool> {
     let theme = Theme::of(ui.ctx());
     let (symbol, color) = match notice.kind {
         NoticeKind::Success => (Icon::CircleCheck, theme.good()),
+        NoticeKind::Info => (Icon::Info, theme.muted),
         NoticeKind::Error => (Icon::CircleAlert, BAD),
     };
     let frame = Frame::new()

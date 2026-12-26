@@ -186,7 +186,7 @@ pub fn convert_settings(aniko: Value) -> Settings {
     }
     let ui = aniko["ui"].clone();
     let offline = aniko["server"]["offline"] == Value::Bool(true);
-    let mut settings: Settings = serde_json::from_value(aniko).unwrap_or_default();
+    let mut settings = Settings::from_json(aniko);
     // Aniko itself may still serve there.
     settings.server = ServerSettings::default();
     settings.library.folders = folders;
@@ -261,7 +261,7 @@ mod tests {
         aniko
             .conn()
             .execute(
-                "INSERT INTO watch_history VALUES(1, 2, 300, 1400, 'local', 5)",
+                "INSERT INTO watch_history VALUES(1, 2, 300, 1400, 'local', 5, 0)",
                 [],
             )
             .unwrap();

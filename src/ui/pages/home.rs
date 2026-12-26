@@ -8,11 +8,13 @@ use lucide_icons::Icon;
 use serde::{Deserialize, Serialize};
 
 use super::hero;
-
+use crate::backend::NoticeKind;
+use crate::jobs::Task;
 use crate::player::Play;
 use crate::settings::HomeRow;
 use crate::ui::cards::{self, CONTINUE_WIDTH};
 use crate::ui::cx::{Action, Cx, Page, Route};
+use crate::ui::devices::{self, Around};
 use crate::ui::folder_choice::choose_library;
 use crate::ui::plugins;
 use crate::ui::programs_notice::ProgramsNotice;
@@ -51,6 +53,8 @@ const OVERLAP: f32 = 80.0;
 pub struct HomePage {
     /// Which of what's to go on with the banner shows.
     shown: usize,
+    around: Around,
+    syncing: Option<Task<bool>>,
     /// Only this genre's anime are in the lists.
     genre: Option<String>,
     /// `None` until it's read.
@@ -87,6 +91,7 @@ impl Page for HomePage {
         egui::Frame::new().inner_margin(margin).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 12.0;
             updates::banner(ui, cx);
+            devices::notes(ui, cx, &mut self.around);
             plugins::slot(ui, cx, "after-home-screen-toolbar");
             if mine.lists.is_empty() && mine.library.is_empty() && mine.manga.is_empty() {
                 welcome(ui, cx);
@@ -299,6 +304,7 @@ impl HomePage {
                 if icon_button(ui, Icon::Dices, "What should I watch?").clicked() {
                     cx.actions.push(Action::PickAnime);
                 }
+                self.sync_button(ui, cx);
             });
         });
 
@@ -321,6 +327,25 @@ impl HomePage {
         banner_words(&mut ui.new_child(builder), cx, item);
         if items.len() > 1 {
             hero::arrows(ui, &mut self.shown, items.len(), pos2(right, bottom - 18.0));
+        }
+    }
+
+    /// Brings what was watched on the other devices here, and the other way.
+    fn sync_button(&mut self, ui: &mut egui::Ui, cx: &Cx<'_>) {
+        self.syncing.take_if(|task| task.take().is_some());
+        if !cx.backend.sharing.has_company() {
+            return;
+        }
+        let show = |ui: &mut egui::Ui| {
+            icon_button(ui, Icon::ArrowLeftRight, "Sync with your other devices").clicked()
+        };
+        if ui.add_enabled_ui(self.syncing.is_none(), show).inner {
+            self.syncing = Some(cx.backend.attempt(|b| {
+                let synced = b.sharing.sync_now(b)?;
+                b.sync_list();
+                b.notify(NoticeKind::Info, synced.describe());
+                Ok(())
+            }));
         }
     }
 

@@ -88,7 +88,10 @@ impl FilesTab {
     ) -> Option<Leave> {
         let mut leave = None;
         let all = view.episodes.len();
-        muted(ui, format!("{} of {all} here", here.len()));
+        muted(
+            ui,
+            format!("{} of {all} {}", here.len(), view.whereabouts()),
+        );
         let gaps = Missing::of(&view.media, here).gaps;
         if let Some(first) = gaps.first() {
             let label = format!("Missing {}", ranges(&gaps));
@@ -121,13 +124,13 @@ fn manage(ui: &mut egui::Ui, cx: &mut Cx<'_>, view: &EntryView) {
             cx.actions.push(Action::AddFiles(media.clone()));
         }
         let index = cx.backend.files();
-        let files = index.files(media.id);
-        if menu_item(ui, Icon::Link2, "Match to another anime…") {
-            cx.actions.push(Action::MatchFiles(files.to_vec()));
+        let files: Vec<_> = index.own(media.id).cloned().collect();
+        if !files.is_empty() && menu_item(ui, Icon::Link2, "Match to another anime…") {
+            cx.actions.push(Action::MatchFiles(files.clone()));
         }
-        if menu_item(ui, Icon::Link2Off, "Unmatch all files…") {
+        if !files.is_empty() && menu_item(ui, Icon::Link2Off, "Unmatch all files…") {
             let title = cx.title(media).to_owned();
-            let question = Question::Unmatch(files.to_vec(), title);
+            let question = Question::Unmatch(files, title);
             cx.actions.push(Action::Ask(question));
         }
         ui.separator();
@@ -174,7 +177,11 @@ struct Audio {
 
 impl Audio {
     fn show(&mut self, ui: &mut egui::Ui, cx: &Cx<'_>, view: &EntryView) {
-        let file = view.episodes.iter().find_map(|e| e.file.as_ref());
+        let file = view
+            .episodes
+            .iter()
+            .filter_map(|e| e.file.as_ref())
+            .find(|f| f.host.is_none());
         let Some(file) = file else {
             return;
         };

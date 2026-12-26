@@ -476,7 +476,7 @@ mod tests {
     use super::*;
 
     fn watched(db: &Db, episode: i32, position: f64, updated_at: i64) {
-        let sql = "INSERT INTO watch_history VALUES(1, ?1, ?2, 1400, 'local', ?3)";
+        let sql = "INSERT INTO watch_history VALUES(1, ?1, ?2, 1400, 'local', ?3, 0)";
         let row = params![episode, position, updated_at];
         db.conn().execute(sql, row).unwrap();
     }

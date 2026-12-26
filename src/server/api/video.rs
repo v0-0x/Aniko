@@ -3,7 +3,6 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use axum::body::Body;
 use axum::extract::{Path, Query, State};
 use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
 use axum::http::{HeaderMap, StatusCode};
@@ -14,16 +13,16 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::backend::Backend;
-use crate::desktop::Awake;
-use crate::player::{Source, TrackKind, delay_key, prepare};
-use crate::server::body::{Chunks, Local, pump, send};
+use crate::player::{TrackKind, delay_key, prepare};
+use crate::server::body::{Local, kind_of, send, send_converted, send_file};
 use crate::server::guard::Caller;
 use crate::server::login::random_key;
 use crate::server::proxy;
 use crate::server::reply::{Answer, Failure, json, work};
-use crate::server::transcode::{self, Start};
-use crate::server::videos::{From, How, Progress, Video, Wanted};
-use crate::util::{Error, Result};
+use crate::server::transcode::{self, How, Start};
+use crate::server::videos::{From, Progress, Video, Wanted};
+use crate::share::{Awake, RemoteFile, Sending};
+use crate::util::Result;
 
 type Of = State<Arc<Backend>>;
 
@@ -72,24 +71,8 @@ async fn play(State(backend): Of, Json(ask): Json<Play>) -> Answer<Json<Value>> 
 }
 
 /// Keeps this computer awake while another plays from it.
-fn awake(backend: &Arc<Backend>, caller: Caller) -> Option<crate::desktop::Sending> {
-    (!caller.is_here()).then(|| Awake::while_sending(backend))
-}
-
-/// The kind of a video file by its name: never one a browser takes for a
-/// page.
-fn kind_of(path: &str) -> &'static str {
-    let extension = path.rsplit_once('.').map(|(_, e)| e.to_lowercase());
-    match extension.as_deref() {
-        Some("mp4" | "m4v") => "video/mp4",
-        Some("mkv") => "video/x-matroska",
-        Some("webm") => "video/webm",
-        Some("mov") => "video/quicktime",
-        Some("ts" | "m2ts") => "video/mp2t",
-        Some("avi") => "video/x-msvideo",
-        Some("ogm" | "ogv") => "video/ogg",
-        _ => "application/octet-stream",
-    }
+fn awake(backend: &Arc<Backend>, caller: Caller) -> Option<Sending> {
+    (!caller.is_here()).then(|| Awake::hold(backend))
 }
 
 async fn file(
@@ -100,30 +83,32 @@ async fn file(
 ) -> Answer<Response> {
     let video = find(&backend, &key)?;
     work(backend, move |b| {
-        let source: Box<dyn Source> = match video.from {
+        let kept = awake(b, caller);
+        match video.from {
             From::Web(_) => {
                 let target = proxy::parse(video.path())?;
-                return web_part(&video, &target, &headers);
+                web_part(&video, &target, &headers)
+            }
+            From::Shared => {
+                let source = Box::new(RemoteFile::open(&video.request.stream)?);
+                Ok(send(&headers, kind_of(video.path()), source, kept))
             }
             From::Torrent => {
                 let reader = b.torrents.streamer.reader(video.path());
                 let gone = || Failure::new(StatusCode::GONE, "Another torrent is playing now.");
-                Box::new(reader.ok_or_else(gone)?)
+                let source = Box::new(reader.ok_or_else(gone)?);
+                Ok(send(&headers, kind_of(video.path()), source, kept))
             }
-            From::File => Box::new(Local::new(open(video.path())?)?),
-        };
-        let kind = kind_of(video.path());
-        Ok(send(&headers, kind, source, awake(b, caller)))
+            From::File => send_file(video.path().as_ref(), &headers, kept).map_err(|e| {
+                let missing = "The file isn't there. Was it moved, or is its drive not connected?";
+                match e.kind() {
+                    std::io::ErrorKind::NotFound => Failure::missing(missing),
+                    _ => e.into(),
+                }
+            }),
+        }
     })
     .await
-}
-
-fn open(path: &str) -> Answer<std::fs::File> {
-    let missing = || "The file isn't there. Was it moved, or is its drive not connected?";
-    std::fs::File::open(path).map_err(|e| match e.kind() {
-        std::io::ErrorKind::NotFound => Failure::missing(missing()),
-        _ => e.into(),
-    })
 }
 
 fn web_part(video: &Video, target: &url::Url, headers: &HeaderMap) -> Answer<Response> {
@@ -196,32 +181,13 @@ async fn stream(
 ) -> Answer<Response> {
     let (video, ask) = (find(&backend, &key)?, read(&ask)?);
     let kept = awake(&backend, caller);
-    let (sender, chunks) = Chunks::new(move || drop(kept));
-    let (told, started) = tokio::sync::oneshot::channel();
-    // One thread for all of it: ffmpeg ends with the one that started it.
-    tokio::task::spawn_blocking(move || {
-        let begin = || {
-            let settings = &backend.settings().transcode;
-            let plan = video.plan(&backend, &ask.how, false)?;
-            let (probe, input) = (video.probe(&backend)?, video.input(&backend));
-            transcode::convert(settings, plan, probe, &input, ask.at)
-        };
-        match begin() {
-            Ok(conversion) => {
-                if told.send(Ok(())).is_ok() {
-                    pump(conversion, u64::MAX, &sender);
-                }
-            }
-            Err(e) => {
-                let _ = told.send(Err(e));
-            }
-        }
-    });
-    started
-        .await
-        .map_err(|_| Error::new("The video couldn't be converted."))??;
-    let kind = [(CONTENT_TYPE, "video/mp4")];
-    Ok((kind, Body::from_stream(chunks)).into_response())
+    let begin = move || {
+        let settings = &backend.settings().transcode;
+        let plan = video.plan(&backend, &ask.how, false)?;
+        let (probe, input) = (video.probe(&backend)?, video.input(&backend));
+        transcode::convert(settings, plan, probe, &input, ask.at)
+    };
+    Ok(send_converted(begin, kept).await?)
 }
 
 #[derive(Deserialize)]

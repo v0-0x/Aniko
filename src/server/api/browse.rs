@@ -1,6 +1,7 @@
 //! Rows and grids of anime: home, the lists, the library, and what's on
 //! AniList.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use axum::extract::{Query as Ask, RawQuery, State};
@@ -14,11 +15,12 @@ use super::cards::Cards;
 use crate::anilist::{AiringEpisode, Media, MediaKind, Status, Tag};
 use crate::backend::Backend;
 use crate::discover::{MANGA, anime_rows, for_row, manga_row, manga_search, picks_address};
+use crate::library::Source;
 use crate::recommended;
 use crate::searches::{Kept, Query};
 use crate::server::reply::{Answer, json};
 use crate::settings::HomeRow;
-use crate::shelf::ShelfLook;
+use crate::shelf::{Shelf, ShelfLook};
 use crate::util::format::ranges;
 use crate::util::unix_now;
 use crate::views::{self, Card, Order};
@@ -114,13 +116,34 @@ struct Look {
     /// A `ShelfLook`.
     #[serde(default)]
     look: String,
+    /// Whose files: `here`, or the id of another computer. Everyone's
+    /// without it.
+    whose: Option<String>,
+}
+
+/// The library as a page has it, or what of it is one computer's.
+fn shelf_of(b: &Backend, all: &Arc<Shelf>, source: &Source) -> Arc<Shelf> {
+    if *source == Source::All {
+        return Arc::clone(all);
+    }
+    let anime = all.anime.iter();
+    let anime = anime.map(|a| (Arc::clone(&a.media), a.entry.clone()));
+    Arc::new(Shelf::new(anime, &b.files().of(source)))
 }
 
 async fn library(State(backend): Of, Ask(ask): Ask<Look>) -> Answer<Json<Value>> {
     json(backend, move |b| {
         let look: ShelfLook = serde_json::from_str(&ask.look).unwrap_or_default();
+        let source = match ask.whose {
+            None => Source::All,
+            Some(whose) if whose == "here" => Source::Here,
+            Some(id) => Source::Host(id),
+        };
         let home = views::home(b);
-        let (shelf, cards) = (&home.shelf, Cards::new(b));
+        let (shelf, cards) = (shelf_of(b, &home.shelf, &source), Cards::new(b));
+        let hosts = b.sharing.hosts();
+        let hosts = hosts.iter();
+        let hosts = hosts.map(|host| json!({"id": host.id, "name": host.name}));
         let shown = shelf.shown(&look, "", b.settings().ui.title_language);
         let items = shown.into_iter().map(|i| {
             let anime = &shelf.anime[i];
@@ -130,6 +153,9 @@ async fn library(State(backend): Of, Ask(ask): Ask<Look>) -> Answer<Json<Value>>
                 "unwatched": anime.unwatched,
                 "resolutions": anime.resolutions,
                 "groups": anime.groups,
+                // The other computers it's on.
+                "hosts": anime.files.iter().filter_map(|f| Some(&f.host.as_ref()?.name))
+                    .collect::<BTreeSet<_>>(),
             });
             card
         });
@@ -143,6 +169,7 @@ async fn library(State(backend): Of, Ask(ask): Ask<Look>) -> Answer<Json<Value>>
                 "isWatched": batch.is_watched,
             })
         });
+        let library = &b.settings().library;
         Ok(json!({
             "items": items.collect::<Vec<_>>(),
             "new": new.collect::<Vec<_>>(),
@@ -154,7 +181,8 @@ async fn library(State(backend): Of, Ask(ask): Ask<Look>) -> Answer<Json<Value>>
             "episodes": shelf.episodes(),
             "size": shelf.size(),
             "unmatched": b.files().unmatched.len(),
-            "hasFolders": !b.settings().library.folders.is_empty(),
+            "hosts": hosts.collect::<Vec<_>>(),
+            "hasFolders": !library.off && !library.folders.is_empty(),
         }))
     })
     .await

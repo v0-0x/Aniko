@@ -2,7 +2,7 @@
 //! ask for it.
 
 mod api;
-mod body;
+pub mod body;
 mod guard;
 pub mod home;
 mod login;
@@ -21,11 +21,14 @@ use tokio::net::TcpListener;
 use tokio::runtime::Runtime;
 use tokio::task::JoinHandle;
 
+pub use self::login::random_key;
+
 use self::login::Tries;
 use self::transcode::{Hls, Thumbs};
 use self::videos::Videos;
 use crate::backend::{Backend, NoticeKind};
 use crate::settings::Settings;
+use crate::share;
 use crate::util::Result;
 
 /// The threads that wait for the network. What takes long, like reading a
@@ -35,6 +38,7 @@ const THREADS: usize = 2;
 /// Every address that's served.
 fn router(backend: &Arc<Backend>) -> Router {
     Router::new()
+        .merge(share::routes(backend))
         .merge(api::routes())
         .merge(page::routes())
         .layer(axum::middleware::from_fn_with_state(
@@ -107,8 +111,8 @@ pub struct Server {
     session: Mutex<Option<(String, String)>>,
     tries: Tries,
     videos: Videos,
-    hls: Hls,
-    thumbs: Thumbs,
+    pub hls: Hls,
+    pub thumbs: Thumbs,
     dir: PathBuf,
 }
 

@@ -7,6 +7,7 @@ mod bell;
 mod cards;
 mod charts;
 pub mod cx;
+mod devices;
 mod dialogs;
 mod download_missing;
 mod folder_choice;
@@ -18,6 +19,7 @@ mod match_files;
 mod media_picker;
 mod now_playing;
 mod pages;
+mod parental;
 mod place;
 mod plugins;
 mod programs_notice;
@@ -27,6 +29,7 @@ pub mod theme;
 mod themes;
 mod toasts;
 mod updates;
+mod upload;
 mod watch_picker;
 mod whats_new;
 mod widgets;
@@ -59,12 +62,14 @@ use dialogs::Dialog;
 use download_missing::DownloadMissing;
 use login::Login;
 use match_files::MatchFiles;
+use parental::ParentalDialog;
 use place::Place;
 use plugins::Plugins;
 use quick_search::QuickSearch;
 use theater::Theater;
 use theme::Theme;
 use toasts::Toasts;
+use upload::UploadDialog;
 use watch_picker::WatchPicker;
 use whats_new::WhatsNew;
 
@@ -245,6 +250,12 @@ impl App {
                 self.dialog = Some(Box::new(DownloadMissing::new(media, missing)));
             }
             Action::Ask(question) => self.dialog = Some(Box::new(question)),
+            Action::Upload(to) => {
+                self.dialog = Some(Box::new(UploadDialog::new(&self.backend, to)));
+            }
+            Action::Control(id, name) => {
+                self.dialog = Some(Box::new(ParentalDialog::new(&self.backend, id, name)));
+            }
             Action::ShowNews => self.news = Some(WhatsNew::all()),
             Action::PickAnime => self.watch_picker = Some(WatchPicker::default()),
         }

@@ -9,6 +9,8 @@ import {
 } from "./cards.js";
 import { addLibraryFolder } from "./folders.js";
 import { slot } from "./plugins.js";
+import { whose } from "./devices.js";
+import { upload } from "./upload.js";
 
 export const scan = () => attempt(() => api("library/scan", { full: false }), "Looking for new files");
 
@@ -120,8 +122,8 @@ function newCard({ media, episodes, isOne, added, path, isWatched }) {
 
 /** An anime with what's of it on the disk. */
 function onDisk(media) {
-  const { size: bytes, unwatched: left, resolutions, groups } = media.shelf;
-  const facts = [plural(media.here, "episode"), left > 0 && `${left} unwatched`, size(bytes), ...resolutions, ...groups];
+  const { size: bytes, unwatched: left, resolutions, groups, hosts } = media.shelf;
+  const facts = [plural(media.here, "episode"), left > 0 && `${left} unwatched`, size(bytes), ...resolutions, ...groups, hosts.length > 0 && "on " + hosts.join(", ")];
   const line = el(
     "a.line",
     { href: address(media) },
@@ -134,13 +136,20 @@ function onDisk(media) {
 
 export async function library(root) {
   let filter = "";
+  let source = localStorage.getItem("library-whose") || "";
   const look = Object.assign({ sort: "Added" }, JSON.parse(localStorage.getItem("library-look") || "{}"));
   const choose = (changes) => {
     localStorage.setItem("library-look", JSON.stringify(Object.assign(look, changes)));
     update();
   };
   const update = async () => {
-    const found = await api("library" + query({ look: JSON.stringify(look) }));
+    const ask = () => api("library" + query({ look: JSON.stringify(look), whose: source }));
+    let found = await ask();
+    // A computer that's gone from the list has nothing to show.
+    if (source && source !== "here" && !found.hosts.some((host) => host.id === source)) {
+      source = "";
+      found = await ask();
+    }
     const grid = el("div");
     const show = () => {
       const items = found.items.filter(has(filter.toLowerCase().trim()));
@@ -169,23 +178,32 @@ export async function library(root) {
         : "Choose the folder your anime is in on the computer Sabiko runs on, under Settings › Library.",
       isHere && filled("folder", "Choose a folder", () => addLibraryFolder(folders, save)),
     );
-    const { unmatched } = found;
+    const from = (host) => {
+      source = host;
+      localStorage.setItem("library-whose", host);
+      update();
+    };
+    const isTheirs = source && source !== "here";
+    const unmatched = isTheirs ? 0 : found.unmatched;
     const stray = unmatched === 1 ? "1 file isn't matched to an anime" : `${unmatched} files aren't matched to an anime`;
     fill(
       root,
       el(
         "div.content",
         null,
-        el("h1", null, "Library"),
-        found.hasFolders
+        el("div.title", null, el("h1", null, "Library"), whose(found.hosts, source, from)),
+        found.hasFolders || found.hosts.length
           ? [
               el(
                 "div.controls",
                 null,
                 found.anime > 0 && el("em", null, [`${found.anime} anime`, plural(found.episodes, "episode"), size(found.size)].join(" · ")),
-                word("refresh", "Refresh", scan),
-                word("link", "Match everything again", scanAll),
-                el("a.word", { href: "#/tools" }, icon("wrench"), "Library tools"),
+                found.hasFolders && [
+                  word("refresh", "Refresh", scan),
+                  word("link", "Match everything again", scanAll),
+                  el("a.word", { href: "#/tools" }, icon("wrench"), "Library tools"),
+                ],
+                isHere && state.status.canUpload && word("upload", "Upload", () => upload(isTheirs ? source : null)),
               ),
               unmatched > 0 && el("p.unmatched", null, icon("unmatched"), stray, el("a.word", { href: "#/tools?tab=unmatched" }, "Match them")),
               row("Recently added", found.new, newCard),

@@ -32,9 +32,11 @@ mod playlists;
 mod programs;
 mod providers;
 mod recommended;
+mod removed;
 mod searches;
 mod server;
 mod settings;
+mod share;
 mod shelf;
 mod stats;
 mod torrents;
@@ -67,6 +69,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     instance.answer(&backend);
     backend.start();
     run(&backend, in_background)?;
+    backend.sharing.stop(&backend);
     backend.server.stop();
     backend.downloads.close();
     if backend.is_restarting() {

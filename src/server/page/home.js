@@ -11,6 +11,7 @@ import { showUnseenNews, updateBanner } from "./updates.js";
 import { addLibraryFolder } from "./folders.js";
 import { scan, scanAll } from "./browse.js";
 import { slot } from "./plugins.js";
+import { deviceNotes, syncButton } from "./devices.js";
 
 const ORDERS = [
   ["activity", "Recent activity"],
@@ -114,7 +115,7 @@ function more(look, choose) {
 export async function home(root) {
   const look = Object.assign({ order: "activity", isHere: false }, JSON.parse(localStorage.getItem(LOOK) || "{}"));
   let genre = null;
-  const [newer, programs] = [updateBanner(), missingPrograms()];
+  const [newer, programs, notes] = [updateBanner(), missingPrograms(), deviceNotes()];
 
   const show = async () => {
     const { rows, unknown } = await api("home" + query({ order: look.order }));
@@ -155,6 +156,7 @@ export async function home(root) {
       "div.tools",
       null,
       iconButton("dice", "What should I watch?", pickSomething),
+      state.status.canSync && syncButton(),
       iconButton("refresh", "Refresh the library", scan),
       iconButton("more", "Show, sort and more", more(look, choose)),
     );
@@ -169,6 +171,7 @@ export async function home(root) {
         !top && !isEmpty && el("h1", null, "Home"),
         slot("after-home-screen-toolbar"),
         newer,
+        notes,
         isEmpty && welcome(),
         unknown > 0 && el("p", null, `${looking} still being looked up on AniList.`),
         programs,

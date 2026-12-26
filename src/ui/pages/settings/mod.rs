@@ -4,6 +4,7 @@ mod appearance;
 mod backup;
 mod data;
 mod desktop;
+mod devices;
 mod downloads;
 mod extensions;
 mod library;
@@ -30,7 +31,7 @@ use crate::ui::widgets::{
 };
 
 /// The sections, each with its name and other words it's looked for by.
-const SECTIONS: [(Section, &str, &str); 13] = [
+const SECTIONS: [(Section, &str, &str); 14] = [
     (Section::Library, "Library", "scan files"),
     (Section::Playback, "Playback", "player video"),
     (Section::Online, "Watching online", "streaming ani-cli"),
@@ -54,6 +55,11 @@ const SECTIONS: [(Section, &str, &str); 13] = [
         "Account",
         "anilist login notifications alerts",
     ),
+    (
+        Section::Devices,
+        "Devices",
+        "sharing network tv hub sync parental",
+    ),
     (Section::Data, "Data", "backup cache logs"),
     (Section::Updates, "Updates", "version about beta"),
 ];
@@ -64,6 +70,7 @@ pub struct SettingsPage {
     /// What's being looked for in all of them.
     looked_for: String,
     data: data::DataSection,
+    devices: devices::DevicesSection,
     network: network::NetworkSection,
 }
 
@@ -135,6 +142,7 @@ impl SettingsPage {
                 account(ui, cx, settings);
                 notifications(ui, settings);
             }
+            Section::Devices => self.devices.show(ui, cx, settings),
             Section::Data => self.data.show(ui, cx),
             Section::Updates => updates::about(ui, cx, settings),
         }
@@ -143,9 +151,13 @@ impl SettingsPage {
 
 /// A setting: its name and what it does at the left, how it's set at the right.
 pub fn setting(ui: &mut egui::Ui, name: &str, help: &str, add: impl FnOnce(&mut egui::Ui)) {
-    if !looking::shows(ui, &format!("{name} {help}")) {
-        return;
+    if looking::shows(ui, &format!("{name} {help}")) {
+        setting_row(ui, name, help, add);
     }
+}
+
+/// The same for one of several that are looked for together.
+fn setting_row(ui: &mut egui::Ui, name: &str, help: &str, add: impl FnOnce(&mut egui::Ui)) {
     ui.horizontal(|ui| {
         let width = ui.available_width();
         ui.vertical(|ui| {

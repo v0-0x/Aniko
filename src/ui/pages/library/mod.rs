@@ -12,14 +12,15 @@ use lucide_icons::Icon;
 use super::content;
 use crate::anilist::{MediaId, MediaKind};
 use crate::backend::NoticeKind;
+use crate::library::Source;
 use crate::shelf::{Format, List, Shelf, ShelfLook, Sort};
 use crate::ui::cards;
-use crate::ui::cx::{Cx, Page, Route, ToolsTab};
+use crate::ui::cx::{Action, Cx, Page, Route, ToolsTab};
 use crate::ui::folder_choice::choose_library;
 use crate::ui::theme;
 use crate::ui::widgets::{
-    Look, button, empty, grid, heading, icon_button, line, loading, menu_choice, menu_label, muted,
-    page_title_with, progress_line, row, rows as in_rows, tabs, text_field,
+    Look, button, choices, empty, grid, heading, icon_button, line, loading, menu_choice,
+    menu_label, muted, page_title_with, progress_line, row, rows as in_rows, tabs, text_field,
 };
 use crate::util::format::{count, file_size};
 use crate::util::process;
@@ -32,6 +33,10 @@ pub struct LibraryPage {
     /// Once the page was opened.
     look: Option<ShelfLook>,
     filter: String,
+    /// Whose files are shown.
+    source: Source,
+    /// Those of one computer only, and what they were taken from.
+    of_one: Option<(Arc<Shelf>, Source, Arc<Shelf>)>,
     shown: Shown,
     /// Those whose files are listed.
     open: HashSet<MediaId>,
@@ -51,12 +56,13 @@ impl Page for LibraryPage {
     fn show(&mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>) {
         content(ui, |ui| {
             let has_folder = !cx.settings.library.folders.is_empty() && !cx.settings.library.off;
-            head(ui, cx, has_folder);
+            self.head(ui, cx, has_folder);
             let Some(mine) = cx.mine else {
                 return loading(ui);
             };
-            let shelf = Arc::clone(&mine.shelf);
-            if has_folder {
+            self.choose_source(ui, cx);
+            let shelf = self.of_source(cx, &mine.shelf);
+            if has_folder || !shelf.anime.is_empty() {
                 self.summary(ui, cx, &shelf);
             }
             if !shelf.anime.is_empty() {
@@ -69,28 +75,6 @@ impl Page for LibraryPage {
             }
         });
     }
-}
-
-fn head(ui: &mut egui::Ui, cx: &mut Cx<'_>, has_folder: bool) {
-    page_title_with(ui, "Library", |ui| {
-        if !has_folder {
-            return;
-        }
-        let is_scanning = cx.backend.scan_progress().is_some();
-        let label = if is_scanning { "Scanning…" } else { "Scan" };
-        let scan = button(ui, Look::Word, Some(Icon::FolderSync), label);
-        if scan.on_hover_text("Look for new files").clicked() && !is_scanning {
-            cx.backend.scan(false);
-        }
-        if button(ui, Look::Word, Some(Icon::Wrench), "Library tools").clicked() {
-            cx.open(Route::LibraryTools(ToolsTab::Folders));
-        }
-        if let Some(folder) = cx.settings.library.folders.first()
-            && icon_button(ui, Icon::FolderOpen, "Open the library's folder").clicked()
-        {
-            open(cx, folder);
-        }
-    });
 }
 
 fn open(cx: &Cx<'_>, folder: &Path) {
@@ -142,6 +126,78 @@ fn nothing(ui: &mut egui::Ui, cx: &mut Cx<'_>) {
 }
 
 impl LibraryPage {
+    fn head(&self, ui: &mut egui::Ui, cx: &mut Cx<'_>, has_folder: bool) {
+        page_title_with(ui, "Library", |ui| {
+            if has_folder {
+                let is_scanning = cx.backend.scan_progress().is_some();
+                let label = if is_scanning { "Scanning…" } else { "Scan" };
+                let scan = button(ui, Look::Word, Some(Icon::FolderSync), label);
+                if scan.on_hover_text("Look for new files").clicked() && !is_scanning {
+                    cx.backend.scan(false);
+                }
+                if button(ui, Look::Word, Some(Icon::Wrench), "Library tools").clicked() {
+                    cx.open(Route::LibraryTools(ToolsTab::Folders));
+                }
+            }
+            if !cx.backend.sharing.takers().is_empty()
+                && icon_button(ui, Icon::Upload, "Send files to another computer").clicked()
+            {
+                let to = match &self.source {
+                    Source::Host(id) => Some(id.clone()),
+                    _ => None,
+                };
+                cx.actions.push(Action::Upload(to));
+            }
+            if has_folder
+                && let Some(folder) = cx.settings.library.folders.first()
+                && icon_button(ui, Icon::FolderOpen, "Open the library's folder").clicked()
+            {
+                open(cx, folder);
+            }
+        });
+    }
+
+    /// Everyone's files, or only those of one computer.
+    fn choose_source(&mut self, ui: &mut egui::Ui, cx: &Cx<'_>) {
+        let hosts = cx.backend.sharing.hosts();
+        if hosts.is_empty() {
+            self.source = Source::All;
+            return;
+        }
+        let mut options = vec![(Source::All, "Every library")];
+        if !cx.settings.library.off {
+            options.push((Source::Here, "This computer"));
+        }
+        let shared = hosts.iter();
+        options.extend(shared.map(|h| (Source::Host(h.id.clone()), h.name.as_str())));
+        if !options.iter().any(|(source, _)| *source == self.source) {
+            self.source = Source::All;
+        }
+        choices(ui, &mut self.source, &options);
+        ui.add_space(8.0);
+    }
+
+    fn of_source(&mut self, cx: &Cx<'_>, all: &Arc<Shelf>) -> Arc<Shelf> {
+        if self.source == Source::All {
+            self.of_one = None;
+            return Arc::clone(all);
+        }
+        if let Some((from, source, shelf)) = &self.of_one
+            && Arc::ptr_eq(from, all)
+            && *source == self.source
+        {
+            return Arc::clone(shelf);
+        }
+        let anime = all
+            .anime
+            .iter()
+            .map(|a| (Arc::clone(&a.media), a.entry.clone()));
+        let files = cx.backend.files().of(&self.source);
+        let shelf = Arc::new(Shelf::new(anime, &files));
+        self.of_one = Some((Arc::clone(all), self.source.clone(), Arc::clone(&shelf)));
+        shelf
+    }
+
     /// How much there is, and what still needs a hand.
     fn summary(&self, ui: &mut egui::Ui, cx: &mut Cx<'_>, shelf: &Shelf) {
         line(ui, |ui| {
@@ -152,6 +208,9 @@ impl LibraryPage {
                     ui,
                     format!("{} anime · {episodes} · {size}", shelf.anime.len()),
                 );
+            }
+            if matches!(self.source, Source::Host(_)) {
+                return;
             }
             let unmatched = cx.backend.files().unmatched.len();
             if unmatched > 0 {

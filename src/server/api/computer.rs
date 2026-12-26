@@ -24,7 +24,7 @@ use crate::shelf::main_folder;
 use crate::util::process::{find_program, open_folder};
 use crate::util::{Error, Result};
 
-/// The most folders shown of one.
+/// The most folders, and files, shown of one.
 const MOST: usize = 2000;
 
 pub fn routes() -> Router<Arc<Backend>> {
@@ -39,28 +39,45 @@ pub fn routes() -> Router<Arc<Backend>> {
 #[derive(Deserialize)]
 struct Place {
     path: Option<PathBuf>,
+    /// Also the files in it.
+    #[serde(default)]
+    files: bool,
 }
 
-/// The folders in one, to choose from; without one in the user's own.
-fn look(dir: &Path) -> Result<Value> {
+/// The names in a folder that `is_wanted`, but not the hidden ones.
+fn names(dir: &Path, is_wanted: fn(&Path) -> bool) -> Result<Vec<String>> {
     let failed = |e| Error(format!("{} can't be opened: {e}", dir.display()));
     let entries = std::fs::read_dir(dir).map_err(failed)?.flatten();
-    let folders = entries.filter(|entry| {
+    let entries = entries.filter(|entry| {
         let is_hidden = entry.file_name().to_string_lossy().starts_with('.');
         // Links to folders are folders too.
-        !is_hidden && entry.path().is_dir()
+        !is_hidden && is_wanted(&entry.path())
     });
-    let names = folders.map(|entry| entry.file_name().to_string_lossy().into_owned());
+    let names = entries.map(|entry| entry.file_name().to_string_lossy().into_owned());
     let mut names: Vec<String> = names.take(MOST).collect();
     names.sort_by(|a, b| natural_order(a, b));
-    let inside = names
-        .iter()
-        .map(|name| json!({"name": name, "path": dir.join(name)}));
+    Ok(names)
+}
+
+/// What's in a folder, to choose from.
+fn look(dir: &Path, has_files: bool) -> Result<Value> {
+    let describe = |names: Vec<String>| -> Vec<Value> {
+        let names = names.iter();
+        names
+            .map(|name| json!({"name": name, "path": dir.join(name)}))
+            .collect()
+    };
+    let files = if has_files {
+        names(dir, Path::is_file)?
+    } else {
+        Vec::new()
+    };
     Ok(json!({
         "path": dir,
         "parent": dir.parent(),
         "home": paths::home(),
-        "folders": inside.collect::<Vec<_>>(),
+        "folders": describe(names(dir, Path::is_dir)?),
+        "files": describe(files),
     }))
 }
 
@@ -72,7 +89,7 @@ async fn folders(
     only_here(caller)?;
     json(backend, move |_| {
         let dir = place.path.filter(|path| path.is_absolute());
-        look(&dir.unwrap_or_else(paths::home))
+        look(&dir.unwrap_or_else(paths::home), place.files)
     })
     .await
 }
@@ -137,10 +154,11 @@ async fn open(
     json(backend, move |b| {
         let gone = || Error::new("It isn't there any more.");
         let folder = match (which.id, which.folder) {
-            (Some(id), _) => match b.files().files(id) {
-                [] => return Err(gone()),
-                files => main_folder(files),
-            },
+            (Some(id), _) => {
+                let files = b.files();
+                files.own(id).next().ok_or_else(gone)?;
+                main_folder(files.own(id))
+            }
             (_, Some(folder)) => {
                 let mut known = b.folders()?.into_iter().map(|f| f.dir);
                 known.find(|dir| *dir == folder).ok_or_else(gone)?
@@ -156,7 +174,7 @@ async fn open(
 async fn missing(State(backend): Of, Extension(caller): Extension<Caller>) -> Answer<Json<Value>> {
     only_here(caller)?;
     json(backend, |b| {
-        let missing = programs::missing(&b.db, &b.settings());
+        let missing = programs::missing(b);
         Ok(missing.iter().map(|p| describe(p, false)).collect())
     })
     .await
@@ -169,7 +187,7 @@ async fn hide_missing(
 ) -> Answer<Json<()>> {
     only_here(caller)?;
     json(backend, |b| {
-        let missing = programs::missing(&b.db, &b.settings());
+        let missing = programs::missing(b);
         programs::hide(&b.db, &missing)
     })
     .await
@@ -186,11 +204,15 @@ mod tests {
             std::fs::create_dir(dir.path().join(name)).unwrap();
         }
         std::fs::write(dir.path().join("a file"), "").unwrap();
-        let found = look(dir.path()).unwrap();
+        let found = look(dir.path(), false).unwrap();
         let folders = found["folders"].as_array().unwrap().iter();
         let names: Vec<_> = folders.map(|f| f["name"].as_str().unwrap()).collect();
         assert_eq!(names, ["Show 9", "Show 10"]);
         assert_eq!(found["parent"], json!(dir.path().parent()));
-        assert!(look(&dir.path().join("a file")).is_err());
+        assert_eq!(found["files"], json!([]));
+        assert!(look(&dir.path().join("a file"), false).is_err());
+
+        let found = look(dir.path(), true).unwrap();
+        assert_eq!(found["files"][0]["name"], "a file");
     }
 }

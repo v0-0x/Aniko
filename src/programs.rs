@@ -3,6 +3,7 @@
 
 use std::sync::LazyLock;
 
+use crate::backend::Backend;
 use crate::db::Db;
 use crate::settings::Settings;
 use crate::util::Result;
@@ -84,20 +85,22 @@ impl Program {
 /// The names of those the user doesn't want to hear of.
 const HIDDEN: &str = "programs-notice-hidden";
 
-fn names(programs: &[Program]) -> String {
-    let names: Vec<_> = programs.iter().map(|p| p.name).collect();
+fn names<'a>(programs: impl IntoIterator<Item = &'a Program>) -> String {
+    let names: Vec<_> = programs.into_iter().map(|p| p.name).collect();
     names.join(",")
 }
 
 /// Those without which something can't be watched or downloaded, unless the
 /// user hid that.
-pub fn missing(db: &Db, settings: &Settings) -> Vec<Program> {
+pub fn missing(b: &Backend) -> Vec<Program> {
+    let settings = b.settings();
     if !settings.online_stream.enabled {
         return Vec::new();
     }
-    let needed = [ANI_CLI, FFMPEG].into_iter();
-    let missing: Vec<_> = needed.filter(|p| !p.is_installed(settings)).collect();
-    let hidden: String = db.get_kv(HIDDEN).unwrap_or_default();
+    let ani_cli = b.sharing.lacks_ani_cli(b).then_some(ANI_CLI);
+    let ffmpeg = Some(FFMPEG).filter(|p| !p.is_installed(&settings));
+    let missing: Vec<_> = ani_cli.into_iter().chain(ffmpeg).collect();
+    let hidden: String = b.db.get_kv(HIDDEN).unwrap_or_default();
     if hidden == names(&missing) {
         Vec::new()
     } else {
@@ -106,7 +109,7 @@ pub fn missing(db: &Db, settings: &Settings) -> Vec<Program> {
 }
 
 /// Doesn't say that these are missing again.
-pub fn hide(db: &Db, missing: &[Program]) -> Result<()> {
+pub fn hide<'a>(db: &Db, missing: impl IntoIterator<Item = &'a Program>) -> Result<()> {
     db.set_kv(HIDDEN, &names(missing))
 }
 

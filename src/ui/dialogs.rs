@@ -21,6 +21,8 @@ pub enum Question {
     Unmatch(Vec<LocalFile>, String),
     /// Deletes a rule of the auto-downloader, of this title.
     DeleteRule(i64, String),
+    /// Forgets another device, of this id and name.
+    RemoveDevice(String, String),
 }
 
 impl Question {
@@ -37,6 +39,11 @@ impl Question {
                 "What it downloaded stays.",
                 "Delete",
             ),
+            Self::RemoveDevice(_, name) => (
+                format!("Remove {name}?"),
+                "What it may have is forgotten too. It's listed again once it's back on the network.",
+                "Remove",
+            ),
         }
     }
 
@@ -50,6 +57,10 @@ impl Question {
                     b.changed();
                     Ok(())
                 });
+            }
+            Self::RemoveDevice(id, _) => {
+                let id = id.clone();
+                cx.backend.run(move |b| b.sharing.forget(b, &id));
             }
         }
     }

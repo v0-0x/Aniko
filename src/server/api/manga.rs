@@ -40,15 +40,11 @@ pub fn routes() -> Router<Arc<Backend>> {
         .route("/api/manga/{id}/position", post(keep_place))
 }
 
-fn volumes(backend: &Backend, id: MediaId) -> Vec<Volume> {
-    manga::library(&backend.settings().manga).chapters(id)
-}
-
 /// The manga that are downloaded, and what's being downloaded.
 async fn shelves(State(backend): Of) -> Answer<Json<Value>> {
     json(backend, |b| {
         let cards = Cards::new(b);
-        let shelves = manga::library(&b.settings().manga).shelves()?;
+        let shelves = manga::shelves(b)?;
         let shelves = shelves.iter().map(|shelf| {
             let series = &shelf.series;
             let id = series.anilist_id;
@@ -72,6 +68,7 @@ async fn shelves(State(backend): Of) -> Answer<Json<Value>> {
             }
             card["here"] = shelf.count.into();
             card["latest"] = shelf.latest.clone().into();
+            card["host"] = shelf.host.as_ref().map(|host| host.name.as_str()).into();
             card
         });
         Ok(json!({
@@ -85,7 +82,7 @@ async fn shelves(State(backend): Of) -> Answer<Json<Value>> {
 
 async fn cover(State(backend): Of, Path(id): Path<MediaId>) -> Answer<Response> {
     work(backend, move |b| {
-        let shelves = manga::library(&b.settings().manga).shelves()?;
+        let shelves = manga::shelves(b)?;
         let shelf = shelves.into_iter().find(|s| s.series.anilist_id == id);
         let cover = shelf.and_then(|shelf| shelf.cover);
         let cover = cover.ok_or_else(|| Failure::missing("It has no cover."))?;
@@ -124,6 +121,8 @@ fn describe(chapter: &Chapter, file: Option<&Volume>) -> Value {
         "date": chapter.updated_at,
         "pages": file.map(|file| file.pages),
         "size": file.map(|file| file.size),
+        // The computer it's on, when that isn't this one.
+        "host": file.and_then(|file| Some(&file.host.as_ref()?.name)),
     })
 }
 
@@ -155,7 +154,7 @@ async fn chapters(
         };
         let error = found.as_ref().err().map(|e| e.0.clone());
         let found = found.unwrap_or_default();
-        let here = volumes(b, id);
+        let here = manga::volumes(b, id);
         // Offline, or without a provider: what's downloaded.
         let is_local = found.chapters.is_empty();
         let (shown_by, chapters) = match (is_local, &provider) {
@@ -247,7 +246,7 @@ fn chapters_of(
     ids: &[String],
 ) -> Result<Vec<Chapter>> {
     let mut chapters = match provider {
-        LOCAL => manga::local_chapters(&volumes(backend, id)),
+        LOCAL => manga::local_chapters(&manga::volumes(backend, id)),
         _ => manga::chapters(backend, provider, &*backend.media(id)?, false)?.chapters,
     };
     chapters.retain(|chapter| ids.contains(&chapter.id));
@@ -349,7 +348,7 @@ struct Sheet {
 }
 
 impl Sheet {
-    fn all(&self, backend: &Backend, id: MediaId) -> Result<Vec<manga::Page>> {
+    fn all(&self, backend: &Arc<Backend>, id: MediaId) -> Result<Vec<manga::Page>> {
         let ids = std::slice::from_ref(&self.chapter);
         let chapters = chapters_of(backend, id, &self.provider, ids)?;
         manga::pages(backend, &self.provider, id, &chapters[0])

@@ -38,6 +38,7 @@ fn address(route: &Route) -> Option<String> {
         Section::Appearance => "look",
         Section::Desktop => "desktop",
         Section::Network => "network",
+        Section::Devices => "devices",
         Section::Account => "account",
         Section::Data => "data",
         Section::Updates => "updates",
@@ -69,6 +70,7 @@ fn address(route: &Route) -> Option<String> {
         Route::Stats => "stats",
         Route::Year(_) => "year",
         Route::Manga => "manga",
+        Route::Server => "server",
         _ => return None,
     };
     Some(page.to_owned())

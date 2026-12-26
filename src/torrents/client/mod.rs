@@ -6,6 +6,8 @@ mod transmission;
 
 use std::fmt;
 
+use serde::{Deserialize, Serialize};
+
 use self::qbittorrent::Qbittorrent;
 use self::transmission::Transmission;
 use crate::settings::{Settings, TorrentClientConfig, TorrentClientKind};
@@ -30,7 +32,8 @@ pub struct Torrent {
     pub ratio: f64,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum State {
     #[default]
     Queued,

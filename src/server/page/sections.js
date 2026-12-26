@@ -10,6 +10,7 @@ import { addLibraryFolder, chooseFolder } from "./folders.js";
 import { badge, computer, data, desktop, howToGet } from "./system.js";
 import { updates } from "./updates.js";
 import { network } from "./network.js";
+import { devices } from "./devices.js";
 
 const named = (list) => list.map((one) => [one.id, one.name]);
 
@@ -358,6 +359,7 @@ export const SECTIONS = [
   { id: "look", name: "Appearance", about: "ui look", show: appearance },
   { id: "desktop", name: "Desktop app", about: "programs install", show: desktop, isHere: true },
   { id: "network", name: "Network", about: "web page browser phone tv transcoding ffmpeg", show: network },
+  { id: "devices", name: "Devices", about: "other computers tv sharing share library wake upload parental controls pin hub sync keep awake", show: devices },
   { id: "account", name: "Account", about: "anilist login notifications alerts", show: account },
   { id: "data", name: "Data", about: "backup cache logs", show: data },
   { id: "updates", name: "Updates", about: "version about beta", show: updates },

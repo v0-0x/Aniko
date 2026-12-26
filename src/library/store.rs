@@ -146,6 +146,7 @@ fn read_file(row: &Row<'_>) -> rusqlite::Result<LocalFile> {
         locked: row.get(7)?,
         ignored: row.get(8)?,
         match_score: row.get(9)?,
+        host: None,
     })
 }
 

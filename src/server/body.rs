@@ -2,18 +2,24 @@
 
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
+use std::path::Path;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::task::{Context, Poll};
 
 use axum::body::{Body, Bytes};
-use axum::http::header::{ACCEPT_RANGES, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, RANGE};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::header::{
+    ACCEPT_RANGES, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, IF_RANGE, LAST_MODIFIED, RANGE,
+};
+use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
+use chrono::{DateTime, Utc};
 use futures_core::Stream;
 use tokio::sync::mpsc::{self, Receiver, Sender};
 
+use super::transcode::Conversion;
 use crate::player::Source;
+use crate::util::{Error, Result};
 
 /// How much is read at once, and how many of those wait to be sent.
 const CHUNK: usize = 128 << 10;
@@ -149,6 +155,79 @@ fn asked_range(header: Option<&str>, size: u64) -> Asked {
     }
 }
 
+/// The kind of a file by its name: never one a browser takes for a page.
+pub fn kind_of(name: &str) -> &'static str {
+    let extension = name.rsplit_once('.').map(|(_, e)| e.to_lowercase());
+    match extension.as_deref() {
+        Some("mp4" | "m4v") => "video/mp4",
+        Some("mkv") => "video/x-matroska",
+        Some("webm") => "video/webm",
+        Some("mov") => "video/quicktime",
+        Some("ts" | "m2ts") => "video/mp2t",
+        Some("avi") => "video/x-msvideo",
+        Some("ogm" | "ogv") => "video/ogg",
+        Some("jpg" | "jpeg") => "image/jpeg",
+        Some("png") => "image/png",
+        Some("webp") => "image/webp",
+        Some("gif") => "image/gif",
+        _ => "application/octet-stream",
+    }
+}
+
+/// Answers with a file on this computer, or the part of it that's asked for.
+pub fn send_file(
+    path: &Path,
+    headers: &HeaderMap,
+    kept: impl Send + 'static,
+) -> io::Result<Response> {
+    let file = File::open(path)?;
+    let about = file.metadata()?;
+    if !about.is_file() {
+        return Err(io::ErrorKind::NotFound.into());
+    }
+    let changed = about.modified().ok().and_then(|at| {
+        let at = DateTime::<Utc>::from(at).format("%a, %d %b %Y %H:%M:%S GMT");
+        HeaderValue::try_from(at.to_string()).ok()
+    });
+    let mut headers = headers.clone();
+    let known = headers.get(IF_RANGE);
+    if known.is_some() && known != changed.as_ref() {
+        // Of another version of the file, a part is no use.
+        headers.remove(RANGE);
+    }
+    let source = Box::new(Local::new(file)?);
+    let mut response = send(&headers, kind_of(&path.to_string_lossy()), source, kept);
+    if let Some(changed) = changed {
+        response.headers_mut().insert(LAST_MODIFIED, changed);
+    }
+    Ok(response)
+}
+
+/// Answers with a video while ffmpeg makes it. `begin` starts that.
+pub async fn send_converted(
+    begin: impl FnOnce() -> Result<Conversion> + Send + 'static,
+    kept: impl Send + 'static,
+) -> Result<Response> {
+    let (sender, chunks) = Chunks::new(move || drop(kept));
+    let (told, started) = tokio::sync::oneshot::channel();
+    // One thread for all of it: ffmpeg ends with the one that started it.
+    tokio::task::spawn_blocking(move || match begin() {
+        Ok(conversion) => {
+            if told.send(Ok(())).is_ok() {
+                pump(conversion, u64::MAX, &sender);
+            }
+        }
+        Err(e) => {
+            let _ = told.send(Err(e));
+        }
+    });
+    started
+        .await
+        .map_err(|_| Error::new("The video couldn't be converted."))??;
+    let kind = [(CONTENT_TYPE, "video/mp4")];
+    Ok((kind, Body::from_stream(chunks)).into_response())
+}
+
 /// Answers with a video, or the part of it that's asked for. `kept` is let go
 /// of once it's sent.
 pub fn send(
@@ -222,6 +301,28 @@ mod tests {
             assert_eq!(asked(odd), Asked::All, "{odd}");
         }
         assert_eq!(asked_range(Some("bytes=0-"), 0), Asked::Nothing);
+    }
+
+    #[test]
+    fn sends_files_by_their_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("1.MKV");
+        std::fs::write(&path, "0123456789").unwrap();
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let _here = runtime.enter();
+        let mut headers = HeaderMap::new();
+        headers.insert(RANGE, HeaderValue::from_static("bytes=2-3"));
+        let part = send_file(&path, &headers, ()).unwrap();
+        assert_eq!(part.status(), StatusCode::PARTIAL_CONTENT);
+        assert_eq!(part.headers()[CONTENT_TYPE], "video/x-matroska");
+        headers.insert(IF_RANGE, part.headers()[LAST_MODIFIED].clone());
+        let same = send_file(&path, &headers, ()).unwrap();
+        assert_eq!(same.headers()[CONTENT_RANGE], "bytes 2-3/10");
+        headers.insert(IF_RANGE, HeaderValue::from_static("another"));
+        let all = send_file(&path, &headers, ()).unwrap();
+        assert_eq!(all.status(), StatusCode::OK);
+        assert_eq!(all.headers()[CONTENT_LENGTH], "10");
+        assert!(send_file(dir.path(), &headers, ()).is_err());
     }
 
     #[test]

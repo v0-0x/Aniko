@@ -129,6 +129,18 @@ const HERE: &[Section] = &[
     ("discord", &["clientId"]),
     ("updates", &["beta"]),
     ("desktop", &["keepRunning"]),
+    (
+        "sharing",
+        &[
+            "enabled",
+            "name",
+            "downloadTo",
+            "keepAwake",
+            "autoSync",
+            "syncPrefs",
+            "syncLists",
+        ],
+    ),
 ];
 
 pub fn routes() -> Router<Arc<Backend>> {

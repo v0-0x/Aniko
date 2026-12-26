@@ -1,14 +1,11 @@
 //! Says that programs Sabiko uses aren't installed, and how to get them.
 
-use std::sync::Arc;
-
 use egui::RichText;
 use lucide_icons::Icon;
 
 use super::cx::Cx;
 use super::theme::{self, Theme};
 use super::widgets::{Look, button, empty, icon, icon_button, line, muted};
-use crate::backend::Backend;
 use crate::jobs::Fetch;
 use crate::programs::{self, Program};
 
@@ -28,9 +25,16 @@ impl ProgramsNotice {
             self.look(cx);
         }
         self.missing.poll();
-        let Some(missing) = self.missing.get().filter(|m| !m.is_empty()) else {
+        let Some(missing) = self.missing.get() else {
             return;
         };
+        // A computer whose own there is to use may be on again.
+        let has_hosts = cx.backend.sharing.ani_cli_from(cx.backend).is_some();
+        let is_needed = |p: &&Program| !(has_hosts && p.name == programs::ANI_CLI.name);
+        let missing: Vec<_> = missing.iter().filter(is_needed).collect();
+        if missing.is_empty() {
+            return;
+        }
         let theme = Theme::of(ui.ctx());
         let names: Vec<_> = missing.iter().map(|p| p.name).collect();
         let (mut hides, mut looks) = (false, false);
@@ -44,7 +48,7 @@ impl ProgramsNotice {
             looks = button(ui, Look::Word, Some(Icon::RefreshCw), "Check again").clicked();
             hides = icon_button(ui, Icon::X, "Don't show this again").clicked();
         });
-        for program in missing {
+        for program in &missing {
             muted(ui, format!("{}: {}", program.name, program.about));
             how_to_get(ui, program);
         }
@@ -58,8 +62,8 @@ impl ProgramsNotice {
     }
 
     fn look(&mut self, cx: &Cx<'_>) {
-        let look = |b: &Arc<Backend>| Ok(programs::missing(&b.db, &b.settings()));
-        self.missing.start(cx.backend.run(look));
+        self.missing
+            .start(cx.backend.run(|b| Ok(programs::missing(b))));
     }
 }
 

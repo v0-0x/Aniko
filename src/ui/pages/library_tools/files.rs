@@ -9,7 +9,7 @@ use lucide_icons::Icon;
 use crate::anilist::MediaId;
 use crate::backend::Backend;
 use crate::jobs::Fetch;
-use crate::library::{Index, Kind, LocalFile, natural_order};
+use crate::library::{Index, Kind, LocalFile, Source, natural_order};
 use crate::ui::cx::{Cx, Route};
 use crate::ui::theme::Theme;
 use crate::ui::widgets::{
@@ -68,17 +68,17 @@ fn all(backend: &Backend, index: &Index) -> Vec<Row> {
 }
 
 impl Files {
-    pub fn show(&mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>, index: &Index) {
+    pub fn show(&mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>) {
         self.files.poll();
         let revision = cx.backend.revision();
         if self.revision != Some(revision) && !self.files.is_loading() {
             self.revision = Some(revision);
-            let task = cx.backend.run(|b| Ok(all(b, &b.files())));
+            let task = cx.backend.run(|b| Ok(all(b, &b.files().of(&Source::Here))));
             self.files.start(task);
         }
         let files = std::mem::take(&mut self.files);
         match files.get() {
-            Some(_) if index.all().next().is_none() => {
+            Some(rows) if rows.is_empty() => {
                 let text = "Scan your library, and its files are here.";
                 empty(ui, Icon::FileVideo, "No files yet", text);
             }

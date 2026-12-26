@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use crate::anilist::{ListEntry, MediaId, Status};
 use crate::backend::Backend;
 use crate::library::trash::{self, Item};
-use crate::library::{Kind, LocalFile};
+use crate::library::{Kind, LocalFile, Source};
 
 /// A file of an episode that was watched.
 #[derive(Debug, Clone)]
@@ -39,7 +39,8 @@ pub struct Overview {
 
 pub fn overview(backend: &Backend) -> Overview {
     let settings = backend.settings();
-    let index = backend.files();
+    // What's on other computers takes no room here.
+    let index = backend.files().of(&Source::Here);
     let list = backend.anilist.list();
     let titles = backend
         .anilist
@@ -142,7 +143,7 @@ pub fn all_but_the_biggest(copies: &[Copies]) -> impl Iterator<Item = PathBuf> {
 
 /// The size of the drive a folder is on, and what's free, in bytes.
 #[cfg(unix)]
-fn space(folder: &Path) -> Option<(u64, u64)> {
+pub fn space(folder: &Path) -> Option<(u64, u64)> {
     use std::os::unix::ffi::OsStrExt;
     let folder = std::ffi::CString::new(folder.as_os_str().as_bytes()).ok()?;
     let mut stats = std::mem::MaybeUninit::<libc::statvfs>::uninit();
@@ -160,7 +161,7 @@ fn space(folder: &Path) -> Option<(u64, u64)> {
 }
 
 #[cfg(not(unix))]
-fn space(_: &Path) -> Option<(u64, u64)> {
+pub fn space(_: &Path) -> Option<(u64, u64)> {
     None
 }
 

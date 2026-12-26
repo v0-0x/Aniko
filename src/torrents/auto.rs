@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use super::release::plain_resolution;
 use super::search::search_words;
-use super::{add, folder_for, magnet, provider};
+use super::{magnet, provider, send};
 use crate::anilist::{Media, MediaId, MediaKind};
 use crate::backend::{Backend, NoticeKind};
 use crate::db::{Db, to_json};
@@ -204,7 +204,6 @@ fn run_rule(backend: &Backend, rule: &Rule) -> Result<usize> {
     let search = Search::new(backend, rule)?;
     let first_seen = backend.torrents.auto.first_seen(&search.results, true);
     let candidates = choose(rule, &search, &first_seen, unix_now());
-    let folder = folder_for(backend, rule.media_id, &search.media);
     let mut added = 0;
     for Candidate { result, .. } in candidates.iter().filter(|c| c.verdict == Verdict::Grab) {
         let Some(episode) = result.episode_number else {
@@ -218,7 +217,7 @@ fn run_rule(backend: &Backend, rule: &Rule) -> Result<usize> {
             }
         };
         // Without a client the other episodes would fail the same way.
-        add(backend, &[link], &folder)?;
+        send(backend, rule.media_id, vec![link])?;
         remember(&backend.db, rule, episode, &result.name)?;
         let news = News {
             title: rule.title.clone(),

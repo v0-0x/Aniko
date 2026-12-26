@@ -117,7 +117,10 @@ fn describe(torrent: &Torrent) -> Value {
 async fn list(State(backend): Of) -> Answer<Json<Value>> {
     json(backend, |b| {
         let settings = b.settings();
+        let host = b.sharing.download_host_name(b);
+        let host = host.map(|host| format!("The torrent client on {host}"));
         let name = match settings.torrent.default_client {
+            _ if host.is_some() => host.as_deref().unwrap_or_default(),
             TorrentClientKind::Qbittorrent => "qBittorrent",
             TorrentClientKind::Transmission => "Transmission",
             TorrentClientKind::None => return Ok(json!({"client": null, "torrents": []})),
@@ -126,6 +129,7 @@ async fn list(State(backend): Of) -> Answer<Json<Value>> {
         Ok(match torrents {
             Ok(torrents) => json!({
                 "client": name,
+                "isElsewhere": host.is_some(),
                 "torrents": torrents.iter().map(describe).collect::<Vec<_>>(),
             }),
             Err(e) => json!({"client": name, "torrents": [], "error": e.to_string()}),
