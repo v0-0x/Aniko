@@ -353,7 +353,7 @@ impl DevicesSection {
     }
 
     fn add_by_address(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
-        let help = "For devices that don't find each other. The address is in the other one's settings, here.";
+        let help = "For devices that don't find each other. The other one shows its address in these settings.";
         setting(ui, "Add by address", help, |ui| {
             let is_free = self.working.is_none() && !self.address.trim().is_empty();
             let show = |ui: &mut Ui| button(ui, Look::Word, None, "Add").clicked();
