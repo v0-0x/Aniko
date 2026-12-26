@@ -37,7 +37,7 @@ packages -Syu --needed
 packages -U "$package"
 ! ldd /usr/bin/sabiko | grep "not found" || fail "Libraries are missing"
 # What only this needs, after the package brought all that Sabiko needs.
-packages -S --needed xorg-server-xvfb xdotool imagemagick mesa ffmpeg
+packages -S --needed xorg-server-xvfb openbox xdotool imagemagick mesa ffmpeg
 
 useradd -m tester
 install -d -o tester -m 700 /home/tester/run
@@ -47,6 +47,9 @@ ffmpeg -v error -y -f lavfi -i testsrc2=size=1280x720:rate=24 -f lavfi -i sine=4
     -t 50 -c:v libx264 -pix_fmt yuv420p -c:a aac -c:s srt "$video"
 Xvfb :77 -screen 0 1280x800x24 +extension GLX >/dev/null 2>&1 &
 sleep 2
+# It's what closes windows.
+openbox >/dev/null 2>&1 &
+sleep 1
 
 start >"$to/log.txt" 2>&1 &
 for _ in $(seq 30); do
