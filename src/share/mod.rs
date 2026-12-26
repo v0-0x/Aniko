@@ -250,6 +250,9 @@ impl Sharing {
 
     /// Those that take files for their library, and whether they're on.
     pub fn takers(&self) -> Vec<(Host, bool)> {
+        if !self.is_on() {
+            return Vec::new();
+        }
         let now = Instant::now();
         let peers = lock(&self.peers);
         let takers = peers.iter();

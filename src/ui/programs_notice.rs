@@ -28,9 +28,16 @@ impl ProgramsNotice {
             self.look(cx);
         }
         self.missing.poll();
-        let Some(missing) = self.missing.get().filter(|m| !m.is_empty()) else {
+        let Some(missing) = self.missing.get() else {
             return;
         };
+        // A computer whose own there is to use may be on again.
+        let has_hosts = cx.backend.sharing.ani_cli_from(cx.backend).is_some();
+        let is_needed = |p: &&Program| !(has_hosts && p.name == programs::ANI_CLI.name);
+        let missing: Vec<_> = missing.iter().filter(is_needed).collect();
+        if missing.is_empty() {
+            return;
+        }
         let theme = Theme::of(ui.ctx());
         let names: Vec<_> = missing.iter().map(|p| p.name).collect();
         let (mut hides, mut looks) = (false, false);
