@@ -25,13 +25,15 @@ on:
 permissions:
   contents: write
 
+# A push that doesn't build anything has a queue of its own, as it would take
+# the place of a build that waits.
 concurrency:
-  group: macos-${{ github.ref }}
-  # Not by a push that doesn't build it.
-  cancel-in-progress: >-
-    ${{ contains(github.event.head_commit.message, '[build]')
+  group: >-
+    macos-${{ (github.event_name == 'workflow_dispatch'
+    || contains(github.event.head_commit.message, '[build]')
     || contains(github.event.head_commit.message, '[build macos]')
-    || contains(github.event.head_commit.message, '[release]') }}
+    || contains(github.event.head_commit.message, '[release]')) && github.ref || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   macos:
