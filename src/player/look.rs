@@ -47,6 +47,12 @@ impl Player {
             "" | "no" => "in software".to_owned(),
             decoder => decoder.to_owned(),
         };
+        let bitrate = match number("video-bitrate") {
+            // Not known yet, or never.
+            0.0 => number("file-size") * 8.0 / self.state.duration.max(1.0),
+            bitrate => bitrate,
+        };
+        let dropped = number("frame-drop-count") + number("decoder-frame-drop-count");
         let mut stats = vec![
             ("Source", source),
             (
@@ -68,17 +74,8 @@ impl Player {
                     number("audio-params/samplerate")
                 ),
             ),
-            (
-                "Bitrate",
-                format!("{:.1} Mbit/s", number("video-bitrate") / 1e6),
-            ),
-            (
-                "Dropped",
-                format!(
-                    "{} frames",
-                    number("frame-drop-count") + number("decoder-frame-drop-count")
-                ),
-            ),
+            ("Bitrate", format!("{:.1} Mbit/s", bitrate / 1e6)),
+            ("Dropped", count(dropped as usize, "frame")),
             (
                 "Buffer",
                 format!("{:.0} s", number("demuxer-cache-duration")),

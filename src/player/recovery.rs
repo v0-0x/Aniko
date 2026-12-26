@@ -7,7 +7,7 @@ use crate::history::Source;
 
 /// How often a stream whose connection was lost is opened again.
 const MOST_RETRIES: u32 = 6;
-/// How often one that ends too early is.
+/// How often one that ends too early is, without another source.
 const MOST_REOPENED: u32 = 3;
 /// The longest wait before trying again, in seconds.
 const LONGEST_WAIT: u64 = 16;
@@ -64,8 +64,10 @@ impl Recovery {
                 ..Self::default()
             };
         }
+        // Another source is the better bet once that didn't help.
+        let most_reopened = if has_other_source { 1 } else { MOST_REOPENED };
         match stop.cause {
-            Cause::EndedEarly if self.early < MOST_REOPENED => {
+            Cause::EndedEarly if self.early < most_reopened => {
                 self.early += 1;
                 Remedy::Again(Duration::ZERO)
             }
@@ -121,6 +123,11 @@ mod tests {
         let mut again = |at| recovery.remedy_for_stream(&stop(Cause::EndedEarly, at), false);
         assert_eq!(again(102.0), Remedy::GiveUp);
         assert_eq!(again(300.0), Remedy::Again(Duration::ZERO));
+        let early = stop(Cause::EndedEarly, 301.0);
+        assert_eq!(
+            recovery.remedy_for_stream(&early, true),
+            Remedy::OtherSource
+        );
     }
 
     #[test]

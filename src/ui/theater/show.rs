@@ -9,9 +9,9 @@ use egui::{
 use lucide_icons::Icon;
 
 use super::{Theater, Trouble, View, toggle_fullscreen};
-use crate::player::Player;
+use crate::player::{Play, Player};
 use crate::torrents::stream::Status;
-use crate::ui::cx::Cx;
+use crate::ui::cx::{Cx, Route};
 use crate::ui::theme::{self, Theme};
 use crate::ui::widgets::{Look, button, muted, paint_line};
 use crate::util::format::{count, speed};
@@ -83,7 +83,9 @@ impl Theater {
             ui.scope(|ui| {
                 ui.set_opacity(strength);
                 self.top(ui, rect, cx);
-                self.bottom(ui, rect, cx);
+                if !matches!(self.trouble, Some(Trouble::Failed { .. })) {
+                    self.bottom(ui, rect, cx);
+                }
             });
         }
         if !is_shown {
@@ -205,7 +207,7 @@ impl Theater {
     }
 
     /// Why it doesn't play, and what to do about it.
-    fn show_failure(&mut self, ui: &mut Ui, screen: Rect, cx: &Cx<'_>) {
+    fn show_failure(&mut self, ui: &mut Ui, screen: Rect, cx: &mut Cx<'_>) {
         let Some(Trouble::Failed { reason, request }) = &self.trouble else {
             return;
         };
@@ -213,6 +215,8 @@ impl Theater {
         let theme = Theme::of(ui.ctx());
         let mut tries_again = false;
         let mut goes_outside = false;
+        let anime = self.asked.as_ref().and_then(Play::episode);
+        let mut opens_anime = false;
         let mut closes = false;
         let rect = Rect::from_center_size(screen.center(), vec2(460.0, 170.0));
         let frame = Frame::new()
@@ -234,6 +238,10 @@ impl Theater {
                         let symbol = Some(Icon::ExternalLink);
                         goes_outside = button(ui, Look::Word, symbol, "Open in mpv").clicked();
                     }
+                    if anime.is_some() {
+                        let symbol = Some(Icon::List);
+                        opens_anime = button(ui, Look::Word, symbol, "Other sources").clicked();
+                    }
                     closes = button(ui, Look::Word, None, "Close").clicked();
                 });
             });
@@ -242,6 +250,9 @@ impl Theater {
             self.try_again(ui.ctx(), cx.backend);
         } else if goes_outside {
             self.go_outside(ui.ctx(), cx.backend);
+        } else if let Some((id, _)) = anime.filter(|_| opens_anime) {
+            self.close(ui.ctx());
+            cx.open(Route::Anime(id));
         } else if closes {
             self.close(ui.ctx());
         }

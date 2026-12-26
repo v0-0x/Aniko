@@ -39,6 +39,16 @@ impl Play {
             play => play,
         }
     }
+
+    /// The anime and episode it names.
+    pub fn episode(&self) -> Option<(MediaId, i32)> {
+        match self.usual() {
+            Self::Episode(id, episode)
+            | Self::Online(id, episode, _)
+            | Self::Torrent(id, episode, _) => Some((*id, *episode)),
+            _ => None,
+        }
+    }
 }
 
 /// How something plays only this time.

@@ -14,7 +14,7 @@ mod tracker;
 mod tracks;
 
 pub use preview::Previews;
-pub use recovery::{Recovery, Remedy, Stop};
+pub use recovery::{Cause, Recovery, Remedy, Stop};
 pub use render::Graphics;
 pub use request::{Next, Once, Play, Request, TorrentPlay, prepare};
 #[cfg(test)]

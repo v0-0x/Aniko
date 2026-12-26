@@ -27,7 +27,7 @@ use crate::history::Source;
 use crate::jobs::Task;
 use crate::player::outside::{self, Now};
 use crate::player::{
-    Graphics, Outcome, Play, Player, Previews, Recovery, Remedy, Request, Stop, prepare,
+    Cause, Graphics, Outcome, Play, Player, Previews, Recovery, Remedy, Request, Stop, prepare,
 };
 use crate::settings::{PlaybackSettings, Screen, SubtitleStyle};
 use crate::util::Result;
@@ -359,8 +359,13 @@ impl Theater {
                 self.open(again(source));
             }
             Remedy::GiveUp => {
+                let reason = if stop.cause == Cause::NeverStarted && !request.sources.is_empty() {
+                    "None of its sources can be opened right now.".to_owned()
+                } else {
+                    stop.reason
+                };
                 let request = Box::new(again(request.stream.clone()));
-                self.give_up(ui, backend, stop.reason, Some(request));
+                self.give_up(ui, backend, reason, Some(request));
             }
         }
     }

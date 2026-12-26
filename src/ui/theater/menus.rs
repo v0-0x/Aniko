@@ -308,6 +308,8 @@ fn menu(opener: &egui::Response, ui: &Ui, add: impl FnOnce(&mut Ui)) {
     let height = ui.ctx().content_rect().height() - 170.0;
     let popup = Popup::menu(opener).close_behavior(PopupCloseBehavior::CloseOnClickOutside);
     popup.show(|ui| {
+        // So that it shows there's more.
+        ui.spacing_mut().scroll.dormant_handle_opacity = 0.4;
         let area = ScrollArea::vertical().max_height(height);
         area.min_scrolled_height(height).show(ui, add);
     });
