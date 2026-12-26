@@ -2,6 +2,7 @@
 //! JavaScript. They're from the marketplace of Seanime, whose API they're made
 //! for.
 
+mod agent;
 pub mod browser;
 mod cipher;
 mod compile;
@@ -23,6 +24,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 
 use serde_json::Value;
 
+pub use self::agent::agent as public_agent;
 pub use self::extension::Extension;
 use self::extension::State;
 pub use self::fetch::picture;

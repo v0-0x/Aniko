@@ -88,6 +88,7 @@ pub enum Section {
     Extensions,
     Appearance,
     Desktop,
+    Network,
     Account,
     Data,
     Updates,

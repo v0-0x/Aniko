@@ -28,7 +28,8 @@ pub struct Via {
 }
 
 /// One of the anime a provider has, for the user to choose from.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Choice {
     /// The provider's own name for it; empty for ani-cli's.
     id: String,

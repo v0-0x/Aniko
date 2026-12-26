@@ -10,6 +10,8 @@ use egui::{
     vec2,
 };
 
+pub const INTER: &[u8] = include_bytes!("../../assets/fonts/Inter.ttf");
+
 /// How round the corners of buttons and pictures are.
 pub const RADIUS: u8 = 6;
 
@@ -246,7 +248,6 @@ pub fn icons(size: f32) -> FontId {
 }
 
 pub fn install_fonts(ui: &egui::Context) {
-    const INTER: &[u8] = include_bytes!("../../assets/fonts/Inter.ttf");
     const JETBRAINS_MONO: &[u8] = include_bytes!("../../assets/fonts/JetBrainsMono.ttf");
     let weighing = |weight| FontTweak {
         coords: VariationCoords::new([(b"wght", weight)]),

@@ -12,6 +12,131 @@ const KEY: &str = "searches";
 const MAX_SAVED: usize = 40;
 const MAX_RECENT: usize = 12;
 
+/// AniList's word for something, and how it's shown.
+pub type Choice = (&'static str, &'static str);
+
+pub const GENRES: [&str; 18] = [
+    "Action",
+    "Adventure",
+    "Comedy",
+    "Drama",
+    "Ecchi",
+    "Fantasy",
+    "Horror",
+    "Mahou Shoujo",
+    "Mecha",
+    "Music",
+    "Mystery",
+    "Psychological",
+    "Romance",
+    "Sci-Fi",
+    "Slice of Life",
+    "Sports",
+    "Supernatural",
+    "Thriller",
+];
+pub const FORMATS: [Choice; 7] = [
+    ("TV", "TV"),
+    ("MOVIE", "Movie"),
+    ("OVA", "OVA"),
+    ("ONA", "ONA"),
+    ("SPECIAL", "Special"),
+    ("TV_SHORT", "TV short"),
+    ("MUSIC", "Music"),
+];
+pub const MANGA_FORMATS: [Choice; 3] = [
+    ("MANGA", "Manga"),
+    ("NOVEL", "Light novel"),
+    ("ONE_SHOT", "One shot"),
+];
+pub const STATUSES: [Choice; 5] = [
+    ("RELEASING", "Airing"),
+    ("FINISHED", "Finished"),
+    ("NOT_YET_RELEASED", "Upcoming"),
+    ("HIATUS", "On hiatus"),
+    ("CANCELLED", "Cancelled"),
+];
+pub const COUNTRIES: [Choice; 4] = [
+    ("JP", "Japan"),
+    ("KR", "Korea"),
+    ("CN", "China"),
+    ("TW", "Taiwan"),
+];
+pub const SOURCES: [Choice; 9] = [
+    ("ORIGINAL", "Original"),
+    ("MANGA", "Manga"),
+    ("LIGHT_NOVEL", "Light novel"),
+    ("WEB_NOVEL", "Web novel"),
+    ("NOVEL", "Novel"),
+    ("VISUAL_NOVEL", "Visual novel"),
+    ("VIDEO_GAME", "Video game"),
+    ("ANIME", "Anime"),
+    ("OTHER", "Other"),
+];
+pub const SCORES: [i32; 7] = [50, 60, 70, 75, 80, 85, 90];
+/// AniList's first anime is from before this, but only a few are.
+pub const FIRST_YEAR: i32 = 1940;
+
+/// The tags that are asked for the most: shown before one is looked for.
+pub const POPULAR_TAGS: [&str; 56] = [
+    "Isekai",
+    "School",
+    "Shounen",
+    "Seinen",
+    "Shoujo",
+    "Josei",
+    "Female Harem",
+    "Male Harem",
+    "Martial Arts",
+    "Military",
+    "Historical",
+    "Time Loop",
+    "Reincarnation",
+    "Super Power",
+    "Magic",
+    "Demons",
+    "Gods",
+    "Vampire",
+    "Dragons",
+    "Mythology",
+    "Urban Fantasy",
+    "Space",
+    "Cyberpunk",
+    "Post-Apocalyptic",
+    "Dystopian",
+    "Survival",
+    "Death Game",
+    "Revenge",
+    "Crime",
+    "Detective",
+    "Politics",
+    "Tragedy",
+    "Coming of Age",
+    "Found Family",
+    "Iyashikei",
+    "Episodic",
+    "Parody",
+    "Gore",
+    "Anti-Hero",
+    "Female Protagonist",
+    "Villainess",
+    "Boys' Love",
+    "Yuri",
+    "Love Triangle",
+    "Office Lady",
+    "Work",
+    "Idol",
+    "Band",
+    "Food",
+    "Video Games",
+    "Swordplay",
+    "Dungeon",
+    "Cultivation",
+    "Zombie",
+    "Ninja",
+    "Delinquents",
+];
+
 /// Things that are wanted, and things that aren't.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Picks {

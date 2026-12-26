@@ -169,7 +169,7 @@ impl Backend {
             outside: Outside::default(),
             awake: Awake::default(),
             updates: Updates::default(),
-            server: Server::default(),
+            server: Server::new(dir.join("converted")),
             restarts: AtomicBool::new(false),
             is_quitting: AtomicBool::new(false),
             tray: Mutex::default(),

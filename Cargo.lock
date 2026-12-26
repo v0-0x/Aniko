@@ -3632,8 +3632,6 @@ dependencies = [
 [[package]]
 name = "librqbit-tracker-comms"
 version = "9.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3753f7f7a0dd00cf9fb088d2ba203c7e4df93028f922b5da5ac42e14cdf9b2e7"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -5345,6 +5343,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "26c301690eb006f320690710c034b16ae9951e083276b5c0adc6dce26be3d1ae"
 
 [[package]]
+name = "qrcodegen"
+version = "1.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4339fc7a1021c9c1621d87f5e3505f2805c8c105420ba2f2a4df86814590c142"
+
+[[package]]
 name = "quanta"
 version = "0.12.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6036,7 +6040,9 @@ dependencies = [
  "dom_query",
  "eframe",
  "egui",
+ "futures-core",
  "futures-util",
+ "gethostname",
  "getrandom 0.4.4",
  "image",
  "ksni",
@@ -6045,10 +6051,12 @@ dependencies = [
  "librqbit",
  "lucide-icons",
  "md-5",
+ "network-interface",
  "notify",
  "notify-rust",
  "oxc",
  "percent-encoding",
+ "qrcodegen",
  "raw-window-handle",
  "regex",
  "resvg",

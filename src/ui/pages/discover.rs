@@ -7,10 +7,10 @@ use egui::{Align2, Rect, RichText, Sense, Ui, UiBuilder, Vec2, pos2, vec2};
 use lucide_icons::Icon;
 
 use super::hero;
-use super::search::GENRES;
 use crate::anilist::{Discover, Media, MediaKind, MediaPage, SearchParams};
 use crate::jobs::{Fetch, Task};
 use crate::recommended::{self, Recommended};
+use crate::searches::GENRES;
 use crate::settings::Holiday;
 use crate::ui::cards;
 use crate::ui::cx::{Cx, Page, Route};

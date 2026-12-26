@@ -50,6 +50,19 @@ pub enum Part {
     Alternative,
 }
 
+impl Part {
+    /// What it's called, if it isn't of the story itself.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Story => "",
+            Self::SideStory => "Side story",
+            Self::Recap => "Recap, skippable",
+            Self::SpinOff => "Spin-off",
+            Self::Alternative => "Another version",
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Entry {
     pub media: Arc<Media>,

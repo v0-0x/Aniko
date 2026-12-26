@@ -174,21 +174,29 @@ fn load(path: &PathBuf, url: &str, width: Width) -> Result<ColorImage> {
     if let Some(path) = url.strip_prefix(FILE) {
         return decode(&fs::read(path)?, width);
     }
-    let bytes = match fs::read(path) {
-        Ok(bytes) => bytes,
-        Err(_) => {
-            let bytes = match url.strip_prefix(EXTENSION) {
-                Some(url) => extensions::picture(url, &BTreeMap::new())?,
-                None => http::get_bytes(url)?,
-            };
-            store(path, &bytes);
-            bytes
-        }
+    let fetch = || match url.strip_prefix(EXTENSION) {
+        Some(url) => extensions::picture(url, &BTreeMap::new()),
+        None => http::get_bytes(url),
     };
+    let bytes = kept_at(path, fetch)?;
     decode(&bytes, width).inspect_err(|_| {
         // Not a picture: rather fetch it again than keep it.
         let _ = fs::remove_file(path);
     })
+}
+
+/// A picture that's kept in `dir`, fetched the first time.
+pub fn kept(dir: &Path, url: &str, fetch: impl FnOnce() -> Result<Vec<u8>>) -> Result<Vec<u8>> {
+    kept_at(&dir.join(file_name(url)), fetch)
+}
+
+fn kept_at(path: &PathBuf, fetch: impl FnOnce() -> Result<Vec<u8>>) -> Result<Vec<u8>> {
+    if let Ok(bytes) = fs::read(path) {
+        return Ok(bytes);
+    }
+    let bytes = fetch()?;
+    store(path, &bytes);
+    Ok(bytes)
 }
 
 /// Keeps a download. Moved in place when complete, for other threads (and the

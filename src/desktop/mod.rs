@@ -15,14 +15,14 @@ use crate::anilist::{MediaId, MediaKind};
 use crate::backend::Backend;
 use crate::notifications::{self, News};
 
-pub use awake::Awake;
+pub use awake::{Awake, Sending};
 pub use instance::Instance;
 pub use tray::Tray;
 
 /// Starts Sabiko without its window, if it's to keep running without one.
 pub const IN_BACKGROUND: &str = "--background";
 
-const LOGO: &[u8] = include_bytes!("../../packaging/icons/sabiko-128.png");
+pub const LOGO: &[u8] = include_bytes!("../../packaging/icons/sabiko-128.png");
 
 /// That the user was told Sabiko goes on without its window.
 const TOLD: &str = "desktop:told";

@@ -23,7 +23,7 @@ mod plugins;
 mod programs_notice;
 mod quick_search;
 mod theater;
-mod theme;
+pub mod theme;
 mod themes;
 mod toasts;
 mod updates;
