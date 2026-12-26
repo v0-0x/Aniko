@@ -41,6 +41,14 @@ fn fitting(width: f32) -> usize {
     }
 }
 
+/// How many things a page has going on.
+fn under_way(cx: &Cx<'_>, route: &Route) -> usize {
+    match route {
+        Route::Downloads => cx.backend.downloads.active_count(),
+        _ => 0,
+    }
+}
+
 /// The page of the bar a route belongs to.
 fn section(route: &Route) -> &Route {
     match route {
@@ -77,8 +85,15 @@ impl Bar<'_> {
             });
         });
         let pages: Vec<_> = PAGES
-            .iter()
+            .into_iter()
             .filter(|(route, ..)| cx.settings.manga.enabled || *route != Route::Manga)
+            .map(|(route, name, icon)| {
+                let name = match under_way(cx, &route) {
+                    0 => name.to_owned(),
+                    n => format!("{name} {n}"),
+                };
+                (route, name, icon)
+            })
             .collect();
         let (shown, more) = pages.split_at(fitting(rect.width()));
         let width = shown

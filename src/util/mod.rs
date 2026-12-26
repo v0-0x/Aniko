@@ -2,6 +2,7 @@
 
 pub mod format;
 pub mod http;
+pub mod process;
 pub mod text;
 
 use std::time::{SystemTime, UNIX_EPOCH};

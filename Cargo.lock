@@ -3146,6 +3146,7 @@ dependencies = [
  "strsim",
  "tempfile",
  "ureq",
+ "url",
  "winit",
 ]
 

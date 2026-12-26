@@ -1,14 +1,219 @@
 //! What's being downloaded, and what was.
 
+use egui::{Popup, Rect, Sense, vec2};
+use lucide_icons::Icon;
+
 use super::content;
-use crate::ui::cx::{Cx, Page};
-use crate::ui::widgets::page_title;
+use crate::downloads::{Download, Status, download_dir, mode_name};
+use crate::ui::cx::{Cx, Page, Route};
+use crate::ui::theme::{self, BAD, Theme};
+use crate::ui::widgets::{
+    Look, button, empty, heading, icon_button, menu_item, muted, page_title, paint_line,
+    paint_picture, progress_line,
+};
 
 #[derive(Default)]
 pub struct DownloadsPage;
 
-impl Page for DownloadsPage {
-    fn show(&mut self, ui: &mut egui::Ui, _: &mut Cx<'_>) {
-        content(ui, |ui| page_title(ui, "Downloads"));
+/// What can be done with a download.
+#[derive(Clone, Copy)]
+enum Act {
+    Cancel,
+    Retry,
+    Remove,
+}
+
+impl Act {
+    fn look(self) -> (Icon, &'static str) {
+        match self {
+            Self::Cancel => (Icon::X, "Cancel"),
+            Self::Retry => (Icon::RotateCcw, "Try again"),
+            Self::Remove => (Icon::Trash2, "Take off the list"),
+        }
     }
+
+    fn of(download: &Download) -> &'static [Self] {
+        match download.status {
+            Status::Queued | Status::Resolving | Status::Downloading => &[Self::Cancel],
+            Status::Failed | Status::Canceled => &[Self::Retry, Self::Remove],
+            Status::Completed => &[Self::Remove],
+        }
+    }
+
+    fn run(self, cx: &Cx<'_>, id: &str) {
+        let downloads = &cx.backend.downloads;
+        match self {
+            Self::Cancel => downloads.cancel(id),
+            Self::Retry => downloads.retry(id),
+            Self::Remove => downloads.remove(id),
+        }
+    }
+}
+
+impl Page for DownloadsPage {
+    fn show(&mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>) {
+        let (active, finished): (Vec<_>, Vec<_>) = cx
+            .backend
+            .downloads
+            .all()
+            .into_iter()
+            .partition(|d| d.status.is_active());
+        content(ui, |ui| {
+            page_title(ui, "Downloads");
+            let dir = download_dir(&cx.settings.library);
+            muted(
+                ui,
+                match dir {
+                    Some(dir) => format!("They go to {}", dir.display()),
+                    None => "They need a library folder: add one in Settings.".to_owned(),
+                },
+            );
+            if active.is_empty() && finished.is_empty() {
+                let text = "Download episodes from an anime's Watch online tab.";
+                return empty(ui, Icon::Download, "No downloads yet", text);
+            }
+            if !active.is_empty() {
+                ui.add_space(20.0);
+                heading(ui, "In progress", Some(active.len()));
+                // The next one first.
+                ui.scope(|ui| {
+                    for download in active.iter().rev() {
+                        row(ui, cx, download);
+                    }
+                });
+            }
+            if !finished.is_empty() {
+                ui.add_space(20.0);
+                heading(ui, "Before", Some(finished.len()));
+                ui.scope(|ui| {
+                    for download in &finished {
+                        row(ui, cx, download);
+                    }
+                });
+                ui.add_space(12.0);
+                if button(ui, Look::Word, Some(Icon::Trash2), "Clear the list").clicked() {
+                    cx.backend.downloads.clear_finished();
+                }
+            }
+        });
+    }
+}
+
+const COVER: egui::Vec2 = vec2(44.0, 64.0);
+
+fn row(ui: &mut egui::Ui, cx: &mut Cx<'_>, download: &Download) {
+    let theme = Theme::of(ui.ctx());
+    let mut act = None;
+    ui.spacing_mut().item_spacing.y = 0.0;
+    let size = vec2(ui.available_width(), COVER.y + 24.0);
+    let (rect, row) = ui.allocate_exact_size(size, Sense::click());
+    ui.painter()
+        .hline(rect.x_range(), rect.bottom(), theme.line());
+    let cover = Rect::from_min_size(rect.min + vec2(0.0, 12.0), COVER);
+    ui.painter().rect_filled(cover, 4.0, theme.surface);
+    paint_picture(ui, cx.images, &download.image, cover, 4.0, 1.0);
+
+    let buttons = rect.with_min_x(rect.right() - 80.0);
+    let layout = egui::Layout::right_to_left(egui::Align::Center);
+    let builder = egui::UiBuilder::new().max_rect(buttons).layout(layout);
+    ui.scope_builder(builder, |ui| {
+        for option in Act::of(download).iter().rev() {
+            let (symbol, label) = option.look();
+            if icon_button(ui, symbol, label).clicked() {
+                act = Some(*option);
+            }
+        }
+    });
+
+    let text = Rect::from_min_max(cover.right_top() + vec2(16.0, 0.0), buttons.left_bottom());
+    let painter = ui.painter();
+    let (font, width) = (theme::medium(14.5), text.width());
+    paint_line(
+        painter,
+        text.min + vec2(0.0, 4.0),
+        &download.title,
+        font,
+        theme.text,
+        width,
+    );
+    let facts_color = match download.status {
+        Status::Failed => BAD,
+        Status::Completed => theme.good(),
+        _ => theme.muted,
+    };
+    let at = text.min + vec2(0.0, 25.0);
+    paint_line(
+        painter,
+        at,
+        &facts(download),
+        theme::sans(13.0),
+        facts_color,
+        width,
+    );
+    let below = text.min + vec2(0.0, 46.0);
+    if download.status == Status::Downloading && download.so_far.is_empty() {
+        let line = Rect::from_min_size(below + vec2(0.0, 5.0), vec2(width, 3.0));
+        progress_line(painter, line, download.progress);
+    } else {
+        let more = match download.status {
+            Status::Failed => download.error.clone(),
+            Status::Completed => download.path.to_string_lossy().into_owned(),
+            _ => String::new(),
+        };
+        paint_line(painter, below, &more, theme::sans(12.0), theme.faint, width);
+    }
+
+    Popup::context_menu(&row).show(|ui| {
+        if menu_item(ui, Icon::Info, "The anime's page") {
+            cx.open(Route::Anime(download.media_id));
+        }
+        for option in Act::of(download) {
+            let (symbol, label) = option.look();
+            if menu_item(ui, symbol, label) {
+                act = Some(*option);
+            }
+        }
+    });
+    let row = match &download.error {
+        error if error.is_empty() => row,
+        error => row.on_hover_text(error),
+    };
+    if row
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .clicked()
+    {
+        cx.open(Route::Anime(download.media_id));
+    }
+    if let Some(act) = act {
+        act.run(cx, &download.id);
+    }
+}
+
+/// What it is and how it's going.
+fn facts(download: &Download) -> String {
+    let mut facts = vec![
+        format!("Episode {}", download.episode),
+        mode_name(download.mode).to_owned(),
+        download.provider.clone(),
+    ];
+    match download.status {
+        Status::Queued => facts.push("Waiting".into()),
+        Status::Resolving => facts.push("Looking for the stream".into()),
+        Status::Completed => facts.push("Done".into()),
+        Status::Failed => facts.push("Failed".into()),
+        Status::Canceled => facts.push("Canceled".into()),
+        Status::Downloading => {
+            facts.push(if download.so_far.is_empty() {
+                format!("{:.0}%", download.progress * 100.0)
+            } else {
+                format!("{} so far", download.so_far)
+            });
+            facts.push(download.speed.clone());
+            if !download.left.is_empty() {
+                facts.push(format!("{} left", download.left));
+            }
+        }
+    }
+    facts.retain(|fact| !fact.is_empty());
+    facts.join(" · ")
 }

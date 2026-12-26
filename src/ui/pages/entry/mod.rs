@@ -17,7 +17,7 @@ use crate::episodes::{self, Episodes};
 use crate::jobs::Fetch;
 use crate::player::Play;
 use crate::ui::cards::{
-    self, EPISODE_WIDTH, EpisodeAction, episode_card, format_name, status_menu,
+    self, EPISODE_WIDTH, EpisodeAction, Offer, episode_card, format_name, status_menu,
 };
 use crate::ui::cx::{Cx, Page, Route};
 use crate::ui::theme::{self, Theme};
@@ -62,7 +62,7 @@ impl EntryPage {
             view: None,
             tab: None,
             online: OnlineTab::default(),
-            torrents: TorrentsTab,
+            torrents: TorrentsTab::default(),
             is_expanded: false,
             shows_all: false,
         }
@@ -326,9 +326,15 @@ impl EntryPage {
             cards::episode_height,
             |ui, i, rect| {
                 let episode = shown[i];
-                // Without a file it's played online.
-                let can_play = episode.file.is_some() || episode.has_aired;
-                if let Some(action) = episode_card(ui, cx, episode, can_play, rect) {
+                let offer = match episode.file {
+                    Some(_) => Offer::File,
+                    None => Offer::Missing,
+                };
+                let action = episode_card(ui, cx, episode, offer, rect);
+                if action == Some(EpisodeAction::FindTorrent) {
+                    self.torrents = TorrentsTab::for_episode(episode.number);
+                    self.tab = Some(Tab::Torrents);
+                } else if let Some(action) = action {
                     let play = Play::Episode(view.media.id, episode.number);
                     act_on(cx, view, episode, action, play);
                 }
@@ -363,6 +369,7 @@ fn act_on(
         EpisodeAction::MarkWatched(false) => {
             set_progress(cx, view.media.id, episode.number - 1);
         }
+        EpisodeAction::Download | EpisodeAction::FindTorrent => {}
     }
 }
 

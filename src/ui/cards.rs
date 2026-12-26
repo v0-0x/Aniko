@@ -400,6 +400,30 @@ pub enum EpisodeAction {
     Play,
     /// It and those before it were watched, or it wasn't.
     MarkWatched(bool),
+    /// Save it from where it's watched online.
+    Download,
+    FindTorrent,
+}
+
+/// Where an episode would play from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Offer {
+    File,
+    /// As the anime is watched online.
+    Online,
+    /// It should be a file here, and isn't: it plays online instead.
+    Missing,
+}
+
+impl Offer {
+    /// How to get it here.
+    fn download(self) -> Option<(EpisodeAction, Icon, &'static str)> {
+        match self {
+            Self::File => None,
+            Self::Online => Some((EpisodeAction::Download, Icon::Download, "Download")),
+            Self::Missing => Some((EpisodeAction::FindTorrent, Icon::Magnet, "Find a torrent")),
+        }
+    }
 }
 
 /// One of an anime's episodes, faint when there's nothing to play.
@@ -407,9 +431,10 @@ pub fn episode_card(
     ui: &mut Ui,
     cx: &mut Cx<'_>,
     episode: &EpisodeView,
-    can_play: bool,
+    offer: Offer,
     rect: Rect,
 ) -> Option<EpisodeAction> {
+    let can_play = offer == Offer::File || episode.has_aired;
     let theme = Theme::of(ui.ctx());
     let is_hidden = cx.settings.ui.blur_unwatched && !episode.is_watched;
     let title = if is_hidden { "" } else { &episode.title };
@@ -473,12 +498,18 @@ pub fn episode_card(
         ("Mark as watched", Icon::Check)
     };
     let mark_watched = EpisodeAction::MarkWatched(!episode.is_watched);
+    let get = offer.download().filter(|_| episode.has_aired);
     let mut action = None;
     if episode.has_aired
         && let Some(button) = frame.corner_button(ui, 0, symbol, mark)
         && button.clicked()
     {
         action = Some(mark_watched);
+    } else if let Some((get, symbol, label)) = get
+        && let Some(button) = frame.corner_button(ui, 1, symbol, label)
+        && button.clicked()
+    {
+        action = Some(get);
     } else if frame.response.clicked() && can_play {
         action = Some(EpisodeAction::Play);
     }
@@ -488,6 +519,11 @@ pub fn episode_card(
         }
         if menu_item(ui, symbol, mark) {
             action = Some(mark_watched);
+        }
+        if let Some((get, symbol, label)) = get
+            && menu_item(ui, symbol, label)
+        {
+            action = Some(get);
         }
     });
     if !is_hidden && !episode.summary.is_empty() {

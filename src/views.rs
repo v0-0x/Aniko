@@ -262,6 +262,11 @@ pub struct EntryView {
 }
 
 impl EntryView {
+    /// How many episodes were watched.
+    pub fn progress(&self) -> i32 {
+        self.entry.as_ref().map_or(0, |e| e.progress)
+    }
+
     pub fn next_episode(&self) -> Option<&EpisodeView> {
         let next = self.next?;
         self.episodes.iter().find(|e| e.number == next)

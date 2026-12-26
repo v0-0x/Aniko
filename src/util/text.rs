@@ -136,6 +136,30 @@ fn sequel_marker(word: &str) -> Option<String> {
     Some(named.to_owned())
 }
 
+/// A name for a file or folder that every system takes. Colons become a
+/// look-alike, so that titles like "Re:Zero" stay readable.
+pub fn file_name(text: &str) -> String {
+    const LONGEST: usize = 180;
+    let name: String = text
+        .chars()
+        .map(|c| match c {
+            ':' => '：',
+            '/' | '\\' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
+            c if c.is_control() => '_',
+            c => c,
+        })
+        .collect();
+    let mut name = name.trim().trim_matches('.');
+    if name.len() > LONGEST {
+        let end = (0..=LONGEST)
+            .rev()
+            .find(|i| name.is_char_boundary(*i))
+            .unwrap_or(0);
+        name = name[..end].trim_end_matches(['.', ' ']);
+    }
+    if name.is_empty() { "untitled" } else { name }.to_owned()
+}
+
 /// The first of the values that isn't blank, or "".
 pub fn first_non_empty<'a>(values: impl IntoIterator<Item = &'a str>) -> &'a str {
     values
@@ -159,6 +183,14 @@ mod tests {
             "bocchi the rock season 2"
         );
         assert_eq!(normalize_title("Kōkyō Shihen"), "kokyo shihen");
+    }
+
+    #[test]
+    fn makes_file_names() {
+        assert_eq!(file_name("Re:Zero / 2nd?"), "Re：Zero _ 2nd_");
+        assert_eq!(file_name("..."), "untitled");
+        let long = file_name(&"あ".repeat(100));
+        assert_eq!(long.chars().count(), 60);
     }
 
     #[test]

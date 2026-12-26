@@ -8,10 +8,11 @@ use std::thread;
 use crate::anicli::AniCli;
 use crate::anilist::{AniList, EntryUpdate, Media, MediaId, SearchParams};
 use crate::db::Db;
+use crate::downloads::{self, Downloads};
 use crate::extensions::Extensions;
 use crate::history::History;
 use crate::jobs::{Pool, Task};
-use crate::library::{self, Catalogue, Index, ScanProgress, ScanResult, Watcher};
+use crate::library::{self, Catalogue, Index, LocalFile, ScanProgress, ScanResult, Watcher};
 use crate::player::TrackStore;
 use crate::settings::Settings;
 use crate::util::format::count;
@@ -41,6 +42,7 @@ pub struct Backend {
     pub history: History,
     pub tracks: TrackStore,
     pub anicli: AniCli,
+    pub downloads: Arc<Downloads>,
     pub extensions: Extensions,
     settings: RwLock<Arc<Settings>>,
     files: RwLock<Arc<Index>>,
@@ -99,6 +101,7 @@ impl Backend {
             history: History::new(Arc::clone(&db)),
             tracks: TrackStore::new(Arc::clone(&db)),
             anicli: AniCli::new(dir.join("ani-cli")),
+            downloads: Arc::new(Downloads::new(Arc::clone(&db), ui.clone())),
             extensions: Extensions::new(Arc::clone(&db)),
             settings: RwLock::new(Arc::new(Settings::load(&db))),
             files: RwLock::new(Arc::new(files)),
@@ -121,6 +124,7 @@ impl Backend {
         } else {
             self.watch_folders();
         }
+        downloads::start(self);
         self.run(|b| {
             b.db.prune_cache();
             b.sync_list();
@@ -276,6 +280,13 @@ impl Backend {
             })
         });
         *lock(&self.watcher) = watcher;
+    }
+
+    /// Adds a file whose anime and episode are known.
+    pub fn add_file(&self, file: &LocalFile) -> Result<()> {
+        self.library.add(file)?;
+        self.reload_files();
+        Ok(())
     }
 
     /// Matches files to an anime by hand; to 0 to match them again.

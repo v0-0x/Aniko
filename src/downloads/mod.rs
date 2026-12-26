@@ -1,0 +1,278 @@
+//! Episodes being saved to the library, a couple at a time.
+
+mod fetch;
+mod queue;
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Weak};
+use std::time::UNIX_EPOCH;
+use std::{fs, thread};
+
+use self::fetch::fetch;
+use self::queue::Run;
+pub use self::queue::{Download, Downloads, Status};
+use crate::anilist::{Media, MediaId};
+use crate::backend::{Backend, NoticeKind};
+use crate::library::{self, Index, Kind, LocalFile};
+use crate::online::{self, Stream, Via};
+use crate::settings::{LibrarySettings, StreamMode};
+use crate::util::text::file_name;
+use crate::util::{Error, Result, http};
+
+/// How many are downloaded at once.
+const AT_ONCE: usize = 2;
+
+/// Downloads what's in the queue, for as long as the app runs.
+pub fn start(backend: &Arc<Backend>) {
+    for number in 1..=AT_ONCE {
+        // The queue is the backend's: a strong link would keep both.
+        let backend = Arc::downgrade(backend);
+        let name = format!("download-{number}");
+        let work = move || {
+            while let Some(run) = next(&backend) {
+                let Some(backend) = backend.upgrade() else {
+                    return;
+                };
+                finish(&backend, &run, download(&backend, &run));
+            }
+        };
+        if let Err(e) = thread::Builder::new().name(name).spawn(work) {
+            eprintln!("downloads: {e}");
+        }
+    }
+}
+
+fn next(backend: &Weak<Backend>) -> Option<Run> {
+    let downloads = Arc::clone(&backend.upgrade()?.downloads);
+    downloads.next()
+}
+
+fn finish(backend: &Arc<Backend>, run: &Run, result: Result<PathBuf>) {
+    let Some(download) = backend.downloads.finish(run, result) else {
+        return;
+    };
+    let (title, episode) = (&download.title, download.episode);
+    if download.status == Status::Completed {
+        let text = format!("Downloaded {title}, episode {episode}");
+        backend.notify(NoticeKind::Success, text);
+    } else {
+        let text = format!("{title}, episode {episode}: {}", download.error);
+        backend.notify(NoticeKind::Error, text);
+    }
+}
+
+/// Puts episodes of an anime in the queue, all from the same place.
+pub fn queue(
+    backend: &Backend,
+    media: &Media,
+    via: &Via,
+    episodes: &[i32],
+    quality: &str,
+) -> Result<()> {
+    if folder_for(backend, media.id, "").is_none() {
+        return Err(Error::new(
+            "Add a folder under Settings › Library first: downloads go there.",
+        ));
+    }
+    let title = media.title(backend.settings().ui.title_language);
+    for episode in episodes {
+        backend.downloads.add(Download {
+            media_id: media.id,
+            episode: *episode,
+            title: title.to_owned(),
+            image: media.cover().to_owned(),
+            mode: via.mode,
+            provider: via.provider.clone(),
+            quality: quality.to_owned(),
+            ..Download::default()
+        })?;
+    }
+    Ok(())
+}
+
+fn download(backend: &Arc<Backend>, run: &Run) -> Result<PathBuf> {
+    let Download {
+        media_id,
+        episode,
+        mode,
+        ..
+    } = run.download;
+    backend
+        .downloads
+        .update(run, |d| d.status = Status::Resolving);
+    let media = backend.media(media_id)?;
+    let via = Via {
+        provider: run.download.provider.clone(),
+        mode,
+    };
+    let (stream, mode) = online::stream(backend, &media, episode, &via, &run.download.quality)?;
+    if run.is_stopped() {
+        return Err(Error::new("Canceled"));
+    }
+
+    let dir = folder_for(backend, media_id, &run.download.title)
+        .ok_or_else(|| Error::new("There's no library folder to download to."))?;
+    let title = &run.download.title;
+    let tag = mode.as_str().to_uppercase();
+    let name = file_name(&format!("{title} - {episode:02} [{tag}]"));
+    // In a hidden folder next to where it goes, which scans skip: one that
+    // fails leaves nothing behind.
+    let work = WorkFolder::create(dir.join(format!(".sabiko-download-{}", run.download.id)))?;
+    backend.downloads.update(run, |d| {
+        d.status = Status::Downloading;
+        d.mode = mode;
+    });
+    let subtitles = fetch_subtitles(&stream, &work.0, &name);
+    let video = work.0.join(format!("{name}.mp4"));
+    let downloader = backend.settings().ani_cli.downloader;
+    fetch(&backend.downloads, run, downloader, &stream, &video)?;
+    if !video.is_file() {
+        return Err(Error::new("The download ended without a video."));
+    }
+
+    let saved = dir.join(format!("{name}.mp4"));
+    fs::rename(&video, &saved)?;
+    if let Some(subtitles) = subtitles {
+        fs::rename(work.0.join(&subtitles), dir.join(&subtitles))?;
+    }
+    add_to_library(backend, &saved, media_id, episode)?;
+    Ok(saved)
+}
+
+/// A folder that goes when it's done with.
+struct WorkFolder(PathBuf);
+
+impl WorkFolder {
+    fn create(path: PathBuf) -> Result<Self> {
+        // One left behind by a crash.
+        let _ = fs::remove_dir_all(&path);
+        fs::create_dir_all(&path)?;
+        Ok(Self(path))
+    }
+}
+
+impl Drop for WorkFolder {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Saves a stream's subtitles, and returns the file's name. The video is
+/// worth having without them, so failing is no reason to stop.
+fn fetch_subtitles(stream: &Stream, dir: &Path, name: &str) -> Option<String> {
+    if stream.subtitles.is_empty() {
+        return None;
+    }
+    let path = stream.subtitles.split(['?', '#']).next()?;
+    let extension = path
+        .rsplit_once('.')
+        .map(|(_, extension)| extension.to_lowercase())
+        .filter(|e| ["vtt", "srt", "ass", "ssa"].contains(&e.as_str()))
+        .unwrap_or_else(|| "vtt".into());
+    let referrer = [("Referer", stream.referrer.as_str())];
+    let subtitles = http::get_bytes_with(&stream.subtitles, referrer).ok()?;
+    let file = format!("{name}.eng.{extension}");
+    fs::write(dir.join(&file), subtitles).ok()?;
+    Some(file)
+}
+
+/// Shows up in the library at once, without waiting for a scan.
+fn add_to_library(backend: &Backend, path: &Path, id: MediaId, episode: i32) -> Result<()> {
+    let meta = fs::metadata(path)?;
+    let changed = meta.modified()?.duration_since(UNIX_EPOCH);
+    backend.add_file(&LocalFile {
+        path: path.to_owned(),
+        size: meta.len() as i64,
+        mod_time: changed.map_or(0, |d| d.as_secs() as i64),
+        parsed: library::parse(path, &backend.settings().library.folders),
+        media_id: id,
+        episode,
+        kind: Kind::Main,
+        locked: true,
+        ignored: false,
+        match_score: 1.0,
+    })
+}
+
+/// Where an anime's new episodes go: with those that are here already, or a
+/// folder of its own, but never loose in the library's folder. `None` without
+/// a library folder.
+pub fn folder_for(backend: &Backend, id: MediaId, title: &str) -> Option<PathBuf> {
+    let settings = backend.settings();
+    let new = download_dir(&settings.library)?;
+    let own = own_folder(&backend.files(), id, &settings.library.folders);
+    Some(own.filter(|dir| dir.is_dir()).unwrap_or_else(|| {
+        let name = match title.trim() {
+            "" => format!("AniList {id}"),
+            title => file_name(title),
+        };
+        new.join(name)
+    }))
+}
+
+/// The library folder that new anime go to.
+pub fn download_dir(settings: &LibrarySettings) -> Option<PathBuf> {
+    let chosen = Some(&settings.download_dir).filter(|dir| settings.folders.contains(dir));
+    chosen.or(settings.folders.first()).cloned()
+}
+
+/// The folder most of an anime's files are in, below the library's.
+fn own_folder(files: &Index, id: MediaId, library: &[PathBuf]) -> Option<PathBuf> {
+    let is_below = |dir: &Path| library.iter().any(|l| dir != l && dir.starts_with(l));
+    let mut dirs: Vec<(usize, PathBuf)> = Vec::new();
+    for dir in files.files(id).iter().map(LocalFile::dir) {
+        match dirs.iter_mut().find(|(_, d)| *d == dir) {
+            Some((n, _)) => *n += 1,
+            None if is_below(&dir) => dirs.push((1, dir)),
+            None => {}
+        }
+    }
+    dirs.into_iter().max_by_key(|(n, _)| *n).map(|(_, dir)| dir)
+}
+
+/// How a download's language is shown.
+pub fn mode_name(mode: StreamMode) -> &'static str {
+    match mode {
+        StreamMode::Sub => "Subtitled",
+        StreamMode::Dub => "Dubbed",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn puts_episodes_with_the_others() {
+        let file = |path: &str| LocalFile {
+            path: path.into(),
+            media_id: 1,
+            ..LocalFile::default()
+        };
+        let index = Index::new([
+            file("/anime/loose.mkv"),
+            file("/anime/loose 2.mkv"),
+            file("/anime/Show/1.mkv"),
+            file("/anime/Show/Season 1/2.mkv"),
+            file("/anime/Show/Season 1/3.mkv"),
+        ]);
+        let library = [PathBuf::from("/anime")];
+        assert_eq!(
+            own_folder(&index, 1, &library),
+            Some("/anime/Show/Season 1".into())
+        );
+        assert_eq!(own_folder(&index, 2, &library), None);
+    }
+
+    #[test]
+    fn downloads_to_a_library_folder_that_exists() {
+        let mut settings = LibrarySettings::default();
+        assert_eq!(download_dir(&settings), None);
+        settings.folders = vec!["/a".into(), "/b".into()];
+        assert_eq!(download_dir(&settings), Some("/a".into()));
+        settings.download_dir = "/b".into();
+        assert_eq!(download_dir(&settings), Some("/b".into()));
+        settings.download_dir = "/gone".into();
+        assert_eq!(download_dir(&settings), Some("/a".into()));
+    }
+}

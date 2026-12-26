@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use rusqlite::{Row, params};
+use rusqlite::{Connection, Row, params};
 
 use super::{Kind, LocalFile};
 use crate::anilist::MediaId;
@@ -42,12 +42,6 @@ impl Store {
         let mut conn = self.db.conn();
         let tx = conn.transaction()?;
         {
-            let mut insert = tx.prepare_cached(
-                "INSERT INTO local_files(path, dir, name, size, mod_time, parsed, media_id,
-                                         episode, aired_episode, kind, locked, ignored, match_score)
-                 VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
-                 ON CONFLICT(path) DO NOTHING",
-            )?;
             let mut update = tx.prepare_cached(
                 "UPDATE local_files
                  SET size = ?2, mod_time = ?3, parsed = ?4, media_id = ?5, episode = ?6,
@@ -77,21 +71,7 @@ impl Store {
                         old.ignored,
                     ])?;
                 } else {
-                    insert.execute(params![
-                        path,
-                        path_text(&f.dir()),
-                        f.name(),
-                        f.size,
-                        f.mod_time,
-                        parsed,
-                        f.media_id,
-                        f.episode,
-                        f.parsed.episode,
-                        kind,
-                        f.locked,
-                        f.ignored,
-                        f.match_score,
-                    ])?;
+                    insert(&tx, f, "NOTHING")?;
                 }
             }
             let mut delete = tx.prepare_cached("DELETE FROM local_files WHERE path = ?1")?;
@@ -100,6 +80,17 @@ impl Store {
             }
         }
         tx.commit()?;
+        Ok(())
+    }
+
+    /// Adds a file, or replaces what's known of it.
+    pub fn add(&self, file: &LocalFile) -> Result<()> {
+        let all = "UPDATE SET size = excluded.size, mod_time = excluded.mod_time,
+                       parsed = excluded.parsed, media_id = excluded.media_id,
+                       episode = excluded.episode, aired_episode = excluded.aired_episode,
+                       kind = excluded.kind, locked = excluded.locked,
+                       ignored = excluded.ignored, match_score = excluded.match_score";
+        insert(&self.db.conn(), file, all)?;
         Ok(())
     }
 
@@ -141,6 +132,31 @@ impl Store {
         tx.commit()?;
         Ok(())
     }
+}
+
+/// `otherwise` is what to do when the file is known already.
+fn insert(conn: &Connection, f: &LocalFile, otherwise: &str) -> rusqlite::Result<usize> {
+    let sql = format!(
+        "INSERT INTO local_files(path, dir, name, size, mod_time, parsed, media_id,
+                                 episode, aired_episode, kind, locked, ignored, match_score)
+         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+         ON CONFLICT(path) DO {otherwise}"
+    );
+    conn.prepare_cached(&sql)?.execute(params![
+        path_text(&f.path),
+        path_text(&f.dir()),
+        f.name(),
+        f.size,
+        f.mod_time,
+        to_json(&f.parsed),
+        f.media_id,
+        f.episode,
+        f.parsed.episode,
+        f.kind.as_str(),
+        f.locked,
+        f.ignored,
+        f.match_score,
+    ])
 }
 
 fn read_file(row: &Row<'_>) -> rusqlite::Result<LocalFile> {

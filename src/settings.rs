@@ -317,6 +317,13 @@ impl StreamMode {
             Self::Dub => "dub",
         }
     }
+
+    pub fn other(self) -> Self {
+        match self {
+            Self::Sub => Self::Dub,
+            Self::Dub => Self::Sub,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

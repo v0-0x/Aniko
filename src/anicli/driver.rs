@@ -7,18 +7,18 @@
 //! updating that is enough when a site changes.
 
 use std::collections::HashMap;
-use std::ffi::OsString;
+use std::env;
 use std::fs::{self, File};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::{Duration, Instant};
-use std::{env, thread};
 
 use regex::Regex;
 
 use crate::settings::{AniCliSettings, StreamMode};
+use crate::util::process::{Running, find_program, path_with};
 use crate::util::text::regex;
 use crate::util::{Error, Result};
 
@@ -216,28 +216,13 @@ impl AniCli {
 /// Waits for a script, and stops it with everything it started when it takes
 /// too long. That it "fails" says nothing: the menu shims choose nothing.
 fn run_with_timeout(command: &mut Command, timeout: Duration) -> Result<()> {
-    // A group of its own: the script's work is done by curl, sed and the like.
-    #[cfg(unix)]
-    std::os::unix::process::CommandExt::process_group(command, 0);
-    let mut child = command
-        .spawn()
-        .map_err(|e| Error(format!("ani-cli didn't start: {e}")))?;
+    let mut script =
+        Running::start(command).map_err(|e| Error(format!("ani-cli didn't start: {e}")))?;
     let started = Instant::now();
-    while child.try_wait()?.is_none() {
-        if started.elapsed() > timeout {
-            #[cfg(unix)]
-            if let Ok(group) = i32::try_from(child.id()) {
-                // SAFETY: only sends a signal, to the group made above, whose
-                // leader hasn't been waited for: its id can't be another's.
-                unsafe { libc::kill(-group, libc::SIGKILL) };
-            }
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(Error::new("ani-cli took too long to answer."));
-        }
-        thread::sleep(Duration::from_millis(20));
+    match script.wait(|| started.elapsed() > timeout)? {
+        Some(_) => Ok(()),
+        None => Err(Error::new("ani-cli took too long to answer.")),
     }
-    Ok(())
 }
 
 /// What one run of the script left behind.
@@ -381,34 +366,9 @@ fn clean_query(query: &str) -> Result<String> {
 }
 
 /// Whether two titles mean the same search.
-pub(super) fn is_same_query(a: &str, b: &str) -> bool {
+pub fn is_same_query(a: &str, b: &str) -> bool {
     let clean = |s| clean_query(s).unwrap_or_default().to_lowercase();
     clean(a) == clean(b)
-}
-
-fn path_with(first: &Path) -> OsString {
-    let path = env::var_os("PATH").unwrap_or_default();
-    let dirs = std::iter::once(first.to_owned()).chain(env::split_paths(&path));
-    env::join_paths(dirs).unwrap_or(path)
-}
-
-/// A program given by its path, or by a name in `PATH` or where scripts
-/// usually are (a desktop session's `PATH` is often shorter than a shell's).
-fn find_program(name: &str) -> Option<PathBuf> {
-    let name = name.trim();
-    if let Some(rest) = name.strip_prefix("~/") {
-        return Some(crate::paths::home().join(rest)).filter(|p| p.is_file());
-    }
-    if name.contains('/') {
-        return Some(PathBuf::from(name)).filter(|p| p.is_file());
-    }
-    let path = env::var_os("PATH").unwrap_or_default();
-    let usual = ["/usr/local/bin", "/opt/homebrew/bin"].map(PathBuf::from);
-    env::split_paths(&path)
-        .chain([crate::paths::home().join(".local/bin")])
-        .chain(usual)
-        .map(|dir| dir.join(name))
-        .find(|p| p.is_file())
 }
 
 #[cfg(all(test, unix))]
@@ -511,7 +471,7 @@ pub(super) mod tests {
                     .unwrap_or('Z')
             })
         };
-        thread::sleep(Duration::from_millis(100));
+        std::thread::sleep(Duration::from_millis(100));
         assert_eq!(state(), 'Z', "the script's child still runs");
     }
 }

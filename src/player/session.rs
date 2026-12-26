@@ -13,6 +13,8 @@ use super::tracks::{self, SubChoice, Track, TrackKind};
 use crate::aniskip::{self, Skip};
 use crate::backend::Backend;
 use crate::jobs::Task;
+use crate::providers::Headers;
+use crate::settings::StreamMode;
 use crate::util::Result;
 
 /// How playing something ended by itself.
@@ -158,10 +160,12 @@ impl Player {
         self.stop();
         self.state.waiting = true;
         self.mpv.set("start", &format!("{:.3}", request.start));
-        self.mpv.set("referrer", &request.referrer);
+        self.mpv.set("referrer", &request.stream.referrer);
+        self.mpv
+            .set("http-header-fields", &header_list(&request.stream.headers));
         self.mpv.set("force-media-title", &request.title);
         self.mpv.set_flag("pause", false);
-        self.mpv.command(&["loadfile", &request.target]);
+        self.mpv.command(&["loadfile", &request.stream.url]);
         self.playing = Some(Playing {
             request,
             is_loaded: false,
@@ -355,15 +359,21 @@ impl Player {
         self.state.duration = self.mpv.number("duration").unwrap_or(0.0);
         self.state.tracks = read_tracks(&self.mpv.text("track-list").unwrap_or_default());
         let request = &playing.request;
-        if !request.subtitles.is_empty() {
-            self.mpv.command(&["sub-add", &request.subtitles, "select"]);
+        let subtitles = &request.stream.subtitles;
+        if !subtitles.is_empty() {
+            self.mpv.command(&["sub-add", subtitles, "select"]);
         }
         let settings = self.backend.settings();
         let prefs = match &request.media {
             Some(media) if settings.playback.remember_tracks => self.backend.tracks.get(media.id),
             _ => tracks::TrackPrefs::default(),
         };
-        let choice = tracks::choose(&self.state.tracks, &prefs, request.dub, &settings.playback);
+        let choice = tracks::choose(
+            &self.state.tracks,
+            &prefs,
+            request.via.mode == StreamMode::Dub,
+            &settings.playback,
+        );
         if let Some(id) = choice.audio {
             self.select(TrackKind::Audio, Some(id));
         }
@@ -466,4 +476,14 @@ impl Drop for Player {
     fn drop(&mut self) {
         self.save_position();
     }
+}
+
+/// Headers as mpv's lists are written: each with its length before it, so
+/// that they can have commas.
+fn header_list(headers: &Headers) -> String {
+    let fields = headers.iter().map(|(name, value)| {
+        let field = format!("{name}: {value}");
+        format!("%{}%{field}", field.len())
+    });
+    fields.collect::<Vec<_>>().join(",")
 }

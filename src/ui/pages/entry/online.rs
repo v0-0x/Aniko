@@ -2,69 +2,78 @@
 
 use std::sync::Arc;
 
-use egui::Popup;
+use egui::{DragValue, Popup};
 use lucide_icons::Icon;
 
 use super::act_on;
-use crate::anicli::{Mapping, save_mapping};
 use crate::anilist::Media;
-use crate::backend::NoticeKind;
+use crate::backend::{Backend, NoticeKind};
+use crate::downloads;
 use crate::jobs::Fetch;
-use crate::player::{Online, Play, online_episodes};
+use crate::online::{self, Choice, Online, Via};
+use crate::player::Play;
 use crate::settings::StreamMode;
-use crate::ui::cards::{self, EPISODE_WIDTH, episode_card};
+use crate::ui::cards::{self, EPISODE_WIDTH, EpisodeAction, Offer, episode_card};
 use crate::ui::cx::Cx;
-use crate::ui::widgets::{Look, button, choices, empty, grid, loading, menu_choice, menu_label};
+
+use crate::ui::widgets::{
+    Look, button, choices, dialog, empty, grid, loading, menu_choice, menu_item, menu_label, muted,
+    text_field,
+};
+use crate::util::Result;
 use crate::util::format::count;
 use crate::views::{EntryView, EpisodeView};
 
-/// The episodes ani-cli finds.
 #[derive(Default)]
 pub struct OnlineTab {
-    is_started: bool,
-    mode: StreamMode,
+    /// Once the tab was opened.
+    via: Option<Via>,
+    providers: Vec<(String, String)>,
     found: Fetch<Online>,
+    search: Option<Search>,
+    download: Option<DownloadChoice>,
+}
+
+/// Looking for the anime by hand.
+struct Search {
+    text: String,
+    has_started: bool,
+    found: Fetch<Vec<Choice>>,
+}
+
+/// Which episodes to download.
+struct DownloadChoice {
+    first: i32,
+    last: i32,
+    quality: String,
 }
 
 impl OnlineTab {
-    fn find(&mut self, cx: &Cx<'_>, media: &Arc<Media>, mode: Option<StreamMode>) {
-        let media = Arc::clone(media);
-        let find = move |b: &Arc<crate::backend::Backend>| online_episodes(b, &media, mode);
-        self.found = Fetch::default();
-        self.found.start(cx.backend.run(find));
-    }
-
     pub fn show(&mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>, view: &EntryView) {
         let media = &view.media;
-        if !self.is_started {
-            self.is_started = true;
-            self.find(cx, media, None);
-        }
-        if self.found.poll()
-            && let Some(online) = self.found.get()
-        {
-            self.mode = online.mode;
-        }
-        let modes = [(StreamMode::Sub, "Subtitled"), (StreamMode::Dub, "Dubbed")];
-        let mut mode = self.mode;
-        ui.horizontal(|ui| {
-            if choices(ui, &mut mode, &modes) {
-                self.mode = mode;
-                if let Err(e) = cx.backend.tracks.save_stream_mode(media.id, mode) {
-                    cx.backend.notify(NoticeKind::Error, e.to_string());
-                }
-                self.find(cx, media, Some(mode));
-            }
-            self.source(ui, cx, media);
+        let mut via = self.via.clone().unwrap_or_else(|| {
+            self.providers = online::providers(cx.backend);
+            let via = online::via_for(cx.backend, media.id);
+            self.find(cx, media, via.clone(), false);
+            via
         });
+        self.found.poll();
+        self.controls(ui, cx, view, &mut via);
+        if self.via.as_ref() != Some(&via) {
+            report(cx, online::save_via(cx.backend, media.id, &via));
+            self.find(cx, media, via.clone(), false);
+        }
         ui.add_space(8.0);
+        self.search_dialog(ui, cx, media, &via);
+        self.download_dialog(ui, cx, view, &via);
+
         let Some(online) = self.found.get() else {
             return match self.found.error() {
                 Some(e) => {
                     empty(ui, Icon::CloudOff, "Couldn't look online", &e.to_string());
                     ui.vertical_centered(|ui| {
                         if button(ui, Look::Word, Some(Icon::RefreshCw), "Try again").clicked() {
-                            self.find(cx, media, Some(mode));
+                            self.find(cx, media, via, false);
                         }
                     });
                 }
@@ -72,73 +81,260 @@ impl OnlineTab {
             };
         };
         if online.episodes.is_empty() {
-            return empty(
-                ui,
-                Icon::SearchX,
-                "Not found online",
-                "ani-cli has nothing enough like it.",
-            );
+            let text = format!("{} has nothing enough like it.", self.provider_name(&via));
+            return empty(ui, Icon::SearchX, "Not found online", &text);
         }
-        let numbers = &online.episodes;
-        let episodes: Vec<_> = view
-            .episodes
-            .iter()
-            .filter(|e| numbers.contains(&e.number))
-            .collect();
-        grid(
-            ui,
-            episodes.len(),
-            EPISODE_WIDTH,
-            cards::episode_height,
-            |ui, i, rect| {
-                // It isn't the file here that would play.
-                let episode = EpisodeView {
-                    file: None,
-                    ..episodes[i].clone()
-                };
-                if let Some(action) = episode_card(ui, cx, &episode, true, rect) {
-                    let play = Play::Online(media.id, episode.number, mode);
-                    act_on(cx, view, &episode, action, play);
+        let episodes = episodes_of(view, online);
+        let columns = EPISODE_WIDTH;
+        let height = cards::episode_height;
+        grid(ui, episodes.len(), columns, height, |ui, i, rect| {
+            let episode = &episodes[i];
+            match episode_card(ui, cx, episode, Offer::Online, rect) {
+                Some(EpisodeAction::Download) => {
+                    let quality = &cx.settings.ani_cli.quality;
+                    download(cx, media, &via, vec![episode.number], quality.clone());
                 }
-            },
-        );
+                Some(action) => {
+                    let play = Play::Online(media.id, episode.number, via.clone());
+                    act_on(cx, view, episode, action, play);
+                }
+                None => {}
+            }
+        });
+    }
+
+    fn find(&mut self, cx: &Cx<'_>, media: &Arc<Media>, via: Via, refresh: bool) {
+        self.via = Some(via.clone());
+        self.found = Fetch::default();
+        let media = Arc::clone(media);
+        let find = move |b: &Arc<Backend>| online::find(b, &media, via, refresh);
+        self.found.start(cx.backend.run(find));
+    }
+
+    fn provider_name<'a>(&'a self, via: &'a Via) -> &'a str {
+        let provider = self.providers.iter().find(|(id, _)| *id == via.provider);
+        provider.map_or(&via.provider, |(_, name)| name)
+    }
+
+    /// Where to watch it, in which language, and what it is there.
+    fn controls(&mut self, ui: &mut egui::Ui, cx: &Cx<'_>, view: &EntryView, via: &mut Via) {
+        ui.horizontal(|ui| {
+            if self.providers.len() > 1 {
+                let name = self.provider_name(via);
+                let button = button(ui, Look::Word, Some(Icon::Globe), name);
+                Popup::menu(&button).show(|ui| {
+                    for (id, name) in &self.providers {
+                        if menu_choice(ui, *id == via.provider, name) {
+                            via.provider.clone_from(id);
+                        }
+                    }
+                });
+            }
+            let modes = [(StreamMode::Sub, "Subtitled"), (StreamMode::Dub, "Dubbed")];
+            choices(ui, &mut via.mode, &modes);
+            self.source(ui, cx, &view.media, via);
+            let has_episodes = self.found.get().is_some_and(|o| !o.episodes.is_empty());
+            if has_episodes && button(ui, Look::Word, Some(Icon::Download), "Download…").clicked()
+            {
+                self.download = Some(DownloadChoice {
+                    first: 0,
+                    last: 0,
+                    quality: cx.settings.ani_cli.quality.clone(),
+                });
+            }
+        });
     }
 
     /// What it was matched to, and a menu to choose something else.
-    fn source(&mut self, ui: &mut egui::Ui, cx: &Cx<'_>, media: &Arc<Media>) {
-        let Some(online) = self.found.get() else {
+    fn source(&mut self, ui: &mut egui::Ui, cx: &Cx<'_>, media: &Arc<Media>, via: &Via) {
+        let Some(found) = self.found.get() else {
             return;
         };
-        let matched = &online.matched;
-        let chosen = matched.mapping.as_ref();
-        let name = chosen.map_or("Choose what it is", |m| m.title.as_str());
-        let button = button(ui, Look::Word, Some(Icon::Link2), name);
+        let name = match &found.title {
+            Some(title) if found.is_unsure => format!("{title}?"),
+            Some(title) => title.clone(),
+            None => "Choose what it is".to_owned(),
+        };
+        let button = button(ui, Look::Word, Some(Icon::Link2), &name);
         let mut picked = None;
+        let mut refresh = false;
+        let mut search = false;
         Popup::menu(&button).show(|ui| {
-            menu_label(ui, "Found by ani-cli");
-            for found in &matched.results {
-                let is_on = chosen.is_some_and(|m| m.index == found.index);
-                let label = format!(
-                    "{} ({})",
-                    found.title,
-                    count(found.episodes.max(0) as usize, "episode")
-                );
-                if menu_choice(ui, is_on, &label) {
-                    picked = Some(Mapping {
-                        query: matched.query.clone(),
-                        index: found.index,
-                        title: found.title.clone(),
-                        score: 1.0,
-                        manual: true,
-                    });
+            if !found.choices.is_empty() {
+                menu_label(ui, &format!("Found by {}", self.provider_name(via)));
+            }
+            for choice in &found.choices {
+                let is_on = found.title.as_ref() == Some(&choice.title);
+                if menu_choice(ui, is_on, &choice_label(choice)) {
+                    picked = Some(choice.clone());
                 }
             }
+            search = menu_item(ui, Icon::Search, "Look for it by hand…");
+            refresh = menu_item(ui, Icon::RefreshCw, "Look again");
         });
-        if let Some(mapping) = picked {
-            if let Err(e) = save_mapping(&cx.backend.db, media.id, self.mode, &mapping) {
-                cx.backend.notify(NoticeKind::Error, e.to_string());
-            }
-            self.find(cx, media, Some(self.mode));
+        if search {
+            self.search = Some(Search {
+                text: cx.title(media).to_owned(),
+                has_started: false,
+                found: Fetch::default(),
+            });
         }
+        if let Some(choice) = picked {
+            self.pick(cx, media, via, &choice);
+        } else if refresh {
+            self.find(cx, media, via.clone(), true);
+        }
+    }
+
+    fn pick(&mut self, cx: &Cx<'_>, media: &Arc<Media>, via: &Via, choice: &Choice) {
+        report(cx, online::choose(cx.backend, media.id, via, choice));
+        self.find(cx, media, via.clone(), false);
+    }
+
+    fn search_dialog(&mut self, ui: &egui::Ui, cx: &Cx<'_>, media: &Arc<Media>, via: &Via) {
+        let Some(search) = &mut self.search else {
+            return;
+        };
+        search.found.poll();
+        let mut picked = None;
+        let title = "Which one is it?";
+        let response = dialog(ui.ctx(), "search online", title, 460.0, |ui| {
+            let field = text_field(ui, &mut search.text, "A title", 420.0);
+            let is_entered = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            if !search.has_started || is_entered {
+                search.has_started = true;
+                field.request_focus();
+                let (media, via, text) = (Arc::clone(media), via.clone(), search.text.clone());
+                let find = move |b: &Arc<Backend>| online::search(b, &media, &via, &text);
+                search.found.start(cx.backend.run(find));
+            }
+            ui.add_space(8.0);
+            egui::ScrollArea::vertical()
+                .max_height(320.0)
+                .show(ui, |ui| {
+                    if search.found.is_loading() {
+                        ui.spinner();
+                    } else if let Some(e) = search.found.error() {
+                        muted(ui, e.to_string());
+                    } else if let Some(choices) = search.found.get() {
+                        if choices.is_empty() {
+                            muted(ui, "Nothing found.");
+                        }
+                        for choice in choices {
+                            if menu_item(ui, None, &choice_label(choice)) {
+                                picked = Some(choice.clone());
+                            }
+                        }
+                    }
+                });
+        });
+        if response.should_close() || picked.is_some() {
+            self.search = None;
+        }
+        if let Some(choice) = picked {
+            self.pick(cx, media, via, &choice);
+        }
+    }
+
+    fn download_dialog(&mut self, ui: &egui::Ui, cx: &Cx<'_>, view: &EntryView, via: &Via) {
+        let (Some(chosen), Some(online)) = (&mut self.download, self.found.get()) else {
+            return;
+        };
+        let numbers: Vec<i32> = online
+            .episodes
+            .iter()
+            .filter(|e| e.number.fract() == 0.0)
+            .map(|e| e.number as i32)
+            .collect();
+        let (first, last) = match (numbers.iter().min(), numbers.iter().max()) {
+            (Some(first), Some(last)) => (*first, *last),
+            _ => return self.download = None,
+        };
+        if chosen.last == 0 {
+            chosen.last = last;
+            chosen.first = (view.progress() + 1).clamp(first, last);
+        }
+        let mut is_done = false;
+        let title = "Download episodes";
+        let response = dialog(ui.ctx(), "download episodes", title, 400.0, |ui| {
+            let language = downloads::mode_name(via.mode).to_lowercase();
+            muted(ui, format!("To your library, {language}."));
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                ui.label("From");
+                ui.add(DragValue::new(&mut chosen.first).range(first..=chosen.last));
+                ui.label("to");
+                ui.add(DragValue::new(&mut chosen.last).range(chosen.first..=last));
+            });
+            let qualities = [
+                ("best", "Best"),
+                ("1080", "1080p"),
+                ("720", "720p"),
+                ("480", "480p"),
+                ("worst", "Smallest"),
+            ]
+            .map(|(quality, name)| (quality.to_owned(), name));
+            choices(ui, &mut chosen.quality, &qualities);
+            ui.add_space(10.0);
+            let wanted = chosen.first..=chosen.last;
+            let numbers: Vec<i32> = numbers
+                .iter()
+                .copied()
+                .filter(|n| wanted.contains(n))
+                .collect();
+            let label = format!("Download {}", count(numbers.len(), "episode"));
+            if button(ui, Look::Filled, Some(Icon::Download), &label).clicked() {
+                download(cx, &view.media, via, numbers, chosen.quality.clone());
+                is_done = true;
+            }
+        });
+        if response.should_close() || is_done {
+            self.download = None;
+        }
+    }
+}
+
+/// The episodes a provider has, with what's known of them.
+fn episodes_of(view: &EntryView, online: &Online) -> Vec<EpisodeView> {
+    let whole = online.episodes.iter().filter(|e| e.number.fract() == 0.0);
+    whole
+        .map(|found| {
+            let number = found.number as i32;
+            let known = view.episodes.iter().find(|e| e.number == number);
+            let mut episode = known.cloned().unwrap_or_else(|| EpisodeView {
+                number,
+                has_aired: true,
+                is_watched: number <= view.progress(),
+                ..EpisodeView::default()
+            });
+            // It isn't the file here that would play.
+            episode.file = None;
+            if episode.title.is_empty() {
+                episode.title.clone_from(&found.title);
+            }
+            episode
+        })
+        .collect()
+}
+
+fn choice_label(choice: &Choice) -> String {
+    match choice.episodes {
+        0 => choice.title.clone(),
+        n => format!("{} ({})", choice.title, count(n.max(0) as usize, "episode")),
+    }
+}
+
+fn download(cx: &Cx<'_>, media: &Arc<Media>, via: &Via, episodes: Vec<i32>, quality: String) {
+    let queued = downloads::queue(cx.backend, media, via, &episodes, &quality);
+    if queued.is_ok() {
+        let text = format!("Downloading {}", count(episodes.len(), "episode"));
+        cx.backend.notify(NoticeKind::Success, text);
+    }
+    report(cx, queued);
+}
+
+fn report(cx: &Cx<'_>, result: Result<()>) {
+    if let Err(e) = result {
+        cx.backend.notify(NoticeKind::Error, e.0);
     }
 }

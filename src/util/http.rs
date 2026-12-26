@@ -1,11 +1,13 @@
 //! The HTTP client shared by everything that talks to the internet.
 
+use std::io::Read;
 use std::sync::LazyLock;
 use std::time::Duration;
 
 use serde::de::DeserializeOwned;
-use ureq::Agent;
 use ureq::tls::{RootCerts, TlsConfig};
+use ureq::typestate::WithoutBody;
+use ureq::{Agent, RequestBuilder};
 
 use super::{Error, Result};
 
@@ -27,8 +29,15 @@ pub static AGENT: LazyLock<Agent> = LazyLock::new(|| {
 });
 
 pub fn get_bytes(url: &str) -> Result<Vec<u8>> {
-    let mut response = AGENT
-        .get(url)
+    get_bytes_with(url, [])
+}
+
+/// The same with headers; those without a value are left out.
+pub fn get_bytes_with<'a>(
+    url: &str,
+    headers: impl IntoIterator<Item = (&'a str, &'a str)>,
+) -> Result<Vec<u8>> {
+    let mut response = request(url, headers)
         .call()
         .map_err(|e| Error::new(e.to_string()))?;
     if !response.status().is_success() {
@@ -40,6 +49,36 @@ pub fn get_bytes(url: &str) -> Result<Vec<u8>> {
         .limit(MAX_BODY)
         .read_to_vec()
         .map_err(|e| Error::new(e.to_string()))
+}
+
+/// The start of a file as text: enough of a playlist, without fetching all
+/// of a video when it's that.
+pub fn get_start<'a>(
+    url: &str,
+    headers: impl IntoIterator<Item = (&'a str, &'a str)>,
+    timeout: Duration,
+) -> Result<String> {
+    let request = request(url, headers);
+    let mut response = request
+        .config()
+        .timeout_global(Some(timeout))
+        .build()
+        .call()
+        .map_err(|e| Error::new(e.to_string()))?;
+    let mut start = Vec::new();
+    let body = response.body_mut().as_reader();
+    body.take(4 << 20).read_to_end(&mut start)?;
+    Ok(String::from_utf8_lossy(&start).into_owned())
+}
+
+fn request<'a>(
+    url: &str,
+    headers: impl IntoIterator<Item = (&'a str, &'a str)>,
+) -> RequestBuilder<WithoutBody> {
+    let headers = headers.into_iter().filter(|(_, value)| !value.is_empty());
+    headers.fold(AGENT.get(url), |request, (name, value)| {
+        request.header(name, value)
+    })
 }
 
 pub fn get_json<T: DeserializeOwned>(url: &str) -> Result<T> {

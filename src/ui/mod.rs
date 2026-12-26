@@ -195,6 +195,10 @@ impl eframe::App for App {
         self.images.end_frame();
     }
 
+    fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
+        self.backend.downloads.close();
+    }
+
     fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
         visuals.panel_fill.to_normalized_gamma_f32()
     }
