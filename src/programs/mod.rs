@@ -91,7 +91,8 @@ fn names<'p>(programs: impl IntoIterator<Item = &'p Program>) -> String {
 /// user hid that.
 pub fn missing(backend: &Backend) -> Vec<Program> {
     let settings = backend.settings();
-    if !settings.online_stream.enabled {
+    // Android lets nobody install them.
+    if !settings.online_stream.enabled || cfg!(target_os = "android") {
         return Vec::new();
     }
     // Another computer's ani-cli does too.
