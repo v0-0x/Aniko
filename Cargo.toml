@@ -15,6 +15,7 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 libloading = "0.9"
 lucide-icons = "1"
 notify = "9"
+raw-window-handle = "0.6"
 regex = "1"
 rfd = "0.18"
 rusqlite = { version = "0.44", features = ["bundled"] }

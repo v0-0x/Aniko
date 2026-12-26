@@ -1,0 +1,452 @@
+//! What's playing, and everything that can be done with it.
+
+use std::sync::Arc;
+use std::time::Instant;
+
+use egui::TextureId;
+
+use super::mpv::{Event, Format, Mpv, Value};
+use super::render::{Graphics, Renderer};
+use super::request::Request;
+use super::tracker::Tracker;
+use super::tracks::{self, SubChoice, Track, TrackKind};
+use crate::aniskip::{self, Skip};
+use crate::backend::Backend;
+use crate::jobs::Task;
+use crate::util::Result;
+
+/// How playing something ended by itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Outcome {
+    Finished,
+    Failed(String),
+}
+
+/// Where playing it is at.
+#[derive(Debug, Default)]
+pub struct State {
+    pub position: f64,
+    /// 0 until the file is loaded.
+    pub duration: f64,
+    pub paused: bool,
+    /// Waiting for the network, or a jump to finish.
+    pub waiting: bool,
+    /// Up to where it's downloaded, in seconds.
+    pub buffered: f64,
+    pub speed: f64,
+    pub volume: f64,
+    pub muted: bool,
+    pub tracks: Vec<Track>,
+    /// The openings and so on there are to skip.
+    pub skips: Vec<Skip>,
+}
+
+impl State {
+    pub fn is_loaded(&self) -> bool {
+        self.duration > 0.0
+    }
+
+    /// The part to skip that's playing now.
+    pub fn current_skip(&self) -> Option<Skip> {
+        let at = self.position;
+        let is_playing = |s: &&Skip| s.start <= at && at < s.end - 1.0;
+        self.skips.iter().find(is_playing).copied()
+    }
+}
+
+struct Playing {
+    request: Request,
+    /// Until then, what mpv tells of may still be the file before.
+    is_loaded: bool,
+    tracker: Tracker,
+    finding_skips: Option<Task<Vec<Skip>>>,
+    /// Where the skips done by themselves start: going back to an opening
+    /// shows it.
+    skipped: Vec<f64>,
+}
+
+/// The player: made once, when something is first played, and kept.
+pub struct Player {
+    // In this order: drawing has to end before mpv does.
+    renderer: Renderer,
+    mpv: Mpv,
+    backend: Arc<Backend>,
+    playing: Option<Playing>,
+    state: State,
+}
+
+impl Player {
+    pub fn new(backend: Arc<Backend>, graphics: &Graphics, ui: &egui::Context) -> Result<Self> {
+        let settings = backend.settings();
+        let volume = settings.playback.volume.to_string();
+        let hardware = if settings.playback.hardware_decoding {
+            "auto-safe"
+        } else {
+            "no"
+        };
+        let options = [
+            ("vo", "libmpv"),
+            ("hwdec", hardware),
+            ("volume", &volume),
+            ("volume-max", "130"),
+            // It's this window that shows and controls everything.
+            ("config", "no"),
+            ("terminal", "no"),
+            ("osc", "no"),
+            ("osd-level", "0"),
+            ("input-default-bindings", "no"),
+            ("input-vo-keyboard", "no"),
+            ("ytdl", "no"),
+            ("idle", "yes"),
+            ("audio-client-name", "sabiko"),
+            // Subtitle files next to the video, named like it.
+            ("sub-auto", "fuzzy"),
+            ("sub-font-provider", "auto"),
+            // Enough to jump back and forth in a stream without waiting.
+            ("cache", "auto"),
+            ("demuxer-max-bytes", "128MiB"),
+            ("demuxer-max-back-bytes", "48MiB"),
+        ];
+        let wake = {
+            let ui = ui.clone();
+            move || ui.request_repaint()
+        };
+        let mut mpv = Mpv::new(&options, Box::new(wake.clone()))?;
+        for (name, format) in [
+            ("time-pos", Format::Number),
+            ("duration", Format::Number),
+            ("pause", Format::Flag),
+            ("paused-for-cache", Format::Flag),
+            ("seeking", Format::Flag),
+            ("demuxer-cache-time", Format::Number),
+            ("speed", Format::Number),
+            ("volume", Format::Number),
+            ("mute", Format::Flag),
+            ("track-list", Format::Text),
+        ] {
+            mpv.observe(name, format);
+        }
+        Ok(Self {
+            renderer: Renderer::new(&mpv, graphics, Box::new(wake))?,
+            mpv,
+            backend,
+            playing: None,
+            state: State {
+                speed: 1.0,
+                volume: settings.playback.volume,
+                ..State::default()
+            },
+        })
+    }
+
+    pub fn state(&self) -> &State {
+        &self.state
+    }
+
+    /// What's playing, if anything is.
+    pub fn request(&self) -> Option<&Request> {
+        self.playing.as_ref().map(|p| &p.request)
+    }
+
+    pub fn play(&mut self, request: Request) {
+        self.stop();
+        self.state.waiting = true;
+        self.mpv.set("start", &format!("{:.3}", request.start));
+        self.mpv.set("referrer", &request.referrer);
+        self.mpv.set("force-media-title", &request.title);
+        self.mpv.set_flag("pause", false);
+        self.mpv.command(&["loadfile", &request.target]);
+        self.playing = Some(Playing {
+            request,
+            is_loaded: false,
+            tracker: Tracker::default(),
+            finding_skips: None,
+            skipped: Vec::new(),
+        });
+    }
+
+    /// Stops playing, and remembers where.
+    pub fn stop(&mut self) {
+        if self.playing.is_none() {
+            return;
+        }
+        self.save_position();
+        self.playing = None;
+        self.mpv.command(&["stop"]);
+        self.state = State {
+            speed: self.state.speed,
+            volume: self.state.volume,
+            muted: self.state.muted,
+            ..State::default()
+        };
+        self.backend.changed();
+    }
+
+    // --- controls -----------------------------------------------------------
+
+    pub fn toggle_pause(&mut self) {
+        self.set_paused(!self.state.paused);
+    }
+
+    pub fn set_paused(&mut self, paused: bool) {
+        self.state.paused = paused;
+        self.mpv.set_flag("pause", paused);
+        self.save_position();
+    }
+
+    /// Jumps to a time. Meanwhile that's where the state says it is.
+    pub fn seek(&mut self, to: f64) {
+        if !self.state.is_loaded() {
+            return;
+        }
+        let to = to.clamp(0.0, (self.state.duration - 0.5).max(0.0));
+        self.state.position = to;
+        self.mpv
+            .command(&["seek", &format!("{to:.3}"), "absolute+exact"]);
+    }
+
+    pub fn seek_by(&mut self, seconds: f64) {
+        self.seek(self.state.position + seconds);
+    }
+
+    /// Ends a skippable part right away.
+    pub fn skip(&mut self, skip: Skip) {
+        self.seek(skip.end);
+    }
+
+    pub fn step_frame(&mut self, back: bool) {
+        self.mpv.command(&[if back {
+            "frame-back-step"
+        } else {
+            "frame-step"
+        }]);
+    }
+
+    pub fn set_volume(&mut self, volume: f64) {
+        self.state.volume = volume.clamp(0.0, 130.0);
+        self.mpv.set_number("volume", self.state.volume);
+        if self.state.muted && volume > 0.0 {
+            self.toggle_mute();
+        }
+    }
+
+    pub fn toggle_mute(&mut self) {
+        self.state.muted = !self.state.muted;
+        self.mpv.set_flag("mute", self.state.muted);
+    }
+
+    pub fn set_speed(&mut self, speed: f64) {
+        self.state.speed = speed.clamp(0.25, 4.0);
+        self.mpv.set_number("speed", self.state.speed);
+    }
+
+    /// Moves the subtitles by some seconds; later when positive.
+    pub fn delay_subtitles(&mut self, seconds: f64) {
+        self.mpv
+            .command(&["add", "sub-delay", &seconds.to_string()]);
+    }
+
+    /// Switches a track by hand, which its anime's next episodes follow.
+    /// `None` turns subtitles off.
+    pub fn choose_track(&mut self, kind: TrackKind, id: Option<i64>) {
+        self.select(kind, id);
+        let Some(playing) = &self.playing else {
+            return;
+        };
+        let (Some(media), true) = (
+            &playing.request.media,
+            self.backend.settings().playback.remember_tracks,
+        ) else {
+            return;
+        };
+        let store = &self.backend.tracks;
+        let prefs = store
+            .get(media.id)
+            .with_choice(&self.state.tracks, kind, id);
+        if let Err(e) = store.save(media.id, &prefs) {
+            eprintln!("tracks: {e}");
+        }
+    }
+
+    fn select(&mut self, kind: TrackKind, id: Option<i64>) {
+        let property = match kind {
+            TrackKind::Audio => "aid",
+            TrackKind::Sub => "sid",
+            TrackKind::Video => return,
+        };
+        let value = id.map_or_else(|| "no".to_owned(), |id| id.to_string());
+        self.mpv.set(property, &value);
+        for track in self.state.tracks.iter_mut().filter(|t| t.kind == kind) {
+            track.selected = Some(track.id) == id;
+        }
+    }
+
+    // --- every frame ----------------------------------------------------------
+
+    /// Takes in what happened, and does what follows from it.
+    pub fn update(&mut self) -> Option<Outcome> {
+        let mut outcome = None;
+        while let Some(event) = self.mpv.next_event() {
+            match event {
+                Event::Property(name, value) => self.set_property(name, value),
+                Event::FileLoaded => self.file_loaded(),
+                Event::Finished if self.playing.is_some() => {
+                    self.finished();
+                    outcome = Some(Outcome::Finished);
+                }
+                Event::Failed(reason) if self.playing.take().is_some() => {
+                    outcome = Some(Outcome::Failed(reason));
+                }
+                Event::Finished | Event::Failed(_) => {}
+            }
+        }
+        self.track_progress();
+        self.skip_by_itself();
+        outcome
+    }
+
+    /// The video's current picture, `size` pixels large, upside down.
+    pub fn draw(&mut self, frame: &mut eframe::Frame, size: [u32; 2]) -> Result<TextureId> {
+        self.renderer.draw(frame, size)
+    }
+
+    fn set_property(&mut self, name: &str, value: Value) {
+        let is_loaded = self.playing.as_ref().is_some_and(|p| p.is_loaded);
+        let state = &mut self.state;
+        match (name, value) {
+            ("time-pos", Value::Number(n)) if is_loaded => state.position = n,
+            ("duration", Value::Number(n)) if is_loaded => state.duration = n,
+            ("demuxer-cache-time", Value::Number(n)) if is_loaded => state.buffered = n,
+            ("speed", Value::Number(n)) => state.speed = n,
+            ("volume", Value::Number(n)) => state.volume = n,
+            ("pause", Value::Flag(on)) => state.paused = on,
+            ("mute", Value::Flag(on)) => state.muted = on,
+            ("paused-for-cache" | "seeking", Value::Flag(on)) => state.waiting = on,
+            ("track-list", Value::Text(json)) if is_loaded => state.tracks = read_tracks(&json),
+            _ => {}
+        }
+    }
+
+    fn file_loaded(&mut self) {
+        let Some(playing) = &mut self.playing else {
+            return;
+        };
+        playing.is_loaded = true;
+        self.state.waiting = false;
+        self.state.position = self.mpv.number("time-pos").unwrap_or(playing.request.start);
+        self.state.duration = self.mpv.number("duration").unwrap_or(0.0);
+        self.state.tracks = read_tracks(&self.mpv.text("track-list").unwrap_or_default());
+        let request = &playing.request;
+        if !request.subtitles.is_empty() {
+            self.mpv.command(&["sub-add", &request.subtitles, "select"]);
+        }
+        let settings = self.backend.settings();
+        let prefs = match &request.media {
+            Some(media) if settings.playback.remember_tracks => self.backend.tracks.get(media.id),
+            _ => tracks::TrackPrefs::default(),
+        };
+        let choice = tracks::choose(&self.state.tracks, &prefs, request.dub, &settings.playback);
+        if let Some(id) = choice.audio {
+            self.select(TrackKind::Audio, Some(id));
+        }
+        match choice.sub {
+            Some(SubChoice::Track(id)) => self.select(TrackKind::Sub, Some(id)),
+            Some(SubChoice::Off) => self.select(TrackKind::Sub, None),
+            None => {}
+        }
+    }
+
+    fn finished(&mut self) {
+        if let Some(playing) = &mut self.playing
+            && let Some((id, episode)) = playing.request.tracked()
+        {
+            self.state.position = self.state.duration;
+            if playing.tracker.ended() {
+                self.backend.finished_episode(id, episode);
+            }
+            self.save_position();
+        }
+        self.backend.changed();
+        self.playing = None;
+    }
+
+    fn save_position(&self) {
+        let Some(playing) = self.playing.as_ref().filter(|_| self.state.is_loaded()) else {
+            return;
+        };
+        if let Some(episode) = playing.request.tracked() {
+            let saved = self.backend.history.save(
+                episode,
+                self.state.position,
+                self.state.duration,
+                playing.request.source,
+            );
+            if let Err(e) = saved {
+                eprintln!("history: {e}");
+            }
+        }
+    }
+
+    fn track_progress(&mut self) {
+        let settings = self.backend.settings();
+        let Some(playing) = &mut self.playing else {
+            return;
+        };
+        let Some((id, episode)) = playing.request.tracked() else {
+            return;
+        };
+        let due = playing.tracker.at(
+            Instant::now(),
+            self.state.position,
+            self.state.duration,
+            settings.playback.completion_threshold,
+        );
+        if self.state.is_loaded() && playing.finding_skips.is_none() {
+            let mal_id = playing.request.media.as_ref().and_then(|m| m.id_mal);
+            let length = self.state.duration;
+            playing.finding_skips = Some(self.backend.run(move |b| {
+                mal_id.map_or_else(Vec::new, |mal| aniskip::fetch(&b.db, mal, episode, length))
+            }));
+        }
+        if let Some(skips) = playing.finding_skips.as_ref().and_then(Task::take) {
+            self.state.skips = skips;
+        }
+        if due.started {
+            self.backend.started_watching(id);
+        }
+        if due.finished {
+            self.backend.finished_episode(id, episode);
+        }
+        if due.save_position {
+            self.save_position();
+        }
+    }
+
+    /// Skips what the settings say to, once each.
+    fn skip_by_itself(&mut self) {
+        let Some(skip) = self.state.current_skip() else {
+            return;
+        };
+        let settings = self.backend.settings();
+        let Some(playing) = &mut self.playing else {
+            return;
+        };
+        if skip.kind.is_automatic(&settings.playback) && !playing.skipped.contains(&skip.start) {
+            playing.skipped.push(skip.start);
+            self.skip(skip);
+        }
+    }
+}
+
+fn read_tracks(json: &str) -> Vec<Track> {
+    serde_json::from_str(json).unwrap_or_else(|e| {
+        eprintln!("tracks: {e}");
+        Vec::new()
+    })
+}
+
+impl Drop for Player {
+    fn drop(&mut self) {
+        self.save_position();
+    }
+}

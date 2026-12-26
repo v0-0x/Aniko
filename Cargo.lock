@@ -3106,6 +3106,7 @@ dependencies = [
  "libloading 0.9.1",
  "lucide-icons",
  "notify",
+ "raw-window-handle",
  "regex",
  "rfd",
  "rusqlite",

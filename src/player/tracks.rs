@@ -7,7 +7,7 @@ use serde::Deserialize;
 
 use crate::anilist::MediaId;
 use crate::db::Db;
-use crate::settings::PlaybackSettings;
+use crate::settings::{PlaybackSettings, StreamMode};
 use crate::util::{Result, unix_now};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -276,6 +276,29 @@ impl TrackStore {
             .unwrap_or_default()
     }
 
+    /// Whether an anime was last watched online subbed or dubbed, if it was
+    /// chosen for it.
+    pub fn stream_mode(&self, id: MediaId) -> Option<StreamMode> {
+        let mode = self.db.conn().query_row(
+            "SELECT stream_mode FROM track_prefs WHERE media_id = ?1",
+            [id],
+            |r| r.get::<_, String>(0),
+        );
+        [StreamMode::Sub, StreamMode::Dub]
+            .into_iter()
+            .find(|m| mode.as_deref() == Ok(m.as_str()))
+    }
+
+    pub fn save_stream_mode(&self, id: MediaId, mode: StreamMode) -> Result<()> {
+        self.db.conn().execute(
+            "INSERT INTO track_prefs(media_id, stream_mode, updated_at) VALUES(?1, ?2, ?3)
+             ON CONFLICT(media_id) DO UPDATE SET
+                 stream_mode = excluded.stream_mode, updated_at = excluded.updated_at",
+            params![id, mode.as_str(), unix_now()],
+        )?;
+        Ok(())
+    }
+
     pub fn save(&self, id: MediaId, prefs: &TrackPrefs) -> Result<()> {
         let audio = prefs.audio.clone().unwrap_or_default();
         let sub = prefs.sub.clone().unwrap_or_default();
@@ -352,6 +375,9 @@ mod tests {
             .with_choice(&tracks, Audio, Some(2))
             .with_choice(&tracks, Sub, Some(3));
         store.save(1, &prefs).unwrap();
+        assert_eq!(store.stream_mode(1), None);
+        store.save_stream_mode(1, StreamMode::Dub).unwrap();
+        assert_eq!(store.stream_mode(1), Some(StreamMode::Dub));
         // The next episode has other ids, and names the language otherwise.
         let next = [
             track(1, Audio, "jpn", ""),

@@ -1,0 +1,335 @@
+//! What the pages show, put together from the list, library and history.
+
+use std::cmp::Reverse;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+use serde::{Deserialize, Serialize};
+
+use crate::anilist::{Collection, ListEntry, Media, MediaId, Status};
+use crate::backend::Backend;
+use crate::episodes::{self, Episodes};
+use crate::history::Watched;
+use crate::library::{Index, Kind, LocalFile};
+use crate::settings::TitleLanguage;
+use crate::util::text::first_non_empty;
+use crate::util::{Result, unix_now};
+
+/// An episode watched this far doesn't come up to continue any more.
+const MOSTLY_WATCHED: f64 = 0.85;
+
+const MAX_CONTINUE: usize = 24;
+
+/// An anime in a row or grid.
+#[derive(Clone)]
+pub struct Card {
+    pub media: Arc<Media>,
+    pub entry: Option<ListEntry>,
+    /// How many of its episodes are here.
+    pub episodes_here: usize,
+    /// The next one to watch is here.
+    pub next_is_here: bool,
+    last_activity: i64,
+}
+
+/// An anime to go on with.
+#[derive(Clone)]
+pub struct ContinueItem {
+    pub media: Arc<Media>,
+    pub episode: i32,
+    pub title: String,
+    pub image: String,
+    /// How much of the episode was watched, 0 to 1.
+    pub watched: f32,
+    /// Seconds left of it; 0 when it wasn't started.
+    pub left: f64,
+    pub is_here: bool,
+}
+
+#[derive(Default)]
+pub struct Home {
+    pub to_continue: Vec<ContinueItem>,
+    /// Anime by status, the way the lists page has them.
+    pub lists: HashMap<Status, Vec<Card>>,
+    /// Anime with files here, with or without being on the list.
+    pub library: Vec<Card>,
+    pub unmatched: usize,
+}
+
+/// Everything about the user's own anime.
+pub fn home(backend: &Backend) -> Home {
+    let list = backend.anilist.list();
+    let files = backend.files();
+    let history = backend.history.all();
+    let mut last_watched: HashMap<MediaId, i64> = HashMap::new();
+    for watched in &history {
+        last_watched
+            .entry(watched.media_id)
+            .or_insert(watched.updated_at);
+    }
+    let language = backend.settings().ui.title_language;
+
+    let others: Vec<MediaId> = files
+        .media_ids()
+        .filter(|id| list.find(*id).is_none())
+        .collect();
+    let others = backend.anilist.media_batch(&others);
+    let card = |media: &Arc<Media>, entry: Option<&ListEntry>| {
+        let here = files.episodes(media.id);
+        let next = entry.map_or(0, |e| e.progress) + 1;
+        let updated = entry.map_or(0, |e| e.updated_at);
+        Card {
+            media: Arc::clone(media),
+            entry: entry.cloned(),
+            next_is_here: here.contains(&next),
+            episodes_here: here.len(),
+            last_activity: last_watched
+                .get(&media.id)
+                .copied()
+                .unwrap_or(0)
+                .max(updated),
+        }
+    };
+
+    let mut lists: HashMap<Status, Vec<Card>> = HashMap::new();
+    let mut library: Vec<Card> = others.values().map(|m| card(m, None)).collect();
+    for entry in list.entries() {
+        let card = card(&entry.media, Some(entry));
+        if !files.files(entry.media_id).is_empty() {
+            library.push(card.clone());
+        }
+        lists.entry(entry.status).or_default().push(card);
+    }
+    for cards in lists.values_mut() {
+        sort_by_activity(cards, language);
+    }
+    sort_by_activity(&mut library, language);
+    Home {
+        to_continue: to_continue(backend, &list, &files, &history),
+        lists,
+        library,
+        unmatched: files.unmatched.len(),
+    }
+}
+
+fn sort_by_activity(cards: &mut [Card], language: TitleLanguage) {
+    cards.sort_by_cached_key(|c| {
+        let title = c.media.title(language).to_lowercase();
+        (Reverse(c.last_activity), title)
+    });
+}
+
+/// What was removed from "Continue watching": the episode it was at, and
+/// when. It stays away until either changes.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Hidden {
+    episode: i32,
+    hidden_at: i64,
+}
+
+const HIDDEN: &str = "continue-hidden";
+
+/// Takes an anime off "Continue watching" while it's at this episode.
+pub fn hide_from_continue(backend: &Backend, id: MediaId, episode: i32) -> Result<()> {
+    let mut hidden: HashMap<MediaId, Hidden> = backend.db.get_kv(HIDDEN).unwrap_or_default();
+    hidden.insert(
+        id,
+        Hidden {
+            episode,
+            hidden_at: unix_now(),
+        },
+    );
+    backend.db.set_kv(HIDDEN, &hidden)?;
+    backend.changed();
+    Ok(())
+}
+
+fn to_continue(
+    backend: &Backend,
+    list: &Collection,
+    files: &Index,
+    history: &[Watched],
+) -> Vec<ContinueItem> {
+    let hidden: HashMap<MediaId, Hidden> = backend.db.get_kv(HIDDEN).unwrap_or_default();
+    let by_episode: HashMap<(MediaId, i32), &Watched> = history
+        .iter()
+        .map(|w| ((w.media_id, w.episode), w))
+        .collect();
+    let mut last_watched: HashMap<MediaId, i64> = HashMap::new();
+    let mut seen = HashSet::new();
+    let mut candidates: Vec<(Arc<Media>, i32, i64)> = Vec::new();
+
+    for watched in history {
+        last_watched
+            .entry(watched.media_id)
+            .or_insert(watched.updated_at);
+    }
+    // What's being watched, here or anywhere else on the account…
+    for entry in list.entries().iter().filter(|e| e.status.is_watching()) {
+        let started = |episode| by_episode.get(&(entry.media_id, episode));
+        let left_unfinished = started(entry.progress + 1).is_none()
+            && started(entry.progress).is_some_and(|w| w.share() < MOSTLY_WATCHED);
+        let episode = entry.progress + i32::from(!left_unfinished);
+        let last = last_watched.get(&entry.media_id).copied().unwrap_or(0);
+        seen.insert(entry.media_id);
+        candidates.push((
+            Arc::clone(&entry.media),
+            episode,
+            last.max(entry.updated_at),
+        ));
+    }
+    // …and what was played here without being on that list.
+    for watched in history {
+        if !seen.insert(watched.media_id) || candidates.len() > 2 * MAX_CONTINUE {
+            continue;
+        }
+        if let Some(media) = backend.anilist.known_media(watched.media_id) {
+            let finished = i32::from(watched.share() >= MOSTLY_WATCHED);
+            candidates.push((media, watched.episode + finished, watched.updated_at));
+        }
+    }
+
+    candidates.retain(|(media, episode, last)| {
+        let was_hidden = hidden.get(&media.id).is_some_and(|h| {
+            h.episode == *episode
+                && last_watched.get(&media.id).copied().unwrap_or(0) <= h.hidden_at
+                && *last <= h.hidden_at
+        });
+        *episode > 0 && can_watch(media, *episode) && !was_hidden
+    });
+    candidates.sort_by_key(|(.., last)| Reverse(*last));
+    candidates.truncate(MAX_CONTINUE);
+    candidates
+        .into_iter()
+        .map(|(media, episode, _)| {
+            let info = episodes::known(&backend.db, media.id);
+            let info = info.as_ref().and_then(|e| e.get(episode));
+            let watched = by_episode
+                .get(&(media.id, episode))
+                .filter(|w| w.resume_at() > 0.0);
+            ContinueItem {
+                title: info.map(|i| i.title.clone()).unwrap_or_default(),
+                image: first_non_empty([info.map_or("", |i| i.image.as_str()), media.banner()])
+                    .to_owned(),
+                watched: watched.map_or(0.0, |w| w.share() as f32),
+                left: watched.map_or(0.0, |w| w.duration - w.position),
+                is_here: files.episode(media.id, episode).is_some(),
+                media,
+                episode,
+            }
+        })
+        .collect()
+}
+
+/// Whether an episode exists, and aired.
+fn can_watch(media: &Media, episode: i32) -> bool {
+    let (total, aired) = (media.total_episodes(), media.aired_episodes());
+    (total == 0 || episode <= total)
+        && (media.status != "RELEASING" || aired == 0 || episode <= aired)
+}
+
+/// One of an anime's episodes.
+#[derive(Clone, Default)]
+pub struct EpisodeView {
+    pub number: i32,
+    pub title: String,
+    pub image: String,
+    pub summary: String,
+    pub air_date: String,
+    /// Minutes.
+    pub runtime: i32,
+    pub file: Option<LocalFile>,
+    pub is_watched: bool,
+    pub has_aired: bool,
+    /// How much of it was watched, 0 to 1, while it's not done.
+    pub progress: f32,
+}
+
+/// An anime's page.
+pub struct EntryView {
+    pub media: Arc<Media>,
+    pub entry: Option<ListEntry>,
+    pub episodes: Vec<EpisodeView>,
+    /// Files next to the episodes: specials, then openings and the like.
+    pub others: Vec<LocalFile>,
+    /// The episode to watch next, unless it's all watched.
+    pub next: Option<i32>,
+}
+
+impl EntryView {
+    pub fn next_episode(&self) -> Option<&EpisodeView> {
+        let next = self.next?;
+        self.episodes.iter().find(|e| e.number == next)
+    }
+}
+
+/// Puts an anime's page together from what's known of it.
+pub fn entry(backend: &Backend, media: Arc<Media>, info: &Episodes) -> EntryView {
+    let id = media.id;
+    let entry = backend.anilist.list().find(id).cloned();
+    let progress = entry.as_ref().map_or(0, |e| e.progress);
+    let files = backend.files();
+    let history = backend.history.of(id);
+
+    let here = files.episodes(id);
+    let last_here = here.last().copied().unwrap_or(0);
+    let total = media.total_episodes();
+    let known = if total > 0 {
+        total
+    } else {
+        info.count() as i32
+    };
+    let single = i32::from(media.is_movie());
+    let aired = media.aired_episodes();
+    let has_aired = |n| {
+        let unknown = aired == 0 && media.status != "NOT_YET_RELEASED";
+        unknown || n <= aired || matches!(media.status.as_str(), "FINISHED" | "CANCELLED")
+    };
+    let episodes: Vec<EpisodeView> = (1..=known.max(last_here).max(single))
+        .map(|number| {
+            let info = info.get(number).cloned().unwrap_or_default();
+            let file = files.episode(id, number).cloned();
+            let watched = history.get(&number).filter(|w| w.resume_at() > 0.0);
+            EpisodeView {
+                number,
+                title: info.title,
+                image: first_non_empty([&*info.image, media.banner()]).to_owned(),
+                summary: info.summary,
+                air_date: info.air_date,
+                runtime: if info.runtime > 0 {
+                    info.runtime
+                } else {
+                    media.duration.unwrap_or(0)
+                },
+                is_watched: number <= progress,
+                has_aired: file.is_some() || has_aired(number),
+                progress: watched.map_or(0.0, |w| w.share() as f32),
+                file,
+            }
+        })
+        .collect();
+
+    let count = episodes.len() as i32;
+    let is_completed = entry
+        .as_ref()
+        .is_some_and(|e| e.status == Status::Completed);
+    let next = match progress + 1 {
+        n if n <= count => Some(n),
+        // Done: there's only watching it again.
+        _ if is_completed && count > 0 => Some(1),
+        _ => None,
+    };
+    EntryView {
+        others: files
+            .files(id)
+            .iter()
+            .filter(|f| f.kind != Kind::Main || f.episode == 0)
+            .cloned()
+            .collect(),
+        media,
+        entry,
+        episodes,
+        next,
+    }
+}

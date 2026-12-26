@@ -1,0 +1,423 @@
+//! Everything behind the window: the one place that ties the parts together.
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
+use std::thread;
+
+use crate::anicli::AniCli;
+use crate::anilist::{AniList, EntryUpdate, Media, MediaId, SearchParams};
+use crate::db::Db;
+use crate::history::History;
+use crate::jobs::{Pool, Task};
+use crate::library::{self, Catalogue, Index, ScanProgress, ScanResult, Watcher};
+use crate::player::TrackStore;
+use crate::settings::Settings;
+use crate::util::format::count;
+use crate::util::{Error, Result};
+use crate::{import, paths};
+
+/// Enough for a page's requests at once, without asking AniList too much.
+const WORKERS: usize = 4;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoticeKind {
+    Info,
+    Success,
+    Error,
+}
+
+/// Something to tell the user in passing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Notice {
+    pub kind: NoticeKind,
+    pub text: String,
+}
+
+pub struct Backend {
+    pub db: Arc<Db>,
+    pub anilist: AniList,
+    pub library: library::Store,
+    pub history: History,
+    pub tracks: TrackStore,
+    pub anicli: AniCli,
+    settings: RwLock<Arc<Settings>>,
+    files: RwLock<Arc<Index>>,
+    /// Goes up with every change to the list, library or history: what was
+    /// made of them before is out of date.
+    revision: AtomicU64,
+    scan: Mutex<Scan>,
+    watcher: Mutex<Option<Watcher>>,
+    notices: Mutex<Vec<Notice>>,
+    pool: Pool,
+    ui: egui::Context,
+}
+
+#[derive(Default)]
+struct Scan {
+    progress: Option<ScanProgress>,
+    /// Something changed while scanning: scan again after.
+    again: bool,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn read<T>(lock: &RwLock<Arc<T>>) -> Arc<T> {
+    Arc::clone(&lock.read().unwrap_or_else(PoisonError::into_inner))
+}
+
+fn replace<T>(lock: &RwLock<Arc<T>>, value: T) {
+    *lock.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(value);
+}
+
+impl Backend {
+    pub fn open(ui: egui::Context) -> Result<Arc<Self>> {
+        let dir = paths::data_dir();
+        paths::create_private_dir(&dir)?;
+        let db = Arc::new(Db::open(&dir.join("sabiko.db"))?);
+        let mut notices = Vec::new();
+        if let Some(aniko) = paths::aniko_db() {
+            match import::import_once(&db, &aniko) {
+                Ok(true) => notices.push(Notice {
+                    kind: NoticeKind::Success,
+                    text: "Copied your library, history and settings from Aniko".into(),
+                }),
+                Ok(false) => {}
+                Err(e) => notices.push(Notice {
+                    kind: NoticeKind::Error,
+                    text: format!("Aniko's data couldn't be copied: {e}"),
+                }),
+            }
+        }
+        let library = library::Store::new(Arc::clone(&db));
+        let files = Index::new(library.all()?);
+        Ok(Arc::new(Self {
+            anilist: AniList::new(Arc::clone(&db)),
+            history: History::new(Arc::clone(&db)),
+            tracks: TrackStore::new(Arc::clone(&db)),
+            anicli: AniCli::new(dir.join("ani-cli")),
+            settings: RwLock::new(Arc::new(Settings::load(&db))),
+            files: RwLock::new(Arc::new(files)),
+            revision: AtomicU64::new(1),
+            scan: Mutex::default(),
+            watcher: Mutex::default(),
+            notices: Mutex::new(notices),
+            pool: Pool::new("worker", WORKERS, ui.clone()),
+            library,
+            db,
+            ui,
+        }))
+    }
+
+    /// Brings everything up to date, in the background.
+    pub fn start(self: &Arc<Self>) {
+        let library = &self.settings().library;
+        if library.refresh_on_startup && !library.folders.is_empty() {
+            self.scan(false);
+        } else {
+            self.watch_folders();
+        }
+        self.run(|b| {
+            b.db.prune_cache();
+            b.sync_list();
+        });
+    }
+
+    /// Does something on a worker.
+    pub fn run<T: Send + 'static>(
+        self: &Arc<Self>,
+        job: impl FnOnce(&Arc<Self>) -> T + Send + 'static,
+    ) -> Task<T> {
+        let backend = Arc::clone(self);
+        self.pool.run(move || job(&backend))
+    }
+
+    // --- what the window shows ---------------------------------------------
+
+    pub fn revision(&self) -> u64 {
+        self.revision.load(Ordering::Acquire)
+    }
+
+    /// Says that what's shown is out of date.
+    pub fn changed(&self) {
+        self.revision.fetch_add(1, Ordering::AcqRel);
+        self.ui.request_repaint();
+    }
+
+    pub fn notify(&self, kind: NoticeKind, text: impl Into<String>) {
+        lock(&self.notices).push(Notice {
+            kind,
+            text: text.into(),
+        });
+        self.ui.request_repaint();
+    }
+
+    fn report<T>(&self, result: Result<T>) -> Option<T> {
+        result
+            .inspect_err(|e| self.notify(NoticeKind::Error, e.0.clone()))
+            .ok()
+    }
+
+    pub fn take_notices(&self) -> Vec<Notice> {
+        std::mem::take(&mut lock(&self.notices))
+    }
+
+    // --- settings -----------------------------------------------------------
+
+    pub fn settings(&self) -> Arc<Settings> {
+        read(&self.settings)
+    }
+
+    /// Saves changed settings, and does what they call for.
+    pub fn save_settings(self: &Arc<Self>, settings: Settings) {
+        let old = self.settings();
+        if *old == settings {
+            return;
+        }
+        self.report(settings.save(&self.db));
+        let library = settings.library.clone();
+        replace(&self.settings, settings);
+        self.changed();
+        if library.folders != old.library.folders
+            || library.ignore_patterns != old.library.ignore_patterns
+        {
+            self.scan(false);
+        } else if library.auto_refresh != old.library.auto_refresh {
+            self.watch_folders();
+        }
+    }
+
+    // --- the library ----------------------------------------------------------
+
+    pub fn files(&self) -> Arc<Index> {
+        read(&self.files)
+    }
+
+    fn reload_files(&self) {
+        if let Some(files) = self.report(self.library.all()) {
+            replace(&self.files, Index::new(files));
+        }
+        self.changed();
+    }
+
+    pub fn scan_progress(&self) -> Option<ScanProgress> {
+        lock(&self.scan).progress.clone()
+    }
+
+    /// Scans the library on a thread of its own, or again after the scan
+    /// that's running.
+    pub fn scan(self: &Arc<Self>, full: bool) {
+        {
+            let mut scan = lock(&self.scan);
+            if scan.progress.is_some() {
+                scan.again = true;
+                return;
+            }
+            scan.progress = Some(ScanProgress::default());
+        }
+        let backend = Arc::clone(self);
+        thread::spawn(move || {
+            let mut full = full;
+            loop {
+                backend.scan_now(full);
+                full = false;
+                let mut scan = lock(&backend.scan);
+                if !std::mem::take(&mut scan.again) {
+                    scan.progress = None;
+                    break;
+                }
+            }
+            backend.watch_folders();
+            backend.reload_files();
+        });
+    }
+
+    fn scan_now(&self, full: bool) {
+        let settings = self.settings();
+        let result = library::scan(
+            &self.db,
+            &self.library,
+            &OnAniList(&self.anilist),
+            &settings.library,
+            full,
+            |progress| {
+                lock(&self.scan).progress = Some(progress);
+                self.ui.request_repaint();
+            },
+        );
+        match result {
+            Ok(result) => {
+                if let Some(text) = describe(&result) {
+                    self.notify(NoticeKind::Success, text);
+                }
+                for root in &result.missing {
+                    let text = format!("{} is empty. Is its drive connected?", root.display());
+                    self.notify(NoticeKind::Error, text);
+                }
+            }
+            Err(e) => self.notify(NoticeKind::Error, e.0),
+        }
+        self.reload_files();
+    }
+
+    fn watch_folders(self: &Arc<Self>) {
+        let settings = self.settings();
+        let watcher = settings.library.auto_refresh.then(|| {
+            // The watcher is the backend's own: a strong link would keep both.
+            let backend = Arc::downgrade(self);
+            Watcher::start(&settings.library, move || {
+                if let Some(backend) = backend.upgrade() {
+                    backend.scan(false);
+                }
+            })
+        });
+        *lock(&self.watcher) = watcher;
+    }
+
+    /// Matches files to an anime by hand; to 0 to match them again.
+    pub fn match_files(self: &Arc<Self>, paths: Vec<PathBuf>, id: MediaId) {
+        self.run(move |b| {
+            b.report(b.library.set_match(&paths, id));
+            b.reload_files();
+            if id == 0 {
+                b.scan(false);
+            }
+        });
+    }
+
+    pub fn ignore_files(self: &Arc<Self>, paths: Vec<PathBuf>) {
+        self.run(move |b| {
+            b.report(b.library.ignore(&paths));
+            b.reload_files();
+        });
+    }
+
+    // --- the list ---------------------------------------------------------------
+
+    /// Sends what's waiting to AniList, and fetches the account's list.
+    pub fn sync_list(&self) {
+        self.report(self.anilist.send_queued());
+        // Offline, the list as it was is shown: nothing to say about that.
+        if let Err(e) = self.anilist.refresh_list() {
+            eprintln!("anilist: {e}");
+        }
+        self.changed();
+    }
+
+    pub fn update_entry(self: &Arc<Self>, update: EntryUpdate) {
+        self.change_list(move |b| b.anilist.update(update));
+    }
+
+    pub fn remove_entry(self: &Arc<Self>, id: MediaId) {
+        self.change_list(move |b| b.anilist.remove(id));
+    }
+
+    fn change_list(self: &Arc<Self>, change: impl FnOnce(&Self) -> Result<()> + Send + 'static) {
+        self.run(move |b| {
+            b.report(change(b));
+            b.changed();
+            b.report(b.anilist.send_queued());
+        });
+    }
+
+    /// An episode got going: the anime is being watched now.
+    pub fn started_watching(self: &Arc<Self>, id: MediaId) {
+        self.track_progress(move |b| {
+            let changed = b.anilist.started_watching(id)?;
+            Ok(changed.then(|| "Added to your watching list".to_owned()))
+        });
+    }
+
+    /// An episode was watched.
+    pub fn finished_episode(self: &Arc<Self>, id: MediaId, episode: i32) {
+        self.track_progress(move |b| {
+            let changed = b.anilist.finished_episode(id, episode)?;
+            Ok(changed.then(|| format!("Episode {episode} marked as watched")))
+        });
+    }
+
+    fn track_progress(
+        self: &Arc<Self>,
+        change: impl FnOnce(&Self) -> Result<Option<String>> + Send + 'static,
+    ) {
+        if !self.settings().playback.auto_update_progress {
+            return;
+        }
+        self.run(move |b| {
+            if let Some(text) = b.report(change(b)).flatten() {
+                b.notify(NoticeKind::Success, text);
+                b.changed();
+                b.report(b.anilist.send_queued());
+            }
+        });
+    }
+
+    /// Logs in with what was pasted from AniList's page.
+    pub fn login(self: &Arc<Self>, pasted: String) -> Task<Result<()>> {
+        self.run(move |b| {
+            let viewer = b.anilist.login(&pasted)?;
+            b.changed();
+            b.notify(NoticeKind::Success, format!("Logged in as {}", viewer.name));
+            b.sync_list();
+            Ok(())
+        })
+    }
+
+    pub fn logout(&self) {
+        self.report(self.anilist.logout());
+        self.changed();
+    }
+
+    /// An anime known here, or as AniList has it.
+    pub fn media(&self, id: MediaId) -> Result<Arc<Media>> {
+        self.anilist
+            .known_media(id)
+            .or_else(|| self.anilist.media_batch(&[id]).remove(&id))
+            .ok_or_else(|| Error::new("AniList can't be reached to look up this anime."))
+    }
+}
+
+fn describe(result: &ScanResult) -> Option<String> {
+    let part = |n, what| (n > 0).then(|| format!("{} {what}", count(n, "file")));
+    let parts: Vec<String> = [part(result.added, "added"), part(result.removed, "removed")]
+        .into_iter()
+        .flatten()
+        .collect();
+    (!parts.is_empty()).then(|| format!("Library: {}", parts.join(", ")))
+}
+
+/// The scanner's anime come from the user's list and AniList's search.
+struct OnAniList<'a>(&'a AniList);
+
+impl Catalogue for OnAniList<'_> {
+    fn listed(&self) -> Vec<Arc<Media>> {
+        let list = self.0.list();
+        list.entries()
+            .iter()
+            .map(|e| Arc::clone(&e.media))
+            .collect()
+    }
+
+    fn search(&self, title: &str) -> Option<Vec<Arc<Media>>> {
+        let params = SearchParams {
+            search: Some(title.to_owned()),
+            sort: vec!["SEARCH_MATCH"],
+            page: 1,
+            per_page: 10,
+            ..SearchParams::default()
+        };
+        match self.0.search(&params) {
+            Ok(page) => Some(page.media),
+            Err(e) => {
+                eprintln!("anilist: {e}");
+                None
+            }
+        }
+    }
+
+    fn details(&self, id: MediaId) -> Option<Arc<Media>> {
+        self.0.details(id, false).ok()
+    }
+}

@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::anilist::MediaId;
 
-pub use matcher::MATCHER_VERSION;
+pub use matcher::Catalogue;
 pub use parse::Parsed;
 pub use scanner::{ScanProgress, ScanResult, scan};
 pub use store::Store;
