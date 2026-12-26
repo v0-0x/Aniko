@@ -373,6 +373,8 @@ pub fn is_same_query(a: &str, b: &str) -> bool {
 
 #[cfg(all(test, unix))]
 pub(super) mod tests {
+    use std::path::Path;
+
     use super::*;
 
     /// A stand-in for `ani-cli` that behaves like it where it matters here,

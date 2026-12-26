@@ -3,7 +3,7 @@
 use std::env;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, ExitStatus};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -112,4 +112,31 @@ impl Running {
             unsafe { libc::kill(-group, signal) };
         }
     }
+}
+
+/// Starts a program that goes on by itself, also after Sabiko ends.
+pub fn detach(command: &mut Command) -> std::io::Result<()> {
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(command, 0);
+    let mut child = command.spawn()?;
+    // Someone has to take note of its end.
+    thread::spawn(move || child.wait());
+    Ok(())
+}
+
+/// Shows a folder in the system's file manager.
+pub fn open_folder(folder: &Path) -> crate::util::Result<()> {
+    let program = if cfg!(windows) {
+        "explorer"
+    } else if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    detach(Command::new(program).arg(folder))
+        .map_err(|e| crate::util::Error(format!("The folder couldn't be opened: {e}")))
 }

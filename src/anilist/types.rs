@@ -18,6 +18,27 @@ where
     Ok(Option::deserialize(deserializer)?.unwrap_or_default())
 }
 
+/// AniList has both, and lists of each.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum MediaKind {
+    #[default]
+    Anime,
+    Manga,
+}
+
+impl MediaKind {
+    pub const ALL: [Self; 2] = [Self::Anime, Self::Manga];
+
+    /// The name AniList's API takes.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Anime => "ANIME",
+            Self::Manga => "MANGA",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct FuzzyDate {
@@ -151,6 +172,12 @@ pub struct Media {
     pub episodes: Option<i32>,
     /// Minutes per episode.
     pub duration: Option<i32>,
+    /// A manga's.
+    pub chapters: Option<i32>,
+    pub volumes: Option<i32>,
+    /// Like `JP`.
+    #[serde(deserialize_with = "or_default")]
+    pub country_of_origin: String,
     #[serde(deserialize_with = "or_default")]
     pub is_adult: bool,
     pub title: Title,
@@ -185,6 +212,23 @@ pub struct Media {
 }
 
 impl Media {
+    pub fn kind(&self) -> MediaKind {
+        if self.media_type == "MANGA" {
+            MediaKind::Manga
+        } else {
+            MediaKind::Anime
+        }
+    }
+
+    /// How many episodes or chapters it has, once AniList knows.
+    pub fn length(&self) -> Option<i32> {
+        let length = match self.kind() {
+            MediaKind::Anime => self.episodes,
+            MediaKind::Manga => self.chapters,
+        };
+        length.filter(|n| *n > 0)
+    }
+
     /// The title in the language asked for, or another when there's none.
     pub fn title(&self, language: TitleLanguage) -> &str {
         let t = &self.title;
@@ -210,10 +254,9 @@ impl Media {
     }
 
     /// The number of episodes, or how many aired so far when AniList doesn't
-    /// know; 0 when neither is known.
+    /// know; 0 when neither is known. A manga's chapters likewise.
     pub fn total_episodes(&self) -> i32 {
-        self.episodes
-            .filter(|n| *n > 0)
+        self.length()
             .or_else(|| self.aired_before_next())
             .unwrap_or(0)
     }
@@ -307,8 +350,10 @@ impl Status {
         Self::ALL.into_iter().find(|s| s.as_str() == name)
     }
 
-    pub fn label(self) -> &'static str {
+    pub fn label(self, kind: MediaKind) -> &'static str {
         match self {
+            Self::Current if kind == MediaKind::Manga => "Reading",
+            Self::Repeating if kind == MediaKind::Manga => "Rereading",
             Self::Current => "Watching",
             Self::Repeating => "Rewatching",
             Self::Planning => "Planning",

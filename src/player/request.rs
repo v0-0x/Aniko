@@ -9,6 +9,8 @@ use crate::episodes;
 use crate::history::Source;
 use crate::library::LocalFile;
 use crate::online::{self, Stream, Via};
+use crate::providers::TorrentResult;
+use crate::torrents;
 use crate::util::Result;
 
 /// What to watch.
@@ -17,7 +19,16 @@ pub enum Play {
     /// An episode, from the library if it's there and online otherwise.
     Episode(MediaId, i32),
     Online(MediaId, i32, Via),
+    Torrent(MediaId, i32, Box<TorrentPlay>),
     File(PathBuf),
+}
+
+/// A torrent to play while it downloads.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TorrentPlay {
+    pub result: TorrentResult,
+    /// The episodes in it, once that's known.
+    pub episodes: Vec<i32>,
 }
 
 /// Something ready to play.
@@ -36,6 +47,8 @@ pub struct Request {
     pub start: f64,
     /// Where it's from online, and the language it was asked for in.
     pub via: Via,
+    /// The torrent it's played from.
+    pub torrent: Option<TorrentPlay>,
 }
 
 impl Request {
@@ -52,10 +65,7 @@ impl Request {
         if total > 0 && episode >= total {
             return None;
         }
-        Some(match self.source {
-            Source::Local => Play::Episode(id, episode + 1),
-            Source::Online => Play::Online(id, episode + 1, self.via.clone()),
-        })
+        Some(self.other(id, episode + 1))
     }
 
     pub fn previous(&self) -> Option<Play> {
@@ -63,10 +73,18 @@ impl Request {
         if episode <= 1 {
             return None;
         }
-        Some(match self.source {
-            Source::Local => Play::Episode(id, episode - 1),
-            Source::Online => Play::Online(id, episode - 1, self.via.clone()),
-        })
+        Some(self.other(id, episode - 1))
+    }
+
+    /// Another episode, from where this one is.
+    fn other(&self, id: MediaId, episode: i32) -> Play {
+        match (&self.torrent, self.source) {
+            (Some(torrent), _) if torrent.episodes.contains(&episode) => {
+                Play::Torrent(id, episode, Box::new(torrent.clone()))
+            }
+            (None, Source::Online) => Play::Online(id, episode, self.via.clone()),
+            _ => Play::Episode(id, episode),
+        }
     }
 }
 
@@ -78,6 +96,7 @@ pub fn prepare(backend: &Backend, play: &Play) -> Result<Request> {
             None => from_online(backend, *id, *episode, online::via_for(backend, *id)),
         },
         Play::Online(id, episode, via) => from_online(backend, *id, *episode, via.clone()),
+        Play::Torrent(id, episode, torrent) => from_torrent(backend, *id, *episode, torrent),
         Play::File(path) => {
             let files = backend.library.all()?;
             let file = files.into_iter().find(|f| f.path == *path);
@@ -107,6 +126,7 @@ fn from_file(backend: &Backend, file: &LocalFile) -> Request {
         },
         start: resume_at(backend, file.media_id, file.episode),
         via: online::via_for(backend, file.media_id),
+        torrent: None,
     }
 }
 
@@ -122,6 +142,34 @@ fn from_online(backend: &Backend, id: MediaId, episode: i32, via: Via) -> Result
         stream,
         start: resume_at(backend, id, episode),
         via: Via { mode, ..via },
+        torrent: None,
+    })
+}
+
+fn from_torrent(
+    backend: &Backend,
+    id: MediaId,
+    episode: i32,
+    torrent: &TorrentPlay,
+) -> Result<Request> {
+    let media = backend.media(id)?;
+    let magnet = torrents::magnet(backend, &torrent.result)?;
+    let opened = backend.torrents.streamer.open(&magnet, episode)?;
+    Ok(Request {
+        title: episode_title(backend, id, episode).unwrap_or_default(),
+        media: Some(media),
+        episode,
+        source: Source::Online,
+        stream: Stream {
+            url: opened.url,
+            ..Stream::default()
+        },
+        start: resume_at(backend, id, episode),
+        via: online::via_for(backend, id),
+        torrent: Some(TorrentPlay {
+            episodes: opened.episodes,
+            ..torrent.clone()
+        }),
     })
 }
 

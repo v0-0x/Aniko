@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use egui::{ColorImage, TextureHandle, TextureOptions};
@@ -153,7 +153,17 @@ impl Images {
     }
 }
 
+/// The address of a picture that's a file here.
+pub fn file_url(path: &Path) -> String {
+    format!("{FILE}{}", path.display())
+}
+
+const FILE: &str = "file://";
+
 fn load(path: &PathBuf, url: &str, width: Width) -> Result<ColorImage> {
+    if let Some(path) = url.strip_prefix(FILE) {
+        return decode(&fs::read(path)?, width);
+    }
     let bytes = match fs::read(path) {
         Ok(bytes) => bytes,
         Err(_) => {

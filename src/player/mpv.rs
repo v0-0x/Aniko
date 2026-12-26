@@ -7,6 +7,7 @@ use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::ptr;
 
 use super::ffi::{self, Lib};
+use super::source;
 use crate::util::{Error, Result};
 
 /// A property's value, in the form it was observed in.
@@ -49,6 +50,8 @@ pub struct Mpv {
     last_error: String,
     /// Boxed twice: mpv holds a thin pointer to it.
     _wakeup: Box<Notify>,
+    #[expect(clippy::vec_box, reason = "mpv holds pointers to them, too")]
+    protocols: Vec<Box<source::Open>>,
 }
 
 impl Mpv {
@@ -73,6 +76,7 @@ impl Mpv {
             observed: Vec::new(),
             last_error: String::new(),
             _wakeup: wakeup,
+            protocols: Vec::new(),
         };
         for (name, value) in options {
             let (c_name, c_value) = (c_string(name), c_string(value));
@@ -112,6 +116,19 @@ impl Mpv {
         if code < 0 {
             eprintln!("mpv: {what}: {}", self.error(code));
         }
+    }
+
+    /// Has mpv read addresses that start with `name://` through `open`.
+    pub fn add_protocol(&mut self, name: &str, open: source::Open) -> Result<()> {
+        let open = Box::new(open);
+        let context = ptr::from_ref::<source::Open>(&open).cast_mut().cast();
+        self.protocols.push(open);
+        let c_name = c_string(name);
+        // SAFETY: a live handle and a string it copies; `context` lives until
+        // after the handle is destroyed.
+        self.check(unsafe {
+            (self.lib.stream_cb_add_ro)(self.handle, c_name.as_ptr(), context, source::open)
+        })
     }
 
     pub fn command(&self, args: &[&str]) {
@@ -269,7 +286,7 @@ pub(super) unsafe extern "C" fn notify(context: *mut c_void) {
     notify();
 }
 
-fn text(pointer: *const c_char) -> String {
+pub(super) fn text(pointer: *const c_char) -> String {
     if pointer.is_null() {
         return String::new();
     }

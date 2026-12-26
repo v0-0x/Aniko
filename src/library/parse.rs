@@ -91,6 +91,32 @@ pub fn parse(path: &Path, roots: &[PathBuf]) -> Parsed {
     parsed
 }
 
+/// What the name of a torrent says about what's in it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Release {
+    pub title: String,
+    pub season: Option<i32>,
+    pub episode: Option<i32>,
+    /// A recap numbered 12.5.
+    pub is_half_episode: bool,
+    pub release_group: String,
+    pub resolution: String,
+}
+
+pub fn parse_release(name: &str) -> Release {
+    let videos = [".mkv", ".mp4", ".avi"];
+    let stem = videos.iter().find_map(|end| name.strip_suffix(end));
+    let name = parse_name(stem.unwrap_or(name), Source::File);
+    Release {
+        title: clean_title(&name.title),
+        season: name.season,
+        episode: name.episode,
+        is_half_episode: name.half_episode,
+        release_group: name.release_group,
+        resolution: name.resolution,
+    }
+}
+
 fn fill_in(value: &mut i32, found: Option<i32>) {
     if *value == 0 {
         *value = found.unwrap_or(0);
@@ -300,11 +326,17 @@ fn find_episode(text: &str) -> Option<Episode> {
     if let Some(m) = clear.into_iter().find_map(|p| p.captures(text)) {
         return numbered(&m);
     }
-    // A bare number at either end; a year is part of the title, or the date.
+    // A bare number at either end; a year is part of the title, or the date,
+    // and a "Season 2" isn't an episode.
+    let season = SEASON.captures_iter(text).last();
+    let season_end = season.map_or(0, |m| m.get_match().end());
     [&*LEADING_EPISODE, &TRAILING_EPISODE]
         .into_iter()
         .filter_map(|p| p.captures(text))
-        .find(|m| !YEAR.is_match(&m[1]))
+        .find(|m| {
+            let end = m.get(1).map_or(0, |number| number.end());
+            !YEAR.is_match(&m[1]) && end != season_end
+        })
         .and_then(|m| numbered(&m))
 }
 

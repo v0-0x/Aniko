@@ -11,6 +11,7 @@ use crate::backend::Backend;
 use crate::episodes::{self, Episodes};
 use crate::history::Watched;
 use crate::library::{Index, Kind, LocalFile};
+use crate::manga;
 use crate::settings::TitleLanguage;
 use crate::util::text::first_non_empty;
 use crate::util::{Result, unix_now};
@@ -27,6 +28,8 @@ pub struct Card {
     pub entry: Option<ListEntry>,
     /// How many of its episodes are here.
     pub episodes_here: usize,
+    /// How many of a manga's chapters came that weren't read yet.
+    pub new_chapters: i32,
     last_activity: i64,
 }
 
@@ -51,6 +54,19 @@ pub struct Home {
     pub lists: HashMap<Status, Vec<Card>>,
     /// Anime with files here, with or without being on the list.
     pub library: Vec<Card>,
+    /// Manga by status.
+    pub manga: HashMap<Status, Vec<Card>>,
+}
+
+impl Home {
+    /// The manga being read, the last read first.
+    pub fn reading(&self) -> Vec<&Card> {
+        let list = |status| self.manga.get(&status).into_iter().flatten();
+        let reading = list(Status::Current).chain(list(Status::Repeating));
+        let mut reading: Vec<_> = reading.collect();
+        reading.sort_by_key(|card| Reverse(card.last_activity));
+        reading
+    }
 }
 
 /// Everything about the user's own anime.
@@ -78,6 +94,7 @@ pub fn home(backend: &Backend) -> Home {
             media: Arc::clone(media),
             entry: entry.cloned(),
             episodes_here: here.len(),
+            new_chapters: 0,
             last_activity: last_watched
                 .get(&media.id)
                 .copied()
@@ -103,7 +120,32 @@ pub fn home(backend: &Backend) -> Home {
         to_continue: to_continue(backend, &list, &files, &history),
         lists,
         library,
+        manga: manga_lists(backend, language),
     }
+}
+
+fn manga_lists(backend: &Backend, language: TitleLanguage) -> HashMap<Status, Vec<Card>> {
+    let mut lists: HashMap<Status, Vec<Card>> = HashMap::new();
+    if !backend.settings().manga.enabled {
+        return lists;
+    }
+    let list = backend.anilist.manga_list();
+    let is_read = |e: &&ListEntry| e.status.is_watching();
+    let reading: Vec<_> = list.entries().iter().filter(is_read).collect();
+    let new = manga::new_chapters(backend, &reading);
+    for entry in list.entries() {
+        lists.entry(entry.status).or_default().push(Card {
+            media: Arc::clone(&entry.media),
+            entry: Some(entry.clone()),
+            episodes_here: 0,
+            new_chapters: new.get(&entry.media_id).map_or(0, |(count, _)| *count),
+            last_activity: entry.updated_at,
+        });
+    }
+    for cards in lists.values_mut() {
+        sort_by_activity(cards, language);
+    }
+    lists
 }
 
 fn sort_by_activity(cards: &mut [Card], language: TitleLanguage) {

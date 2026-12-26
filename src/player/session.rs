@@ -8,6 +8,7 @@ use egui::TextureId;
 use super::mpv::{Event, Format, Mpv, Value};
 use super::render::{Graphics, Renderer};
 use super::request::Request;
+use super::source::Source;
 use super::tracker::Tracker;
 use super::tracks::{self, SubChoice, Track, TrackKind};
 use crate::aniskip::{self, Skip};
@@ -15,6 +16,7 @@ use crate::backend::Backend;
 use crate::jobs::Task;
 use crate::providers::Headers;
 use crate::settings::StreamMode;
+use crate::torrents::stream;
 use crate::util::Result;
 
 /// How playing something ended by itself.
@@ -134,6 +136,12 @@ impl Player {
         ] {
             mpv.observe(name, format);
         }
+        let torrents = Arc::clone(&backend.torrents.streamer);
+        let open = move |url: &str| {
+            let reader = torrents.reader(url)?;
+            Some(Box::new(reader) as Box<dyn Source>)
+        };
+        mpv.add_protocol(stream::PROTOCOL, Box::new(open))?;
         Ok(Self {
             renderer: Renderer::new(&mpv, graphics, Box::new(wake))?,
             mpv,
@@ -164,6 +172,10 @@ impl Player {
         self.mpv
             .set("http-header-fields", &header_list(&request.stream.headers));
         self.mpv.set("force-media-title", &request.title);
+        // By itself it's only used for what comes from the web.
+        let is_torrent = request.torrent.is_some();
+        self.mpv
+            .set("cache", if is_torrent { "yes" } else { "auto" });
         self.mpv.set_flag("pause", false);
         self.mpv.command(&["loadfile", &request.stream.url]);
         self.playing = Some(Playing {
@@ -183,6 +195,11 @@ impl Player {
         self.save_position();
         self.mpv.command(&["stop"]);
         self.forget_file();
+    }
+
+    /// Stops downloading what was played from a torrent.
+    pub fn forget_torrent(&self) {
+        self.backend.run(|b| b.torrents.streamer.stop());
     }
 
     /// Nothing of a file may stay: its position would count for the next.

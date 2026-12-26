@@ -102,14 +102,6 @@ CREATE TABLE IF NOT EXISTS autodownload_items (
     rule_id INTEGER NOT NULL,
     title TEXT NOT NULL,
     created_at INTEGER NOT NULL
-);
-CREATE TABLE IF NOT EXISTS manga_progress (
-    media_id INTEGER PRIMARY KEY,
-    provider TEXT NOT NULL,
-    chapter_id TEXT NOT NULL,
-    chapter_number TEXT NOT NULL DEFAULT '',
-    page INTEGER NOT NULL DEFAULT 0,
-    updated_at INTEGER NOT NULL
 );";
 
 /// How long an expired cache entry is kept to stand in while offline.
@@ -250,6 +242,12 @@ impl Db {
         if let Err(e) = write() {
             eprintln!("cache: {e}");
         }
+    }
+
+    pub fn forget_cached(&self, key: &str) -> Result<()> {
+        self.conn()
+            .execute("DELETE FROM cache WHERE key = ?1", [key])?;
+        Ok(())
     }
 
     /// Drops what expired too long ago to be worth showing offline.

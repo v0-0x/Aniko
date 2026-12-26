@@ -45,6 +45,8 @@ fn fitting(width: f32) -> usize {
 fn under_way(cx: &Cx<'_>, route: &Route) -> usize {
     match route {
         Route::Downloads => cx.backend.downloads.active_count(),
+        Route::Torrents => cx.backend.torrents.active_count(),
+        Route::Manga => cx.backend.manga_downloads.active_count(),
         _ => 0,
     }
 }
@@ -52,8 +54,8 @@ fn under_way(cx: &Cx<'_>, route: &Route) -> usize {
 /// The page of the bar a route belongs to.
 fn section(route: &Route) -> &Route {
     match route {
-        Route::MangaEntry(_) | Route::MangaReader { .. } => &Route::Manga,
-        Route::Genre(_) => &Route::Search,
+        Route::MangaEntry(_) | Route::MangaReader(..) => &Route::Manga,
+        Route::Genre(..) | Route::SearchManga => &Route::Search,
         route => route,
     }
 }

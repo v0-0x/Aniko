@@ -1,17 +1,20 @@
 //! Where extensions come from.
 
-use super::setting;
+use super::{committed_field, setting, toggle};
 use crate::settings::Settings;
-use crate::ui::cx::Cx;
-use crate::ui::widgets::text_field;
 
-pub fn show(ui: &mut egui::Ui, _: &mut Cx<'_>, settings: &mut Settings) {
-    setting(ui, "Marketplace", "The address of its list.", |ui| {
-        text_field(
-            ui,
-            &mut settings.extensions.marketplace_url,
-            "https://…",
-            360.0,
-        );
+pub fn show(ui: &mut egui::Ui, settings: &mut Settings) {
+    let extensions = &mut settings.extensions;
+    let help = "The address of the list of extensions. Seanime's works.";
+    setting(ui, "Marketplace", help, |ui| {
+        let address = &mut extensions.marketplace_url;
+        committed_field(ui, "marketplace", address, "https://…", 420.0, false);
     });
+    let help = "Installs newer versions when Sabiko starts.";
+    toggle(
+        ui,
+        "Keep extensions up to date",
+        help,
+        &mut extensions.auto_update,
+    );
 }

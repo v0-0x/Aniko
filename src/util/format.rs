@@ -25,12 +25,42 @@ pub fn countdown(seconds: i64) -> String {
 
 pub fn file_size(bytes: i64) -> String {
     const GB: f64 = 1_073_741_824.0;
+    const MB: f64 = 1_048_576.0;
     let bytes = bytes as f64;
     if bytes >= GB {
         format!("{:.1} GB", bytes / GB)
+    } else if bytes >= MB {
+        format!("{:.0} MB", bytes / MB)
     } else {
-        format!("{:.0} MB", bytes / 1_048_576.0)
+        format!("{:.0} KB", (bytes / 1024.0).ceil())
     }
+}
+
+/// `1.4 MB/s`.
+pub fn speed(bytes: i64) -> String {
+    let kilobytes = bytes as f64 / 1024.0;
+    if kilobytes >= 1024.0 {
+        format!("{:.1} MB/s", kilobytes / 1024.0)
+    } else {
+        format!("{kilobytes:.0} KB/s")
+    }
+}
+
+/// `3 hours ago`: when something was.
+pub fn ago(unix: i64) -> String {
+    let seconds = crate::util::unix_now() - unix;
+    let units = [
+        (365 * 86_400, "year"),
+        (30 * 86_400, "month"),
+        (86_400, "day"),
+        (3600, "hour"),
+        (60, "minute"),
+    ];
+    let fits = |(length, _): &&(i64, &str)| seconds >= *length;
+    units.iter().find(fits).map_or_else(
+        || "just now".to_owned(),
+        |(length, name)| format!("{} ago", count((seconds / length) as usize, name)),
+    )
 }
 
 /// `1 file`, `2 files`.

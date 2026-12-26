@@ -7,4 +7,8 @@ mod types;
 
 pub use client::{MediaPage, SearchParams};
 pub use service::{AniList, Discover};
-pub use types::{AiringEpisode, Collection, EntryUpdate, ListEntry, Media, MediaId, Status};
+#[cfg(test)]
+pub use types::Title;
+pub use types::{
+    AiringEpisode, Collection, EntryUpdate, ListEntry, Media, MediaId, MediaKind, Status,
+};

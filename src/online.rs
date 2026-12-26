@@ -43,7 +43,6 @@ pub struct Choice {
 /// What a provider has of an anime.
 #[derive(Debug, Clone)]
 pub struct Online {
-    pub via: Via,
     /// What it's called there; `None` when nothing's enough like it.
     pub title: Option<String>,
     /// Whether that may be another anime.
@@ -142,7 +141,6 @@ pub fn find(backend: &Backend, media: &Media, via: Via, refresh: bool) -> Result
         None => Vec::new(),
     };
     Ok(Online {
-        via,
         is_unsure: found.as_ref().is_some_and(|m| m.score < GOOD_ENOUGH),
         title: found.map(|m| m.title),
         choices,
@@ -171,7 +169,6 @@ fn find_with_ani_cli(backend: &Backend, media: &Media, via: Via) -> Result<Onlin
         None => Vec::new(),
     };
     Ok(Online {
-        via,
         title: matched.mapping.map(|m| m.title),
         is_unsure: false,
         choices: ani_cli_choices(&matched.query, matched.results),

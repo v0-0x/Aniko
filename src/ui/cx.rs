@@ -2,9 +2,10 @@
 
 use std::sync::Arc;
 
-use crate::anilist::{Media, MediaId};
+use crate::anilist::{Media, MediaId, MediaKind};
 use crate::backend::Backend;
 use crate::images::Images;
+use crate::manga::Start;
 use crate::player::Play;
 use crate::settings::Settings;
 use crate::views::Home;
@@ -13,8 +14,9 @@ use crate::views::Home;
 pub enum Route {
     Home,
     Search,
+    SearchManga,
     /// The search page, with a genre chosen.
-    Genre(String),
+    Genre(MediaKind, String),
     Discover,
     Library,
     Lists,
@@ -28,18 +30,17 @@ pub enum Route {
     Manga,
     /// A manga's own page.
     MangaEntry(MediaId),
-    /// The reader, at a chapter of a manga.
-    MangaReader {
-        id: MediaId,
-        provider: String,
-        chapter: String,
-    },
+    /// The reader, open at a chapter of a manga.
+    MangaReader(MediaId, Start),
 }
 
 /// Something for the window to do once the page is drawn.
 #[derive(Debug, Clone)]
 pub enum Action {
     Open(Route),
+    /// Instead of the page that's open.
+    Replace(Route),
+    Back,
     Play(Play),
     LogIn,
 }
@@ -58,6 +59,14 @@ impl Cx<'_> {
         self.actions.push(Action::Open(route));
     }
 
+    /// Opens the page of an anime or manga.
+    pub fn open_media(&mut self, media: &Media) {
+        self.open(match media.kind() {
+            MediaKind::Anime => Route::Anime(media.id),
+            MediaKind::Manga => Route::MangaEntry(media.id),
+        });
+    }
+
     pub fn play(&mut self, play: Play) {
         self.actions.push(Action::Play(play));
     }
@@ -72,4 +81,9 @@ impl Cx<'_> {
 /// back finds it as it was.
 pub trait Page {
     fn show(&mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>);
+
+    /// Whether it takes the whole window, without the bar.
+    fn is_full(&self) -> bool {
+        false
+    }
 }

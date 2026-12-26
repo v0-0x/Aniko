@@ -11,6 +11,7 @@ mod lists;
 mod manga;
 mod manga_entry;
 mod manga_reader;
+mod media_head;
 mod schedule;
 mod search;
 mod settings;
@@ -23,7 +24,8 @@ pub fn open(route: &Route) -> Box<dyn Page> {
     match route {
         Route::Home => Box::<home::HomePage>::default(),
         Route::Search => Box::<search::SearchPage>::default(),
-        Route::Genre(genre) => Box::new(search::SearchPage::with_genre(genre)),
+        Route::SearchManga => Box::new(search::SearchPage::for_manga()),
+        Route::Genre(kind, genre) => Box::new(search::SearchPage::with_genre(*kind, genre)),
         Route::Discover => Box::<discover::DiscoverPage>::default(),
         Route::Library => Box::<library::LibraryPage>::default(),
         Route::Lists => Box::<lists::ListsPage>::default(),
@@ -36,11 +38,9 @@ pub fn open(route: &Route) -> Box<dyn Page> {
         Route::Extensions => Box::<extensions::ExtensionsPage>::default(),
         Route::Manga => Box::<manga::MangaPage>::default(),
         Route::MangaEntry(id) => Box::new(manga_entry::MangaEntryPage::new(*id)),
-        Route::MangaReader {
-            id,
-            provider,
-            chapter,
-        } => Box::new(manga_reader::MangaReaderPage::new(*id, provider, chapter)),
+        Route::MangaReader(id, start) => {
+            Box::new(manga_reader::MangaReaderPage::new(*id, start.clone()))
+        }
     }
 }
 

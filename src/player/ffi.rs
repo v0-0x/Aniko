@@ -28,6 +28,9 @@ pub const EVENT_END_FILE: c_int = 7;
 pub const EVENT_FILE_LOADED: c_int = 8;
 pub const EVENT_PROPERTY_CHANGE: c_int = 22;
 
+pub const ERROR_LOADING_FAILED: c_int = -13;
+pub const ERROR_GENERIC: c_int = -20;
+
 pub const END_FILE_REASON_EOF: c_int = 0;
 pub const END_FILE_REASON_ERROR: c_int = 4;
 
@@ -91,6 +94,19 @@ pub struct OpenGlFbo {
     pub internal_format: c_int,
 }
 
+/// Something other than a file or an address for mpv to read.
+#[repr(C)]
+pub struct StreamInfo {
+    pub cookie: *mut c_void,
+    pub read: Option<unsafe extern "C" fn(*mut c_void, *mut c_char, u64) -> i64>,
+    pub seek: Option<unsafe extern "C" fn(*mut c_void, i64) -> i64>,
+    pub size: Option<unsafe extern "C" fn(*mut c_void) -> i64>,
+    pub close: Option<unsafe extern "C" fn(*mut c_void)>,
+    pub cancel: Option<unsafe extern "C" fn(*mut c_void)>,
+}
+
+pub type OpenStream = unsafe extern "C" fn(*mut c_void, *mut c_char, *mut StreamInfo) -> c_int;
+
 pub type Callback = unsafe extern "C" fn(*mut c_void);
 
 /// Declares the functions once, for both the struct and loading it.
@@ -131,6 +147,7 @@ functions! {
     command_async = "mpv_command_async": fn(*mut Handle, u64, *const *const c_char) -> c_int;
     wait_event = "mpv_wait_event": fn(*mut Handle, c_double) -> *mut Event;
     set_wakeup_callback = "mpv_set_wakeup_callback": fn(*mut Handle, Option<Callback>, *mut c_void);
+    stream_cb_add_ro = "mpv_stream_cb_add_ro": fn(*mut Handle, *const c_char, *mut c_void, OpenStream) -> c_int;
     render_context_create = "mpv_render_context_create": fn(*mut *mut RenderContext, *mut Handle, *mut RenderParam) -> c_int;
     render_context_set_update_callback = "mpv_render_context_set_update_callback": fn(*mut RenderContext, Option<Callback>, *mut c_void);
     render_context_update = "mpv_render_context_update": fn(*mut RenderContext) -> u64;

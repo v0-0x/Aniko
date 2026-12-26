@@ -8,7 +8,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use super::types::{AiringEpisode, EntryUpdate, ListEntry, Media, MediaId, Viewer};
+use super::types::{AiringEpisode, EntryUpdate, ListEntry, Media, MediaId, MediaKind, Viewer};
 use crate::util::http::AGENT;
 
 const ENDPOINT: &str = "https://graphql.anilist.co";
@@ -48,7 +48,8 @@ impl From<ApiError> for crate::util::Error {
 type ApiResult<T> = Result<T, ApiError>;
 
 const MEDIA_FIELDS: &str = "
-    id idMal type format status season seasonYear episodes duration isAdult
+    id idMal type format status season seasonYear episodes duration chapters volumes
+    countryOfOrigin isAdult
     title { romaji english native userPreferred }
     synonyms
     coverImage { extraLarge large }
@@ -63,6 +64,8 @@ const ENTRY_FIELDS: &str = "id mediaId status progress score(format: POINT_100) 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchParams {
+    #[serde(rename = "type")]
+    pub kind: MediaKind,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub search: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -131,16 +134,16 @@ impl Client {
         self.query("{ Viewer { id name avatar { large } } }", Value::Null)
     }
 
-    pub fn collection(&self, user_id: i64) -> ApiResult<RawCollection> {
+    pub fn collection(&self, user_id: i64, kind: MediaKind) -> ApiResult<RawCollection> {
         self.query(
             &format!(
-                "query ($userId: Int) {{
-                    MediaListCollection(userId: $userId, type: ANIME, forceSingleCompletedList: true) {{
+                "query ($userId: Int, $type: MediaType) {{
+                    MediaListCollection(userId: $userId, type: $type, forceSingleCompletedList: true) {{
                         lists {{ isCustomList entries {{ {ENTRY_FIELDS} media {{ {MEDIA_FIELDS} }} }} }}
                     }}
                 }}"
             ),
-            json!({ "userId": user_id }),
+            json!({ "userId": user_id, "type": kind }),
         )
     }
 
@@ -175,12 +178,12 @@ impl Client {
     pub fn search(&self, params: &SearchParams) -> ApiResult<MediaPage> {
         self.query(
             &format!(
-                "query ($page: Int, $perPage: Int, $search: String, $genres: [String], $season: MediaSeason,
+                "query ($type: MediaType, $page: Int, $perPage: Int, $search: String, $genres: [String], $season: MediaSeason,
                         $seasonYear: Int, $format: MediaFormat, $status: MediaStatus, $sort: [MediaSort],
                         $isAdult: Boolean, $ids: [Int]) {{
                     Page(page: $page, perPage: $perPage) {{
                         pageInfo {{ hasNextPage }}
-                        media(type: ANIME, search: $search, genre_in: $genres, season: $season,
+                        media(type: $type, search: $search, genre_in: $genres, season: $season,
                               seasonYear: $seasonYear, format: $format, status: $status, sort: $sort,
                               isAdult: $isAdult, id_in: $ids) {{ {MEDIA_FIELDS} }}
                     }}

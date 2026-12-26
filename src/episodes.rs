@@ -26,6 +26,8 @@ pub struct EpisodeInfo {
     pub air_date: String,
     /// Minutes.
     pub runtime: i32,
+    /// Its id on AniDB, 0 when it isn't known.
+    pub anidb_id: i64,
 }
 
 /// An anime's episodes, by number as ani.zip writes it ("1", "S1").
@@ -34,6 +36,8 @@ pub struct EpisodeInfo {
 pub struct Episodes {
     episodes: BTreeMap<String, EpisodeInfo>,
     episode_count: usize,
+    /// The anime's id on AniDB, 0 when it isn't known.
+    pub anidb_id: i64,
 }
 
 impl Episodes {
@@ -90,6 +94,13 @@ pub fn fetch(db: &Db, id: MediaId) -> Result<Episodes> {
 struct RawAnime {
     episodes: BTreeMap<String, RawEpisode>,
     episode_count: Option<usize>,
+    mappings: RawMappings,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct RawMappings {
+    anidb_id: Option<i64>,
 }
 
 #[derive(Default, Deserialize)]
@@ -103,6 +114,7 @@ struct RawEpisode {
     airdate: Option<String>,
     runtime: Value,
     length: Value,
+    anidb_eid: Option<i64>,
 }
 
 impl From<RawAnime> for Episodes {
@@ -114,6 +126,7 @@ impl From<RawAnime> for Episodes {
                 .map(|(number, episode)| (number, episode.into()))
                 .collect(),
             episode_count: raw.episode_count.unwrap_or(0),
+            anidb_id: raw.mappings.anidb_id.unwrap_or(0),
         }
     }
 }
@@ -131,6 +144,7 @@ impl From<RawEpisode> for EpisodeInfo {
             summary: either(&raw.overview, &raw.summary),
             air_date: either(&raw.air_date, &raw.airdate),
             runtime: minutes(&raw.runtime).max(minutes(&raw.length)),
+            anidb_id: raw.anidb_eid.unwrap_or(0),
         }
     }
 }
@@ -143,8 +157,9 @@ mod tests {
     fn reads_ani_zip() {
         let raw: RawAnime = serde_json::from_value(serde_json::json!({
             "episodeCount": 2,
+            "mappings": {"anidb_id": 17617, "mal_id": 52991},
             "episodes": {
-                "1": {"title": {"en": null, "x-jat": "Tabi"}, "overview": "A trip.", "length": 24, "airdate": "2023-09-29"},
+                "1": {"title": {"en": null, "x-jat": "Tabi"}, "overview": "A trip.", "length": 24, "anidbEid": 271, "airdate": "2023-09-29"},
                 "2": {"title": {"en": "Two"}, "image": "https://i/2.jpg", "runtime": null},
                 "S1": {"title": {"en": "Special"}}
             }
@@ -152,6 +167,8 @@ mod tests {
         .unwrap();
         let episodes = Episodes::from(raw);
         assert_eq!(episodes.count(), 2);
+        assert_eq!(episodes.anidb_id, 17617);
+        assert_eq!(episodes.get(1).unwrap().anidb_id, 271);
         let first = episodes.get(1).unwrap();
         assert_eq!((first.title.as_str(), first.runtime), ("Tabi", 24));
         assert_eq!(

@@ -5,6 +5,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use chrono::DateTime;
 use serde::{Deserialize, Serialize};
 
 use crate::anilist::Media;
@@ -29,7 +30,7 @@ pub struct TorrentResult {
     pub seeders: i32,
     pub leechers: i32,
     pub download_count: i32,
-    /// RFC 3339.
+    /// RFC 3339, or how feeds write it.
     pub date: String,
     /// Like `1080p`.
     pub resolution: String,
@@ -42,6 +43,21 @@ pub struct TorrentResult {
     pub trusted: bool,
     pub remake: bool,
     pub dub: bool,
+}
+
+impl TorrentResult {
+    /// When it came out, in seconds since 1970.
+    pub fn published(&self) -> Option<i64> {
+        DateTime::parse_from_rfc3339(&self.date)
+            .or_else(|_| DateTime::parse_from_rfc2822(&self.date))
+            .ok()
+            .map(|date| date.timestamp())
+    }
+
+    /// Whether it can be downloaded from peers without its .torrent file.
+    pub fn has_magnet(&self) -> bool {
+        !self.magnet_link.is_empty() || !self.info_hash.is_empty()
+    }
 }
 
 /// What to look for: an episode of an anime, or all of it.

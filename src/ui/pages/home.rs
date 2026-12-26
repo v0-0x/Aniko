@@ -41,7 +41,8 @@ impl Page for HomePage {
         egui::Frame::new().inner_margin(margin).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 12.0;
             self.continue_row(ui, cx, &mine.to_continue);
-            if mine.lists.is_empty() && mine.library.is_empty() {
+            reading_row(ui, cx, &mine.reading());
+            if mine.lists.is_empty() && mine.library.is_empty() && mine.manga.is_empty() {
                 welcome(ui, cx);
             }
             for (name, cards) in sections(mine) {
@@ -174,6 +175,20 @@ impl HomePage {
             },
         );
     }
+}
+
+/// The manga being read.
+fn reading_row(ui: &mut egui::Ui, cx: &mut Cx<'_>, cards: &[&Card]) {
+    if cards.is_empty() {
+        return;
+    }
+    ui.add_space(26.0);
+    heading(ui, "Continue reading", Some(cards.len()));
+    let size = vec2(POSTER_WIDTH, cards::poster_height(POSTER_WIDTH));
+    let picture = POSTER_WIDTH * 1.5;
+    row(ui, "reading", cards.len(), size, picture, |ui, i, rect| {
+        cards::reading_poster(ui, cx, cards[i], rect);
+    });
 }
 
 /// What the banner says, from the bottom up.

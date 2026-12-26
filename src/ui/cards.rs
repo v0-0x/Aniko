@@ -1,4 +1,4 @@
-//! Anime and episodes as pictures with a few words below.
+//! Anime, manga and episodes as pictures with a few words below.
 
 use std::sync::Arc;
 
@@ -13,7 +13,8 @@ use super::theme::{self, RADIUS, Theme};
 use super::widgets::{
     badge, colored_badge, fit_text, menu_choice, menu_item, paint_icon, paint_line, paint_picture,
 };
-use crate::anilist::{EntryUpdate, ListEntry, Media, Status};
+use crate::anilist::{EntryUpdate, ListEntry, Media, MediaKind, Status};
+use crate::manga::Start;
 use crate::player::Play;
 use crate::util::format::{countdown, file_size, sentence};
 use crate::views::{self, Card, ContinueItem, EpisodeView};
@@ -160,59 +161,98 @@ impl Frame {
 
 // --- anime ------------------------------------------------------------------------
 
-/// An anime of the user's own.
+/// An anime or manga of the user's own.
 pub fn my_poster(ui: &mut Ui, cx: &mut Cx<'_>, card: &Card, rect: Rect) {
-    poster(
-        ui,
-        cx,
-        &card.media,
-        card.entry.as_ref(),
-        card.episodes_here,
-        rect,
-    );
+    let mine = Mine::of(card);
+    if poster(ui, cx, &card.media, mine, None, rect) {
+        cx.open_media(&card.media);
+    }
 }
 
-/// Any anime of AniList's.
+/// A manga to go on with: it opens where reading stopped.
+pub fn reading_poster(ui: &mut Ui, cx: &mut Cx<'_>, card: &Card, rect: Rect) {
+    let id = card.media.id;
+    let page = (Icon::Info, "Manga page", Route::MangaEntry(id));
+    if poster(ui, cx, &card.media, Mine::of(card), Some(page), rect) {
+        cx.open(Route::MangaReader(id, Start::GoOn));
+    }
+}
+
+/// What's the user's own about an anime or manga.
+#[derive(Default, Clone, Copy)]
+struct Mine<'a> {
+    entry: Option<&'a ListEntry>,
+    episodes_here: usize,
+    new_chapters: i32,
+}
+
+impl<'a> Mine<'a> {
+    fn of(card: &'a Card) -> Self {
+        Self {
+            entry: card.entry.as_ref(),
+            episodes_here: card.episodes_here,
+            new_chapters: card.new_chapters,
+        }
+    }
+}
+
+/// Any anime or manga of AniList's.
 pub fn found_poster(ui: &mut Ui, cx: &mut Cx<'_>, media: &Arc<Media>, rect: Rect) {
-    let list = cx.backend.anilist.list();
-    poster(ui, cx, media, list.find(media.id), 0, rect);
+    let entry = cx.backend.anilist.entry(media.id);
+    let mine = Mine {
+        entry: entry.as_ref(),
+        ..Mine::default()
+    };
+    if poster(ui, cx, media, mine, None, rect) {
+        cx.open_media(media);
+    }
 }
 
+/// Says whether it was clicked. `page` comes first in its menu.
 fn poster(
     ui: &mut Ui,
     cx: &mut Cx<'_>,
     media: &Arc<Media>,
-    entry: Option<&ListEntry>,
-    episodes_here: usize,
+    mine: Mine<'_>,
+    page: Option<(Icon, &str, Route)>,
     rect: Rect,
-) {
+) -> bool {
     let title = cx.title(media).to_owned();
     let frame = Frame::new(ui, rect, media.id, &title);
     frame.paint_picture(ui, cx, media.cover(), 1.0);
-    poster_labels(ui, &frame, media, entry, episodes_here);
-    poster_words(ui, &frame, &title, media, entry);
-    if frame.response.clicked() {
-        cx.open(Route::Anime(media.id));
-    }
-    frame.menu(ui, |ui| status_menu(ui, cx, media, entry));
+    poster_labels(ui, &frame, media, mine);
+    poster_words(ui, &frame, &title, media, mine.entry);
+    frame.menu(ui, |ui| {
+        if let Some((symbol, label, route)) = &page {
+            if menu_item(ui, *symbol, label) {
+                cx.open(route.clone());
+            }
+            ui.separator();
+        }
+        status_menu(ui, cx, media, mine.entry);
+    });
+    frame.response.clicked()
 }
 
-/// What's drawn on an anime's cover.
-fn poster_labels(
-    ui: &Ui,
-    frame: &Frame,
-    media: &Media,
-    entry: Option<&ListEntry>,
-    episodes_here: usize,
-) {
+/// What's drawn on a cover.
+fn poster_labels(ui: &Ui, frame: &Frame, media: &Media, mine: Mine<'_>) {
+    let Mine {
+        entry,
+        episodes_here,
+        new_chapters,
+    } = mine;
     let theme = Theme::of(ui.ctx());
     let painter = ui.painter();
     let progress = entry.map_or(0, |e| e.progress);
     let mut at = frame.picture.left_top() + vec2(INSET, INSET);
-    let is_airing = media.status == "RELEASING";
-    let behind = media.aired_episodes() - progress;
-    if is_airing && behind > 0 && entry.is_some_and(|e| e.status.is_watching()) {
-        let text = format!("{behind} new");
+    let is_watched = entry.is_some_and(|e| e.status.is_watching());
+    let new = match media.kind() {
+        MediaKind::Anime if media.status == "RELEASING" => media.aired_episodes() - progress,
+        MediaKind::Anime => 0,
+        MediaKind::Manga => new_chapters,
+    };
+    if new > 0 && is_watched {
+        let text = format!("{new} new");
         let (ground, color) = (theme.accent, theme.on_accent);
         colored_badge(painter, Align2::LEFT_TOP, at, None, &text, ground, color);
         at.y += 24.0;
@@ -265,9 +305,13 @@ fn poster_words(ui: &Ui, frame: &Frame, title: &str, media: &Media, entry: Optio
         painter.circle_filled(at + vec2(3.0, 7.5), 3.0, status_color(entry.status));
         at.x += 12.0;
         let total = media.total_episodes();
-        if total > 0 {
-            let text = format!("{}/{total}", entry.progress);
-            let text = fit_text(painter, &text, theme::sans(12.0), theme.faint, 80.0, 1);
+        let progress = match entry.progress {
+            progress if total > 0 => format!("{progress}/{total}"),
+            0 => String::new(),
+            progress => progress.to_string(),
+        };
+        if !progress.is_empty() {
+            let text = fit_text(painter, &progress, theme::sans(12.0), theme.faint, 80.0, 1);
             end -= text.size().x + 6.0;
             painter.galley(pos2(end + 6.0, at.y), text, theme.faint);
         }
@@ -306,15 +350,15 @@ pub fn format_name(format: &str) -> String {
     }
 }
 
-/// A menu to put an anime on a list, or take it off.
+/// A menu to put an anime or manga on a list, or take it off.
 pub fn status_menu(ui: &mut Ui, cx: &Cx<'_>, media: &Media, entry: Option<&ListEntry>) {
     for status in Status::ALL {
         let is_on = entry.is_some_and(|e| e.status == status);
-        if menu_choice(ui, is_on, status.label()) {
+        if menu_choice(ui, is_on, status.label(media.kind())) {
             cx.backend.update_entry(EntryUpdate {
                 media_id: media.id,
                 status: Some(status),
-                progress: media.episodes.filter(|_| status == Status::Completed),
+                progress: media.length().filter(|_| status == Status::Completed),
                 ..EntryUpdate::default()
             });
         }

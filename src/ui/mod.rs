@@ -4,6 +4,7 @@ mod bar;
 mod cards;
 mod cx;
 mod login;
+mod media_picker;
 mod pages;
 mod theater;
 mod theme;
@@ -12,7 +13,10 @@ mod widgets;
 
 use std::sync::Arc;
 
-use egui::{ColorImage, Key, Modifiers, PointerButton, ScrollArea, TextureHandle, TextureOptions};
+use egui::{
+    ColorImage, Key, Modifiers, PointerButton, ScrollArea, TextureHandle, TextureOptions,
+    ViewportCommand,
+};
 
 use crate::backend::Backend;
 use crate::images::Images;
@@ -110,15 +114,24 @@ impl App {
         });
     }
 
-    fn back(&mut self) {
-        if self.visits.len() > 1 {
-            self.visits.pop();
+    fn back(&mut self, ui: &egui::Context) {
+        if self.visits.len() < 2 {
+            return;
+        }
+        let left = self.visits.pop();
+        if left.is_some_and(|visit| visit.page.is_full()) {
+            ui.send_viewport_cmd(ViewportCommand::Fullscreen(false));
         }
     }
 
     fn act(&mut self, ui: &egui::Context, action: Action) {
         match action {
             Action::Open(route) => self.open(route),
+            Action::Replace(route) => {
+                self.visits.pop();
+                self.open(route);
+            }
+            Action::Back => self.back(ui),
             Action::Play(play) => self.theater.play(ui, &self.backend, play),
             Action::LogIn => self.login.open(),
         }
@@ -131,7 +144,7 @@ impl App {
                 || i.pointer.button_clicked(PointerButton::Extra1)
         });
         if goes_back {
-            self.back();
+            self.back(ui);
         }
         if ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::K)) {
             self.open(Route::Search);
@@ -170,24 +183,28 @@ impl eframe::App for App {
         if !self.theater.is_full()
             && let Some(visit) = self.visits.last_mut()
         {
-            let scrolled = ScrollArea::vertical()
-                .id_salt(visit.number)
-                .auto_shrink(false)
-                .show(ui, |ui| visit.page.show(ui, &mut cx));
-            let bar = Bar {
-                logo: &self.logo,
-                route: &visit.route,
-                can_go_back,
-                is_scrolled: scrolled.state.clamped_offset().y > 8.0,
-            };
-            goes_back = bar.show(ui, &mut cx);
+            if visit.page.is_full() {
+                ui.push_id(visit.number, |ui| visit.page.show(ui, &mut cx));
+            } else {
+                let scrolled = ScrollArea::vertical()
+                    .id_salt(visit.number)
+                    .auto_shrink(false)
+                    .show(ui, |ui| visit.page.show(ui, &mut cx));
+                let bar = Bar {
+                    logo: &self.logo,
+                    route: &visit.route,
+                    can_go_back,
+                    is_scrolled: scrolled.state.clamped_offset().y > 8.0,
+                };
+                goes_back = bar.show(ui, &mut cx);
+            }
         }
         self.theater.show(ui, frame, &cx);
         self.login.show(ui.ctx(), &cx);
         self.toasts.show(ui.ctx());
 
         if goes_back {
-            self.back();
+            self.back(ui.ctx());
         }
         for action in actions {
             self.act(ui.ctx(), action);
@@ -197,6 +214,7 @@ impl eframe::App for App {
 
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
         self.backend.downloads.close();
+        self.backend.torrents.streamer.stop();
     }
 
     fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {

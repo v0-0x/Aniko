@@ -28,6 +28,16 @@ pub static AGENT: LazyLock<Agent> = LazyLock::new(|| {
         .into()
 });
 
+/// For programs on this computer or in this home: no proxy leads to those.
+pub static LOCAL: LazyLock<Agent> = LazyLock::new(|| {
+    Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(15)))
+        .http_status_as_error(false)
+        .proxy(None)
+        .build()
+        .into()
+});
+
 pub fn get_bytes(url: &str) -> Result<Vec<u8>> {
     get_bytes_with(url, [])
 }

@@ -16,8 +16,10 @@ use super::widgets::{Look, button, menu_choice, menu_item, menu_label, paint_lin
 use crate::backend::{Backend, NoticeKind};
 use crate::jobs::Task;
 use crate::player::{Graphics, Outcome, Play, Player, Request, State, TrackKind, prepare};
+use crate::torrents::stream::Status;
 use crate::util::Result;
 use crate::util::format::clock;
+use crate::util::format::{count, speed};
 
 /// How long the controls stay once the pointer rests, in seconds.
 const RESTS_AFTER: f64 = 2.5;
@@ -35,6 +37,8 @@ pub struct Theater {
     /// Made when something is first played.
     player: Option<Player>,
     preparing: Option<Task<Result<Request>>>,
+    /// What's played comes from a torrent.
+    is_torrent: bool,
     view: View,
     /// When the pointer moved last.
     moved_at: f64,
@@ -49,6 +53,7 @@ impl Theater {
             graphics,
             player: None,
             preparing: None,
+            is_torrent: false,
             view: View::Closed,
             moved_at: 0.0,
             dragged_to: None,
@@ -67,8 +72,12 @@ impl Theater {
                 Err(e) => return backend.notify(NoticeKind::Error, e.to_string()),
             }
         }
+        self.is_torrent = matches!(play, Play::Torrent(..));
         if let Some(player) = &mut self.player {
             player.stop();
+            if !self.is_torrent {
+                player.forget_torrent();
+            }
         }
         self.preparing = Some(backend.run(move |b| prepare(b, &play)));
         if self.view == View::Closed {
@@ -80,6 +89,7 @@ impl Theater {
     fn close(&mut self, ui: &Context) {
         if let Some(player) = &mut self.player {
             player.stop();
+            player.forget_torrent();
         }
         self.preparing = None;
         self.view = View::Closed;
@@ -222,6 +232,14 @@ impl Theater {
                 .animate_bool_with_time(ui.scope_id().with("controls"), is_shown, 0.2);
         if self.is_waiting() {
             spinner(ui, rect);
+            if self.is_torrent {
+                let below = rect.center() + vec2(0.0, 48.0);
+                let color = Color32::from_white_alpha(200);
+                let text = torrent_status(cx.backend.torrents.streamer.status());
+                let font = theme::medium(13.5);
+                let center = egui::Align2::CENTER_CENTER;
+                ui.painter().text(below, center, text, font, color);
+            }
         }
         self.skip_button(ui, rect, strength);
         if strength > 0.0 {
@@ -274,7 +292,7 @@ impl Theater {
             Color32::TRANSPARENT,
         );
         let request = self.player.as_ref().and_then(Player::request);
-        let (name, detail) =
+        let (name, mut detail) =
             request.map_or_else(Default::default, |request| match &request.media {
                 Some(media) if request.episode > 0 => {
                     let mut detail = format!("Episode {}", request.episode);
@@ -292,6 +310,10 @@ impl Theater {
                 self.close(ui.ctx());
             }
         });
+        if self.is_torrent && !self.is_waiting() {
+            let status = torrent_status(cx.backend.torrents.streamer.status());
+            detail = [detail, status].join(" · ");
+        }
         let at = row.min + vec2(50.0, 1.0);
         let width = row.width() - 60.0;
         let painter = ui.painter();
@@ -571,6 +593,21 @@ impl Theater {
         if let Some(play) = other {
             self.play(ui.ctx(), cx.backend, play);
         }
+    }
+}
+
+/// How the torrent that's played is doing, in words.
+fn torrent_status(status: Option<Status>) -> String {
+    match status {
+        None => "Finding out what's in the torrent".to_owned(),
+        Some(status) if status.progress >= 1.0 => "All here".to_owned(),
+        Some(status) if status.peers == 0 => "Looking for people who have it".to_owned(),
+        Some(status) => format!(
+            "{} from {} · {:.0}% here",
+            speed(status.speed as i64),
+            count(status.peers, "peer"),
+            status.progress * 100.0
+        ),
     }
 }
 

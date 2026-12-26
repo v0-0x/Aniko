@@ -3,7 +3,7 @@
 use lucide_icons::Icon;
 
 use super::content;
-use crate::anilist::Status;
+use crate::anilist::{MediaKind, Status};
 use crate::ui::cards::{self, POSTER_WIDTH};
 use crate::ui::cx::{Action, Cx, Page};
 use crate::ui::widgets::{Look, button, empty, grid, loading, page_title, tabs, text_field};
@@ -28,7 +28,7 @@ impl Page for ListsPage {
                 return no_lists(ui, cx);
             };
             let mut status = self.status.unwrap_or(first);
-            let options = Status::ALL.map(|s| (s, s.label(), Some(count(&s))));
+            let options = Status::ALL.map(|s| (s, s.label(MediaKind::Anime), Some(count(&s))));
             tabs(ui, &mut status, &options);
             self.status = Some(status);
             ui.add_space(6.0);

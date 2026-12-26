@@ -6,11 +6,11 @@ use egui::ComboBox;
 use lucide_icons::Icon;
 
 use super::content;
-use crate::anilist::{Media, MediaPage, SearchParams};
+use crate::anilist::{Media, MediaKind, MediaPage, SearchParams};
 use crate::jobs::Fetch;
 use crate::ui::cards::{self, POSTER_WIDTH};
 use crate::ui::cx::{Cx, Page};
-use crate::ui::widgets::{Look, button, empty, grid, loading, text_field};
+use crate::ui::widgets::{Look, button, choices, empty, grid, loading, text_field};
 
 /// How long typing has to stop for the search to start.
 const PAUSE: f64 = 0.35;
@@ -43,15 +43,27 @@ const FORMATS: [(&str, &str); 6] = [
     ("ONA", "ONA"),
     ("Special", "SPECIAL"),
 ];
+const MANGA_FORMATS: [(&str, &str); 3] = [
+    ("Manga", "MANGA"),
+    ("Light novel", "NOVEL"),
+    ("One shot", "ONE_SHOT"),
+];
 const STATUSES: [(&str, &str); 3] = [
     ("Airing", "RELEASING"),
     ("Finished", "FINISHED"),
+    ("Not out yet", "NOT_YET_RELEASED"),
+];
+const MANGA_STATUSES: [(&str, &str); 4] = [
+    ("Releasing", "RELEASING"),
+    ("Finished", "FINISHED"),
+    ("On hiatus", "HIATUS"),
     ("Not out yet", "NOT_YET_RELEASED"),
 ];
 
 /// What's asked for.
 #[derive(Default, Clone, PartialEq)]
 struct Query {
+    kind: MediaKind,
     text: String,
     genre: Option<String>,
     format: Option<&'static str>,
@@ -67,6 +79,7 @@ impl Query {
             "SEARCH_MATCH"
         };
         SearchParams {
+            kind: self.kind,
             search: (!text.is_empty()).then(|| text.to_owned()),
             genres: self.genre.clone().into_iter().collect(),
             format: self.format,
@@ -94,8 +107,15 @@ pub struct SearchPage {
 }
 
 impl SearchPage {
-    pub fn with_genre(genre: &str) -> Self {
+    pub fn for_manga() -> Self {
         let mut page = Self::default();
+        page.query.kind = MediaKind::Manga;
+        page
+    }
+
+    pub fn with_genre(kind: MediaKind, genre: &str) -> Self {
+        let mut page = Self::default();
+        page.query.kind = kind;
         page.query.genre = Some(genre.to_owned());
         page
     }
@@ -134,21 +154,32 @@ impl SearchPage {
         }
     }
 
-    fn filters(&mut self, ui: &mut egui::Ui) {
+    fn filters(&mut self, ui: &mut egui::Ui, has_manga: bool) {
         ui.horizontal(|ui| {
             let query = &mut self.query;
+            let kinds = [(MediaKind::Anime, "Anime"), (MediaKind::Manga, "Manga")];
+            if has_manga && choices(ui, &mut query.kind, &kinds) {
+                // The other has other ones.
+                (query.format, query.status) = (None, None);
+            }
             filter(
                 ui,
                 "Any genre",
                 &mut query.genre,
                 GENRES.map(|g| (g, g.to_owned())),
             );
-            filter(ui, "Any format", &mut query.format, FORMATS);
-            filter(ui, "Any status", &mut query.status, STATUSES);
+            let (formats, statuses) = match query.kind {
+                MediaKind::Anime => (&FORMATS[..], &STATUSES[..]),
+                MediaKind::Manga => (&MANGA_FORMATS[..], &MANGA_STATUSES[..]),
+            };
+            let (formats, statuses) = (formats.iter().copied(), statuses.iter().copied());
+            filter(ui, "Any format", &mut query.format, formats);
+            filter(ui, "Any status", &mut query.status, statuses);
             let is_filtered =
                 query.genre.is_some() || query.format.is_some() || query.status.is_some();
             if is_filtered && button(ui, Look::Word, Some(Icon::X), "Clear filters").clicked() {
                 *query = Query {
+                    kind: query.kind,
                     text: std::mem::take(&mut query.text),
                     ..Query::default()
                 };
@@ -161,7 +192,11 @@ impl Page for SearchPage {
     fn show(&mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>) {
         content(ui, |ui| {
             ui.style_mut().override_font_id = Some(egui::FontId::proportional(24.0));
-            let field = text_field(ui, &mut self.query.text, "Search anime", f32::INFINITY);
+            let hint = match self.query.kind {
+                MediaKind::Anime => "Search anime",
+                MediaKind::Manga => "Search manga",
+            };
+            let field = text_field(ui, &mut self.query.text, hint, f32::INFINITY);
             ui.style_mut().override_font_id = None;
             if !self.is_focused {
                 self.is_focused = true;
@@ -171,7 +206,7 @@ impl Page for SearchPage {
                 self.wait_until = ui.input(|i| i.time) + PAUSE;
             }
             ui.add_space(6.0);
-            self.filters(ui);
+            self.filters(ui, cx.settings.manga.enabled);
             self.update(ui, cx);
             ui.add_space(14.0);
 

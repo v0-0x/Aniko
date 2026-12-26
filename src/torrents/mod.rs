@@ -1,0 +1,324 @@
+//! Finding torrents, and having the user's torrent client download them.
+
+mod animetosho;
+pub mod auto;
+pub mod client;
+mod nyaa;
+pub mod release;
+pub mod search;
+pub mod stream;
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use self::animetosho::AnimeTosho;
+use self::client::{ClientError, TorrentClient};
+use self::nyaa::Nyaa;
+use self::stream::Streamer;
+use crate::anilist::{Media, MediaId};
+use crate::backend::{Backend, NoticeKind};
+use crate::downloads;
+use crate::providers::{TorrentProvider, TorrentQuery, TorrentResult};
+use crate::settings::{Settings, TorrentClientConfig, TorrentClientKind};
+use crate::util::format::count;
+use crate::util::process::{detach, find_program};
+use crate::util::{Error, Result};
+
+/// The choice of searching with every provider.
+pub const ALL: &str = "all";
+
+/// How long a client gets to start: a Flatpak's first start takes a while.
+const START_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// How often it's looked at how many torrents are downloading.
+const COUNT_EVERY: Duration = Duration::from_secs(10);
+
+pub struct Torrents {
+    /// The client in use, and the settings it was made with.
+    client: Mutex<Option<Connected>>,
+    active: AtomicUsize,
+    pub auto: auto::AutoDownloader,
+    pub streamer: Arc<Streamer>,
+}
+
+struct Connected {
+    kind: TorrentClientKind,
+    config: TorrentClientConfig,
+    client: Arc<dyn TorrentClient>,
+}
+
+impl Torrents {
+    /// `dir` is for torrents that are played.
+    pub fn new(dir: PathBuf) -> Self {
+        Self {
+            client: Mutex::default(),
+            active: AtomicUsize::default(),
+            auto: auto::AutoDownloader::default(),
+            streamer: Arc::new(Streamer::new(dir)),
+        }
+    }
+
+    pub fn client(&self, settings: &Settings) -> Result<Arc<dyn TorrentClient>> {
+        let (kind, config) = client::chosen(settings).ok_or_else(|| {
+            Error::new("There's no torrent client yet. Choose one in Settings › Torrents.")
+        })?;
+        let mut connected = self.client.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(c) = &*connected
+            && (c.kind, &c.config) == (kind, config)
+        {
+            return Ok(Arc::clone(&c.client));
+        }
+        let client: Arc<dyn TorrentClient> = client::connect(kind, config.clone()).into();
+        *connected = Some(Connected {
+            kind,
+            config: config.clone(),
+            client: Arc::clone(&client),
+        });
+        Ok(client)
+    }
+
+    /// How many torrents were downloading a moment ago.
+    pub fn active_count(&self) -> usize {
+        self.active.load(Ordering::Relaxed)
+    }
+}
+
+/// Counts the torrents and runs the auto downloader, for as long as the app
+/// runs.
+pub fn start(backend: &Arc<Backend>) {
+    let backend = Arc::downgrade(backend);
+    let work = move || {
+        let mut checked = Instant::now();
+        while let Some(backend) = backend.upgrade() {
+            update_count(&backend);
+            let settings = &backend.settings().torrent;
+            let every = Duration::from_secs(60 * u64::from(settings.auto_download_minutes.max(5)));
+            if settings.auto_downloader && checked.elapsed() >= every {
+                if let Err(e) = auto::run(&backend) {
+                    eprintln!("auto downloader: {e}");
+                }
+                checked = Instant::now();
+            }
+            drop(backend);
+            thread::sleep(COUNT_EVERY);
+        }
+    };
+    if let Err(e) = thread::Builder::new().name("torrents".into()).spawn(work) {
+        eprintln!("torrents: {e}");
+    }
+}
+
+fn update_count(backend: &Backend) {
+    let settings = backend.settings();
+    let count = if settings.torrent.show_active_count {
+        let client = backend.torrents.client(&settings);
+        let list = client.map(|c| c.list().unwrap_or_default());
+        let list = list.unwrap_or_default();
+        list.iter().filter(|t| t.state.is_active()).count()
+    } else {
+        0
+    };
+    if backend.torrents.active.swap(count, Ordering::Relaxed) != count {
+        backend.redraw();
+    }
+}
+
+// --- searching ----------------------------------------------------------------
+
+/// The ids and names of what there is to search with.
+pub fn providers(backend: &Backend) -> Vec<(String, String)> {
+    let all = every_provider(backend);
+    all.iter()
+        .map(|p| (p.id().to_owned(), p.name().to_owned()))
+        .collect()
+}
+
+fn every_provider(backend: &Backend) -> Vec<Arc<dyn TorrentProvider>> {
+    let mut all: Vec<Arc<dyn TorrentProvider>> = vec![Arc::new(Nyaa), Arc::new(AnimeTosho)];
+    all.extend(backend.extensions.torrent_providers());
+    all
+}
+
+/// The provider of that name, or Nyaa when it's gone.
+fn provider(backend: &Backend, id: &str) -> Arc<dyn TorrentProvider> {
+    let found = every_provider(backend).into_iter().find(|p| p.id() == id);
+    found.unwrap_or_else(|| Arc::new(Nyaa))
+}
+
+/// Searches with one provider, or with all of them at once.
+pub fn search(
+    backend: &Backend,
+    provider_id: &str,
+    query: &TorrentQuery,
+) -> Result<Vec<TorrentResult>> {
+    if provider_id != ALL {
+        return provider(backend, provider_id).smart_search(query);
+    }
+    let providers = every_provider(backend);
+    let answers: Vec<_> = thread::scope(|scope| {
+        let searches: Vec<_> = providers
+            .iter()
+            .map(|p| scope.spawn(|| p.smart_search(query)))
+            .collect();
+        let crashed = |_| Err(Error::new("The search crashed."));
+        let answers = searches
+            .into_iter()
+            .map(|s| s.join().unwrap_or_else(crashed));
+        answers.collect()
+    });
+    let mut results = Vec::new();
+    let mut error = None;
+    for answer in answers {
+        match answer {
+            Ok(found) => results.extend(found),
+            Err(e) => error = Some(e),
+        }
+    }
+    match error {
+        Some(e) if results.is_empty() => Err(e),
+        _ => Ok(search::sorted(results)),
+    }
+}
+
+/// The link to give to a torrent client.
+pub fn magnet(backend: &Backend, result: &TorrentResult) -> Result<String> {
+    let link = provider(backend, &result.provider).magnet(result)?;
+    let is_link = ["magnet:?", "https://", "http://"]
+        .iter()
+        .any(|start| link.starts_with(start));
+    is_link
+        .then_some(link)
+        .ok_or_else(|| Error(format!("{}: it has no magnet link", result.name)))
+}
+
+// --- downloading ----------------------------------------------------------------
+
+/// Has the torrent client download results, to the anime's folder.
+pub fn download(backend: &Backend, media: &Media, results: &[TorrentResult]) -> Result<()> {
+    let links = results.iter().map(|r| magnet(backend, r));
+    let links: Vec<String> = links.collect::<Result<_>>()?;
+    add(backend, &links, &folder_for(backend, media.id, media))?;
+    let text = format!(
+        "Sent {} to the torrent client",
+        count(links.len(), "torrent")
+    );
+    backend.notify(NoticeKind::Success, text);
+    Ok(())
+}
+
+/// Where an anime's torrents go; empty for where the client puts them.
+fn folder_for(backend: &Backend, id: MediaId, media: &Media) -> String {
+    let settings = backend.settings();
+    let folder = if settings.torrent.create_subfolder {
+        let title = media.title(settings.ui.title_language);
+        downloads::folder_for(backend, id, title)
+    } else {
+        downloads::download_dir(&settings.library)
+    };
+    folder.map_or(String::new(), |f| f.to_string_lossy().into_owned())
+}
+
+/// Adds links that aren't of any anime in particular.
+pub fn add_link(backend: &Backend, link: &str) -> Result<()> {
+    let folder = downloads::download_dir(&backend.settings().library).unwrap_or_default();
+    add(
+        backend,
+        &[link.trim().to_owned()],
+        &folder.to_string_lossy(),
+    )
+}
+
+/// Adds links to the client, started first if it isn't running.
+fn add(backend: &Backend, links: &[String], folder: &str) -> Result<()> {
+    let client = backend.torrents.client(&backend.settings())?;
+    match client.add(links, folder) {
+        Err(ClientError::Unreachable(_)) => {
+            start_client(backend)?;
+            Ok(client.add(links, folder)?)
+        }
+        result => Ok(result?),
+    }
+}
+
+/// Starts the client, and waits until it answers.
+pub fn start_client(backend: &Backend) -> Result<()> {
+    let settings = backend.settings();
+    let client = backend.torrents.client(&settings)?;
+    let (_, config) = client::chosen(&settings).ok_or_else(|| Error::new("No torrent client"))?;
+    match client.version() {
+        Ok(_) => return Ok(()),
+        Err(ClientError::Unreachable(_)) => {}
+        // It's running: starting it again would only bring up its window.
+        Err(e) => return Err(e.into()),
+    }
+    let (program, arguments) = split_command(&config.executable)?;
+    detach(Command::new(program).args(arguments))
+        .map_err(|e| Error(format!("{} couldn't be started: {e}", config.executable)))?;
+    let started = Instant::now();
+    while started.elapsed() < START_TIMEOUT {
+        thread::sleep(Duration::from_millis(500));
+        match client.version() {
+            Ok(_) => return Ok(()),
+            Err(ClientError::Unreachable(_)) => {}
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Err(Error::new(
+        "The torrent client started, but doesn't answer. Is its web interface on, at the address in Settings › Torrents?",
+    ))
+}
+
+/// A command as a program and its arguments. The program is as much of its
+/// start as there's a file of: a path may have spaces in it.
+fn split_command(command: &str) -> Result<(PathBuf, Vec<&str>)> {
+    let command = command.trim();
+    if command.is_empty() {
+        return Err(Error::new(
+            "Say what starts the torrent client in Settings › Torrents.",
+        ));
+    }
+    let spaces = command.match_indices(char::is_whitespace).map(|(i, _)| i);
+    let mut ends: Vec<usize> = spaces.chain([command.len()]).collect();
+    ends.reverse();
+    ends.into_iter()
+        .find_map(|end| {
+            let program = find_program(&command[..end])?;
+            Some((program, command[end..].split_whitespace().collect()))
+        })
+        .ok_or_else(|| Error(format!("{command} isn't installed.")))
+}
+
+/// Shows where a torrent's files are.
+pub fn open_folder(path: &str) -> Result<()> {
+    let path = Path::new(path);
+    let is_folder = path.is_dir();
+    let folder = if is_folder { Some(path) } else { path.parent() };
+    let folder = folder
+        .filter(|f| f.is_dir())
+        .ok_or_else(|| Error::new("Its folder isn't on this computer."))?;
+    crate::util::process::open_folder(folder)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn splits_commands() {
+        let dir = tempfile::tempdir().unwrap();
+        let program = dir.path().join("My Client");
+        std::fs::write(&program, "").unwrap();
+        let command = format!("{} --profile x", program.display());
+        assert_eq!(
+            split_command(&command).unwrap(),
+            (program.clone(), vec!["--profile", "x"])
+        );
+        assert_eq!(split_command("sh -c true").unwrap().1, ["-c", "true"]);
+        assert!(split_command(" ").is_err());
+        assert!(split_command("/nowhere/client").is_err());
+    }
+}

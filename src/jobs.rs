@@ -112,6 +112,11 @@ impl<T> Fetch<T> {
         self.error.as_ref()
     }
 
+    /// Nothing was asked for yet.
+    pub fn is_idle(&self) -> bool {
+        self.value.is_none() && self.error.is_none() && self.task.is_none()
+    }
+
     pub fn is_loading(&self) -> bool {
         self.task.is_some()
     }

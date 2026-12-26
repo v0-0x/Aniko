@@ -17,7 +17,8 @@ use crate::settings::{Settings, StreamMode, TitleLanguage};
 use crate::ui::cx::{Action, Cx, Page};
 use crate::ui::theme::{self, THEMES, Theme};
 use crate::ui::widgets::{
-    Look, button, choices, icon, icon_button, muted, page_title, switch, tabs, text_field,
+    Look, button, choices, icon, icon_button, muted, page_title, secret_field, switch, tabs,
+    text_field,
 };
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -67,7 +68,7 @@ impl Page for SettingsPage {
                 Section::Downloads => downloads::show(ui, cx, &mut settings),
                 Section::Torrents => torrents::show(ui, cx, &mut settings),
                 Section::Manga => manga::show(ui, cx, &mut settings),
-                Section::Extensions => extensions::show(ui, cx, &mut settings),
+                Section::Extensions => extensions::show(ui, &mut settings),
                 Section::Appearance => appearance(ui, &mut settings),
                 Section::Account => account(ui, cx),
             }
@@ -106,6 +107,34 @@ fn toggle(ui: &mut egui::Ui, name: &str, help: &str, on: &mut bool) {
     setting(ui, name, help, |ui| {
         switch(ui, on);
     });
+}
+
+/// A text that counts only once it's all typed: with a part of a password,
+/// a program would be asked in vain.
+fn committed_field(
+    ui: &mut egui::Ui,
+    name: &str,
+    value: &mut String,
+    hint: &str,
+    width: f32,
+    is_secret: bool,
+) {
+    let id = egui::Id::unique(name);
+    let typed = ui.data(|d| d.get_temp::<String>(id));
+    let mut text = typed.unwrap_or_else(|| value.clone());
+    let field = if is_secret {
+        secret_field(ui, &mut text, hint, width)
+    } else {
+        text_field(ui, &mut text, hint, width)
+    };
+    if field.has_focus() {
+        ui.data_mut(|d| d.insert_temp(id, text));
+    } else {
+        ui.data_mut(|d| d.remove::<String>(id));
+        if field.lost_focus() {
+            *value = text;
+        }
+    }
 }
 
 fn percent(ui: &mut egui::Ui, value: &mut f64, range: std::ops::RangeInclusive<f64>) {

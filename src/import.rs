@@ -77,11 +77,8 @@ const REST: [Table; 7] = [
     ("extension_storage", "ext_id, key, value", "1"),
     ("autodownload_rules", "id, data", "1"),
     ("autodownload_items", "key, rule_id, title, created_at", "1"),
-    (
-        "manga_progress",
-        "media_id, provider, chapter_id, chapter_number, page, updated_at",
-        "1",
-    ),
+    // Where reading manga stopped.
+    ("kv", "key, value", "key LIKE 'manga-position:%'"),
 ];
 
 /// Copies Aniko's data unless that was done before. Says whether it did.

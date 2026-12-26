@@ -7,9 +7,9 @@ use egui::epaint::RectShape;
 use egui::epaint::text::TextWrapping;
 use egui::text::LayoutJob;
 use egui::{
-    Align2, Color32, CornerRadius, CursorIcon, Direction, FontId, Frame, Galley, Id, Margin, Modal,
-    ModalResponse, Painter, Pos2, Rect, Response, RichText, Role, Sense, Shape, Stroke, StrokeKind,
-    TextEdit, TextFormat, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2,
+    Align, Align2, Color32, CornerRadius, CursorIcon, Direction, FontId, Frame, Galley, Id, Layout,
+    Margin, Modal, ModalResponse, Painter, Pos2, Rect, Response, RichText, Role, Sense, Shape,
+    Stroke, StrokeKind, TextEdit, TextFormat, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2,
 };
 use lucide_icons::Icon;
 
@@ -356,9 +356,18 @@ pub fn open_mark(ui: &Ui, response: &Response, is_open: bool, bottom: f32) {
 
 /// A line to write on.
 pub fn text_field(ui: &mut Ui, text: &mut String, hint: &str, width: f32) -> Response {
+    show_text_field(ui, TextEdit::singleline(text), hint, width)
+}
+
+/// The same for a password.
+pub fn secret_field(ui: &mut Ui, text: &mut String, hint: &str, width: f32) -> Response {
+    show_text_field(ui, TextEdit::singleline(text).password(true), hint, width)
+}
+
+fn show_text_field(ui: &mut Ui, field: TextEdit<'_>, hint: &str, width: f32) -> Response {
     let theme = Theme::of(ui.ctx());
     let response = ui.add(
-        TextEdit::singleline(text)
+        field
             .hint_text(RichText::new(hint).color(theme.faint))
             .margin(Margin::symmetric(2, 8))
             .frame(egui::Frame::NONE)
@@ -458,6 +467,15 @@ pub fn page_title(ui: &mut Ui, text: &str) {
     ui.add_space(6.0);
 }
 
+/// A page's title with its buttons at the other end, from the right.
+pub fn page_title_with(ui: &mut Ui, text: &str, add_buttons: impl FnOnce(&mut Ui)) {
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(text).font(theme::bold(30.0)));
+        ui.with_layout(Layout::right_to_left(Align::Center), add_buttons);
+    });
+    ui.add_space(6.0);
+}
+
 /// A section's title, with a hairline to the end of its row.
 pub fn heading(ui: &mut Ui, text: &str, count: Option<usize>) {
     let theme = Theme::of(ui.ctx());
@@ -520,6 +538,65 @@ pub fn loading(ui: &mut Ui) {
         ui.add_space(72.0);
         ui.add(egui::Spinner::new().size(22.0).color(theme.accent));
     });
+}
+
+/// A row on a hairline with its buttons at the right, the last of them first.
+/// Also gives where the rest of it goes.
+pub fn list_row(
+    ui: &mut Ui,
+    height: f32,
+    buttons_width: f32,
+    add_buttons: impl FnOnce(&mut Ui),
+) -> (Response, Rect) {
+    let theme = Theme::of(ui.ctx());
+    let size = vec2(ui.available_width(), height);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    ui.painter()
+        .hline(rect.x_range(), rect.bottom(), theme.line());
+    let buttons = rect.with_min_x(rect.right() - buttons_width);
+    let builder = UiBuilder::new()
+        .max_rect(buttons)
+        .layout(egui::Layout::right_to_left(egui::Align::Center));
+    ui.scope_builder(builder, |ui| {
+        ui.spacing_mut().item_spacing.x = 2.0;
+        add_buttons(ui);
+    });
+    (response, rect.with_max_x(buttons.left() - 12.0))
+}
+
+/// What something is and more about it, on two lines in the middle of `rect`.
+pub fn name_and_facts(ui: &Ui, rect: Rect, name: &str, facts: &str, color: Color32) {
+    let theme = Theme::of(ui.ctx());
+    let (painter, width) = (ui.painter(), rect.width());
+    let at = pos2(rect.left(), rect.center().y - 21.0);
+    paint_line(painter, at, name, theme::medium(14.0), theme.text, width);
+    let at = at + vec2(0.0, 22.0);
+    paint_line(painter, at, facts, theme::sans(12.5), color, width);
+}
+
+/// Rows of [`list_row`]s, one right below the other.
+pub fn rows(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        add(ui);
+    });
+}
+
+/// A small box that's ticked or not.
+pub fn check_box(ui: &mut Ui, rect: Rect, is_on: bool, label: &str) -> bool {
+    let theme = Theme::of(ui.ctx());
+    let response = ui.interact(rect, ui.scope_id().with(label), Sense::click());
+    response.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, is_on, label));
+    let square = Rect::from_center_size(rect.center(), Vec2::splat(16.0));
+    let painter = ui.painter();
+    if is_on {
+        painter.rect_filled(square, 4.0, theme.accent);
+        paint_icon(painter, square.center(), Icon::Check, 12.0, theme.on_accent);
+    } else {
+        let line = Stroke::new(1.0, theme.ink(if response.hovered() { 0.6 } else { 0.3 }));
+        painter.rect_stroke(square, 4.0, line, StrokeKind::Inside);
+    }
+    response.on_hover_cursor(CursorIcon::PointingHand).clicked()
 }
 
 // --- arranging things -----------------------------------------------------------------

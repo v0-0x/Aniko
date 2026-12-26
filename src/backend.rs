@@ -9,12 +9,14 @@ use crate::anicli::AniCli;
 use crate::anilist::{AniList, EntryUpdate, Media, MediaId, SearchParams};
 use crate::db::Db;
 use crate::downloads::{self, Downloads};
-use crate::extensions::Extensions;
+use crate::extensions::{self, Extensions};
 use crate::history::History;
 use crate::jobs::{Pool, Task};
 use crate::library::{self, Catalogue, Index, LocalFile, ScanProgress, ScanResult, Watcher};
+use crate::manga::{self, MangaDownloads};
 use crate::player::TrackStore;
 use crate::settings::Settings;
+use crate::torrents::{self, Torrents};
 use crate::util::format::count;
 use crate::util::{Error, Result};
 use crate::{import, paths};
@@ -44,6 +46,8 @@ pub struct Backend {
     pub anicli: AniCli,
     pub downloads: Arc<Downloads>,
     pub extensions: Extensions,
+    pub manga_downloads: MangaDownloads,
+    pub torrents: Torrents,
     settings: RwLock<Arc<Settings>>,
     files: RwLock<Arc<Index>>,
     /// Goes up with every change to the list, library or history: what was
@@ -103,6 +107,8 @@ impl Backend {
             anicli: AniCli::new(dir.join("ani-cli")),
             downloads: Arc::new(Downloads::new(Arc::clone(&db), ui.clone())),
             extensions: Extensions::new(Arc::clone(&db)),
+            manga_downloads: MangaDownloads::default(),
+            torrents: Torrents::new(dir.join("streams")),
             settings: RwLock::new(Arc::new(Settings::load(&db))),
             files: RwLock::new(Arc::new(files)),
             revision: AtomicU64::new(1),
@@ -125,9 +131,16 @@ impl Backend {
             self.watch_folders();
         }
         downloads::start(self);
+        torrents::start(self);
+        if self.settings().extensions.auto_update {
+            self.run(|b| extensions::update_all(b));
+        }
         self.run(|b| {
             b.db.prune_cache();
             b.sync_list();
+            if b.settings().manga.enabled && manga::look_for_new_chapters(b) {
+                b.changed();
+            }
         });
     }
 
@@ -140,6 +153,15 @@ impl Backend {
         self.pool.run(move || job(&backend))
     }
 
+    /// The same for what can fail: the user is told, and the task whether it
+    /// worked.
+    pub fn attempt(
+        self: &Arc<Self>,
+        job: impl FnOnce(&Arc<Self>) -> Result<()> + Send + 'static,
+    ) -> Task<bool> {
+        self.run(move |b| b.report(job(b)).is_some())
+    }
+
     // --- what the window shows ---------------------------------------------
 
     pub fn revision(&self) -> u64 {
@@ -149,6 +171,11 @@ impl Backend {
     /// Says that what's shown is out of date.
     pub fn changed(&self) {
         self.revision.fetch_add(1, Ordering::AcqRel);
+        self.ui.request_repaint();
+    }
+
+    /// Draws the window again: something small in it changed.
+    pub fn redraw(&self) {
         self.ui.request_repaint();
     }
 
@@ -309,11 +336,11 @@ impl Backend {
 
     // --- the list ---------------------------------------------------------------
 
-    /// Sends what's waiting to AniList, and fetches the account's list.
+    /// Sends what's waiting to AniList, and fetches the account's lists.
     pub fn sync_list(&self) {
         self.report(self.anilist.send_queued());
         // Offline, the list as it was is shown: nothing to say about that.
-        if let Err(e) = self.anilist.refresh_list() {
+        if let Err(e) = self.anilist.refresh_lists() {
             eprintln!("anilist: {e}");
         }
         self.changed();
@@ -337,17 +364,44 @@ impl Backend {
 
     /// An episode got going: the anime is being watched now.
     pub fn started_watching(self: &Arc<Self>, id: MediaId) {
+        if !self.settings().playback.auto_update_progress {
+            return;
+        }
         self.track_progress(move |b| {
             let changed = b.anilist.started_watching(id)?;
             Ok(changed.then(|| "Added to your watching list".to_owned()))
         });
     }
 
-    /// An episode was watched.
+    /// An episode was played to its end.
     pub fn finished_episode(self: &Arc<Self>, id: MediaId, episode: i32) {
+        if self.settings().playback.auto_update_progress {
+            self.mark_watched(id, episode);
+        }
+    }
+
+    pub fn mark_watched(self: &Arc<Self>, id: MediaId, episode: i32) {
         self.track_progress(move |b| {
             let changed = b.anilist.finished_episode(id, episode)?;
             Ok(changed.then(|| format!("Episode {episode} marked as watched")))
+        });
+    }
+
+    /// A manga's chapter was opened: it's being read now.
+    pub fn started_reading(self: &Arc<Self>, id: MediaId) {
+        self.track_progress(move |b| {
+            // It may have been opened offline, from its files.
+            b.media(id)?;
+            let changed = b.anilist.started_watching(id)?;
+            Ok(changed.then(|| "Added to your reading list".to_owned()))
+        });
+    }
+
+    /// A chapter was read.
+    pub fn mark_read(self: &Arc<Self>, id: MediaId, chapter: i32) {
+        self.track_progress(move |b| {
+            let changed = b.anilist.finished_episode(id, chapter)?;
+            Ok(changed.then(|| format!("Chapter {chapter} marked as read")))
         });
     }
 
@@ -355,9 +409,6 @@ impl Backend {
         self: &Arc<Self>,
         change: impl FnOnce(&Self) -> Result<Option<String>> + Send + 'static,
     ) {
-        if !self.settings().playback.auto_update_progress {
-            return;
-        }
         self.run(move |b| {
             if let Some(text) = b.report(change(b)).flatten() {
                 b.notify(NoticeKind::Success, text);
