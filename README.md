@@ -2,33 +2,42 @@
 
 <img src="packaging/icons/sabiko-128.png" alt="" width="96" align="right">
 
-[Aniko](https://github.com/v0-0x/Aniko) rebuilt as one native Rust program: no Electron, no web page
-and no server behind it. The interface is drawn with OpenGL
-([egui](https://github.com/emilk/egui)), and mpv plays videos inside the same window.
+[Aniko](https://github.com/v0-0x/Aniko) rebuilt in Rust: one native program, without Electron. The
+interface is drawn with OpenGL ([egui](https://github.com/emilk/egui)), and mpv plays videos inside
+the same window.
 
-**This is an early beta.** It has nearly everything Aniko 3.0.69 does on a desktop (see
-[what it hasn't](#not-here)). The name is 錆 (*sabi*, rust) with Aniko's *-ko*; the orange cog is
-there so you can tell the two apart.
+**This is an early beta**, with what Aniko 3.0.69 does (see [what it hasn't](#not-here)). The name is
+錆 (*sabi*, rust) with Aniko's *-ko*; the orange cog is there so you can tell the two apart.
+
+[Install it](#install) on Linux, Windows, macOS, or Android phones, tablets and TVs.
 
 ## What it does
 
-- **Library**: finds the files in your folders, works out the anime and episode from their names,
-  and matches them on AniList. What it can't place, you match by hand. **Clean up** finds watched
-  episodes and second copies, and keeps what you delete for 30 days.
-- **AniList**: your lists, progress and scores. Without an account they're kept on this computer.
-- **Player**: mpv in the window, full or small in the corner. It resumes where you stopped, remembers
-  audio and subtitles for each anime, skips openings and endings, shows previews on the seek bar, and
-  updates your progress.
+- **Library**: finds the files in your folders, works out the anime and episode from their names, and
+  matches them on AniList. Its tools fix what's matched wrong, find missing episodes, and clean up:
+  what you delete is kept for 30 days.
+- **AniList**: your lists, progress, scores, profile and activity. Without an account they're kept on
+  this computer.
+- **Player**: mpv in the window, in the corner, or in a small window on top of the others. It resumes
+  where you stopped, remembers audio and subtitles for each anime, skips openings and endings, has
+  chapters and pictures on the seek bar, and updates your progress. mpv can also have its own window.
 - **Watching online** with [ani-cli](https://github.com/pystardust/ani-cli) or Aniko's extensions,
-  subtitled or dubbed.
+  subtitled or dubbed. When a source breaks, the next one goes on from there.
 - **Torrents**: search Nyaa, AnimeTosho and extensions, stream one while it downloads, or hand it to
   qBittorrent or Transmission. The auto-downloader gets new episodes of what you follow.
 - **Downloads** of episodes and chapters, kept in a queue that goes on after a restart.
 - **Manga**: extensions, downloads, and a reader with single pages, spreads and a long strip.
-- **Playlists, watch order, statistics, a year in review**, notifications, Discord status, backups,
-  offline mode.
-- **Home, search, discover and schedule**, in the look of Aniko's current version, with nine themes
-  and one for each holiday.
+- **Extensions and plugins** from Aniko's marketplace, with permissions you grant. Some need Chrome
+  or Chromium.
+- **Sharing** with the Sabikos and Anikos on your other computers and TVs: libraries, downloads,
+  uploads and torrents, with history, lists and playlists in step. Each device gets only what you
+  turn on, with parental controls if you want them.
+- **In a browser**: the same on a phone, tablet or TV at home, once you turn on its web page.
+  `sabiko serve` runs Sabiko for that without a window, also on a server.
+- **Playlists, watch order, statistics, a year in review**, notifications, Discord status, media
+  keys, a tray icon, backups, offline mode, and updates from inside.
+- **Home, search, discover and schedule**, in the look of Aniko's current version, with nine themes,
+  any accent color, and a look for each of six holidays.
 
 On its first start it copies your folders, matches, history, lists and login from Aniko if that's on
 the same computer. Aniko's own data is only read, so you can use both; they don't stay in sync
@@ -36,58 +45,68 @@ unless you're logged in to AniList.
 
 ## Install
 
-It needs mpv with its library `libmpv.so.2` (tried with mpv 0.37). ani-cli, qBittorrent, Transmission
-and ffmpeg are used when they're there.
+The [releases](https://github.com/v0-0x/anikorust/releases) have a file for each system. Sabiko finds
+newer ones by itself. While this repository is private, it needs the
+[GitHub CLI](https://cli.github.com), logged in, for that.
 
-On Arch, from a checkout of this repository:
+| | |
+| --- | --- |
+| **Windows** 10, 11 | `Sabiko-Setup-…-windows-x64.exe`, or the portable zip. It isn't signed: click **More info**, then **Run anyway**. |
+| **macOS** 13 or newer | `Sabiko-…-macos-universal.dmg`. Apple hasn't checked it: see [how to open it](packaging/macos/README.md#install). |
+| **Android**, Android TV, Fire TV | The `.apk`: see [the app's page](android/README.md). |
+| **Arch Linux** | From a checkout: `cd packaging/arch && makepkg -si` |
 
-```bash
-cd packaging/arch && makepkg -si
-```
+On Linux it needs mpv with its library `libmpv.so.2` (tried with mpv 0.37); on the others that's
+inside. ani-cli, ffmpeg, yt-dlp, qBittorrent and Transmission are used when they're there, and
+Windows and macOS can get the first three from Sabiko's settings.
 
-Anywhere else, with [Rust](https://rustup.rs) 1.95 or newer:
+To build it, you need [Rust](https://rustup.rs) 1.98 or newer, a C++ compiler, clang, CMake and NASM:
 
 ```bash
 cargo build --release
 ```
 
-The program is then `target/release/sabiko`. Only Linux has been tried.
+The program is then `target/release/sabiko`.
 
 ## Keys
 
 | Anywhere | |
 | --- | --- |
 | `Ctrl+K` | Quick search |
-| `Alt+←`, mouse back | Back |
+| `Alt+←`, `Alt+→`, a mouse's side buttons | Back, forward |
+| `Ctrl+,` | Settings |
+| `Ctrl` and `+` `-` `0` or the wheel | Size of everything |
+| `F11` | Full screen |
+
+On a Mac it's `Command` instead of `Ctrl`, and `Command+[` and `Command+]` go back and forward.
 
 | In the player | |
 | --- | --- |
 | `Space`, `K` | Play or pause |
 | `←` `→`, `J` `L` | 5 or 10 seconds back or forward |
 | `↑` `↓`, wheel, `M` | Volume, mute |
-| `N`, `B` | Next or previous episode |
+| `N`, `B`, `E` | Next or previous episode, all of them |
+| `0` to `9` | That far into the video |
 | `S`, `Shift+S` | Skip the opening or ending, take a screenshot |
 | `[` `]` | Speed |
-| `Z` `X` | Subtitles earlier or later |
+| `C`, `Z` `X` | Subtitles on or off, earlier or later |
 | `,` `.` | One frame back or forward |
-| `F`, `P`, `I` | Fullscreen, small player, facts about the video |
+| `F`, `P`, `I` | Full screen, a small window on top, facts about the video |
 | `Q`, `Esc` | Close |
 
 | In the manga reader | |
 | --- | --- |
 | `←` `→`, `Space`, `Page Up`, `Page Down` | Turn the page |
 | `+` `-` `0` | Size |
-| `F`, `Esc` | Fullscreen, back |
+| `F`, `Esc` | Full screen, back |
 
 ## Not here
 
-- Sharing: Aniko's server, its web and Android apps, the hub, other devices, and the parental
-  controls set through them.
-- Extensions of the kinds *plugin* and *custom source*, and those that need a browser. Some sites
-  only answer Chrome, whose connections Aniko imitates and Sabiko doesn't.
-- Manga pages in AVIF.
-- The AniList profile page, changing the source inside the player, updates from inside the app, a
-  tray icon, and starting with the computer.
+- Aniko's hub: Sabiko works with one, but can't be one.
+- Plugins that change Seanime's own pages have nothing to change here. Custom sources are only
+  listed, as in Aniko.
+- On Linux, installing missing programs: the settings show the commands, as in Aniko.
+- On Android, torrents and ani-cli: the app plays what your computers share, and they do the rest.
 
 ## The code
 
@@ -104,6 +123,9 @@ The program is then `target/release/sabiko`. Only Linux has been tried.
 | `src/downloads` | The queue of episodes, and fetching them |
 | `src/manga` | Chapters, pages, downloads |
 | `src/player` | libmpv, drawing its video, tracks, progress |
+| `src/server` | The web page for browsers, and converting videos for them |
+| `src/share` | Finding other computers, proving who asks, and what they get |
+| `src/desktop`, `src/programs`, `src/updates` | Tray, login, notifications, installing programs and updates, with a file for each system |
 | `src/db.rs`, `src/import.rs`, `src/backup.rs` | SQLite, copying from Aniko, backups |
 | the other files in `src` | One feature each, named after it |
 
@@ -115,7 +137,12 @@ cargo test
 cargo clippy --all-targets -- -D warnings
 ```
 
-`SABIKO_DATA_DIR` keeps its data somewhere else than `~/.local/share/sabiko`. `SABIKO_MPV_OPTIONS`
+`packaging` has what makes the app for each system. GitHub does it for commits with `[build]` in their
+message (or `[build windows]`, `[build macos]`, `[build android]` for one of them), and publishes a
+beta for those with `[release]`.
+
+`SABIKO_DATA_DIR` keeps its data somewhere else than `~/.local/share/sabiko`, `%APPDATA%\Sabiko` or
+`~/Library/Application Support/Sabiko`. `SABIKO_MPV_OPTIONS`
 passes options to mpv (`scale=bilinear,hwdec=no`), to find out what's wrong with a picture.
 
 ## Licence

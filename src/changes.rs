@@ -22,14 +22,49 @@ pub const RELEASES: &[Release] = &[
         title: "Beta 2",
         changes: &[
             Change {
-                title: "In the tray",
-                text: "Sabiko keeps running when its window is closed, with an icon in the tray, and can start when you log in. Settings › Desktop app has both.",
-                page: Some(Route::SettingsAt(Section::Desktop)),
+                title: "Windows, macOS, phones and TVs",
+                text: "Sabiko has an installer for Windows, an app for Macs and one for Android phones, tablets and TVs, which plays what your computers share. Its player comes with each.",
+                page: None,
             },
             Change {
-                title: "It updates itself",
-                text: "New versions show on Home, with what's new in them. Installed from the Arch package, they're a click away.",
-                page: Some(Route::SettingsAt(Section::Updates)),
+                title: "Your other computers and your TV",
+                text: "Share your library with other Sabikos and Anikos at home, and watch, download and upload across them. Your history, lists and playlists stay in step. Each device gets only what you turn on, with parental controls if you like.",
+                page: Some(Route::SettingsAt(Section::Devices)),
+            },
+            Change {
+                title: "Sabiko in a browser",
+                text: "Turn on its web page and open it on any phone, tablet or TV at home, with a password if you like. What a browser can't play is converted while it plays, which needs ffmpeg.",
+                page: Some(Route::SettingsAt(Section::Network)),
+            },
+            Change {
+                title: "A better player",
+                text: "Switch source, quality and sub or dub while watching; one that breaks is replaced by the next. There are chapters and pictures on the seek bar, an episode list, subtitle styles, a sleep timer and the next episode with a countdown.",
+                page: Some(Route::SettingsAt(Section::Playback)),
+            },
+            Change {
+                title: "Watch while you do something else",
+                text: "The video goes on in the corner while you browse, or in a small window on top of the others. Media keys work, videos open with Sabiko from your files, and mpv can have a window of its own.",
+                page: Some(Route::SettingsAt(Section::Playback)),
+            },
+            Change {
+                title: "Plugins",
+                text: "Extensions can have trays, dialogs and pages of their own, and only do what you allow. Those that need a browser use the Chrome you have.",
+                page: Some(Route::Extensions),
+            },
+            Change {
+                title: "A library that sorts itself out",
+                text: "See what was added lately, sort it, and see it as a list. The library tools find missing episodes, fix matches and episode numbers, and clean up.",
+                page: Some(Route::Library),
+            },
+            Change {
+                title: "Your AniList profile",
+                text: "Favourites, numbers, activity and who you follow, there and for others.",
+                page: Some(Route::Profile(None)),
+            },
+            Change {
+                title: "More to discover",
+                text: "Picks for the holidays, manga, and what's like the anime you watched.",
+                page: Some(Route::Discover),
             },
             Change {
                 title: "Every search filter",
@@ -37,9 +72,34 @@ pub const RELEASES: &[Release] = &[
                 page: Some(Route::Search),
             },
             Change {
+                title: "Holiday looks",
+                text: "Halloween, Christmas and four more, with decorations. They're off until you turn them on.",
+                page: Some(Route::SettingsAt(Section::Appearance)),
+            },
+            Change {
+                title: "Fuller numbers",
+                text: "More charts and tables in your statistics, and a longer look back at the year.",
+                page: Some(Route::Stats),
+            },
+            Change {
+                title: "In the tray",
+                text: "Sabiko can keep running when its window is closed, and start when you log in.",
+                page: Some(Route::SettingsAt(Section::Desktop)),
+            },
+            Change {
+                title: "It updates itself",
+                text: "New versions show on Home with what's new in them, and are a click away.",
+                page: Some(Route::SettingsAt(Section::Updates)),
+            },
+            Change {
                 title: "Every setting, and a search for them",
-                text: "Play in an mpv window of its own, any accent color, more languages, what's kept on the disk, the log, and what's installed.",
+                text: "Any accent color, more languages, what's kept on the disk, the log, and the programs Sabiko uses.",
                 page: Some(Route::Settings),
+            },
+            Change {
+                title: "Lighter and harder to stop",
+                text: "It takes less memory when its window is opened again or the computer is locked, fits in narrow windows, and says what's wrong if it can't start.",
+                page: None,
             },
         ],
     },
