@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{LocalFile, Store, is_subtitles, is_video};
 use crate::db::Db;
+use crate::util::text::composed;
 use crate::util::{Error, Result, files, unix_now};
 
 /// How long files stay, in seconds.
@@ -313,12 +314,13 @@ fn subtitles_of(video: &Path) -> Vec<PathBuf> {
 }
 
 fn stem(path: &Path) -> Option<String> {
-    Some(path.file_stem()?.to_string_lossy().into_owned())
+    Some(composed(&path.file_stem()?.to_string_lossy()).into_owned())
 }
 
 fn belongs(path: &Path, stem: &str) -> bool {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
-    name.strip_prefix(stem)
+    composed(&name)
+        .strip_prefix(stem)
         .is_some_and(|rest| rest.starts_with('.'))
 }
 

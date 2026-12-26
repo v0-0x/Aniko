@@ -6,7 +6,7 @@
 # doesn't open or doesn't go on.
 set -uo pipefail
 
-app=$1 video=$2 to=$3
+app=$(cd "$1" && pwd) video=$2 to=$3
 mkdir -p "$to"
 to=$(cd "$to" && pwd)
 data=$(mktemp -d)

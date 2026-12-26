@@ -1,5 +1,6 @@
 //! Comparing anime titles.
 
+use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::LazyLock;
 
@@ -17,12 +18,22 @@ static SEASON_WORD: LazyLock<Regex> = LazyLock::new(|| regex(r"\b(?:season|s)\s*
 static ORDINAL_SEASON: LazyLock<Regex> =
     LazyLock::new(|| regex(r"\b(\d+)(?:st|nd|rd|th)\s+season\b"));
 
+/// A text with its accents in the letters: they're apart in the names of files
+/// from some Macs.
+pub fn composed(text: &str) -> Cow<'_, str> {
+    ComposingNormalizerBorrowed::new_nfc().normalize(text)
+}
+
+/// The same for all spellings of a file's name that some systems, like macOS,
+/// take for one.
+pub fn folded(name: &str) -> String {
+    composed(name).to_lowercase()
+}
+
 /// Lowercases, strips brackets and punctuation and collapses whitespace, so
 /// titles can be compared.
 pub fn normalize_title(title: &str) -> String {
-    // Files made on a Mac have accents apart from their letters.
-    let s = ComposingNormalizerBorrowed::new_nfc().normalize(title);
-    let s = s.to_lowercase();
+    let s = folded(title);
     let s = BRACKETS.replace_all(&s, " ");
     let s = s
         .replace('&', " and ")

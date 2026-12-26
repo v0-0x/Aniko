@@ -181,7 +181,7 @@ jobs:
             programs=(target/debug/sabiko)
           fi
           packaging/macos/app.sh "$SABIKO_VERSION" libmpv/libmpv.2.dylib dist --release "${programs[@]}"
-          lipo -archs "$APP/Contents/MacOS/sabiko" "$APP/Contents/Frameworks/libmpv.2.dylib"
+          lipo -archs "$APP/Contents/MacOS/sabiko"
           if [ "$PUBLISH" = true ]; then
             lipo "$APP/Contents/MacOS/sabiko" -verify_arch arm64 x86_64
           fi
@@ -200,6 +200,18 @@ jobs:
           "$ffmpeg" -v error -y -f lavfi -i testsrc2=size=1280x720:rate=24 -f lavfi -i sine=440 -i subtitles.srt \
             -t 40 -c:v libx264 -pix_fmt yuv420p -c:a aac -c:s srt "Sabiko test 01.mkv"
           packaging/macos/try.sh "$APP" "Sabiko test 01.mkv" pictures
+
+      # Small ones, for those who can read the log but not download files.
+      - name: Put its pictures in the log
+        if: ${{ !cancelled() && steps.app.outcome == 'success' }}
+        run: |
+          shopt -s nullglob
+          for picture in pictures/*.png; do
+            sips -Z 1000 -s format jpeg -s formatOptions 45 "$picture" --out small.jpg > /dev/null
+            echo "::group::$picture"
+            base64 -b 160 -i small.jpg
+            echo "::endgroup::"
+          done
 
       - uses: actions/upload-artifact@v4
         if: always()
