@@ -97,7 +97,7 @@ impl Running {
     }
 
     /// Asks it to stop, and makes it after a while.
-    fn stop(&mut self) {
+    pub fn stop(&mut self) {
         #[cfg(unix)]
         {
             self.signal(libc::SIGTERM);

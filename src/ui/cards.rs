@@ -14,6 +14,7 @@ use lucide_icons::Icon;
 
 use super::cx::{Cx, Route};
 use super::library_menu::files_menu;
+use super::plugins;
 use super::theme::{self, RADIUS, Theme};
 use super::widgets::{
     badge, colored_badge, fit_text, menu_choice, menu_item, menu_label, paint_icon, paint_line,
@@ -260,6 +261,7 @@ fn poster(
             ui.separator();
             files_menu(ui, cx, media.id);
         }
+        plugins::card_items(ui, cx, media);
     });
     frame.response.clicked()
 }

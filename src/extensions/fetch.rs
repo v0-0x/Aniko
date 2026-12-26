@@ -1,26 +1,48 @@
-//! Requests of extensions. They may only go to the internet: never to
-//! programs on this computer or in this home, such as the torrent client.
+//! Requests of extensions. They look like Chrome's, down to how the
+//! connection is made: many sites only answer browsers.
 
 use std::collections::BTreeMap;
-use std::net::{IpAddr, Ipv6Addr};
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock, OnceLock};
 use std::time::Duration;
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use futures_util::StreamExt;
+use percent_encoding::percent_decode_str;
 use serde::{Deserialize, Serialize};
-use ureq::config::Config;
-use ureq::http::{Method, Request, Uri};
-use ureq::tls::{RootCerts, TlsConfig};
-use ureq::unversioned::resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver};
-use ureq::unversioned::transport::{ConnectionDetails, Connector, DefaultConnector, NextTimeout};
-use ureq::{Agent, Proxy, ResponseExt};
+use tokio::runtime::Runtime;
+use url::Url;
+use wreq::dns::{Name, Resolve, Resolving};
+use wreq::redirect::Policy;
+use wreq::tls::trust::CertStore;
+use wreq::{Client, Method, Response};
+use wreq_util::{Emulation, Platform, Profile};
 
-use crate::util::http::stop_offline;
+use super::reach::{self, Reach};
+use crate::util::http::check_online;
 use crate::util::{Error, Result};
 
 const TIMEOUT: Duration = Duration::from_secs(35);
-const MAX_BODY: u64 = 64 << 20;
-/// Many sites only answer browsers.
-const BROWSER: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
+const MAX_BODY: usize = 64 << 20;
+const MAX_REDIRECTS: usize = 10;
+
+/// Where the requests of all extensions run; it's only started by the first.
+static RUNTIME: LazyLock<Option<Runtime>> = LazyLock::new(|| {
+    let mut runtime = tokio::runtime::Builder::new_multi_thread();
+    runtime.worker_threads(2).thread_name("extension requests");
+    runtime.enable_all().build().ok()
+});
+
+/// The certificates this computer trusts.
+static TRUSTED: LazyLock<Option<CertStore>> = LazyLock::new(|| {
+    let found = rustls_native_certs::load_native_certs();
+    CertStore::from_der_certs(&found.certs).ok()
+});
+
+pub fn runtime() -> Result<&'static Runtime> {
+    let runtime = RUNTIME.as_ref();
+    runtime.ok_or_else(|| Error::new("Requests can't be made on this computer."))
+}
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
@@ -32,6 +54,8 @@ pub struct Ask {
     pub timeout: Option<u64>,
     /// `manual` and `error` don't follow them.
     pub redirect: String,
+    /// Not as Chrome does it.
+    pub plain: bool,
 }
 
 /// An answer without its body.
@@ -49,98 +73,187 @@ pub struct Answer {
     content_type: String,
 }
 
-/// An agent for one extension: others don't see its cookies.
-pub fn agent() -> Agent {
-    let tls = TlsConfig::builder().root_certs(RootCerts::PlatformVerifier);
-    let config = Agent::config_builder()
-        .timeout_global(Some(TIMEOUT))
-        .http_status_as_error(false)
-        .max_redirects_will_error(false)
-        .user_agent(BROWSER)
-        .middleware(stop_offline)
-        .tls_config(tls.build())
-        .build();
-    let gate = Gate {
-        proxy: config.proxy().cloned(),
-    };
-    let names = PublicOnly {
-        names: DefaultResolver::default(),
-        gate: gate.clone(),
-    };
-    Agent::with_parts(config, gate.chain(DefaultConnector::default()), names)
+/// What makes the requests of one extension: others don't see its cookies.
+#[derive(Clone, Default)]
+pub struct Fetcher(Arc<Clients>);
+
+#[derive(Default)]
+struct Clients {
+    reach: Reach,
+    as_chrome: OnceLock<Client>,
+    plain: OnceLock<Client>,
 }
 
-pub fn fetch(agent: &Agent, ask: Ask, body: Vec<u8>) -> Result<(Answer, Vec<u8>)> {
-    let failed = |e: ureq::Error| Error(format!("{}: {}", ask.url, Error::from(e)));
-    let uri: Uri = ask.url.parse().map_err(|_| not_an_address(&ask.url))?;
-    let method: Method = ask
-        .method
-        .parse()
-        .map_err(|_| Error(format!("{} isn't a kind of request", ask.method)))?;
-    let mut request = Request::builder().method(&method).uri(uri);
-    // The host is the address's: another could lead to another site.
-    let headers = ask.headers.iter();
-    for (name, value) in headers.filter(|(name, _)| !name.eq_ignore_ascii_case("host")) {
-        request = request.header(name, value);
-    }
-    if !ask.headers.keys().any(|k| k.eq_ignore_ascii_case("accept")) {
-        request = request.header("Accept", "*/*");
-    }
-    let follows = !matches!(ask.redirect.as_str(), "manual" | "error");
-    let timeout = ask.timeout.map_or(TIMEOUT, Duration::from_secs);
-    let request = request
-        .body(body)
-        .map_err(|e| Error(format!("{}: {e}", ask.url)))?;
-    let request = agent
-        .configure_request(request)
-        .timeout_global(Some(timeout))
-        .max_redirects(if follows { 10 } else { 0 })
-        .allow_non_standard_methods(true)
-        .build();
-    let mut response = agent.run(request).map_err(failed)?;
-    let status = response.status();
-    if ask.redirect == "error" && status.is_redirection() {
-        return Err(Error(format!("{}: it leads elsewhere", ask.url)));
+impl Fetcher {
+    pub fn new(reach: Reach) -> Self {
+        Self(Arc::new(Clients {
+            reach,
+            ..Clients::default()
+        }))
     }
 
-    let mut raw_headers = BTreeMap::<String, Vec<String>>::new();
-    for (name, value) in response.headers() {
-        let value = String::from_utf8_lossy(value.as_bytes()).into_owned();
-        raw_headers
-            .entry(proper_name(name.as_str()))
-            .or_default()
-            .push(value);
+    fn client(&self, is_plain: bool) -> Result<&Client> {
+        let known = if is_plain {
+            &self.0.plain
+        } else {
+            &self.0.as_chrome
+        };
+        if let Some(client) = known.get() {
+            return Ok(client);
+        }
+        let client = client(is_plain).map_err(|e| Error(cause(&e)))?;
+        Ok(known.get_or_init(|| client))
     }
-    let headers: BTreeMap<_, _> = raw_headers
-        .iter()
-        .map(|(name, values)| (name.clone(), values[0].clone()))
-        .collect();
-    let cookies = raw_headers.get("Set-Cookie").into_iter().flatten();
-    let cookies = cookies
-        .filter_map(|c| c.split(';').next()?.split_once('='))
-        .map(|(name, value)| (name.trim().to_owned(), value.trim().to_owned()))
-        .collect();
-    let url = response.get_uri().to_string();
-    let answer = Answer {
-        status: status.as_u16(),
-        status_text: status.canonical_reason().unwrap_or(""),
-        method: method.to_string(),
-        redirected: url.trim_end_matches('/') != ask.url.trim_end_matches('/'),
-        url,
-        content_type: headers.get("Content-Type").cloned().unwrap_or_default(),
-        headers,
-        raw_headers,
-        cookies,
+
+    pub async fn fetch(&self, ask: Ask, body: Vec<u8>) -> Result<(Answer, Vec<u8>)> {
+        let failed = |why: String| Error(format!("{}: {why}", ask.url));
+        check_online()?;
+        let url: Url = ask.url.parse().map_err(|_| not_an_address(&ask.url))?;
+        let method: Method = ask
+            .method
+            .parse()
+            .map_err(|_| Error(format!("{} isn't a kind of request", ask.method)))?;
+        let names = ask.headers.keys().map(String::as_str);
+        let reads = is_reading(&method)
+            || Reach::is_question_for_anilist(&url, method.as_str(), names, &body);
+        let reach = &self.0.reach;
+        reach.check(&url, reads).map_err(|e| failed(e.0))?;
+
+        let client = self.client(ask.plain)?;
+        let mut request = client.request(method.clone(), url.as_str());
+        // The host is the address's: another could lead to another site.
+        let headers = ask.headers.iter();
+        for (name, value) in headers.filter(|(name, _)| !name.eq_ignore_ascii_case("host")) {
+            request = request.header(name, value);
+        }
+        let follows = !matches!(ask.redirect.as_str(), "manual" | "error");
+        let request = request
+            .body(body)
+            .timeout(ask.timeout.map_or(TIMEOUT, Duration::from_secs))
+            .redirect(redirects(follows, reach.clone(), is_reading(&method)));
+        let response = request.send().await.map_err(|e| failed(cause(&e)))?;
+        if ask.redirect == "error" && response.status().is_redirection() {
+            return Err(failed("it leads elsewhere".to_owned()));
+        }
+        let answer = Answer::new(&response, &ask.url, &method);
+        Ok((answer, read(response).await.map_err(failed)?))
+    }
+}
+
+fn client(is_plain: bool) -> wreq::Result<Client> {
+    let mut client = Client::builder()
+        .cookie_store(true)
+        .connect_timeout(Duration::from_secs(15))
+        .dns_resolver(PublicOnly);
+    if let Some(trusted) = &*TRUSTED {
+        client = client.tls_cert_store(trusted.clone());
+    }
+    client = if is_plain {
+        client.user_agent(BROWSER)
+    } else {
+        let chrome = Emulation::builder()
+            .profile(Profile::Chrome149)
+            .platform(Platform::Windows);
+        client.emulation(chrome.build())
     };
-    let body = response.body_mut().with_config().limit(MAX_BODY);
-    Ok((answer, body.read_to_vec().map_err(failed)?))
+    client.build()
+}
+
+pub const BROWSER: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36";
+
+fn is_reading(method: &Method) -> bool {
+    matches!(*method, Method::GET | Method::HEAD)
+}
+
+/// Also what an address leads to has to be in reach.
+fn redirects(follows: bool, reach: Reach, is_reading: bool) -> Policy {
+    if !follows {
+        return Policy::none();
+    }
+    Policy::custom(move |next| {
+        if next.previous.len() > MAX_REDIRECTS {
+            return next.error("it leads on and on");
+        }
+        // The others make it a request that reads.
+        let keeps_method = matches!(next.status.as_u16(), 307 | 308);
+        let checked = match next.uri.to_string().parse() {
+            Ok(url) => reach.check(&url, is_reading || !keeps_method),
+            Err(_) => Err(not_an_address(&next.uri.to_string())),
+        };
+        match checked {
+            Ok(()) => next.follow(),
+            Err(e) => next.error(e),
+        }
+    })
+}
+
+async fn read(response: Response) -> Result<Vec<u8>, String> {
+    let mut body = Vec::new();
+    let mut parts = response.bytes_stream();
+    while let Some(part) = parts.next().await {
+        let part = part.map_err(|e| cause(&e))?;
+        if body.len() + part.len() > MAX_BODY {
+            return Err("it's too large".to_owned());
+        }
+        body.extend_from_slice(&part);
+    }
+    Ok(body)
+}
+
+/// Why a request failed, without what it all led to.
+fn cause(e: &wreq::Error) -> String {
+    if e.is_timeout() {
+        return "it took too long".to_owned();
+    }
+    let mut last: &dyn std::error::Error = e;
+    while let Some(cause) = last.source() {
+        last = cause;
+    }
+    last.to_string()
+}
+
+impl Answer {
+    fn new(response: &Response, asked: &str, method: &Method) -> Self {
+        let mut raw_headers = BTreeMap::<String, Vec<String>>::new();
+        for (name, value) in response.headers() {
+            let value = String::from_utf8_lossy(value.as_bytes()).into_owned();
+            raw_headers
+                .entry(proper_name(name.as_str()))
+                .or_default()
+                .push(value);
+        }
+        let headers: BTreeMap<_, _> = raw_headers
+            .iter()
+            .map(|(name, values)| (name.clone(), values[0].clone()))
+            .collect();
+        let cookies = raw_headers.get("Set-Cookie").into_iter().flatten();
+        let cookies = cookies
+            .filter_map(|c| c.split(';').next()?.split_once('='))
+            .map(|(name, value)| (name.trim().to_owned(), value.trim().to_owned()))
+            .collect();
+        let (status, url) = (response.status(), response.uri().to_string());
+        Self {
+            status: status.as_u16(),
+            status_text: status.canonical_reason().unwrap_or(""),
+            method: method.to_string(),
+            redirected: url.trim_end_matches('/') != asked.trim_end_matches('/'),
+            url,
+            content_type: headers.get("Content-Type").cloned().unwrap_or_default(),
+            headers,
+            raw_headers,
+            cookies,
+        }
+    }
 }
 
 /// A picture an extension gave the address of.
 pub fn picture(url: &str, headers: &BTreeMap<String, String>) -> Result<Vec<u8>> {
-    static AGENT: LazyLock<Agent> = LazyLock::new(agent);
+    if let Some(data) = url.strip_prefix("data:") {
+        return in_address(data).ok_or_else(|| Error::new("the picture can't be read"));
+    }
+    static FETCHER: LazyLock<Fetcher> = LazyLock::new(Fetcher::default);
     let mut headers = headers.clone();
-    let accepts = "image/webp,image/png,image/jpeg,image/*;q=0.8";
+    let accepts = "image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8";
     headers.insert("Accept".to_owned(), accepts.to_owned());
     let ask = Ask {
         url: url.to_owned(),
@@ -148,11 +261,25 @@ pub fn picture(url: &str, headers: &BTreeMap<String, String>) -> Result<Vec<u8>>
         headers,
         ..Ask::default()
     };
-    let (answer, bytes) = fetch(&AGENT, ask, Vec::new())?;
+    let (answer, bytes) = runtime()?.block_on(FETCHER.fetch(ask, Vec::new()))?;
     match answer.status {
         200 => Ok(bytes),
         status => Err(Error(format!("the site answered {status}"))),
     }
+}
+
+/// What a `data:` address has in itself.
+fn in_address(data: &str) -> Option<Vec<u8>> {
+    let (kind, data) = data.split_once(',')?;
+    let data: Vec<u8> = percent_decode_str(data).collect();
+    if !kind.ends_with(";base64") {
+        return Some(data);
+    }
+    let data: Vec<u8> = data
+        .into_iter()
+        .filter(|b| !b.is_ascii_whitespace())
+        .collect();
+    STANDARD.decode(data).ok()
 }
 
 fn not_an_address(url: &str) -> Error {
@@ -168,120 +295,22 @@ fn proper_name(name: &str) -> String {
     parts.collect::<Vec<_>>().join("-")
 }
 
-// --- where they may go ---------------------------------------------------------
+/// Looks up names as usual, but only finds public addresses. The user's proxy
+/// may be here; behind one, names are looked up there.
+struct PublicOnly;
 
-/// Asked before anything is connected to, also what an address leads to.
-/// Behind a proxy that's the only check: names are looked up there.
-#[derive(Debug, Clone)]
-struct Gate {
-    /// The user's own, which is often on this computer.
-    proxy: Option<Proxy>,
-}
-
-impl Gate {
-    fn is_proxy(&self, uri: &Uri) -> bool {
-        let is_it = |proxy: &Proxy| {
-            let port = uri.port_u16().unwrap_or(80);
-            uri.host() == Some(proxy.host()) && port == proxy.port()
-        };
-        self.proxy.as_ref().is_some_and(is_it)
-    }
-}
-
-impl Connector for Gate {
-    type Out = ();
-
-    fn connect(
-        &self,
-        details: &ConnectionDetails<'_>,
-        _: Option<()>,
-    ) -> Result<Option<()>, ureq::Error> {
-        if !self.is_proxy(details.uri) {
-            check_host(details.uri)?;
-        }
-        Ok(None)
-    }
-}
-
-/// Looks up names as usual, but only finds public addresses.
-#[derive(Debug)]
-struct PublicOnly {
-    names: DefaultResolver,
-    gate: Gate,
-}
-
-impl Resolver for PublicOnly {
-    fn resolve(
-        &self,
-        uri: &Uri,
-        config: &Config,
-        timeout: NextTimeout,
-    ) -> Result<ResolvedSocketAddrs, ureq::Error> {
-        let found = self.names.resolve(uri, config, timeout)?;
-        // Any private one means the name is of something here.
-        let is_here = found.iter().any(|address| is_private(address.ip()));
-        if is_here && !self.gate.is_proxy(uri) {
-            return Err(not_public());
-        }
-        Ok(found)
-    }
-}
-
-fn not_public() -> ureq::Error {
-    let kind = std::io::ErrorKind::PermissionDenied;
-    let text = "extensions may only reach the internet";
-    ureq::Error::Io(std::io::Error::new(kind, text))
-}
-
-/// Refuses addresses that are plainly not on the internet.
-fn check_host(uri: &Uri) -> Result<(), ureq::Error> {
-    let host = uri.host().unwrap_or("").trim_matches(['[', ']', '.']);
-    let is_ip_here = host.parse().is_ok_and(is_private);
-    let is_name_here = [".localhost", ".local", ".lan", ".internal"]
-        .iter()
-        .any(|end| host.to_lowercase().ends_with(end));
-    if is_ip_here || is_name_here || host.eq_ignore_ascii_case("localhost") {
-        return Err(not_public());
-    }
-    Ok(())
-}
-
-fn is_private(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(ip) => {
-            let [a, b, ..] = ip.octets();
-            ip.is_loopback()
-                || ip.is_private()
-                || ip.is_link_local()
-                || ip.is_broadcast()
-                || ip.is_multicast()
-                || a == 0
-                // Shared by a provider's customers.
-                || (a == 100 && (64..128).contains(&b))
-        }
-        IpAddr::V6(ip) => match embedded(ip) {
-            Some(ip) => is_private(ip),
-            None => {
-                ip.is_loopback()
-                    || ip.is_unspecified()
-                    || ip.is_multicast()
-                    || ip.is_unique_local()
-                    || ip.is_unicast_link_local()
+impl Resolve for PublicOnly {
+    fn resolve(&self, name: Name) -> Resolving {
+        Box::pin(async move {
+            let name = name.as_str();
+            let found = tokio::net::lookup_host((name, 0)).await?;
+            let proxy = ureq::Proxy::try_from_env();
+            if proxy.is_some_and(|proxy| proxy.host() == name) {
+                return Ok(Box::new(found.collect::<Vec<_>>().into_iter()) as _);
             }
-        },
+            Ok(Box::new(reach::public(found)?.into_iter()) as _)
+        })
     }
-}
-
-/// The IPv4 address written as an IPv6 one.
-fn embedded(ip: Ipv6Addr) -> Option<IpAddr> {
-    let [a, b, ..] = ip.segments();
-    let is_nat64 = (a, b) == (0x64, 0xff9b);
-    let last = || {
-        let [.., w, x, y, z] = ip.octets();
-        IpAddr::from([w, x, y, z])
-    };
-    let mapped = ip.to_ipv4_mapped().map(IpAddr::V4);
-    mapped.or_else(|| is_nat64.then(last))
 }
 
 #[cfg(test)]
@@ -289,44 +318,34 @@ mod tests {
     use super::*;
 
     #[test]
-    fn keeps_out_of_the_home() {
-        for url in [
-            "http://127.0.0.1:8080/",
-            "http://localhost/",
-            "http://api.localhost/",
-            "http://192.168.1.1/",
-            "http://10.1.2.3/",
-            "http://169.254.169.254/latest",
-            "http://0.0.0.0/",
-            "http://[::1]/",
-            "http://[::ffff:127.0.0.1]/",
-            "http://[64:ff9b::7f00:1]/",
-            "http://[fd00::1]/",
-            "http://nas.local/",
-        ] {
-            assert!(check_host(&url.parse().unwrap()).is_err(), "{url}");
-        }
-        for url in [
-            "https://example.com/",
-            "http://1.1.1.1/",
-            "http://[2606:4700::1]/",
-        ] {
-            assert!(check_host(&url.parse().unwrap()).is_ok(), "{url}");
-        }
-    }
-
-    #[test]
-    fn goes_through_a_proxy_that_is_here() {
-        let gate = Gate {
-            proxy: Proxy::new("http://127.0.0.1:3128").ok(),
-        };
-        assert!(gate.is_proxy(&"http://127.0.0.1:3128/".parse().unwrap()));
-        assert!(!gate.is_proxy(&"http://127.0.0.1:8080/".parse().unwrap()));
-    }
-
-    #[test]
     fn writes_headers_as_usual() {
         assert_eq!(proper_name("content-type"), "Content-Type");
         assert_eq!(proper_name("x-ratelimit--a"), "X-Ratelimit--A");
+    }
+
+    #[test]
+    fn reads_pictures_in_addresses() {
+        let read = |url| picture(url, &BTreeMap::new()).ok();
+        assert_eq!(read("data:image/png;base64,aGk="), Some(b"hi".to_vec()));
+        let svg = read("data:image/svg+xml;utf8,%3Csvg/>");
+        assert_eq!(svg, Some(b"<svg/>".to_vec()));
+        assert_eq!(read("data:nothing"), None);
+    }
+
+    #[test]
+    fn stays_out_of_the_home() {
+        let ask = Ask {
+            url: "http://127.0.0.1:1/".to_owned(),
+            method: "GET".to_owned(),
+            ..Ask::default()
+        };
+        let fetch = Fetcher::default();
+        let answer = runtime().unwrap().block_on(fetch.fetch(ask, Vec::new()));
+        assert!(
+            answer
+                .unwrap_err()
+                .0
+                .contains("may only reach the internet")
+        );
     }
 }

@@ -18,6 +18,7 @@ use crate::settings::Holiday;
 use crate::ui::cards;
 use crate::ui::cx::{Cx, Page, Route};
 use crate::ui::holiday;
+use crate::ui::plugins;
 use crate::ui::theme::{self, Theme};
 use crate::ui::widgets::{
     BAR_HEIGHT, Look, PAGE_MARGIN, backdrop, button, failed, fit_text, heading, heading_with,
@@ -158,6 +159,7 @@ impl Page for DiscoverPage {
                 page_title(ui, "Discover");
                 ui.add_space(16.0);
             }
+            plugins::slot(ui, cx, "after-discover-screen-header");
             match rows {
                 None => loading(ui),
                 Some(Err(why)) => {

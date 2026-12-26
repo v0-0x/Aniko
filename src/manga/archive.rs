@@ -12,7 +12,7 @@ use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 use super::library::Series;
 use crate::providers::Chapter;
-use crate::util::{Error, Result};
+use crate::util::{Error, Result, picture};
 
 const INFO: &str = "ComicInfo.xml";
 const MAX_INFO: u64 = 1 << 20;
@@ -98,12 +98,6 @@ fn is_picture(name: &str) -> bool {
 
 /// What a file of this picture ends in, by what's in it.
 pub fn picture_type(bytes: &[u8]) -> Option<&'static str> {
-    let is_avif = || {
-        let brand = bytes.get(4..12)?;
-        [&b"ftypavif"[..], b"ftypavis"]
-            .contains(&brand)
-            .then_some("avif")
-    };
     match bytes {
         [0xff, 0xd8, 0xff, ..] => Some("jpg"),
         [0x89, b'P', b'N', b'G', ..] => Some("png"),
@@ -123,7 +117,7 @@ pub fn picture_type(bytes: &[u8]) -> Option<&'static str> {
             b'P',
             ..,
         ] => Some("webp"),
-        _ => is_avif(),
+        _ => picture::is_avif(bytes).then_some("avif"),
     }
 }
 

@@ -14,6 +14,7 @@ use crate::settings::HomeRow;
 use crate::ui::cards::{self, CONTINUE_WIDTH};
 use crate::ui::cx::{Action, Cx, Page, Route};
 use crate::ui::folder_choice::choose_library;
+use crate::ui::plugins;
 use crate::ui::programs_notice::ProgramsNotice;
 use crate::ui::theme::{self, Theme};
 use crate::ui::updates;
@@ -86,6 +87,7 @@ impl Page for HomePage {
         egui::Frame::new().inner_margin(margin).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 12.0;
             updates::banner(ui, cx);
+            plugins::slot(ui, cx, "after-home-screen-toolbar");
             if mine.lists.is_empty() && mine.library.is_empty() && mine.manga.is_empty() {
                 welcome(ui, cx);
             }
@@ -128,6 +130,7 @@ impl Page for HomePage {
             if shown == 0 && (self.genre.is_some() || chosen.only_here) {
                 self.nothing(ui, cx);
             }
+            plugins::slot(ui, cx, "home-screen-bottom");
         });
     }
 }

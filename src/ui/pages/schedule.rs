@@ -9,6 +9,7 @@ use crate::anilist::{AiringEpisode, Collection, ListEntry, MediaKind};
 use crate::jobs::Fetch;
 use crate::ui::cards::{format_name, status_menu};
 use crate::ui::cx::{Cx, Page, Route};
+use crate::ui::plugins;
 use crate::ui::theme::{self, Theme};
 use crate::ui::widgets::{
     Look, button, empty, failed, grid, loading, menu_item, page_title_with, paint_line,
@@ -50,7 +51,9 @@ impl Page for SchedulePage {
                 tabs(ui, &mut shows_all, &options);
             });
             ui.add_space(16.0);
+            plugins::slot(ui, cx, "schedule-screen-top");
             self.days(ui, cx, today, &mut shows_all);
+            plugins::slot(ui, cx, "schedule-screen-bottom");
         });
         if shows_all != was_all {
             self.shows_all = Some(shows_all);

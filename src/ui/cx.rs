@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use super::dialogs::Question;
+use super::plugins::Plugins;
 use crate::anilist::{Media, MediaId, MediaKind, Status};
 use crate::backend::Backend;
 use crate::images::Images;
@@ -56,6 +57,11 @@ pub enum Route {
     MangaEntry(MediaId),
     /// The reader, open at a chapter of a manga.
     MangaReader(MediaId, Start),
+    /// A plugin's own web page, by their ids.
+    Plugin {
+        plugin: String,
+        page: String,
+    },
 }
 
 /// The parts of the library's tools.
@@ -119,6 +125,7 @@ pub struct Cx<'a> {
     /// The user's own anime; `None` until they're read.
     pub mine: Option<&'a Home>,
     pub actions: &'a mut Vec<Action>,
+    pub plugins: &'a mut Plugins,
 }
 
 impl Cx<'_> {

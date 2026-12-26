@@ -15,6 +15,7 @@ mod manga_entry;
 mod manga_reader;
 mod media_head;
 mod playlists;
+mod plugin;
 mod profile;
 mod schedule;
 mod search;
@@ -60,6 +61,7 @@ pub fn open(route: &Route) -> Box<dyn Page> {
         Route::MangaReader(id, start) => {
             Box::new(manga_reader::MangaReaderPage::new(*id, start.clone()))
         }
+        Route::Plugin { plugin, page } => Box::new(plugin::PluginPage::new(plugin, page)),
     }
 }
 

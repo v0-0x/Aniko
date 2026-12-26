@@ -21,7 +21,7 @@ use crate::util::{Error, Result};
 /// Where the package installs Sabiko: only that copy updates itself.
 const PACKAGED: &str = "/usr/bin/sabiko";
 /// What building Sabiko needs.
-const TOOLS: &str = "sudo pacman -S --needed base-devel cargo";
+const TOOLS: &str = "sudo pacman -S --needed base-devel cargo clang cmake nasm";
 const MAX_BUILD: Duration = Duration::from_secs(90 * 60);
 
 pub fn is_possible() -> Result<&'static str, String> {
@@ -121,6 +121,16 @@ fn unpack(archive: &Path, dir: &Path) -> Result<()> {
     Ok(())
 }
 
+/// The package a line like `-> cmake>=3` in makepkg's list of those that aren't
+/// installed is about, unless it's one of [`TOOLS`].
+fn missing_package(line: &str) -> Option<String> {
+    let name = line.trim_start().strip_prefix("-> ")?;
+    let name = name.split(['<', '>', '=']).next()?.trim();
+    let is_name = |c: char| c.is_ascii_alphanumeric() || "@._+-".contains(c);
+    let is_new = !TOOLS.split(' ').any(|tool| tool == name);
+    (is_new && !name.is_empty() && name.chars().all(is_name)).then(|| name.to_owned())
+}
+
 /// How far a build is, by what `makepkg` and `cargo` print.
 fn build_step(line: &str, crates: usize, total: usize) -> Option<(f32, String)> {
     if line.starts_with("==> Checking") {
@@ -165,6 +175,7 @@ fn build(
         .env("LC_ALL", "C");
     let mut crates = 0;
     let mut is_missing = false;
+    let mut missing = Vec::new();
     let mut problem = String::new();
     let status = run(backend, &mut command, MAX_BUILD, |line| {
         if line.starts_with("Compiling ") {
@@ -176,6 +187,9 @@ fn build(
         is_missing |= line.contains("Missing dependencies")
             || line.contains("Could not resolve all dependencies")
             || line.starts_with("==> ERROR: Cannot find the");
+        if is_missing {
+            missing.extend(missing_package(line));
+        }
         if let Some(said) = line.strip_prefix("==> ERROR: ") {
             problem = said.to_owned();
         }
@@ -189,7 +203,7 @@ fn build(
             status.message =
                 "Building Sabiko needs programs that aren't installed. Install them, then try again."
                     .into();
-            status.command = TOOLS.into();
+            status.command = [TOOLS, &missing.join(" ")].join(" ").trim_end().to_owned();
         });
         return Ok(None);
     }
@@ -299,6 +313,14 @@ fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn says_what_to_install() {
+        assert_eq!(missing_package("  -> meson>=1.2").as_deref(), Some("meson"));
+        for line in ["  -> cmake", "==> Missing dependencies:", "  -> a b; rm"] {
+            assert_eq!(missing_package(line), None, "{line}");
+        }
+    }
 
     #[test]
     fn follows_the_build() {

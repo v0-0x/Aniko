@@ -378,7 +378,7 @@
 
     g.fetch = (address, options) =>
         new Promise((resolve, reject) => {
-            const { method, headers, timeout, redirect, body } = options ?? {}
+            const { method, headers, timeout, redirect, body, noCloudflareBypass } = options ?? {}
             const [bytes, type] = encodeBody(body)
             const request = { url: String(address), method: String(method ?? "GET").toUpperCase(), headers: {} }
             for (const [name, value] of Object.entries(headers ?? {})) {
@@ -389,8 +389,77 @@
             }
             if (timeout > 0) request.timeout = Math.round(timeout)
             if (redirect) request.redirect = String(redirect)
+            if (noCloudflareBypass) request.plain = true
             host.fetch(wait({ resolve, reject }), JSON.stringify(request), bytes)
         })
+
+    // --- a browser --------------------------------------------------------------------
+
+    /** What's told of the events in the browser's pages, by their numbers. */
+    const browserListeners = new Map()
+
+    const browse = order =>
+        new Promise((resolve, reject) => {
+            if (!host.browse) throw new Error("Plugins can't use ChromeDP in Sabiko")
+            host.browse(wait({ resolve, reject }), JSON.stringify(order))
+        })
+
+    async function newBrowser(options) {
+        const { userAgent, timeout, headless } = options ?? {}
+        const opening = { do: "open", userAgent: String(userAgent ?? ""), timeout: Math.max(0, Math.round(timeout || 0)) }
+        const tab = await browse({ ...opening, isSeen: headless === false })
+        const order = (name, about) => browse({ do: name, tab, ...about })
+        const read = what => selector => order("read", { selector: String(selector), what })
+        const listen = listener => {
+            if (!browserListeners.has(tab)) {
+                browserListeners.set(tab, [])
+                order("listen").catch(e => console.warn(messageOf(e)))
+            }
+            browserListeners.get(tab).push(listener)
+        }
+        return {
+            navigate: url => order("navigate", { url: String(url) }),
+            waitVisible: selector => order("wait", { selector: String(selector), isSeen: true }),
+            waitReady: selector => order("wait", { selector: String(selector), isSeen: false }),
+            click: selector => order("click", { selector: String(selector) }),
+            sendKeys: (selector, text) => order("type", { selector: String(selector), text: String(text) }),
+            evaluate: script => order("evaluate", { script: String(script) }),
+            innerHTML: read("e.innerHTML"),
+            outerHTML: read("e.outerHTML"),
+            text: read("e.innerText"),
+            attribute: (selector, name) => read(`e.getAttribute(${JSON.stringify(String(name))})`)(selector),
+            screenshot: selector => order("picture", { selector: String(selector) }),
+            fullScreenshot: () => order("picture"),
+            sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
+            listenBrowser: listen,
+            listenTarget: listen,
+            executeCDP: (method, params) => order("call", { method: String(method), params: params ?? {} }),
+            close() {
+                browserListeners.delete(tab)
+                return order("close")
+            },
+        }
+    }
+
+    /** Opens a page, and closes it once `use` is done with it. */
+    async function inBrowser(url, options, use) {
+        const browser = await newBrowser(options)
+        try {
+            await browser.navigate(url)
+            if (options?.waitSelector) await browser.waitVisible(options.waitSelector)
+            if (options?.waitDuration > 0) await browser.sleep(options.waitDuration)
+            return await use(browser)
+        } finally {
+            await browser.close()
+        }
+    }
+
+    g.ChromeDP = {
+        newBrowser,
+        scrape: (url, options) => inBrowser(url, options, browser => browser.outerHTML("html")),
+        screenshot: (url, options) => inBrowser(url, options, browser => browser.fullScreenshot()),
+        evaluate: (url, script, options) => inBrowser(url, options, browser => browser.evaluate(script)),
+    }
 
     // --- web pages ------------------------------------------------------------------
 
@@ -598,7 +667,7 @@
     g.$store = store
 
     const readStored = key => parsed(host.stored(String(key)))
-    g.$storage = {
+    const storage = {
         get: readStored,
         getUnsafe: readStored,
         set: (key, value) => host.store(String(key), JSON.stringify(value)),
@@ -609,6 +678,8 @@
         drop: () => host.clearStored(),
         watch: () => () => {},
     }
+    // Not when it isn't allowed to.
+    if (host.store) g.$storage = storage
 
     // --- Seanime's helpers -------------------------------------------------------------
 
@@ -646,9 +717,6 @@
         clear: nothing,
     }
 
-    const unsupported = what => () => Promise.reject(new Error(`${what} isn't supported in Sabiko`))
-    const noBrowser = unsupported("ChromeDP")
-    g.ChromeDP = { scrape: noBrowser, screenshot: noBrowser, evaluate: noBrowser, newBrowser: noBrowser }
     g.$torrentUtils = {
         getMagnetLinkFromTorrentData() {
             throw new Error("Reading .torrent files isn't supported in Sabiko")
@@ -720,6 +788,20 @@
             const request = waiting.get(id)
             waiting.delete(id)
             request?.resolve(responseOf(JSON.parse(answer), body))
+        },
+        browsed(id, json, bytes) {
+            const order = waiting.get(id)
+            waiting.delete(id)
+            order?.resolve(bytes ?? JSON.parse(json))
+        },
+        inBrowser(tab, event) {
+            for (const listener of browserListeners.get(tab) ?? []) {
+                try {
+                    listener(JSON.parse(event))
+                } catch (e) {
+                    console.error(messageOf(e))
+                }
+            }
         },
         failed(id, message) {
             const request = waiting.get(id)
