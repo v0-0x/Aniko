@@ -33,7 +33,8 @@ pub struct Playable {
 pub(super) fn with_query(path: &str, values: &[(&str, &str)]) -> String {
     let mut query = form_urlencoded::Serializer::new(String::new());
     query.extend_pairs(values);
-    format!("{path}?{}", query.finish())
+    // Players show the end of an address as the video's name.
+    format!("{path}?{}", query.finish().replace('+', "%20"))
 }
 
 impl Sharing {

@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use super::*;
 use crate::db::Db;
+use crate::history::Source;
 use crate::library::Kind;
 use crate::settings::Settings;
 
@@ -28,6 +29,10 @@ fn computer(name: &str, dir: &Path) -> Arc<Backend> {
     settings.library.folders = vec![library];
     let db = Db::open(&dir.join("sabiko.db")).unwrap();
     settings.save(&db).unwrap();
+    // Both on the same AniList account, which none of this asks.
+    db.set_kv("anilist_token", "none").unwrap();
+    let viewer = serde_json::json!({ "id": 5 });
+    db.set_kv("anilist_viewer", &viewer).unwrap();
     drop(db);
     let b = Backend::open_in(dir).unwrap();
     b.server.follow(&b);
@@ -217,4 +222,31 @@ fn takes_files_from_who_may_send_them() {
             )
             .is_err()
     );
+}
+
+#[test]
+fn keeps_history_in_step() {
+    let (host, guest, _dir) = pair();
+    let watch = |b: &Backend, episode, position| {
+        b.save_position((1, episode), position, 100.0, Source::Local);
+    };
+    let position = |b: &Backend, episode| b.history.of(1).get(&episode).map(|w| w.position);
+    add_video(&host, "Show - 01.mkv", 1, 1);
+    watch(&host, 1, 40.0);
+    watch(&guest, 2, 20.0);
+    assert_eq!(position(&guest, 1), None);
+
+    share(&host, &guest);
+    ask_until(&guest, || position(&guest, 1) == Some(40.0));
+    ask_until(&guest, || position(&host, 2) == Some(20.0));
+
+    // Only what's later counts, by the second.
+    std::thread::sleep(Duration::from_millis(1100));
+    watch(&guest, 1, 60.0);
+    let synced = guest.sharing.sync_now(&guest).unwrap();
+    assert_eq!(
+        (&*synced.with, synced.not_with.len()),
+        (&["Desk".to_owned()][..], 0)
+    );
+    assert_eq!(position(&host, 1), Some(60.0));
 }

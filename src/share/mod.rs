@@ -55,6 +55,7 @@ use peers::{Peer, Peers, clean_name};
 pub use devices::{Device, Grant, Question};
 pub use hub::{Hub, Status};
 pub use manga::SharedPage;
+pub use network::is_at_home;
 pub use parental::{Controls, Pin, Watched, watched_by};
 pub use playing::Playable;
 pub use reception::Folders;
@@ -451,10 +452,15 @@ struct Clock {
 
 fn start(b: &Arc<Backend>) -> Running {
     let is_over = Arc::new(AtomicBool::new(false));
-    let discovery = Discovery::start()
-        .inspect_err(|e| crate::log!("sharing: others can't be found: {e}"))
-        .ok()
-        .map(Arc::new);
+    let discovery = if cfg!(test) {
+        // Tests aren't devices for the others at home.
+        None
+    } else {
+        Discovery::start()
+            .inspect_err(|e| crate::log!("sharing: others can't be found: {e}"))
+            .ok()
+            .map(Arc::new)
+    };
     if let Some(discovery) = &discovery {
         let (discovery, is_over) = (Arc::clone(discovery), Arc::clone(&is_over));
         let backend = Arc::downgrade(b);
