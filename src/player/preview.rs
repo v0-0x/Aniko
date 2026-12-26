@@ -1,14 +1,14 @@
 //! Small pictures of a file's scenes, for looking around on the seek bar.
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::Arc;
 
 use egui::{ColorImage, TextureHandle, TextureOptions};
 
 use crate::backend::Backend;
 use crate::jobs::Task;
-use crate::util::process::find_program;
+use crate::util::process::{command, find_program};
 
 /// How wide the pictures are, in pixels.
 const WIDTH: u32 = 320;
@@ -73,7 +73,7 @@ impl Previews {
 }
 
 fn picture(ffmpeg: &Path, file: &Path, time: f64) -> Option<ColorImage> {
-    let output = Command::new(ffmpeg)
+    let output = command(ffmpeg)
         .args(["-v", "error", "-noaccurate_seek", "-ss", &time.to_string()])
         .arg("-i")
         .arg(file)

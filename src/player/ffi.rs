@@ -20,10 +20,14 @@ pub struct RenderContext {
 
 pub const FORMAT_STRING: c_int = 1;
 pub const FORMAT_FLAG: c_int = 3;
+pub const FORMAT_INT64: c_int = 4;
 pub const FORMAT_DOUBLE: c_int = 5;
+pub const FORMAT_NODE_MAP: c_int = 8;
+pub const FORMAT_BYTE_ARRAY: c_int = 9;
 
 pub const EVENT_NONE: c_int = 0;
 pub const EVENT_LOG_MESSAGE: c_int = 2;
+pub const EVENT_COMMAND_REPLY: c_int = 5;
 pub const EVENT_END_FILE: c_int = 7;
 pub const EVENT_FILE_LOADED: c_int = 8;
 pub const EVENT_PROPERTY_CHANGE: c_int = 22;
@@ -60,6 +64,39 @@ pub struct EventLogMessage {
     pub prefix: *const c_char,
     pub level: *const c_char,
     pub text: *const c_char,
+}
+
+/// A value of any kind; `format` says which one `data` has.
+#[repr(C)]
+pub struct Node {
+    pub data: NodeData,
+    pub format: c_int,
+}
+
+#[repr(C)]
+pub union NodeData {
+    pub number: i64,
+    pub list: *mut NodeList,
+    pub bytes: *mut ByteArray,
+}
+
+#[repr(C)]
+pub struct NodeList {
+    pub num: c_int,
+    pub values: *mut Node,
+    pub keys: *mut *const c_char,
+}
+
+#[repr(C)]
+pub struct ByteArray {
+    pub data: *mut c_void,
+    pub size: usize,
+}
+
+/// What a command answered: `data` of its event.
+#[repr(C)]
+pub struct EventCommand {
+    pub result: Node,
 }
 
 pub const RENDER_PARAM_INVALID: c_int = 0;
@@ -159,12 +196,20 @@ functions! {
 const LIBRARY_NAMES: &[&str] = &["libmpv-2.dll", "mpv-2.dll"];
 #[cfg(target_os = "macos")]
 const LIBRARY_NAMES: &[&str] = &[
+    // The app's own.
+    "@executable_path/../Frameworks/libmpv.2.dylib",
     "libmpv.2.dylib",
     "/opt/homebrew/lib/libmpv.2.dylib",
     "/usr/local/lib/libmpv.2.dylib",
 ];
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
 const LIBRARY_NAMES: &[&str] = &["libmpv.so.2", "libmpv.so"];
+
+#[cfg(target_os = "linux")]
+const MISSING: &str = "Install mpv (with its library, libmpv) to play videos";
+/// There it comes with Sabiko.
+#[cfg(not(target_os = "linux"))]
+const MISSING: &str = "Install Sabiko again: the part that plays videos is missing";
 
 /// libmpv, loaded the first time it's needed.
 pub fn lib() -> Result<&'static Lib, &'static str> {
@@ -178,9 +223,7 @@ pub fn lib() -> Result<&'static Lib, &'static str> {
                 Err(e) => error = e.to_string(),
             }
         }
-        Err(format!(
-            "Install mpv (with its library, libmpv) to play videos: {error}"
-        ))
+        Err(format!("{MISSING}: {error}"))
     })
     .as_ref()
     .map_err(String::as_str)

@@ -1,0 +1,11 @@
+libmpv-2.dll is mpv, the video player (https://mpv.io), with ffmpeg and the
+other libraries it uses. It's free software under the GNU General Public
+License, version 2 or later; its parts have licenses that go with that.
+
+This build and what it's made from:
+https://github.com/shinchiro/mpv-winbuild-cmake/releases/tag/20261210
+https://github.com/mpv-player/mpv/commit/afd386480c
+
+vulkan-1.dll finds the graphics card's Vulkan driver for it. It's from the
+Khronos Group, under the Apache License, version 2.0:
+https://github.com/KhronosGroup/Vulkan-Loader

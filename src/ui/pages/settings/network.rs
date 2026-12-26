@@ -78,6 +78,17 @@ impl NetworkSection {
             }
         });
         if server.allow_lan {
+            if cfg!(windows) {
+                looking::note(
+                    ui,
+                    "If Windows asks whether Sabiko may use private networks, allow it.",
+                );
+            } else if cfg!(target_os = "macos") {
+                looking::note(
+                    ui,
+                    "If macOS asks whether Sabiko may find devices on your network, or accept connections, allow it.",
+                );
+            }
             self.addresses(ui, server.port);
             let help = "Asked once per device. Not needed on this computer.";
             setting(ui, "Network password", help, |ui| {
@@ -167,13 +178,7 @@ impl NetworkSection {
         });
         let help = "Your graphics card converts it, if it can. It's faster and quieter.";
         setting(ui, "Hardware acceleration", help, |ui| {
-            let kinds = [
-                (HwAccel::Off, "None (processor)"),
-                (HwAccel::Vaapi, "VA-API (AMD, Intel)"),
-                (HwAccel::Nvenc, "NVENC (Nvidia)"),
-                (HwAccel::Qsv, "Quick Sync (Intel)"),
-                (HwAccel::V4l2m2m, "V4L2 (Raspberry Pi)"),
-            ];
+            let kinds = HwAccel::choices(transcode.hw_accel);
             dropdown(ui, "hardware", &mut transcode.hw_accel, &kinds);
         });
         if transcode.hw_accel == HwAccel::Vaapi {

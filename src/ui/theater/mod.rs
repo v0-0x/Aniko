@@ -531,8 +531,8 @@ impl Theater {
         }
     }
 
-    fn take_screenshot(&self, backend: &Backend) {
-        let Some(player) = &self.player else {
+    fn take_screenshot(&mut self, backend: &Backend) {
+        let Some(player) = &mut self.player else {
             return;
         };
         match player.take_screenshot() {

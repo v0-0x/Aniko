@@ -13,7 +13,7 @@ use super::queue::{Download, Downloads, Run};
 use crate::online::Stream;
 use crate::settings::Downloader;
 use crate::util::format::clock;
-use crate::util::process::{Running, find_program};
+use crate::util::process::{Running, command, find_program};
 use crate::util::text::regex;
 use crate::util::{Error, Result, http};
 
@@ -98,7 +98,7 @@ fn with_yt_dlp(
     stream: &Stream,
     to: &Path,
 ) -> Result<()> {
-    let mut command = Command::new(program);
+    let mut command = command(program);
     command
         .args(["--newline", "--no-colors", "--no-playlist", "--no-mtime"])
         .args(["-N", "8", "--fragment-retries", "20", "--retries", "10"])
@@ -106,6 +106,10 @@ fn with_yt_dlp(
         .arg("download:SABIKO|%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s")
         .arg("-o")
         .arg(to.to_string_lossy().replace('%', "%%"));
+    // It doesn't look where Sabiko does.
+    if let Some(ffmpeg) = find_program("ffmpeg") {
+        command.arg("--ffmpeg-location").arg(ffmpeg);
+    }
     if !stream.referrer.is_empty() {
         command.args(["--referer", &stream.referrer]);
     }
@@ -148,7 +152,7 @@ fn with_ffmpeg(
     to: &Path,
 ) -> Result<()> {
     let length = playlist_length(stream).or_else(|| probe_length(run, program, stream));
-    let mut command = Command::new(program);
+    let mut command = command(program);
     command
         .args(["-y", "-nostdin", "-hide_banner", "-loglevel", "error"])
         .args(["-progress", "pipe:1"])
@@ -216,7 +220,7 @@ fn is_picky(program: &Path) -> bool {
     static IS_PICKY: Mutex<Option<bool>> = Mutex::new(None);
     let mut known = IS_PICKY.lock().unwrap_or_else(PoisonError::into_inner);
     *known.get_or_insert_with(|| {
-        let help = Command::new(program)
+        let help = command(program)
             .args(["-hide_banner", "-h", "demuxer=hls"])
             .output();
         help.is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("extension_picky"))
@@ -225,7 +229,7 @@ fn is_picky(program: &Path) -> bool {
 
 fn probe_length(run: &Run, ffmpeg: &Path, stream: &Stream) -> Option<f64> {
     let length = Arc::new(Mutex::new(None));
-    let mut command = Command::new(find_program("ffprobe")?);
+    let mut command = command(find_program("ffprobe")?);
     command
         .args(["-v", "error", "-show_entries", "format=duration"])
         .args(["-of", "default=nw=1:nk=1"])

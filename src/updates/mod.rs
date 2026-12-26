@@ -1,9 +1,9 @@
 //! Newer versions of Sabiko: finds them on GitHub, and installs them.
 //!
-//! Sabiko is built from source as an Arch package, so a version is a commit:
-//! the newest release's, or on the beta channel the newest one of the main
-//! branch. An update downloads its source, builds it with `makepkg` and has
-//! `pacman` install the package, which asks for the password.
+//! A version is a commit: the newest release's, betas among them if the user
+//! wants those. Each system has releases of its own, with files to put in the
+//! place of this copy. On Linux Sabiko is built from source as an Arch package
+//! instead, and its betas are the commits of the main branch.
 
 mod github;
 mod install;
@@ -12,7 +12,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::Duration;
 
-use github::{Failure, GitHub};
+use github::{Asset, Failure, GitHub};
+use install::Channel;
 use serde::Serialize;
 
 use crate::backend::Backend;
@@ -32,7 +33,6 @@ pub const COMMIT: &str = match option_env!("SABIKO_COMMIT") {
 
 const FIRST_CHECK: Duration = Duration::from_secs(5);
 const PAUSE: Duration = Duration::from_secs(6 * 3600);
-const MAX_LOG: usize = 20;
 
 /// The version put off with Later.
 const LATER: &str = "updates:later";
@@ -45,6 +45,8 @@ pub struct Version {
     /// Its page on GitHub.
     pub page: String,
     pub is_beta: bool,
+    /// What to download, where it isn't built.
+    pub file: Option<Asset>,
 }
 
 impl Version {
@@ -78,6 +80,7 @@ pub enum Stage {
     #[default]
     Idle,
     Downloading,
+    #[cfg_attr(not(target_os = "linux"), expect(dead_code, reason = "it comes built"))]
     Building,
     Installing,
     /// Installed: Sabiko has to start again.
@@ -147,6 +150,7 @@ pub fn start(backend: &Arc<Backend>) {
     let backend = Arc::downgrade(backend);
     let work = move || {
         thread::sleep(FIRST_CHECK);
+        install::clean_up();
         while let Some(backend) = backend.upgrade() {
             check(&backend);
             drop(backend);
@@ -165,7 +169,7 @@ pub fn check(backend: &Backend) {
     }
     backend.redraw();
     let is_beta = backend.settings().updates.beta;
-    let found = find(&GitHub::new(), &Version::here(), is_beta);
+    let found = find(&GitHub::new(), &install::CHANNEL, &Version::here(), is_beta);
     let mut status = backend.updates.lock();
     status.is_checking = false;
     status.checked_at = unix_now();
@@ -190,11 +194,16 @@ pub fn check(backend: &Backend) {
     backend.redraw();
 }
 
-fn find(github: &GitHub, here: &Version, is_beta: bool) -> Result<Found, Failure> {
-    let (latest, what) = if is_beta {
+fn find(
+    github: &GitHub,
+    channel: &Channel,
+    here: &Version,
+    is_beta: bool,
+) -> Result<Found, Failure> {
+    let latest = if is_beta && channel.builds_betas {
         let branch = github.main_branch()?;
         let commit = github.commit(&branch)?;
-        let latest = Version {
+        Version {
             // Only for showing: without it, the commit is shown.
             number: github
                 .count_commits(&commit.sha)
@@ -203,23 +212,37 @@ fn find(github: &GitHub, here: &Version, is_beta: bool) -> Result<Found, Failure
             commit: commit.sha,
             page: commit.html_url,
             is_beta: true,
-        };
-        (latest, "the newest beta")
+            file: None,
+        }
     } else {
-        let Some(release) = github.newest_release()? else {
+        let Some(release) = github.newest_release(channel.tags, is_beta)? else {
+            let note = if is_beta {
+                "There's no version of Sabiko for this system yet."
+            } else {
+                "There's no stable version of Sabiko yet, only betas."
+            };
             return Ok(Found {
-                note: "There's no stable version of Sabiko yet, only betas.".into(),
+                note: note.into(),
                 ..Found::default()
             });
         };
         let commit = github.commit(&release.tag_name)?;
-        let latest = Version {
-            number: release.tag_name.trim_start_matches('v').to_owned(),
+        let number = release.tag_name.trim_start_matches(channel.tags);
+        Version {
+            number: number.to_owned(),
             commit: commit.sha,
             page: release.html_url,
-            is_beta: false,
-        };
-        (latest, "the newest stable version")
+            is_beta: release.prerelease,
+            file: release
+                .assets
+                .into_iter()
+                .find(|a| (channel.is_file)(&a.name)),
+        }
+    };
+    let what = if is_beta {
+        "the newest beta"
+    } else {
+        "the newest stable version"
     };
     compare(github, here, latest, what)
 }
@@ -311,15 +334,6 @@ fn change(backend: &Backend, change: impl FnOnce(&mut Status)) {
     backend.redraw();
 }
 
-fn log(backend: &Backend, line: &str) {
-    change(backend, |status| {
-        if status.log.len() == MAX_LOG {
-            status.log.remove(0);
-        }
-        status.log.push(line.chars().take(300).collect());
-    });
-}
-
 /// Doesn't offer this version on Home again.
 pub fn put_off(backend: &Backend, version: &Version) {
     if let Err(e) = backend.db.set_kv(LATER, &version.name()) {
@@ -336,6 +350,11 @@ mod tests {
     use super::github::testing::answer;
     use super::*;
 
+    const BUILT: Channel = Channel {
+        tags: "v",
+        builds_betas: true,
+        is_file: |_| false,
+    };
     const HERE: &str = "1111111111111111111111111111111111111111";
     const HEAD: &str = "2222222222222222222222222222222222222222";
 
@@ -371,7 +390,7 @@ mod tests {
                 format!(r#"{{"status": "ahead", "ahead_by": 2, "commits": [{one}, {two}]}}"#),
             ),
         ]);
-        let found = find(&github, &here(), true).unwrap();
+        let found = find(&github, &BUILT, &here(), true).unwrap();
         assert!(found.is_available);
         assert_eq!(found.changes, ["Two", "One"]);
         assert_eq!(found.latest.unwrap().name(), "0.1.57");
@@ -393,7 +412,7 @@ mod tests {
                 r#"{"status": "behind", "ahead_by": 0, "commits": []}"#.into(),
             ),
         ]);
-        let found = find(&github, &here(), false).unwrap();
+        let found = find(&github, &BUILT, &here(), false).unwrap();
         assert!(!found.is_available);
         assert_eq!(
             found.note,
@@ -403,9 +422,55 @@ mod tests {
     }
 
     #[test]
+    fn finds_the_file_for_this_system() {
+        let release = |tag: &str, is_beta: bool| {
+            format!(
+                r#"{{"tag_name": "{tag}", "prerelease": {is_beta}, "assets": [
+                    {{"id": 1, "name": "Setup.exe"}}, {{"id": 2, "name": "{tag}.zip"}}]}}"#
+            )
+        };
+        let releases = [
+            release("macos-v0.1.99", false),
+            release("windows-v0.1.9", false),
+            release("windows-v0.1.12", true),
+            release("windows-v0.1.10", false),
+        ];
+        let commit_of = |path| (path, "", commit(HERE, "One"));
+        let same = r#"{"status": "identical", "ahead_by": 0, "commits": []}"#;
+        let github = answer(vec![
+            (
+                "/repositories/1/releases?per_page=100",
+                "",
+                format!("[{}]", releases.join(",")),
+            ),
+            commit_of("/repositories/1/commits/windows-v0.1.10"),
+            commit_of("/repositories/1/commits/windows-v0.1.12"),
+            (
+                "/repositories/1/compare/1111111111111111111111111111111111111111...1111111111111111111111111111111111111111",
+                "",
+                same.into(),
+            ),
+        ]);
+        let channel = Channel {
+            tags: "windows-v",
+            builds_betas: false,
+            is_file: |name| name.ends_with(".zip"),
+        };
+        let latest = |is_beta| {
+            let found = find(&github, &channel, &here(), is_beta).unwrap();
+            let latest = found.latest.unwrap();
+            (latest.number, latest.is_beta, latest.file.unwrap().name)
+        };
+        let stable = ("0.1.10".into(), false, "windows-v0.1.10.zip".into());
+        assert_eq!(latest(false), stable);
+        let beta = ("0.1.12".into(), true, "windows-v0.1.12.zip".into());
+        assert_eq!(latest(true), beta);
+    }
+
+    #[test]
     fn explains_failures() {
         let github = answer(Vec::new());
-        let e = find(&github, &here(), true).unwrap_err();
+        let e = find(&github, &BUILT, &here(), true).unwrap_err();
         let (what, hint) = e.explain();
         assert!(what.contains("404"), "{what}");
         assert!(hint.contains("gh auth login"), "{hint}");

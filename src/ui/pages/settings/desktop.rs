@@ -12,11 +12,17 @@ use crate::ui::widgets::{Look, badge_word, button};
 
 pub fn show(ui: &mut egui::Ui, cx: &Cx<'_>, settings: &mut Settings) {
     let keeps_running = &mut settings.desktop.keep_running;
-    let help = "Downloads and the auto downloader go on without the window. An icon in the tray opens and quits Sabiko.";
+    let help = if cfg!(target_os = "macos") {
+        "Downloads and the auto downloader go on without the window. Sabiko stays in the Dock: a click opens its window again."
+    } else {
+        "Downloads and the auto downloader go on without the window. An icon in the tray opens and quits Sabiko."
+    };
     toggle(ui, "Keep running when closed", help, keeps_running);
     let was_on = autostart::is_on();
     let mut is_on = was_on;
-    let help = if *keeps_running {
+    let help = if *keeps_running && cfg!(target_os = "macos") {
+        "In the Dock, without its window."
+    } else if *keeps_running {
         "In the tray, without its window."
     } else {
         "With its window, unless it keeps running when closed."
@@ -42,7 +48,7 @@ pub fn show(ui: &mut egui::Ui, cx: &Cx<'_>, settings: &mut Settings) {
             let is_found = program.is_installed(settings);
             badge_word(ui, is_found);
             if !is_found {
-                how_to_get(ui, program);
+                how_to_get(ui, cx, program);
             }
         });
     }

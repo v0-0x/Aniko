@@ -1,7 +1,8 @@
 //! What GitHub knows of Sabiko's versions.
 
 use std::env;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
+use std::time::Duration;
 
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -12,10 +13,14 @@ use url::form_urlencoded::byte_serialize;
 
 use crate::util::Error;
 use crate::util::http::AGENT;
-use crate::util::process::find_program;
+use crate::util::process::{command, find_program};
 
 const API: &str = "https://api.github.com";
 const NAME: &str = "v0-0x/anikorust";
+
+/// How long GitHub may take to answer, and to send a file.
+const PATIENCE: Duration = Duration::from_secs(25);
+const DOWNLOAD: Duration = Duration::from_secs(30 * 60);
 
 const MAX_CHANGES: usize = 30;
 
@@ -81,8 +86,28 @@ struct Message {
 pub struct Release {
     pub tag_name: String,
     pub html_url: String,
+    pub prerelease: bool,
+    pub assets: Vec<Asset>,
     draft: bool,
-    prerelease: bool,
+}
+
+/// A file of a release.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Asset {
+    id: u64,
+    pub name: String,
+    pub size: u64,
+    /// Its checksum, like `sha256:…`.
+    pub digest: Option<String>,
+}
+
+impl Release {
+    /// The number its tag has after `start`.
+    fn number(&self, start: &str) -> Option<Vec<u32>> {
+        let number = self.tag_name.strip_prefix(start)?;
+        number.split('.').map(|part| part.parse().ok()).collect()
+    }
 }
 
 /// How one commit is ahead of another.
@@ -105,17 +130,26 @@ impl GitHub {
     }
 
     fn get(&self, path: &str) -> Result<Response<Body>, Failure> {
+        self.get_as(path, "application/vnd.github+json", PATIENCE)
+    }
+
+    fn get_as(
+        &self,
+        path: &str,
+        kind: &str,
+        patience: Duration,
+    ) -> Result<Response<Body>, Failure> {
         let url = format!("{}{}{path}", self.api, self.place);
         let mut request = AGENT
             .get(url)
-            .header("Accept", "application/vnd.github+json")
+            .header("Accept", kind)
             .header("X-GitHub-Api-Version", "2022-11-28");
         if !self.token.is_empty() {
             request = request.header("Authorization", format!("Bearer {}", self.token));
         }
         // GitHub sends on to where a renamed repository is. Where downloads are,
         // the token isn't sent along.
-        let request = request.config();
+        let request = request.config().timeout_global(Some(patience));
         let request = request.redirect_auth_headers(RedirectAuthHeaders::SameHost);
         let mut response = request.build().call().map_err(Error::from)?;
         let status = response.status().as_u16();
@@ -181,16 +215,31 @@ impl GitHub {
         self.read(&format!("/compare/{}...{}", encoded(base), encoded(head)))
     }
 
-    /// The newest release that isn't a beta.
-    pub fn newest_release(&self) -> Result<Option<Release>, Failure> {
+    /// The newest release whose tag is `start` and a number: one of the betas
+    /// only if they count.
+    pub fn newest_release(&self, start: &str, betas: bool) -> Result<Option<Release>, Failure> {
         let releases: Vec<Release> = self.read("/releases?per_page=100")?;
-        Ok(releases.into_iter().find(|r| !r.draft && !r.prerelease))
+        let releases = releases.into_iter().filter(|r| !r.draft);
+        Ok(releases
+            .filter(|r| betas || !r.prerelease)
+            .filter_map(|r| Some((r.number(start)?, r)))
+            .max_by(|(a, _), (b, _)| a.cmp(b))
+            .map(|(_, release)| release))
+    }
+
+    /// A release's file.
+    #[cfg(not(target_os = "linux"))]
+    pub fn file(&self, asset: &Asset) -> Result<Response<Body>, Failure> {
+        let path = format!("/releases/assets/{}", asset.id);
+        self.get_as(&path, "application/octet-stream", DOWNLOAD)
     }
 
     /// The source at a commit, as a `.tar.gz`, and how large it is if GitHub
     /// says so.
+    #[cfg(target_os = "linux")]
     pub fn source(&self, commit: &str) -> Result<Response<Body>, Failure> {
-        self.get(&format!("/tarball/{}", encoded(commit)))
+        let path = format!("/tarball/{}", encoded(commit));
+        self.get_as(&path, "application/vnd.github+json", DOWNLOAD)
     }
 }
 
@@ -227,7 +276,7 @@ fn token() -> String {
 }
 
 fn cli_token() -> Option<String> {
-    let output = Command::new(find_program("gh")?)
+    let output = command(find_program("gh")?)
         .args(["auth", "token", "--hostname", "github.com"])
         .stdin(Stdio::null())
         .stderr(Stdio::null())

@@ -2,7 +2,7 @@
 // disk.
 
 import {
-  ago, api, attempt, confirm, dialog, el, fill, filled, heading, icon, iconButton, plural, size, state,
+  ago, api, attempt, confirm, dialog, el, fill, filled, heading, icon, iconButton, plural, query, size, state,
   toast, toggle, word,
 } from "./ui.js";
 
@@ -46,10 +46,44 @@ export function badge(isThere) {
   return sign;
 }
 
-/** The command that installs a program, or the page that says how. */
-export function howToGet({ command, page }) {
-  if (command) return el("p.command", null, el("code", null, command), iconButton("copy", "Copy the command", () => copy(command)));
-  return el("a.word", { href: page, target: "_blank", rel: "noopener" }, icon("open"), "How to install");
+/** Milliseconds between two looks at how far a program is. */
+const PROGRESS = 700;
+
+/** Asks Sabiko to install a program. */
+const install = (name) => attempt(() => api("programs/install", { name }));
+
+/**
+ * Installs a program, or has the command for that, or the page that says how.
+ * Once it's there, `done` is called.
+ */
+export function howToGet(program, done) {
+  const box = el("div.how");
+  const look = async () => {
+    const now = await api("programs/install" + query({ name: program.name }));
+    if (!box.isConnected) return;
+    if (now.isInstalled) {
+      computer.forget();
+      done();
+    } else draw(now);
+  };
+  const draw = ({ command, page, canInstall, progress, name }) => {
+    if (progress && !progress.hasFailed) {
+      const done = el("u", { style: { width: (progress.done || 0) * 100 + "%" } });
+      fill(box, el("p.note", null, progress.message), el("span.progress", null, done));
+      setTimeout(() => look().catch(() => {}), PROGRESS);
+    } else if (canInstall) {
+      const start = async () => {
+        if (await install(name)) attempt(look);
+      };
+      fill(box, progress && el("p.bad", null, progress.message), word("download", progress ? "Try again" : "Install", start));
+    } else if (command) {
+      fill(box, el("p.command", null, el("code", null, command), iconButton("copy", "Copy the command", () => copy(command))));
+    } else {
+      fill(box, el("a.word", { href: page, target: "_blank", rel: "noopener" }, icon("open"), "How to install"));
+    }
+  };
+  draw(program);
+  return box;
 }
 
 /** Says on Home that programs aren't installed, until that's hidden. */
@@ -60,6 +94,11 @@ export function missingPrograms() {
     const all = await api("programs/missing").catch(() => []);
     if (!all.length) return fill(box);
     const names = all.map((one) => one.name).join(" and ");
+    const canInstall = all.length > 1 && all.every((one) => one.canInstall && !one.progress);
+    const installAll = async () => {
+      for (const one of all) await install(one.name);
+      look();
+    };
     const hide = () => attempt(() => api("programs/missing", undefined, "DELETE")).then(look);
     fill(
       box,
@@ -68,10 +107,11 @@ export function missingPrograms() {
         null,
         icon("tools"),
         el("strong", null, `${names} ${all.length === 1 ? "isn't" : "aren't"} installed`),
+        canInstall && filled("download", "Install missing programs", installAll),
         word("refresh", "Check again", look),
         iconButton("close", "Don't show this again", hide),
       ),
-      all.map((one) => [el("p.note", null, `${one.name}: ${one.about}`), howToGet(one)]),
+      all.map((one) => [el("p.note", null, `${one.name}: ${one.about}`), howToGet(one, look)]),
     );
   };
   look();
@@ -81,7 +121,9 @@ export function missingPrograms() {
 /** Sabiko as a program of the desktop. */
 export function desktop(make) {
   const keeps = make.now("desktop", "keepRunning");
-  const text = keeps ? "In the tray, without its window." : "With its window, unless it keeps running when closed.";
+  const isMac = state.app.system === "macos";
+  const without = isMac ? "Sabiko stays in the Dock: a click opens its window again." : "An icon in the tray opens and quits Sabiko.";
+  const text = keeps ? `In the ${isMac ? "Dock" : "tray"}, without its window.` : "With its window, unless it keeps running when closed.";
   const [start, programs] = [el("span"), el("div")];
   computer().then((found) => {
     const turn = (isOn) => {
@@ -92,12 +134,12 @@ export function desktop(make) {
     fill(
       programs,
       found.programs.map((one) =>
-        make.line(one.name, one.about, el("span.program", null, badge(Promise.resolve(one.isInstalled)), !one.isInstalled && howToGet(one))),
+        make.line(one.name, one.about, el("span.program", null, badge(Promise.resolve(one.isInstalled)), !one.isInstalled && howToGet(one, () => make.redraw({})))),
       ),
     );
   }, (e) => fill(programs, el("p.bad", null, e.message)));
   return [
-    make.onOff("desktop", "keepRunning", "Keep running when closed", "Downloads and the auto downloader go on without the window, and so does this page. An icon in the tray opens and quits Sabiko.", true),
+    make.onOff("desktop", "keepRunning", "Keep running when closed", "Downloads and the auto downloader go on without the window, and so does this page. " + without, true),
     make.line("Start when I log in", text, start),
     make.onOff("desktop", "freeWhenLocked", "Free memory while the computer is locked", "After 5 minutes locked. Not while a video plays."),
     heading("Programs"),

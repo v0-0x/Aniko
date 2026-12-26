@@ -12,6 +12,7 @@ mod subtitles;
 mod thumbs;
 
 use std::io::Read;
+use std::path::Path;
 use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -30,7 +31,7 @@ pub use thumbs::Thumbs;
 use serde::Serialize;
 
 use crate::settings::TranscodeSettings;
-use crate::util::process::{Running, find_program};
+use crate::util::process::{Running, command, find_program};
 use crate::util::{Error, Result};
 
 /// What ffmpeg reads: a file, or an address on the web.
@@ -61,9 +62,8 @@ impl Input {
             let again = ["-reconnect", "1", "-reconnect_streamed", "1"];
             arguments.extend(again.map(String::from));
         }
-        // A file's name may look like an address, and starts with a slash.
-        let is_file = self.address.starts_with('/');
-        let start = if is_file { "file:" } else { "" };
+        // A file's name may look like some other kind of address.
+        let start = if self.is_web() { "" } else { "file:" };
         arguments.extend(["-i".to_owned(), format!("{start}{}", self.address)]);
         arguments
     }
@@ -78,7 +78,7 @@ fn ffmpeg(settings: &TranscodeSettings) -> Result<Command> {
     let program = find_program(&settings.ffmpeg_path).ok_or_else(|| {
         Error::new("ffmpeg isn't installed. It's needed to convert videos: install it, or set where it is in Settings › Network.")
     })?;
-    let mut command = Command::new(program);
+    let mut command = command(program);
     command
         .args(["-hide_banner", "-loglevel", "error", "-nostdin"])
         .stdin(Stdio::null());
@@ -89,7 +89,7 @@ fn ffprobe(settings: &TranscodeSettings) -> Result<Command> {
     let program = find_program(&settings.ffprobe_path).ok_or_else(|| {
         Error::new("ffprobe isn't installed. It comes with ffmpeg: install that, or set where it is in Settings › Network.")
     })?;
-    let mut command = Command::new(program);
+    let mut command = command(program);
     command.args(["-v", "error"]).stdin(Stdio::null());
     Ok(command)
 }
@@ -136,8 +136,8 @@ fn read_complaints(mut from: impl Read) -> Vec<u8> {
 
 /// Runs a program to its end, and returns what it wrote.
 fn output(command: &mut Command, within: Duration) -> Result<Vec<u8>> {
-    let name = command.get_program().to_string_lossy().into_owned();
-    let name = name.rsplit('/').next().unwrap_or("ffmpeg").to_owned();
+    let name = Path::new(command.get_program()).file_stem();
+    let name = name.unwrap_or_default().to_string_lossy().into_owned();
     command.stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut running =
         Running::start(command).map_err(|e| Error(format!("{name} couldn't be started: {e}")))?;

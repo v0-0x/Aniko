@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{LocalFile, Store, is_subtitles, is_video};
 use crate::db::Db;
-use crate::util::{Error, Result, unix_now};
+use crate::util::{Error, Result, files, unix_now};
 
 /// How long files stay, in seconds.
 pub const KEEP: i64 = 30 * 24 * 3600;
@@ -171,7 +171,7 @@ fn check<'f>(files: &'f [LocalFile], gone: &[Item], path: &Path) -> Result<&'f L
         other.path != path
             && (other.media_id, other.episode) == (file.media_id, file.episode)
             && !is_gone(other)
-            && is_same_file(&other.path, path)
+            && files::is_same(&other.path, path)
     });
     match twin {
         Some(twin) => Err(Error(format!(
@@ -199,6 +199,7 @@ fn put_away(file: &LocalFile, roots: &[PathBuf]) -> Result<Item> {
 
 fn move_to(file: &LocalFile, trash: &Path) -> Result<Item> {
     fs::create_dir_all(trash)?;
+    files::hide(trash);
     let note = trash.join(NOTE);
     if !note.exists() {
         fs::write(&note, NOTE_TEXT)?;
@@ -319,19 +320,6 @@ fn belongs(path: &Path, stem: &str) -> bool {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     name.strip_prefix(stem)
         .is_some_and(|rest| rest.starts_with('.'))
-}
-
-/// Whether two paths lead to one file on the disk.
-pub fn is_same_file(a: &Path, b: &Path) -> bool {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        if let (Ok(a), Ok(b)) = (fs::metadata(a), fs::metadata(b)) {
-            return (a.dev(), a.ino()) == (b.dev(), b.ino());
-        }
-    }
-    let (a, b) = (fs::canonicalize(a), fs::canonicalize(b));
-    a.is_ok_and(|a| b.is_ok_and(|b| a == b))
 }
 
 #[cfg(test)]

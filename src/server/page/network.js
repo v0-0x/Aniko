@@ -1,15 +1,13 @@
 // Who can open the page, and how videos are converted for it.
 
-import { api, el, field, fill, heading, toast, word } from "./ui.js";
+import { api, el, field, fill, heading, state, toast, word } from "./ui.js";
 import { badge, copy } from "./system.js";
 
-const HARDWARE = [
-  ["", "None (processor)"],
-  ["vaapi", "VA-API (AMD, Intel)"],
-  ["nvenc", "NVENC (Nvidia)"],
-  ["qsv", "Quick Sync (Intel)"],
-  ["v4l2m2m", "V4L2 (Raspberry Pi)"],
-];
+/** What a system asks when others first come to the page. */
+const ASKS = {
+  windows: "If Windows asks whether Sabiko may use private networks, allow it.",
+  macos: "If macOS asks whether Sabiko may find devices on your network, or accept connections, allow it.",
+};
 const PRESETS = ["ultrafast", "superfast", "veryfast", "faster", "fast", "medium"];
 const SPEEDS = ["Fastest", "Very fast", "Fast", "Balanced", "Better", "Best quality"];
 
@@ -53,6 +51,7 @@ export function network(make) {
   return [
     isHere && [
       onOff("server", "allowLan", "Allow devices on my network", "Phones, TVs and other computers at home can open this page. The internet can't.", true),
+      allowed && ASKS[state.app.system] && el("p.note", null, ASKS[state.app.system]),
       found,
       allowed &&
         make.typed("server", "password", "Network password", "Asked once per device. Not needed on this computer.", { type: "password", autocomplete: "new-password", placeholder: "None" }),
@@ -65,7 +64,7 @@ export function network(make) {
       ? make.line("ffmpeg", "What a browser or a TV can't play is converted by ffmpeg while it plays.", programs)
       : el("p.note", null, "What a browser can't play is converted while it plays. It's done by ffmpeg on the computer Sabiko runs on."),
     make.one("transcode", "mode", "Convert", null, [["auto", "When needed"], ["direct", "Never"], ["transcode", "Always"]]),
-    make.pick("transcode", "hwAccel", "Hardware acceleration", "The graphics card converts it, if it can. It's faster and quieter.", HARDWARE, true),
+    make.pick("transcode", "hwAccel", "Hardware acceleration", "The graphics card converts it, if it can. It's faster and quieter.", make.all.hardware, true),
     isHere && now("transcode", "hwAccel") === "vaapi" && make.typed("transcode", "vaapiNode", "VA-API device", null, { placeholder: "/dev/dri/renderD128" }),
     make.pick("transcode", "preset", "Speed", "The faster, the less the processor has to do, and the larger the video.", PRESETS.map((name, i) => [name, SPEEDS[i]])),
     isHere && [

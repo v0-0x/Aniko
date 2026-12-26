@@ -23,7 +23,7 @@ use self::guard::Guard;
 pub use self::page::{Looks, Mouse, News, Page, Pressed, in_frame};
 pub use self::remote::{Answer, Remote};
 use super::lock;
-use crate::util::process::Running;
+use crate::util::process::{Running, command};
 use crate::util::{Error, Result};
 
 /// How long it gets to start.
@@ -95,7 +95,7 @@ impl Browser {
         let profile = tempfile::Builder::new()
             .prefix("sabiko-browser")
             .tempdir()?;
-        let mut command = Command::new(program);
+        let mut command = command(program);
         command.arg("--remote-debugging-port=0");
         command.arg(format!("--user-data-dir={}", profile.path().display()));
         command.arg(format!("--proxy-server=http://127.0.0.1:{}", guard.port));

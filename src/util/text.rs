@@ -3,6 +3,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::LazyLock;
 
+use icu_normalizer::ComposingNormalizerBorrowed;
 use regex::Regex;
 
 /// A regular expression compiled once; the pattern is a literal of ours.
@@ -19,7 +20,9 @@ static ORDINAL_SEASON: LazyLock<Regex> =
 /// Lowercases, strips brackets and punctuation and collapses whitespace, so
 /// titles can be compared.
 pub fn normalize_title(title: &str) -> String {
-    let s = title.to_lowercase();
+    // Files made on a Mac have accents apart from their letters.
+    let s = ComposingNormalizerBorrowed::new_nfc().normalize(title);
+    let s = s.to_lowercase();
     let s = BRACKETS.replace_all(&s, " ");
     let s = s
         .replace('&', " and ")
@@ -149,7 +152,7 @@ pub fn file_name(text: &str) -> String {
             c => c,
         })
         .collect();
-    let mut name = name.trim().trim_matches('.');
+    let mut name = name.trim_matches(['.', ' ']);
     if name.len() > LONGEST {
         let end = (0..=LONGEST)
             .rev()
@@ -157,7 +160,24 @@ pub fn file_name(text: &str) -> String {
             .unwrap_or(0);
         name = name[..end].trim_end_matches(['.', ' ']);
     }
-    if name.is_empty() { "untitled" } else { name }.to_owned()
+    if name.is_empty() {
+        "untitled".to_owned()
+    } else if is_device(name) {
+        format!("_{name}")
+    } else {
+        name.to_owned()
+    }
+}
+
+/// Whether Windows takes a name for one of its devices, whatever it ends in.
+pub fn is_device(name: &str) -> bool {
+    let name = name.split('.').next().unwrap_or(name).trim_end();
+    let name = name.to_ascii_uppercase();
+    let is_port = |start| {
+        let number = name.strip_prefix(start).and_then(|n| n.parse().ok());
+        number.is_some_and(|n: u8| (1..=9).contains(&n))
+    };
+    ["CON", "PRN", "AUX", "NUL"].contains(&name.as_str()) || is_port("COM") || is_port("LPT")
 }
 
 /// The first of the values that isn't blank, or "".
@@ -183,12 +203,20 @@ mod tests {
             "bocchi the rock season 2"
         );
         assert_eq!(normalize_title("Kōkyō Shihen"), "kokyo shihen");
+        assert_eq!(
+            normalize_title("Ko\u{304}kyo\u{304} Shihen"),
+            "kokyo shihen"
+        );
+        assert_eq!(normalize_title("か\u{3099}"), "が");
     }
 
     #[test]
     fn makes_file_names() {
         assert_eq!(file_name("Re:Zero / 2nd?"), "Re：Zero _ 2nd_");
         assert_eq!(file_name("..."), "untitled");
+        assert_eq!(file_name("End . "), "End");
+        assert_eq!(file_name("Con.mp4"), "_Con.mp4");
+        assert_eq!(file_name("Con Artist"), "Con Artist");
         let long = file_name(&"あ".repeat(100));
         assert_eq!(long.chars().count(), 60);
     }

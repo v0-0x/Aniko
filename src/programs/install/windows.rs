@@ -1,0 +1,183 @@
+//! What installs each program on Windows: its own release, or the build its
+//! page leads to.
+
+use std::env;
+use std::fs;
+use std::io::Read;
+use std::os::windows::process::CommandExt;
+use std::path::Path;
+use std::sync::LazyLock;
+use std::time::{Duration, Instant};
+
+use regex::Regex;
+
+use super::download::{Release, Work, move_patiently};
+use crate::anicli::find_shell;
+use crate::backend::Backend;
+use crate::util::process::{Running, command};
+use crate::util::text::regex;
+use crate::util::{Error, Result};
+
+const ANI_CLI: &str = "https://raw.githubusercontent.com/pystardust/ani-cli/master/ani-cli";
+/// How long Git gets to unpack itself.
+const UNPACKING: Duration = Duration::from_secs(12 * 60);
+
+pub fn can_install(program: &str) -> bool {
+    matches!(
+        program,
+        "ani-cli" | "ffmpeg" | "yt-dlp" | "mpv" | "GitHub CLI"
+    )
+}
+
+pub fn install(backend: &Backend, program: &'static str) -> Result<()> {
+    let work = &Work::new(backend, program)?;
+    sweep(&work.dir);
+    match program {
+        "ani-cli" => ani_cli(work),
+        // It's replaced every day: what doesn't match may be the next one's.
+        "ffmpeg" => ffmpeg(work).or_else(|_| ffmpeg(work)),
+        "yt-dlp" => yt_dlp(work),
+        "mpv" => mpv(work),
+        "GitHub CLI" => github_cli(work),
+        name => Err(Error(format!("{name} can't be installed from here."))),
+    }
+}
+
+/// Removes what was left when Sabiko ended before it was done.
+fn sweep(dir: &Path) {
+    for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+        if entry.file_name().to_string_lossy().starts_with("part-") {
+            let path = entry.path();
+            let _ = fs::remove_file(&path).or_else(|_| fs::remove_dir_all(&path));
+        }
+    }
+}
+
+/// The builds ffmpeg's own page leads to: of its newest version, or of its
+/// code as it is.
+fn ffmpeg(work: &Work<'_>) -> Result<()> {
+    static VERSION: LazyLock<Regex> =
+        LazyLock::new(|| regex(r"^ffmpeg-n(\d+)\.(\d+)-latest-win64-gpl-[\d.]+\.zip$"));
+    let release = Release::newest("BtbN/FFmpeg-Builds")?;
+    let build = release.best(|name| {
+        if name == "ffmpeg-master-latest-win64-gpl.zip" {
+            return Some((0, 0));
+        }
+        let version = VERSION.captures(name)?;
+        Some((version[1].parse::<u32>().ok()?, version[2].parse().ok()?))
+    })?;
+    let archive = work.download(build)?;
+    work.unpack(&archive, &["ffprobe.exe", "ffmpeg.exe"])
+}
+
+fn yt_dlp(work: &Work<'_>) -> Result<()> {
+    let release = Release::newest("yt-dlp/yt-dlp")?;
+    let program = work.download(release.file("yt-dlp.exe")?)?;
+    work.put(&program, "yt-dlp.exe")
+}
+
+fn github_cli(work: &Work<'_>) -> Result<()> {
+    let release = Release::newest("cli/cli")?;
+    let archive = work.download(release.best(|name| {
+        let is_it = name.starts_with("gh_") && name.ends_with("_windows_amd64.zip");
+        is_it.then_some(())
+    })?)?;
+    work.unpack(&archive, &["gh.exe"])
+}
+
+/// mpv's own build. It needs Microsoft's runtime, which most computers have.
+fn mpv(work: &Work<'_>) -> Result<()> {
+    let system = env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
+    let system = Path::new(&system).join("System32");
+    let runtime = ["vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll"];
+    if !runtime.iter().all(|file| system.join(file).is_file()) {
+        return Err(Error::new(
+            "mpv needs Microsoft's Visual C++ runtime. Install that first, from aka.ms/vs/17/release/vc_redist.x64.exe.",
+        ));
+    }
+    let release = Release::newest("mpv-player/mpv")?;
+    let name = format!("mpv-{}-x86_64-pc-windows-msvc.zip", release.tag_name);
+    let archive = work.download(release.file(&name)?)?;
+    work.unpack(&archive, &["vulkan-1.dll", "mpv.exe"])
+}
+
+/// The script as its page has it, and Git for the shell that runs it.
+fn ani_cli(work: &Work<'_>) -> Result<()> {
+    if find_shell().is_none() {
+        git(work)?;
+    }
+    let script = work.dir.join("part-ani-cli");
+    work.fetch(ANI_CLI, &script)?;
+    let mut start = [0; 2];
+    fs::File::open(&script)?.read_exact(&mut start)?;
+    if &start != b"#!" {
+        return Err(Error::new("What was downloaded isn't ani-cli."));
+    }
+    work.put(&script, "ani-cli")
+}
+
+fn git(work: &Work<'_>) -> Result<()> {
+    let release = Release::newest("git-for-windows/git")?;
+    let portable = release.best(|name| {
+        let is_it = name.starts_with("PortableGit-") && name.ends_with("-64-bit.7z.exe");
+        is_it.then_some(())
+    })?;
+    let archive = work.download(portable)?;
+    work.say("Unpacking Git…", None);
+    // Elsewhere first: half of it would look like all of it.
+    let to = work.dir.join("part-git");
+    let mut unpacks = command(&archive);
+    unpacks
+        .args(["-y", "-gm2", "-nr"])
+        .raw_arg(format!("-o\"{}\"", to.display()));
+    let mut unpacks = Running::start(&mut unpacks)
+        .map_err(|e| Error(format!("Git for Windows couldn't be unpacked: {e}")))?;
+    let started = Instant::now();
+    let status = unpacks.wait(|| started.elapsed() > UNPACKING)?;
+    let is_done = status.is_some_and(|status| status.success());
+    if !is_done || !to.join(r"bin\bash.exe").is_file() {
+        return Err(Error::new("Git for Windows couldn't be unpacked."));
+    }
+    let place = work.dir.join("git");
+    if place.exists() {
+        fs::remove_dir_all(&place)?;
+    }
+    move_patiently(&to, &place)?;
+    let _ = fs::remove_file(archive);
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::paths;
+
+    /// Projects move and rename their files: only this shows it.
+    #[test]
+    #[ignore = "it downloads all of the programs"]
+    fn installs_what_runs() {
+        let backend = Backend::open_in(tempfile::tempdir().unwrap().path()).unwrap();
+        paths::create_private_dir(&paths::programs_dir()).unwrap();
+        for (name, program, argument) in [
+            ("ffmpeg", "ffmpeg.exe", "-version"),
+            ("ffmpeg", "ffprobe.exe", "-version"),
+            ("yt-dlp", "yt-dlp.exe", "--version"),
+            ("mpv", "mpv.exe", "--version"),
+            ("GitHub CLI", "gh.exe", "--version"),
+        ] {
+            let program = paths::programs_dir().join(program);
+            if !program.exists() {
+                install(&backend, name).unwrap();
+            }
+            let ran = command(&program).arg(argument).output().unwrap();
+            assert!(ran.status.success(), "{program:?}");
+        }
+        // Also where there's a Git already.
+        git(&Work::new(&backend, "ani-cli").unwrap()).unwrap();
+        install(&backend, "ani-cli").unwrap();
+        let shell = paths::programs_dir().join(r"git\bin\bash.exe");
+        let script = paths::programs_dir().join("ani-cli");
+        let ran = command(&shell).arg(script).arg("--version").output();
+        assert!(ran.unwrap().status.success());
+    }
+}

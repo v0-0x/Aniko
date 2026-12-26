@@ -124,8 +124,9 @@ const VIRTUAL: &[&str] = &[
     "ppp",
     "bluetooth",
     "vethernet",
-    "virtualbox",
     "vmware",
+    "virtualbox",
+    "openvpn",
 ];
 
 pub fn is_virtual(name: &str) -> bool {
@@ -149,7 +150,9 @@ pub fn addresses(port: u16) -> Vec<String> {
         .into_iter()
         .map(|ip| format!("http://{ip}:{port}"))
         .collect();
-    let is_announced = Path::new("/run/avahi-daemon/socket").exists();
+    // Windows and macOS do that themselves.
+    let is_announced =
+        cfg!(not(target_os = "linux")) || Path::new("/run/avahi-daemon/socket").exists();
     if is_announced && !own_name().is_empty() {
         addresses.push(format!("http://{}.local:{port}", own_name()));
     }
