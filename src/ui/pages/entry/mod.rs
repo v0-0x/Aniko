@@ -23,6 +23,7 @@ use crate::player::Play;
 use crate::playlists::Item;
 use crate::ui::cards::{self, EPISODE_WIDTH, EpisodeAction, Offer, episode_card};
 use crate::ui::cx::{Action, Cx, Page};
+use crate::ui::plugins;
 use crate::ui::widgets::{Look, button, choices, empty, grid, heading, loading, menu_item, tabs};
 use crate::views::{self, EntryView, EpisodeView, Tag};
 
@@ -174,6 +175,7 @@ impl EntryPage {
                 (Tab::Details, "Details", None),
             ];
             options.retain(|(tab, ..)| is_online || *tab != Tab::Online);
+            plugins::slot(ui, cx, "before-anime-entry-episode-list");
             tabs(ui, &mut tab, &options);
             if tab != self.tab.unwrap_or(first) {
                 self.tab = Some(tab);
@@ -185,6 +187,13 @@ impl EntryPage {
                 Tab::Torrents => self.torrents.show(ui, cx, view),
                 Tab::Order => self.order.show(ui, cx, view.media.id),
                 Tab::Details => details::show(ui, cx, &view.media),
+            }
+            for place in [
+                "after-anime-entry-episode-list",
+                "after-anime-episode-list",
+                "anime-screen-bottom",
+            ] {
+                plugins::slot(ui, cx, place);
             }
         });
     }

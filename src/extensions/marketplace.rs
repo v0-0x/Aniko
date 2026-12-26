@@ -1,13 +1,17 @@
 //! The list of extensions there are.
 
+use std::collections::BTreeMap;
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
+use super::lock;
 use super::manifest::{Kind, Manifest};
+use super::runtime::drop_nulls;
 use crate::backend::Backend;
-use crate::util::Result;
-use crate::util::http;
+use crate::util::{Error, Result, http};
 
 const KEEP: Duration = Duration::from_secs(3600);
 
@@ -42,13 +46,60 @@ pub fn marketplace(backend: &Backend, refresh: bool) -> Result<Vec<Entry>> {
     if let Some(entries) = backend.db.cached(&key).filter(|_| !refresh) {
         return Ok(entries);
     }
-    match http::get_json::<Vec<Entry>>(url) {
+    match http::get_json(url).and_then(read) {
         Ok(entries) => {
             backend.db.cache(&key, &entries, KEEP);
             Ok(entries)
         }
         Err(e) => backend.db.cached_stale(&key).ok_or(e),
     }
+}
+
+/// The list, which some have inside of something else.
+fn read(mut list: Value) -> Result<Vec<Entry>> {
+    if let Some(inner) = list.get_mut("extensions") {
+        list = inner.take();
+    }
+    drop_nulls(&mut list);
+    let entries: Vec<Entry> = serde_json::from_value(list)
+        .map_err(|e| Error(format!("That isn't a list of extensions: {e}.")))?;
+    let is_whole = |e: &Entry| !e.id.is_empty() && !e.manifest_uri.is_empty();
+    Ok(entries.into_iter().filter(is_whole).collect())
+}
+
+/// What the plugins of the list ask for that Sabiko has nothing for, by the
+/// addresses of their manifests, where that's kept for a day.
+pub fn missing_scopes(backend: &Backend, entries: &[Entry]) -> BTreeMap<String, Vec<String>> {
+    const AT_ONCE: usize = 4;
+    let key = |uri: &str| format!("marketplace-scopes:{uri}");
+    let missing = |uri: &str| -> Option<Vec<String>> {
+        if let Some(known) = backend.db.cached(&key(uri)) {
+            return Some(known);
+        }
+        let mut manifest = http::get_json(uri).ok()?;
+        drop_nulls(&mut manifest);
+        let manifest: Manifest = serde_json::from_value(manifest).ok()?;
+        let missing = manifest.permissions();
+        let missing: Vec<String> = missing.unsupported().map(str::to_owned).collect();
+        backend.db.cache(&key(uri), &missing, 24 * KEEP);
+        Some(missing)
+    };
+    let plugins = entries.iter().filter(|e| e.kind == Kind::Plugin);
+    let left = Mutex::new(plugins.map(|e| &e.manifest_uri));
+    let found = Mutex::new(BTreeMap::new());
+    let look = || {
+        while let Some(uri) = lock(&left).next() {
+            if let Some(missing) = missing(uri) {
+                lock(&found).insert(uri.clone(), missing);
+            }
+        }
+    };
+    std::thread::scope(|scope| {
+        for _ in 0..AT_ONCE {
+            scope.spawn(look);
+        }
+    });
+    found.into_inner().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// The ids of installed extensions that have a newer version, and that.
@@ -86,12 +137,25 @@ pub fn update_all(backend: &Backend) {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
+    use std::sync::{Arc, Weak};
+
+    use serde_json::json;
 
     use super::*;
     use crate::db::Db;
     use crate::extensions::Extensions;
     use crate::settings::Settings;
+
+    #[test]
+    fn reads_lists() {
+        let one = json!([{ "id": "a", "manifestURI": "https://a.example/", "stars": null }, {}]);
+        let ids = |list: Value| -> Vec<String> {
+            read(list).unwrap().into_iter().map(|e| e.id).collect()
+        };
+        assert_eq!(ids(one.clone()), ["a"]);
+        assert_eq!(ids(json!({ "extensions": one })), ["a"]);
+        assert!(read(json!("no")).is_err());
+    }
 
     /// Whether the real ones install and start; what they find isn't looked at.
     #[test]
@@ -104,9 +168,20 @@ mod tests {
         let try_out = |entry: &Entry| -> Result<()> {
             extensions.install(&entry.manifest_uri)?;
             let extension = extensions.get(&entry.id)?;
-            if extension.config_error().is_none() {
+            if extension.config_error().is_some() {
+                return Ok(());
+            }
+            if extension.is_plugin() {
+                let plugin = extension.plugin(Weak::new())?;
+                std::thread::sleep(Duration::from_secs(2));
+                println!("{}: {}", entry.id, plugin.board.shown().summary());
+                for line in extension.log_lines().iter().filter(|l| l.level == "error") {
+                    println!("    {}", line.text);
+                }
+            } else {
                 extension.runtime()?;
             }
+            extension.stop();
             Ok(())
         };
         let failed: Vec<String> = std::thread::scope(|scope| {

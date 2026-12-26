@@ -350,14 +350,19 @@ impl Client {
         Ok(())
     }
 
-    /// Runs a query with a single root field, and returns that field. Waits
-    /// and tries again when AniList's rate limit says to.
+    /// Runs a query with a single root field, and returns that field.
     fn query<T: DeserializeOwned>(&self, query: &str, variables: Value) -> ApiResult<T> {
+        parse_root_field(self.ask(query, variables)?)
+    }
+
+    /// Runs any query, and returns all it answers. Waits and tries again when
+    /// AniList's rate limit says to.
+    pub fn ask(&self, query: &str, variables: Value) -> ApiResult<Map<String, Value>> {
         let body = json!({ "query": query, "variables": variables });
         for attempt in 1..=ATTEMPTS {
             let last = attempt == ATTEMPTS;
             match self.send(&body) {
-                Ok(Answer::Data(data)) => return parse_root_field(data),
+                Ok(Answer::Data(data)) => return Ok(data),
                 Ok(Answer::RateLimited(wait)) if !last => thread::sleep(wait),
                 Ok(Answer::RateLimited(_)) => {
                     return Err(ApiError::Unreachable("too many requests".into()));

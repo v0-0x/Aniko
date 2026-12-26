@@ -1,17 +1,20 @@
 //! The extensions that are installed, and the marketplace.
 
-use std::collections::BTreeMap;
+mod permission;
+
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use chrono::{Local, TimeZone};
 use egui::{ComboBox, Popup, Rect, RichText, ScrollArea, vec2};
 use lucide_icons::Icon;
 
-use super::content;
 use crate::backend::{Backend, NoticeKind};
 use crate::extensions::{self, ConfigField, Entry, Extension, Kind, LogLine};
+use crate::images::extension_url;
 use crate::jobs::{Fetch, Task};
 use crate::ui::cx::{Cx, Page};
+use crate::ui::pages::content;
 use crate::ui::theme::{self, BAD, Theme};
 use crate::ui::widgets::{
     Look, button, choices, dialog, empty, heading, icon_button, line, list_row, loading,
@@ -21,7 +24,13 @@ use crate::ui::widgets::{
 use crate::util::Result;
 use crate::util::format::count;
 
-const KINDS: [Kind; 3] = [Kind::Online, Kind::Torrents, Kind::Manga];
+const KINDS: [Kind; 5] = [
+    Kind::Online,
+    Kind::Torrents,
+    Kind::Manga,
+    Kind::Plugin,
+    Kind::CustomSource,
+];
 
 #[derive(Default, Clone, Copy, PartialEq)]
 enum Tab {
@@ -41,20 +50,28 @@ enum Sort {
 #[derive(Default)]
 pub struct ExtensionsPage {
     tab: Tab,
-    market: Fetch<Vec<Entry>>,
+    market: Fetch<Arc<Vec<Entry>>>,
+    /// What plugins there ask for that Sabiko lacks, by their addresses.
+    missing: Fetch<BTreeMap<String, Vec<String>>>,
     text: String,
     kind: Option<Kind>,
     sort: Sort,
     shows_broken: bool,
     /// The newer versions there are, by the extensions' ids.
     updates: Fetch<BTreeMap<String, String>>,
-    /// Something being installed or changed.
-    acting: Option<Task<bool>>,
+    /// The plugins that are allowed what they ask for, at that revision.
+    allowed: (Option<u64>, BTreeSet<String>),
+    /// Something being installed or changed: a plugin that has to be allowed
+    /// something next comes of it.
+    acting: Option<Task<Option<Arc<Extension>>>>,
     dialog: Option<Dialog>,
 }
 
 enum Dialog {
     Address(String),
+    /// The address of another marketplace.
+    Market(String),
+    Permissions(Arc<Extension>),
     Settings(Arc<Extension>, BTreeMap<String, String>),
     Log(String, Vec<LogLine>),
     Remove(Arc<Extension>),
@@ -62,15 +79,20 @@ enum Dialog {
 
 impl ExtensionsPage {
     fn act(&mut self, cx: &Cx<'_>, act: impl FnOnce(&Arc<Backend>) -> Result<()> + Send + 'static) {
-        self.acting = Some(cx.backend.attempt(act));
+        self.acting = Some(cx.backend.run(|b| {
+            b.report(act(b));
+            None
+        }));
     }
 
     fn install(&mut self, cx: &Cx<'_>, address: String) {
-        self.act(cx, move |b| {
-            let name = b.extensions.install(&address)?;
+        self.acting = Some(cx.backend.run(move |b| {
+            let installed = b.report(b.extensions.install(&address))?;
+            let name = &installed.manifest.name;
             b.notify(NoticeKind::Success, format!("{name} is installed"));
-            Ok(())
-        });
+            let has_to_ask = installed.is_plugin() && !installed.is_granted();
+            has_to_ask.then_some(installed)
+        }));
     }
 
     fn look_for_updates(&mut self, cx: &Cx<'_>) {
@@ -91,10 +113,20 @@ impl Page for ExtensionsPage {
     fn show(&mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>) {
         self.market.poll();
         self.updates.poll();
-        if self.acting.as_ref().and_then(Task::take).is_some() {
+        self.missing.poll();
+        if let Some(asks) = self.acting.as_ref().and_then(Task::take) {
             self.acting = None;
+            if self.dialog.is_none() {
+                self.dialog = asks.map(Dialog::Permissions);
+            }
         }
         let installed = cx.backend.extensions.installed();
+        let revision = Some(cx.backend.revision());
+        if self.allowed.0 != revision {
+            let allowed = installed.iter().filter(|e| e.is_granted());
+            let allowed = allowed.map(|e| e.manifest.id.clone()).collect();
+            self.allowed = (revision, allowed);
+        }
         content(ui, |ui| {
             page_title_with(ui, "Extensions", |ui| {
                 let from_address = Some(Icon::Link2);
@@ -109,7 +141,8 @@ impl Page for ExtensionsPage {
                     self.look_for_updates(cx);
                 }
             });
-            let text = "More places to find torrents, streams and manga. Seanime's work here too.";
+            let text = "More places to find torrents, streams and manga, and plugins that add to Sabiko. \
+                        Seanime's work here too.";
             muted(ui, text);
             ui.add_space(10.0);
             let pages = [
@@ -158,12 +191,17 @@ impl ExtensionsPage {
         let update = update
             .filter(|latest| **latest != manifest.version)
             .cloned();
+        let is_not_allowed = extension.is_plugin() && !self.allowed.1.contains(&manifest.id);
         let mut wants_update = false;
         let (row, rect) = list_row(ui, 76.0, 230.0, |ui| {
             let more = icon_button(ui, Icon::Ellipsis, "More");
             Popup::menu(&more).show(|ui| self.installed_menu(ui, extension));
             let mut is_on = extension.is_on;
             if switch(ui, &mut is_on).changed() {
+                if is_on && is_not_allowed {
+                    self.dialog = Some(Dialog::Permissions(Arc::clone(extension)));
+                    return;
+                }
                 let id = manifest.id.clone();
                 self.act(cx, move |b| b.extensions.turn(&id, is_on));
             }
@@ -177,10 +215,18 @@ impl ExtensionsPage {
             self.install(cx, manifest.manifest_uri.clone());
         }
         let text = icon_and_rest(ui, cx, rect, &manifest.icon);
-        let problem = extension.config_error();
+        let mut problem = extension.config_error().map(str::to_owned);
+        if extension.is_on {
+            let not_allowed = is_not_allowed.then(|| "Waits for your permission".to_owned());
+            let failure = || Some(format!("Doesn't start: {}", extension.failure()?));
+            problem = not_allowed.or(problem).or_else(failure);
+        }
         let mut facts = vec![format!("v{}", manifest.version), manifest.author.clone()];
         facts.push(manifest.lang.to_uppercase());
-        facts.extend(problem.map(str::to_owned));
+        if extension.is_running() {
+            facts.push("Running".to_owned());
+        }
+        facts.extend(problem.clone());
         facts.push(one_line(&manifest.description));
         facts.retain(|fact| !fact.is_empty());
         let color = if problem.is_some() { BAD } else { theme.muted };
@@ -196,11 +242,17 @@ impl ExtensionsPage {
         if has_settings(extension) && menu_item(ui, Icon::Settings2, "Set it up") {
             self.set_up(extension);
         }
+        if extension.is_plugin() && menu_item(ui, Icon::ShieldCheck, "What it may do") {
+            self.dialog = Some(Dialog::Permissions(Arc::clone(extension)));
+        }
         if menu_item(ui, Icon::FileText, "What it logged") {
             self.dialog = Some(Dialog::Log(manifest.name.clone(), extension.log_lines()));
         }
         if !manifest.website.is_empty() && menu_item(ui, Icon::ExternalLink, "Its website") {
             ui.ctx().open_url(egui::OpenUrl::new_tab(&manifest.website));
+        }
+        if manifest.readme.starts_with("http") && menu_item(ui, Icon::BookOpen, "More about it") {
+            ui.ctx().open_url(egui::OpenUrl::new_tab(&manifest.readme));
         }
         if menu_item(ui, Icon::Trash2, "Remove…") {
             self.dialog = Some(Dialog::Remove(Arc::clone(extension)));
@@ -228,7 +280,7 @@ fn icon_and_rest(ui: &egui::Ui, cx: &mut Cx<'_>, rect: Rect, url: &str) -> Rect 
     ui.painter().rect_filled(square, 6.0, theme.surface);
     paint_icon(ui.painter(), center, Icon::Puzzle, 18.0, theme.faint);
     if !url.is_empty() {
-        paint_picture(ui, cx.images, url, square, 6.0, 1.0);
+        paint_picture(ui, cx.images, &extension_url(url), square, 6.0, 1.0);
     }
     rect.with_min_x(square.right() + 16.0)
 }
@@ -241,20 +293,20 @@ fn one_line(text: &str) -> String {
 
 impl ExtensionsPage {
     fn marketplace(&mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>, installed: &[Arc<Extension>]) {
-        let load = |refresh| move |b: &Arc<Backend>| extensions::marketplace(b, refresh);
+        let load =
+            |refresh| move |b: &Arc<Backend>| extensions::marketplace(b, refresh).map(Arc::new);
         if self.market.is_idle() {
             self.market.start(cx.backend.run(load(false)));
         }
         ui.horizontal_wrapped(|ui| {
             text_field(ui, &mut self.text, "Search", 240.0);
             ui.add_space(8.0);
-            let kinds = [
-                (None, "All"),
-                (Some(Kind::Online), "Watch online"),
-                (Some(Kind::Torrents), "Torrents"),
-                (Some(Kind::Manga), "Manga"),
-            ];
-            choices(ui, &mut self.kind, &kinds);
+            let entries = self.market.get().map_or(&[][..], |entries| entries);
+            let number = |kind| entries.iter().filter(|e| e.kind == kind).count();
+            let kinds = KINDS.map(|kind| (kind, format!("{} {}", kind.name(), number(kind))));
+            let all = std::iter::once((None, "All"));
+            let kinds = kinds.iter().map(|(kind, name)| (Some(*kind), &**name));
+            choices(ui, &mut self.kind, &all.chain(kinds).collect::<Vec<_>>());
             let more = icon_button(ui, Icon::SlidersHorizontal, "Order");
             Popup::menu(&more).show(|ui| {
                 for (sort, name) in [
@@ -273,11 +325,16 @@ impl ExtensionsPage {
                 if menu_item(ui, Icon::RefreshCw, "Load the list again") {
                     self.market = Fetch::default();
                     self.market.start(cx.backend.run(load(true)));
+                    self.missing = Fetch::default();
+                }
+                if menu_item(ui, Icon::Link2, "Another marketplace…") {
+                    let address = cx.settings.extensions.marketplace_url.clone();
+                    self.dialog = Some(Dialog::Market(address));
                 }
             });
         });
         ui.add_space(6.0);
-        let Some(entries) = self.market.get() else {
+        let Some(entries) = self.market.get().cloned() else {
             return match self.market.error() {
                 Some(e) => {
                     let title = "Couldn't load the marketplace";
@@ -286,20 +343,20 @@ impl ExtensionsPage {
                 None => loading(ui),
             };
         };
-        let shown: Vec<Entry> = self.shown(entries).into_iter().cloned().collect();
-        let left_out = entries.iter().filter(|e| !e.kind.is_supported()).count();
+        if self.missing.is_idle() {
+            let entries = Arc::clone(&entries);
+            let look = move |b: &Arc<Backend>| Ok(extensions::missing_scopes(b, &entries));
+            self.missing.start(cx.backend.run(look));
+        }
+        let shown = self.shown(&entries);
         rows(ui, |ui| {
-            for entry in &shown {
+            for &entry in &shown {
                 let known = installed.iter().find(|e| e.manifest.id == entry.id);
                 ui.push_id(&entry.id, |ui| self.market_row(ui, cx, entry, known));
             }
         });
         if shown.is_empty() {
             empty(ui, Icon::Puzzle, "Nothing found", "Try other words.");
-        } else if left_out > 0 {
-            ui.add_space(16.0);
-            let text = "plugins and custom sources aren't shown: Sabiko can't run them yet.";
-            muted(ui, format!("{left_out} {text}"));
         }
     }
 
@@ -307,8 +364,7 @@ impl ExtensionsPage {
         let text = self.text.trim().to_lowercase();
         let is_shown = |entry: &&Entry| {
             let texts = [&entry.name, &entry.description, &entry.author];
-            entry.kind.is_supported()
-                && self.kind.is_none_or(|kind| entry.kind == kind)
+            self.kind.is_none_or(|kind| entry.kind == kind)
                 && (self.shows_broken || !(entry.broken_tag || entry.deprecated_tag))
                 && texts.iter().any(|t| t.to_lowercase().contains(&text))
         };
@@ -341,6 +397,9 @@ impl ExtensionsPage {
                 Some(known) if known.manifest.version == entry.version => {
                     muted(ui, "Installed");
                 }
+                _ if !entry.kind.is_supported() => {
+                    muted(ui, "Not supported").on_hover_text("Sabiko can't use these, as Aniko.");
+                }
                 Some(_) => {
                     let symbol = Some(Icon::CircleArrowUp);
                     wants_it = button(ui, Look::Word, symbol, "Update").clicked();
@@ -353,6 +412,9 @@ impl ExtensionsPage {
         });
         if wants_it {
             self.install(cx, entry.manifest_uri.clone());
+        }
+        if !ui.is_rect_visible(rect) {
+            return;
         }
         let text = icon_and_rest(ui, cx, rect, &entry.icon);
         let mut facts = vec![
@@ -370,6 +432,10 @@ impl ExtensionsPage {
         ];
         let tags = tags.into_iter().filter(|(is_so, _)| *is_so);
         facts.extend(tags.map(|(_, name)| name.to_owned()));
+        let missing = self.missing.get().and_then(|m| m.get(&entry.manifest_uri));
+        if let Some(missing) = missing.filter(|missing| !missing.is_empty()) {
+            facts.push(format!("Partly works: needs {}", missing.join(", ")));
+        }
         facts.push(one_line(&entry.description));
         facts.retain(|fact| !fact.is_empty());
         let color = if entry.broken_tag { BAD } else { theme.muted };
@@ -423,6 +489,52 @@ impl ExtensionsPage {
                     }
                 },
             ),
+            Dialog::Market(address) => dialog(
+                ui,
+                "another marketplace",
+                "Another marketplace",
+                480.0,
+                |ui| {
+                    muted(ui, "The address of its list. Seanime's works.");
+                    text_field(ui, address, "https://…/marketplace.json", 460.0);
+                    ui.add_space(10.0);
+                    if button(ui, Look::Filled, Some(Icon::Check), "Use it").clicked() {
+                        let mut settings = cx.settings.clone();
+                        settings.extensions.marketplace_url = address.trim().to_owned();
+                        cx.backend.save_settings(settings);
+                        self.market = Fetch::default();
+                        self.missing = Fetch::default();
+                        is_done = true;
+                    }
+                },
+            ),
+            Dialog::Permissions(extension) => {
+                let name = &extension.manifest.name;
+                let waits = !(extension.is_on && self.allowed.1.contains(&extension.manifest.id));
+                let title = if waits {
+                    format!("Allow {name}?")
+                } else {
+                    format!("What {name} may do")
+                };
+                dialog(ui, "plugin permissions", &title, 480.0, |ui| {
+                    let permissions = extension.manifest.permissions();
+                    permission::show(ui, &permissions);
+                    ui.add_space(14.0);
+                    if !waits {
+                        is_done = button(ui, Look::Word, None, "Close").clicked();
+                        return;
+                    }
+                    line(ui, |ui| {
+                        let allow = "Allow and turn on";
+                        if button(ui, Look::Filled, Some(Icon::ShieldCheck), allow).clicked() {
+                            let id = extension.manifest.id.clone();
+                            self.act(cx, move |b| b.extensions.grant(&id, &permissions));
+                            is_done = true;
+                        }
+                        is_done |= button(ui, Look::Word, None, "Not now").clicked();
+                    });
+                })
+            }
             Dialog::Settings(extension, values) => {
                 let title = format!("Set up {}", extension.manifest.name);
                 dialog(ui, "extension settings", &title, 520.0, |ui| {

@@ -10,6 +10,7 @@ use crate::anilist::{Discover, Media};
 use crate::jobs::Fetch;
 use crate::ui::cards;
 use crate::ui::cx::{Cx, Page};
+use crate::ui::plugins;
 use crate::ui::widgets::{empty, heading, loading, page_title, row};
 
 #[derive(Default)]
@@ -31,6 +32,7 @@ impl Page for DiscoverPage {
         self.found.poll();
         content(ui, |ui| {
             page_title(ui, "Discover");
+            plugins::slot(ui, cx, "after-discover-screen-header");
             ui.add_space(16.0);
             if let Some(found) = self.found.get() {
                 media_row(ui, cx, "Trending now", &found.trending);

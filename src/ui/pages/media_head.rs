@@ -9,6 +9,7 @@ use lucide_icons::Icon;
 use crate::anilist::{EntryUpdate, ListEntry, Media, MediaId, MediaKind};
 use crate::ui::cards::{format_name, status_menu};
 use crate::ui::cx::{Cx, Route};
+use crate::ui::plugins;
 use crate::ui::theme::{self, Theme};
 use crate::ui::widgets::{
     BAR_HEIGHT, Look, PAGE_MARGIN, backdrop, button, fit_text, icon_button, menu_item, menu_label,
@@ -68,7 +69,8 @@ impl Head {
                 let buttons = ui.horizontal_wrapped(|ui| {
                     play(ui, cx);
                     list_buttons(ui, cx, media, entry);
-                    more_menu(ui, media, more)
+                    plugins::buttons(ui, cx, media);
+                    more_menu(ui, cx, media, more)
                 });
                 buttons.inner
             });
@@ -153,7 +155,12 @@ fn list_buttons(ui: &mut egui::Ui, cx: &Cx<'_>, media: &Media, entry: Option<&Li
     }
 }
 
-fn more_menu(ui: &mut egui::Ui, media: &Media, more: impl FnOnce(&mut egui::Ui) -> bool) -> bool {
+fn more_menu(
+    ui: &mut egui::Ui,
+    cx: &Cx<'_>,
+    media: &Media,
+    more: impl FnOnce(&mut egui::Ui) -> bool,
+) -> bool {
     let button = icon_button(ui, Icon::Ellipsis, "More");
     let menu = Popup::menu(&button).show(|ui| {
         let open = |ui: &egui::Ui, url| ui.ctx().open_url(egui::OpenUrl::new_tab(url));
@@ -166,6 +173,7 @@ fn more_menu(ui: &mut egui::Ui, media: &Media, more: impl FnOnce(&mut egui::Ui) 
         {
             open(ui, format!("https://myanimelist.net/{kind}/{id}"));
         }
+        plugins::menu_items(ui, cx, media);
         more(ui)
     });
     menu.is_some_and(|menu| menu.inner)

@@ -13,7 +13,7 @@ use image::imageops::FilterType;
 use crate::desktop::Window;
 use crate::jobs::{Pool, Task};
 use crate::manga::{Page, PageLook};
-use crate::util::{Error, Result};
+use crate::util::{Result, picture};
 
 const WORKERS: usize = 4;
 /// Long pages are cut up: no graphics card takes a picture of any height.
@@ -189,9 +189,7 @@ fn load(page: &Page, bytes: Option<Arc<Vec<u8>>>, max_side: usize) -> Result<Loa
         Some(bytes) => bytes,
         None => Arc::new(page.load()?),
     };
-    let unreadable = |e: image::ImageError| Error(format!("the picture can't be read ({e})"));
-    let picture = image::load_from_memory(&bytes).map_err(unreadable)?;
-    let mut picture = picture.into_rgba8();
+    let mut picture = picture::decode(&bytes)?.into_rgba8();
     let look = PageLook::at(&picture);
     if picture.width() as usize > max_side {
         let height = (max_side as f32 / look.ratio) as u32;

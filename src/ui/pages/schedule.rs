@@ -8,6 +8,7 @@ use super::content;
 use crate::anilist::AiringEpisode;
 use crate::jobs::Fetch;
 use crate::ui::cx::{Cx, Page, Route};
+use crate::ui::plugins;
 use crate::ui::theme::{self, Theme};
 use crate::ui::widgets::{choices, empty, heading, loading, page_title, paint_line, paint_picture};
 use crate::util::format::time_of_day;
@@ -35,6 +36,7 @@ impl Page for SchedulePage {
         self.airing.poll();
         content(ui, |ui| {
             page_title(ui, "Schedule");
+            plugins::slot(ui, cx, "schedule-screen-top");
             choices(
                 ui,
                 &mut self.only_mine,
@@ -75,6 +77,7 @@ impl Page for SchedulePage {
                     ui.add_space(26.0);
                 }
             }
+            plugins::slot(ui, cx, "schedule-screen-bottom");
         });
     }
 }

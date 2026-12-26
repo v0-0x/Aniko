@@ -1,0 +1,96 @@
+//! Where plugins say they want to go: the paths of Seanime's pages.
+
+use serde_json::{Value, json};
+
+use crate::anilist::MediaId;
+use crate::extensions::plugins::plain;
+use crate::ui::cx::Route;
+
+/// The path of one of Sabiko's pages, and what's asked for there.
+pub fn of(route: &Route) -> (&'static str, Value) {
+    let path = match route {
+        Route::Home => "/",
+        Route::Search | Route::SearchManga | Route::Genre(..) => "/search",
+        Route::Discover => "/discover",
+        Route::Library | Route::Cleanup => "/library",
+        Route::Lists => "/lists",
+        Route::Schedule => "/schedule",
+        Route::Settings => "/settings",
+        Route::Downloads => "/downloads",
+        Route::Torrents => "/torrent-list",
+        Route::AutoDownloader => "/auto-downloader",
+        Route::Extensions => "/extensions",
+        Route::Playlists | Route::Playlist(_) => "/playlists",
+        Route::Stats => "/stats",
+        Route::Year(_) => "/year",
+        Route::Manga => "/manga",
+        Route::Anime(id) => return ("/entry", json!({ "id": id.to_string() })),
+        Route::MangaEntry(id) => return ("/manga/entry", json!({ "id": id.to_string() })),
+        Route::MangaReader(id, _) => return ("/manga/read", json!({ "id": id.to_string() })),
+        Route::Plugin { plugin, page } => {
+            return ("/webview", json!({ "plugin": plugin, "id": page }));
+        }
+    };
+    (path, json!({}))
+}
+
+/// The page a path leads to: Home, when there's none like it.
+pub fn route(path: &str, query: &Value) -> Route {
+    let (path, in_path) = path.split_once('?').unwrap_or((path, ""));
+    let asked = |name: &str| {
+        let mut pairs = url::form_urlencoded::parse(in_path.as_bytes());
+        let found = pairs.find(|(key, _)| key == name);
+        found.map_or_else(|| plain(&query[name]), |(_, value)| value.into_owned())
+    };
+    let media = |to: fn(MediaId) -> Route, or: Route| asked("id").parse().map_or(or, to);
+    match path.trim_end_matches('/') {
+        "/entry" => media(Route::Anime, Route::Home),
+        "/manga/entry" | "/manga/read" => media(Route::MangaEntry, Route::Manga),
+        "/webview" => Route::Plugin {
+            plugin: asked("plugin"),
+            page: asked("id"),
+        },
+        "/search" => Route::Search,
+        "/discover" => Route::Discover,
+        "/library" | "/local" => Route::Library,
+        "/lists" | "/anilist" => Route::Lists,
+        "/schedule" => Route::Schedule,
+        "/settings" => Route::Settings,
+        "/downloads" => Route::Downloads,
+        "/torrent-list" => Route::Torrents,
+        "/auto-downloader" => Route::AutoDownloader,
+        "/extensions" => Route::Extensions,
+        "/playlists" => Route::Playlists,
+        "/stats" => Route::Stats,
+        "/year" => Route::Year(None),
+        "/manga" => Route::Manga,
+        _ => Route::Home,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn leads_there_and_back() {
+        let plugin = Route::Plugin {
+            plugin: "a".to_owned(),
+            page: "webview1".to_owned(),
+        };
+        for there in [
+            Route::Home,
+            Route::Anime(21),
+            Route::MangaEntry(5),
+            Route::Extensions,
+            plugin,
+        ] {
+            let (path, query) = of(&there);
+            assert_eq!(route(path, &query), there);
+        }
+        let none = Value::Null;
+        assert_eq!(route("/entry?id=7", &none), Route::Anime(7));
+        assert_eq!(route("/entry", &none), Route::Home);
+        assert_eq!(route("/elsewhere", &none), Route::Home);
+    }
+}

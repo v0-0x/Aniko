@@ -5,6 +5,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
 use std::thread;
 
+use serde_json::json;
+
 use crate::anicli::AniCli;
 use crate::anilist::{AniList, EntryUpdate, Media, MediaId, SearchParams};
 use crate::db::Db;
@@ -172,6 +174,7 @@ impl Backend {
         torrents::start(self);
         notifications::start(self);
         updates::start(self);
+        extensions::start(self);
         if self.settings().extensions.auto_update {
             self.run(|b| extensions::update_all(b));
         }
@@ -286,7 +289,8 @@ impl Backend {
         self.window.redraw();
     }
 
-    fn report<T>(&self, result: Result<T>) -> Option<T> {
+    /// What came of something, unless it failed: then the user is told.
+    pub fn report<T>(&self, result: Result<T>) -> Option<T> {
         result
             .inspect_err(|e| self.notify(NoticeKind::Error, e.0.clone()))
             .ok()
@@ -546,6 +550,10 @@ impl Backend {
         }
         self.track_progress(move |b| {
             let changed = b.anilist.started_watching(id)?;
+            if changed {
+                let about = json!({ "mediaId": id });
+                b.extensions.hook("onPostUpdateEntry", &about);
+            }
             Ok(changed.then(|| "Added to your watching list".to_owned()))
         });
     }
@@ -560,6 +568,10 @@ impl Backend {
     pub fn mark_watched(self: &Arc<Self>, id: MediaId, episode: i32) {
         self.track_progress(move |b| {
             let changed = b.anilist.finished_episode(id, episode)?;
+            if changed {
+                let about = json!({ "mediaId": id, "progress": episode });
+                b.extensions.hook("onPostUpdateEntryProgress", &about);
+            }
             Ok(changed.then(|| format!("Episode {episode} marked as watched")))
         });
     }

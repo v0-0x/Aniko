@@ -6,6 +6,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
+use super::permissions::{Permissions, PluginPart};
 use crate::util::text::regex;
 use crate::util::{Error, Result};
 
@@ -18,8 +19,9 @@ pub enum Kind {
     Torrents,
     #[serde(rename = "manga-provider")]
     Manga,
-    /// These two change Seanime's own pages, which aren't here.
     Plugin,
+    /// Sites with anime and manga that AniList lacks. Aniko can't use them
+    /// either.
     CustomSource,
     #[default]
     #[serde(other)]
@@ -40,7 +42,7 @@ impl Kind {
 
     /// Whether Sabiko can use them.
     pub fn is_supported(self) -> bool {
-        matches!(self, Self::Online | Self::Torrents | Self::Manga)
+        !matches!(self, Self::CustomSource | Self::Unknown)
     }
 }
 
@@ -61,6 +63,8 @@ pub struct Manifest {
     pub icon: String,
     pub website: String,
     pub notes: String,
+    /// Where there's more about it.
+    pub readme: String,
     /// The language of what it finds.
     pub lang: String,
     pub user_config: Option<UserConfig>,
@@ -70,6 +74,7 @@ pub struct Manifest {
     #[serde(rename = "payloadURI")]
     pub payload_uri: String,
     pub is_development: bool,
+    pub plugin: Option<PluginPart>,
 }
 
 /// What can be set up.
@@ -128,6 +133,12 @@ impl Manifest {
                 self.kind.name()
             )));
         }
+        let api = self.plugin.as_ref().map(|plugin| &*plugin.version);
+        if self.kind == Kind::Plugin && api != Some("1") {
+            return Err(Error::new(
+                "The plugin is made for another version of Seanime.",
+            ));
+        }
         if self.is_development {
             return Err(Error::new(
                 "It's still being developed: only its author can use it.",
@@ -137,6 +148,12 @@ impl Manifest {
             "typescript" | "javascript" | "" => Ok(()),
             other => Err(Error(format!("Sabiko can't run {other}."))),
         }
+    }
+
+    /// What it asks for as a plugin.
+    pub fn permissions(&self) -> Permissions {
+        let plugin = self.plugin.as_ref();
+        plugin.map(|p| p.permissions.clone()).unwrap_or_default()
     }
 
     pub fn is_typescript(&self) -> bool {
@@ -191,12 +208,24 @@ mod tests {
             ("some-one", "../one"),
             ("some-one", "x"),
             ("manga-provider", "plugin"),
+            ("manga-provider", "custom-source"),
             ("manga-provider", "something-new"),
             ("typescript", "go"),
             ("1.0", ""),
         ] {
             assert!(manifest(&good.replace(from, to)).check().is_err(), "{to}");
         }
+    }
+
+    #[test]
+    fn knows_plugins() {
+        let json = r#"{"id":"some-one","name":"One","version":"1.0","type":"plugin","plugin":{
+            "version":"1","permissions":{"scopes":["storage"],"allow":{"networkAccess":{
+            "allowedDomains":["a.example"],"reasoning":"Its data"}}}}}"#;
+        let plugin = manifest(json);
+        assert_eq!(plugin.check(), Ok(()));
+        assert!(plugin.permissions().has("storage"));
+        assert_eq!(plugin.permissions().domains(), ["a.example"]);
     }
 
     #[test]
