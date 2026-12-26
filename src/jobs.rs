@@ -108,10 +108,6 @@ impl<T> Fetch<T> {
         self.value.as_ref()
     }
 
-    pub fn get_mut(&mut self) -> Option<&mut T> {
-        self.value.as_mut()
-    }
-
     pub fn error(&self) -> Option<&Error> {
         self.error.as_ref()
     }

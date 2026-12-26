@@ -12,7 +12,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
 
-use super::client::{ApiError, Client, MediaPage, RawCollection, RawList, SearchParams};
+use super::client::{ApiError, Client, MediaPage, RawCollection, SearchParams};
 use super::progress;
 use super::types::{
     AiringEpisode, Collection, EntryUpdate, ListEntry, Media, MediaId, Status, Viewer,
@@ -754,7 +754,7 @@ mod tests {
         let saved = SavedList {
             user_id: 7,
             collection: RawCollection {
-                lists: vec![RawList {
+                lists: vec![crate::anilist::client::RawList {
                     is_custom_list: false,
                     entries: vec![new_entry(Arc::new(media(5, 1)))],
                 }],

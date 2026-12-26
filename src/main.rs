@@ -14,7 +14,37 @@ mod library;
 mod paths;
 mod player;
 mod settings;
+mod ui;
 mod util;
 mod views;
 
-fn main() {}
+use egui::{ColorImage, IconData, ViewportBuilder};
+
+const LOGO: &[u8] = include_bytes!("../packaging/icons/sabiko-128.png");
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let logo = image::load_from_memory(LOGO)?.into_rgba8();
+    let size = [logo.width() as usize, logo.height() as usize];
+    let picture = ColorImage::from_rgba_unmultiplied(size, &logo);
+    let icon = IconData {
+        width: logo.width(),
+        height: logo.height(),
+        rgba: logo.into_raw(),
+    };
+    let options = eframe::NativeOptions {
+        viewport: ViewportBuilder::default()
+            .with_title("Sabiko")
+            .with_app_id("sabiko")
+            .with_icon(icon)
+            .with_inner_size([1360.0, 860.0])
+            .with_min_inner_size([900.0, 560.0]),
+        renderer: eframe::Renderer::Glow,
+        ..Default::default()
+    };
+    let start = move |cc: &eframe::CreationContext<'_>| {
+        let app = ui::App::new(cc, picture).map_err(|e| e.to_string())?;
+        Ok(Box::new(app) as Box<dyn eframe::App>)
+    };
+    eframe::run_native("Sabiko", options, Box::new(start))?;
+    Ok(())
+}

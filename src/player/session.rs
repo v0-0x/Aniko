@@ -99,6 +99,8 @@ impl Player {
             ("ytdl", "no"),
             ("idle", "yes"),
             ("audio-client-name", "sabiko"),
+            // Without a sound card, videos still play.
+            ("audio-fallback-to-null", "yes"),
             // Subtitle files next to the video, named like it.
             ("sub-auto", "fuzzy"),
             ("sub-font-provider", "auto"),
@@ -111,6 +113,10 @@ impl Player {
             let ui = ui.clone();
             move || ui.request_repaint()
         };
+        // Like `scale=bilinear,hwdec=no`: to find out what's wrong with a picture.
+        let extra = std::env::var("SABIKO_MPV_OPTIONS").unwrap_or_default();
+        let extra = extra.split(',').filter_map(|option| option.split_once('='));
+        let options: Vec<_> = options.into_iter().chain(extra).collect();
         let mut mpv = Mpv::new(&options, Box::new(wake.clone()))?;
         for (name, format) in [
             ("time-pos", Format::Number),
@@ -171,8 +177,13 @@ impl Player {
             return;
         }
         self.save_position();
-        self.playing = None;
         self.mpv.command(&["stop"]);
+        self.forget_file();
+    }
+
+    /// Nothing of a file may stay: its position would count for the next.
+    fn forget_file(&mut self) {
+        self.playing = None;
         self.state = State {
             speed: self.state.speed,
             volume: self.state.volume,
@@ -246,6 +257,12 @@ impl Player {
             .command(&["add", "sub-delay", &seconds.to_string()]);
     }
 
+    /// Moves the subtitles out of the way of the controls, or back down.
+    pub fn raise_subtitles(&self, raised: bool) {
+        self.mpv
+            .set_number("sub-pos", if raised { 87.0 } else { 100.0 });
+    }
+
     /// Switches a track by hand, which its anime's next episodes follow.
     /// `None` turns subtitles off.
     pub fn choose_track(&mut self, kind: TrackKind, id: Option<i64>) {
@@ -294,7 +311,8 @@ impl Player {
                     self.finished();
                     outcome = Some(Outcome::Finished);
                 }
-                Event::Failed(reason) if self.playing.take().is_some() => {
+                Event::Failed(reason) if self.playing.is_some() => {
+                    self.forget_file();
                     outcome = Some(Outcome::Failed(reason));
                 }
                 Event::Finished | Event::Failed(_) => {}
@@ -366,8 +384,7 @@ impl Player {
             }
             self.save_position();
         }
-        self.backend.changed();
-        self.playing = None;
+        self.forget_file();
     }
 
     fn save_position(&self) {

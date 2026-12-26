@@ -1,0 +1,312 @@
+//! Settings. A change is saved as it's made.
+
+use std::path::PathBuf;
+
+use egui::{ComboBox, RichText, Slider, vec2};
+use lucide_icons::Icon;
+
+use super::content;
+use crate::anicli::AniCli;
+use crate::jobs::Task;
+use crate::settings::{Settings, StreamMode, TitleLanguage};
+use crate::ui::cx::{Action, Cx, Page};
+use crate::ui::theme::{self, THEMES, Theme};
+use crate::ui::widgets::{
+    Look, button, choices, icon, icon_button, muted, page_title, switch, tabs, text_field,
+};
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+enum Section {
+    #[default]
+    Library,
+    Playback,
+    Online,
+    Appearance,
+    Account,
+}
+
+#[derive(Default)]
+pub struct SettingsPage {
+    section: Section,
+    /// The system's window to choose a folder in, while it's open.
+    choosing: Option<Task<Option<PathBuf>>>,
+}
+
+impl Page for SettingsPage {
+    fn show(&mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>) {
+        let mut settings = cx.settings.clone();
+        content(ui, |ui| {
+            ui.set_max_width(820.0);
+            page_title(ui, "Settings");
+            let sections = [
+                (Section::Library, "Library", None),
+                (Section::Playback, "Playback", None),
+                (Section::Online, "Watching online", None),
+                (Section::Appearance, "Appearance", None),
+                (Section::Account, "Account", None),
+            ];
+            tabs(ui, &mut self.section, &sections);
+            ui.add_space(16.0);
+            match self.section {
+                Section::Library => self.library(ui, cx, &mut settings),
+                Section::Playback => playback(ui, &mut settings),
+                Section::Online => online(ui, &mut settings),
+                Section::Appearance => appearance(ui, &mut settings),
+                Section::Account => account(ui, cx),
+            }
+        });
+        if settings != *cx.settings {
+            cx.backend.save_settings(settings);
+        }
+    }
+}
+
+/// A setting: its name and what it does at the left, how it's set at the right.
+fn setting(ui: &mut egui::Ui, name: &str, help: &str, add: impl FnOnce(&mut egui::Ui)) {
+    ui.horizontal(|ui| {
+        let width = ui.available_width();
+        ui.vertical(|ui| {
+            ui.set_width(width * 0.58);
+            ui.spacing_mut().item_spacing.y = 2.0;
+            ui.label(RichText::new(name).font(theme::medium(14.0)));
+            if !help.is_empty() {
+                ui.scope(|ui| {
+                    ui.set_max_width(width * 0.55);
+                    muted(ui, help);
+                });
+            }
+        });
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), add);
+    });
+    ui.add_space(14.0);
+}
+
+fn toggle(ui: &mut egui::Ui, name: &str, help: &str, on: &mut bool) {
+    setting(ui, name, help, |ui| {
+        switch(ui, on);
+    });
+}
+
+fn percent(ui: &mut egui::Ui, value: &mut f64, range: std::ops::RangeInclusive<f64>) {
+    let shown = |value: f64, _| format!("{:.0}%", value * 100.0);
+    ui.add(
+        Slider::new(value, range)
+            .step_by(0.01)
+            .custom_formatter(shown),
+    );
+}
+
+impl SettingsPage {
+    fn library(&mut self, ui: &mut egui::Ui, cx: &Cx<'_>, settings: &mut Settings) {
+        let library = &mut settings.library;
+        if let Some(chosen) = self.choosing.as_ref().and_then(Task::take) {
+            self.choosing = None;
+            library
+                .folders
+                .extend(chosen.filter(|dir| !library.folders.contains(dir)));
+        }
+        ui.label(RichText::new("Folders").font(theme::medium(14.0)));
+        muted(ui, "Where your anime is. Nothing in them is ever changed.");
+        let mut removed = None;
+        for (index, folder) in library.folders.iter().enumerate() {
+            ui.horizontal(|ui| {
+                ui.label(icon(Icon::Folder, 16.0).color(Theme::of(ui.ctx()).muted));
+                ui.label(folder.to_string_lossy());
+                if icon_button(ui, Icon::X, "Remove").clicked() {
+                    removed = Some(index);
+                }
+            });
+        }
+        if let Some(index) = removed {
+            library.folders.remove(index);
+        }
+        let add =
+            |ui: &mut egui::Ui| button(ui, Look::Filled, Some(Icon::FolderPlus), "Add a folder");
+        if ui
+            .add_enabled_ui(self.choosing.is_none(), add)
+            .inner
+            .clicked()
+        {
+            let choose = |_: &_| rfd::FileDialog::new().pick_folder();
+            self.choosing = Some(cx.backend.run(choose));
+        }
+        ui.add_space(20.0);
+        let help = "New and removed files show up by themselves.";
+        toggle(ui, "Watch the folders", help, &mut library.auto_refresh);
+        toggle(
+            ui,
+            "Refresh when Sabiko starts",
+            "",
+            &mut library.refresh_on_startup,
+        );
+        let help = "How alike a file's name and an anime's have to be. Lower finds more, and more that's wrong.";
+        setting(ui, "Matching", help, |ui| {
+            percent(ui, &mut library.match_threshold, 0.3..=0.95);
+        });
+    }
+}
+
+fn playback(ui: &mut egui::Ui, settings: &mut Settings) {
+    let playback = &mut settings.playback;
+    let help = "An episode you've watched counts on your list.";
+    toggle(
+        ui,
+        "Update my progress",
+        help,
+        &mut playback.auto_update_progress,
+    );
+    setting(ui, "Counts as watched after", "", |ui| {
+        percent(ui, &mut playback.completion_threshold, 0.5..=0.98);
+    });
+    toggle(
+        ui,
+        "Go on where I stopped",
+        "",
+        &mut playback.resume_playback,
+    );
+    toggle(
+        ui,
+        "Play the next episode by itself",
+        "",
+        &mut playback.auto_play_next,
+    );
+    let help = "For each anime: the audio and subtitles you chose last.";
+    toggle(
+        ui,
+        "Remember audio and subtitles",
+        help,
+        &mut playback.remember_tracks,
+    );
+    let help = "Codes with commas between them, the most wanted first.";
+    setting(ui, "Audio languages", help, |ui| {
+        text_field(ui, &mut playback.preferred_audio_lang, "jpn,ja", 180.0);
+    });
+    setting(ui, "Subtitle languages", "", |ui| {
+        text_field(ui, &mut playback.preferred_sub_lang, "eng,en", 180.0);
+    });
+    let help = "Without it, a button to skip shows.";
+    toggle(ui, "Skip openings", help, &mut playback.skip_intro_ani_skip);
+    toggle(ui, "Skip endings", "", &mut playback.skip_outro_ani_skip);
+    toggle(ui, "Skip recaps", "", &mut playback.skip_recap_ani_skip);
+    let help = "Your graphics card decodes the video. Turn it off if the picture is broken.";
+    toggle(
+        ui,
+        "Hardware decoding",
+        help,
+        &mut playback.hardware_decoding,
+    );
+}
+
+fn online(ui: &mut egui::Ui, settings: &mut Settings) {
+    if !AniCli::is_installed(&settings.ani_cli) {
+        muted(ui, "ani-cli isn't installed. Watching online needs it.");
+        ui.add_space(12.0);
+    }
+    let ani_cli = &mut settings.ani_cli;
+    setting(ui, "ani-cli", "The command, or where it is.", |ui| {
+        text_field(ui, &mut ani_cli.path, "ani-cli", 260.0);
+    });
+    setting(
+        ui,
+        "Language",
+        "For anime you haven't chosen one for.",
+        |ui| {
+            let modes = [(StreamMode::Dub, "Dubbed"), (StreamMode::Sub, "Subtitled")];
+            choices(ui, &mut ani_cli.default_mode, &modes);
+        },
+    );
+    setting(ui, "Quality", "", |ui| {
+        ComboBox::from_id_salt("quality")
+            .selected_text(&ani_cli.quality)
+            .show_ui(ui, |ui| {
+                for quality in ["best", "1080", "720", "480", "worst"] {
+                    ui.selectable_value(&mut ani_cli.quality, quality.to_owned(), quality);
+                }
+            });
+    });
+}
+
+fn appearance(ui: &mut egui::Ui, settings: &mut Settings) {
+    ui.label(RichText::new("Theme").font(theme::medium(14.0)));
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(14.0, 14.0);
+        for option in THEMES {
+            if theme_card(ui, option, settings.ui.theme == option.id) {
+                settings.ui.theme = option.id.to_owned();
+            }
+        }
+    });
+    ui.add_space(20.0);
+    setting(ui, "Titles", "", |ui| {
+        let languages = [
+            (TitleLanguage::Romaji, "Romaji"),
+            (TitleLanguage::English, "English"),
+        ];
+        choices(ui, &mut settings.ui.title_language, &languages);
+    });
+    setting(ui, "Size", "How large everything is.", |ui| {
+        let sizes = [
+            (1.5, "150%"),
+            (1.25, "125%"),
+            (1.1, "110%"),
+            (1.0, "100%"),
+            (0.9, "90%"),
+        ];
+        choices(ui, &mut settings.ui.scale, &sizes);
+    });
+    let help = "Pictures and names of episodes show once you've watched them.";
+    toggle(ui, "Hide spoilers", help, &mut settings.ui.blur_unwatched);
+    toggle(ui, "Hide adult anime", "", &mut settings.ui.hide_adult);
+}
+
+/// A theme in its own colours. Says whether it was chosen.
+fn theme_card(ui: &mut egui::Ui, option: Theme, is_chosen: bool) -> bool {
+    let theme = Theme::of(ui.ctx());
+    let (rect, response) = ui.allocate_exact_size(vec2(124.0, 74.0), egui::Sense::click());
+    let line = if is_chosen {
+        egui::Stroke::new(2.0, theme.accent)
+    } else {
+        egui::Stroke::new(1.0, theme.ink(if response.hovered() { 0.45 } else { 0.15 }))
+    };
+    let painter = ui.painter();
+    painter.rect(
+        rect,
+        10.0,
+        option.background,
+        line,
+        egui::StrokeKind::Inside,
+    );
+    let at = rect.left_top() + vec2(14.0, 12.0);
+    let font = theme::medium(13.5);
+    painter.text(at, egui::Align2::LEFT_TOP, option.name, font, option.text);
+    let dots = [option.accent, option.muted, option.surface];
+    for (index, color) in dots.into_iter().enumerate() {
+        let center = rect.left_bottom() + vec2(20.0 + index as f32 * 18.0, -18.0);
+        painter.circle_filled(center, 6.0, color);
+    }
+    response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .clicked()
+}
+
+fn account(ui: &mut egui::Ui, cx: &mut Cx<'_>) {
+    match cx.backend.anilist.viewer() {
+        Some(viewer) => {
+            setting(ui, &viewer.name, "Logged in with AniList.", |ui| {
+                if button(ui, Look::Word, Some(Icon::LogOut), "Log out").clicked() {
+                    cx.backend.logout();
+                }
+            });
+        }
+        None => {
+            let help = "Your lists, progress and scores, the same everywhere.";
+            setting(ui, "AniList", help, |ui| {
+                if button(ui, Look::Filled, Some(Icon::LogIn), "Log in").clicked() {
+                    cx.actions.push(Action::LogIn);
+                }
+            });
+        }
+    }
+    let version = concat!("Sabiko ", env!("CARGO_PKG_VERSION"), " beta");
+    setting(ui, "Version", version, |_| {});
+}

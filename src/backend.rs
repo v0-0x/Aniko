@@ -22,7 +22,6 @@ const WORKERS: usize = 4;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NoticeKind {
-    Info,
     Success,
     Error,
 }

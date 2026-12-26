@@ -28,7 +28,7 @@ pub struct Request {
     pub media: Option<Arc<Media>>,
     /// 0 when it isn't one of the anime's own episodes.
     pub episode: i32,
-    /// The episode's name, or the file's.
+    /// The episode's name if it's known, or the file's if it isn't one.
     pub title: String,
     pub source: Source,
     /// A path or an address.
@@ -103,13 +103,15 @@ fn mode_for(backend: &Backend, id: MediaId) -> StreamMode {
 }
 
 fn from_file(backend: &Backend, file: &LocalFile) -> Request {
-    let known = episode_title(backend, file.media_id, file.episode);
+    let title = if file.episode > 0 {
+        episode_title(backend, file.media_id, file.episode).unwrap_or_default()
+    } else {
+        file.name()
+    };
     Request {
         media: backend.anilist.known_media(file.media_id),
         episode: file.episode,
-        title: known
-            .filter(|_| file.episode > 0)
-            .unwrap_or_else(|| file.name()),
+        title,
         source: Source::Local,
         target: file.path.to_string_lossy().into_owned(),
         referrer: String::new(),

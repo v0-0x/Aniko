@@ -27,8 +27,6 @@ pub struct Card {
     pub entry: Option<ListEntry>,
     /// How many of its episodes are here.
     pub episodes_here: usize,
-    /// The next one to watch is here.
-    pub next_is_here: bool,
     last_activity: i64,
 }
 
@@ -53,7 +51,6 @@ pub struct Home {
     pub lists: HashMap<Status, Vec<Card>>,
     /// Anime with files here, with or without being on the list.
     pub library: Vec<Card>,
-    pub unmatched: usize,
 }
 
 /// Everything about the user's own anime.
@@ -76,12 +73,10 @@ pub fn home(backend: &Backend) -> Home {
     let others = backend.anilist.media_batch(&others);
     let card = |media: &Arc<Media>, entry: Option<&ListEntry>| {
         let here = files.episodes(media.id);
-        let next = entry.map_or(0, |e| e.progress) + 1;
         let updated = entry.map_or(0, |e| e.updated_at);
         Card {
             media: Arc::clone(media),
             entry: entry.cloned(),
-            next_is_here: here.contains(&next),
             episodes_here: here.len(),
             last_activity: last_watched
                 .get(&media.id)
@@ -108,7 +103,6 @@ pub fn home(backend: &Backend) -> Home {
         to_continue: to_continue(backend, &list, &files, &history),
         lists,
         library,
-        unmatched: files.unmatched.len(),
     }
 }
 

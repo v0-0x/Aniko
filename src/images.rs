@@ -212,7 +212,7 @@ mod tests {
             .write_to(&mut png, image::ImageFormat::Png)
             .unwrap();
         let picture = decode(png.get_ref(), Width::fitting(300.0)).unwrap();
-        assert_eq!(picture.size(), [320, 160]);
+        assert_eq!(picture.resolution(), [320, 160]);
         assert_eq!(Width::fitting(5000.0), Width(1920));
         assert!(decode(b"<html>", Width(64)).is_err());
     }

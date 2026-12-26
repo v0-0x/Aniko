@@ -3,5 +3,5 @@
 mod driver;
 mod matching;
 
-pub use driver::{AniCli, Found, Stream};
-pub use matching::{Mapping, Matched, load_mapping, save_mapping};
+pub use driver::AniCli;
+pub use matching::{Mapping, Matched, save_mapping};

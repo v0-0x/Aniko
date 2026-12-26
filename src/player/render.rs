@@ -105,7 +105,7 @@ impl Renderer {
     }
 
     /// Draws the current frame, `size` pixels large, if it's a new one or the
-    /// size changed. Returns the texture it's in, bottom row first.
+    /// size changed. Returns the texture it's in.
     pub fn draw(&mut self, frame: &mut eframe::Frame, size: [u32; 2]) -> Result<TextureId> {
         // SAFETY: a live context.
         let updates = unsafe { (self.lib.render_context_update)(self.context) };

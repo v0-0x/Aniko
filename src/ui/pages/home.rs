@@ -1,0 +1,295 @@
+//! Home: what to go on with, over the art of the first of it, and the lists.
+
+use egui::{Align2, Color32, Rect, RichText, Sense, UiBuilder, Vec2, pos2, vec2};
+use lucide_icons::Icon;
+
+use crate::anilist::Status;
+use crate::player::Play;
+use crate::ui::cards::{self, CONTINUE_WIDTH, POSTER_WIDTH};
+use crate::ui::cx::{Action, Cx, Page, Route};
+use crate::ui::theme::{self, Theme};
+use crate::ui::widgets::{
+    self, Look, PAGE_MARGIN, backdrop, button, fit_text, grid, heading, icon_button, loading,
+    muted, progress_line, round_arrow, row,
+};
+use crate::views::{Card, ContinueItem, Home};
+
+/// How far the rows reach up over the art.
+const OVERLAP: f32 = 80.0;
+
+#[derive(Default)]
+pub struct HomePage {
+    /// Which of what's to go on with the banner shows.
+    shown: usize,
+}
+
+impl Page for HomePage {
+    fn show(&mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>) {
+        let Some(mine) = cx.mine else {
+            ui.add_space(200.0);
+            return loading(ui);
+        };
+        self.shown = self.shown.min(mine.to_continue.len().saturating_sub(1));
+        self.banner(ui, cx, &mine.to_continue);
+
+        let margin = egui::Margin {
+            left: PAGE_MARGIN as i8,
+            right: PAGE_MARGIN as i8,
+            top: 0,
+            bottom: 60,
+        };
+        egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 12.0;
+            self.continue_row(ui, cx, &mine.to_continue);
+            if mine.lists.is_empty() && mine.library.is_empty() {
+                welcome(ui, cx);
+            }
+            for (name, cards) in sections(mine) {
+                ui.add_space(26.0);
+                heading(ui, name, Some(cards.len()));
+                grid(
+                    ui,
+                    cards.len(),
+                    POSTER_WIDTH,
+                    cards::poster_height,
+                    |ui, i, rect| {
+                        cards::my_poster(ui, cx, cards[i], rect);
+                    },
+                );
+            }
+        });
+    }
+}
+
+/// The lists shown on Home, and what's only in the library.
+fn sections(mine: &Home) -> Vec<(&'static str, Vec<&Card>)> {
+    let list = |status| mine.lists.get(&status).into_iter().flatten();
+    let watching = list(Status::Current).chain(list(Status::Repeating));
+    let not_listed = mine.library.iter().filter(|c| c.entry.is_none());
+    let sections = [
+        ("Currently watching", watching.collect::<Vec<_>>()),
+        ("In your library", not_listed.collect()),
+        ("Planned", list(Status::Planning).collect()),
+        ("Paused", list(Status::Paused).collect()),
+    ];
+    sections
+        .into_iter()
+        .filter(|(_, cards)| !cards.is_empty())
+        .collect()
+}
+
+impl HomePage {
+    fn banner(&mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>, items: &[ContinueItem]) {
+        let window = ui.ctx().content_rect().height();
+        let height = if items.is_empty() {
+            170.0
+        } else {
+            (window * 0.66).clamp(420.0, 680.0)
+        };
+        let size = vec2(ui.available_width(), height);
+        let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+        // The rows below go up over it.
+        ui.add_space(-OVERLAP - ui.spacing().item_spacing.y);
+        let Some(item) = items.get(self.shown) else {
+            return;
+        };
+        backdrop(ui, cx.images, item.media.banner(), rect, 1.0);
+
+        let right = rect.right() - PAGE_MARGIN;
+        let tools = Rect::from_min_max(
+            pos2(right - 90.0, rect.top() + widgets::BAR_HEIGHT + 12.0),
+            pos2(right, rect.top() + widgets::BAR_HEIGHT + 50.0),
+        );
+        widgets::inside(ui, "tools", tools, |ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+                if icon_button(ui, Icon::FolderSync, "Refresh the library").clicked() {
+                    cx.backend.scan(false);
+                }
+            });
+        });
+
+        let bottom = rect.bottom() - OVERLAP - 32.0;
+        let words = Rect::from_min_max(
+            pos2(rect.left() + PAGE_MARGIN, rect.top()),
+            pos2(
+                (rect.left() + PAGE_MARGIN + 760.0).min(right - 200.0),
+                bottom,
+            ),
+        );
+        let builder = UiBuilder::new()
+            .id_salt("words")
+            .max_rect(words)
+            .layout(egui::Layout::bottom_up(egui::Align::Min));
+        ui.scope_builder(builder, |ui| banner_words(ui, cx, item));
+        // Placed by hand: that left the cursor in the middle of the banner.
+        if items.len() > 1 {
+            self.banner_arrows(ui, items.len(), pos2(right, bottom - 18.0));
+        }
+    }
+
+    fn banner_arrows(&mut self, ui: &mut egui::Ui, count: usize, right: egui::Pos2) {
+        let theme = Theme::of(ui.ctx());
+        if round_arrow(ui, right - vec2(19.0, 0.0), Icon::ChevronRight, "Next") {
+            self.shown = (self.shown + 1) % count;
+        }
+        if round_arrow(ui, right - vec2(63.0, 0.0), Icon::ChevronLeft, "Previous") {
+            self.shown = (self.shown + count - 1) % count;
+        }
+        let mut x = right.x - 96.0;
+        for index in (0..count.min(8)).rev() {
+            let is_shown = index == self.shown;
+            let width = if is_shown { 20.0 } else { 10.0 };
+            let mark = Rect::from_min_size(pos2(x - width, right.y - 2.0), vec2(width, 4.0));
+            let id = ui.scope_id().with(("mark", index));
+            let response = ui.interact(mark.expand2(vec2(3.0, 9.0)), id, Sense::click());
+            let strength = if is_shown || response.hovered() {
+                1.0
+            } else {
+                0.3
+            };
+            ui.painter().rect_filled(mark, 2.0, theme.ink(strength));
+            if response.clicked() {
+                self.shown = index;
+            }
+            x -= width + 6.0;
+        }
+    }
+
+    fn continue_row(&mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>, items: &[ContinueItem]) {
+        if items.is_empty() {
+            return;
+        }
+        let size = vec2(CONTINUE_WIDTH, cards::episode_height(CONTINUE_WIDTH));
+        let picture = CONTINUE_WIDTH * 9.0 / 16.0;
+        row(
+            ui,
+            "continue",
+            items.len(),
+            size,
+            picture,
+            |ui, index, rect| {
+                if cards::continue_card(ui, cx, &items[index], rect) {
+                    self.shown = index;
+                }
+            },
+        );
+    }
+}
+
+/// What the banner says, from the bottom up.
+fn banner_words(ui: &mut egui::Ui, cx: &mut Cx<'_>, item: &ContinueItem) {
+    let theme = Theme::of(ui.ctx());
+    ui.spacing_mut().item_spacing.y = 0.0;
+    let is_started = item.left > 0.0;
+    ui.horizontal(|ui| {
+        let label = if is_started {
+            "Resume".to_owned()
+        } else {
+            format!("Play episode {}", item.episode)
+        };
+        if button(ui, Look::OnArt, Some(Icon::Play), &label).clicked() {
+            cx.play(Play::Episode(item.media.id, item.episode));
+        }
+        if button(ui, Look::Word, None, "Details").clicked() {
+            cx.open(Route::Anime(item.media.id));
+        }
+    });
+    ui.add_space(16.0);
+    if is_started {
+        let (bar, _) = ui.allocate_exact_size(vec2(256.0, 4.0), Sense::hover());
+        progress_line(ui.painter(), bar, item.watched);
+        ui.add_space(12.0);
+    }
+
+    let width = ui.available_width();
+    let paint = |ui: &mut egui::Ui, text: &str, font, color: Color32, lines| {
+        let galley = fit_text(ui.painter(), text, font, color, width, lines);
+        let (rect, _) = ui.allocate_exact_size(galley.size(), Sense::hover());
+        ui.painter().galley(rect.min, galley, color);
+    };
+    let mut episode = format!("Episode {}", item.episode);
+    if item.media.total_episodes() > 0 {
+        episode += &format!(" of {}", item.media.total_episodes());
+    }
+    if !item.title.is_empty() {
+        episode += &format!(" · {}", item.title);
+    }
+    if is_started {
+        episode += &format!(" · {} min left", (item.left / 60.0).ceil());
+    }
+    paint(ui, &episode, theme::sans(15.0), theme.ink(0.8), 1);
+    ui.add_space(8.0);
+    paint(ui, cx.title(&item.media), theme::bold(42.0), theme.text, 2);
+    ui.add_space(6.0);
+    paint(
+        ui,
+        "Continue watching",
+        theme::medium(12.0),
+        theme.ink(0.65),
+        1,
+    );
+}
+
+/// What there is before there's anything to watch.
+fn welcome(ui: &mut egui::Ui, cx: &mut Cx<'_>) {
+    ui.add_space(OVERLAP);
+    ui.label(RichText::new("Welcome to Sabiko").font(theme::bold(42.0)));
+    muted(ui, "Two quick steps, in any order.");
+    ui.add_space(18.0);
+    let is_logged_in = cx.backend.anilist.viewer().is_some();
+    let has_folder = !cx.settings.library.folders.is_empty();
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 18.0;
+        let text = "Your lists, progress and scores. Optional.";
+        if step(
+            ui,
+            Icon::LogIn,
+            "Connect AniList",
+            text,
+            "Log in",
+            is_logged_in,
+        ) {
+            cx.actions.push(Action::LogIn);
+        }
+        let text = "Your files are found and matched by themselves.";
+        if step(
+            ui,
+            Icon::Folder,
+            "Choose your library folder",
+            text,
+            "Open settings",
+            has_folder,
+        ) {
+            cx.open(Route::Settings);
+        }
+    });
+}
+
+fn step(
+    ui: &mut egui::Ui,
+    symbol: Icon,
+    name: &str,
+    text: &str,
+    action: &str,
+    is_done: bool,
+) -> bool {
+    let theme = Theme::of(ui.ctx());
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(340.0, 170.0), Sense::hover());
+    let painter = ui.painter();
+    painter.rect_stroke(rect, 12.0, theme.line(), egui::StrokeKind::Inside);
+    widgets::inside(ui, name, rect.shrink(20.0), |ui| {
+        ui.label(widgets::icon(symbol, 20.0).color(theme.accent));
+        ui.label(RichText::new(name).font(theme::medium(15.0)));
+        muted(ui, text);
+        ui.add_space(4.0);
+        if is_done {
+            let at = ui.cursor().min + vec2(0.0, 8.0);
+            let font = theme::medium(13.0);
+            ui.painter()
+                .text(at, Align2::LEFT_TOP, "Done", font, theme::GOOD);
+            false
+        } else {
+            button(ui, Look::Filled, None, action).clicked()
+        }
+    })
+}

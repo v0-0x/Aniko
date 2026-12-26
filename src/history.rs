@@ -128,15 +128,6 @@ impl History {
             Vec::new()
         })
     }
-
-    /// Forgets how far an episode was watched.
-    pub fn forget(&self, id: MediaId, episode: i32) -> Result<()> {
-        self.db.conn().execute(
-            "DELETE FROM watch_history WHERE media_id = ?1 AND episode = ?2",
-            params![id, episode],
-        )?;
-        Ok(())
-    }
 }
 
 fn read_row(row: &Row<'_>) -> rusqlite::Result<Watched> {
@@ -174,7 +165,5 @@ mod tests {
             (200.0, 1400.0)
         );
         assert_eq!(history.all().len(), 3);
-        history.forget(1, 1).unwrap();
-        assert!(!history.of(1).contains_key(&1));
     }
 }
