@@ -1,0 +1,300 @@
+/* Extensions, and what plugins add to the page. */
+
+.extension > .picture {
+  width: 2.75rem;
+  height: 2.75rem;
+  object-fit: contain;
+  background: var(--surface);
+}
+
+.extension .sign {
+  flex: none;
+}
+
+.extension > .switch {
+  margin-left: 1.2rem;
+}
+
+.extension > .symbol {
+  margin-left: 0.6rem;
+}
+
+.point {
+  display: flex;
+  margin: 0.5rem 0;
+  color: var(--text);
+}
+
+.point.bad {
+  color: var(--bad);
+}
+
+.point > .icon {
+  flex: none;
+  margin: 0.1rem 0.7rem 0 0;
+}
+
+.point em {
+  display: block;
+  color: var(--muted);
+}
+
+.dialog .note {
+  margin: 0.4rem 0 0;
+}
+
+.asked {
+  margin-top: 1.1rem;
+}
+
+.asked strong {
+  display: block;
+  margin-bottom: 0.3rem;
+  font-weight: 500;
+}
+
+.asked .field {
+  width: 100%;
+}
+
+.asked p {
+  margin: 0.3rem 0 0;
+  font-size: 0.87rem;
+}
+
+.log p {
+  margin: 0.15rem 0;
+  color: var(--text);
+  font: 0.8rem/1.5 ui-monospace, monospace;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.log small {
+  margin-right: 0.8rem;
+  color: var(--faint);
+}
+
+.log .is-warn {
+  color: var(--accent);
+}
+
+.log .is-error {
+  color: var(--bad);
+}
+
+/* --- in the bar --------------------------------------------------------------------- */
+
+.plugin-icons {
+  display: flex;
+  align-items: center;
+}
+
+.plugin-icon,
+.tray > header .icon {
+  width: 1.25rem;
+  height: 1.25rem;
+  border-radius: 4px;
+  object-fit: contain;
+}
+
+.bar .all-plugins {
+  display: none;
+}
+
+@media (max-width: 900px) {
+  .plugin-icons {
+    display: none;
+  }
+
+  .bar .all-plugins {
+    display: inline-flex;
+  }
+}
+
+.tray {
+  max-width: 100%;
+  padding: 0.5rem 0.7rem 0.8rem;
+  box-sizing: border-box;
+}
+
+.tray > header {
+  display: flex;
+  align-items: center;
+  margin-bottom: 0.8rem;
+  padding-bottom: 0.6rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.tray > header strong {
+  margin-left: 0.6rem;
+  font-weight: 500;
+}
+
+/* --- what plugins draw ----------------------------------------------------------------- */
+
+.across {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-width: 0;
+}
+
+.below {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.plugin-tree {
+  overflow-wrap: break-word;
+}
+
+.plugin-tree hr {
+  width: 100%;
+  height: 1px;
+  margin: 0.2rem 0;
+  border: 0;
+  background: var(--line);
+}
+
+.plugin-tree * {
+  box-sizing: border-box;
+  max-width: 100%;
+}
+
+.plugin-tree .words {
+  white-space: pre-wrap;
+}
+
+.plugin-tree .faint {
+  color: var(--muted);
+}
+
+.plugin-tree .pressed {
+  cursor: pointer;
+}
+
+.plugin-tree .field {
+  width: 100%;
+}
+
+/* What opens in a row doesn't move what's next to it. */
+.across > .below {
+  align-self: flex-start;
+}
+
+.across > .of-field {
+  flex: 1;
+  min-width: 8rem;
+}
+
+.plugin-tree .of-field > small {
+  margin-bottom: 0.2rem;
+  color: var(--muted);
+}
+
+.plugin-tree label.across > span {
+  margin-left: 0.6rem;
+}
+
+.plugin-tree .tab {
+  padding-bottom: 0.3rem;
+  border-bottom: 2px solid transparent;
+}
+
+.plugin-tree .tab.on {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.plugin-tree .opened {
+  margin-top: 0.4rem;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.plugin-badge {
+  flex: none;
+  padding: 0.1rem 0.4rem;
+  border-radius: 6px;
+  background: rgba(var(--ink), 0.08);
+  font-size: 0.75rem;
+}
+
+.plugin-tree .said {
+  margin: 0;
+  padding: 0.2rem 0 0.2rem 0.8rem;
+  border-left: 2px solid;
+}
+
+.plugin-tree .said strong,
+.plugin-tree .said p {
+  display: block;
+  margin: 0;
+  color: var(--text);
+}
+
+.plugin-tree .is-good {
+  color: var(--good);
+}
+
+.plugin-tree .is-warning,
+.plugin-tree .is-info,
+.plugin-tree .plugin-badge.is-primary {
+  color: var(--accent);
+}
+
+.plugin-tree .is-bad {
+  color: var(--bad);
+}
+
+.plugin-page {
+  display: block;
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--background);
+  /* As the pages have it, or else they're white. */
+  color-scheme: light;
+}
+
+/* They're made for Seanime, which is always dark. */
+.light .plugin-page {
+  background: #121212;
+}
+
+.plugin-page.white {
+  background: #fff;
+}
+
+.plugin-slot > .plugin-page {
+  margin: 0.8rem 0;
+}
+
+.plugin-full .plugin-page {
+  width: calc(100% - 2rem);
+  height: calc(100vh - var(--bar) - 1.5rem);
+  margin: calc(var(--bar) + 0.5rem) auto 0;
+}
+
+.tv .plugin-full .plugin-page {
+  height: calc(100vh / 1.35 - var(--bar) - 1.5rem);
+}
+
+@media (max-width: 640px) {
+  .plugin-full .plugin-page {
+    height: calc(100vh - var(--bar) - 5rem);
+  }
+
+  .extension em {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+  }
+}
+
+.plugin-buttons:empty {
+  display: none;
+}

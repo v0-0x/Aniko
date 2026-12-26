@@ -80,7 +80,7 @@ pub enum Event {
 #[derive(Default)]
 pub struct Log(Mutex<VecDeque<LogLine>>);
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct LogLine {
     pub at: i64,
     /// `info`, `warn` or `error`.

@@ -26,7 +26,7 @@ pub fn is_avif(bytes: &[u8]) -> bool {
     matches!(bytes.get(4..12), Some(b"ftypavif" | b"ftypavis"))
 }
 
-fn is_svg(bytes: &[u8]) -> bool {
+pub fn is_svg(bytes: &[u8]) -> bool {
     let start = bytes.trim_ascii_start();
     start.starts_with(b"<svg") || start.starts_with(b"<?xml")
 }

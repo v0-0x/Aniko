@@ -24,14 +24,6 @@ use crate::ui::widgets::{
 use crate::util::Result;
 use crate::util::format::count;
 
-const KINDS: [Kind; 5] = [
-    Kind::Online,
-    Kind::Torrents,
-    Kind::Manga,
-    Kind::Plugin,
-    Kind::CustomSource,
-];
-
 #[derive(Default, Clone, Copy, PartialEq)]
 enum Tab {
     #[default]
@@ -167,7 +159,7 @@ impl ExtensionsPage {
             let text = "Find some in the marketplace.";
             return empty(ui, Icon::Puzzle, "No extensions yet", text);
         }
-        for kind in KINDS {
+        for kind in Kind::ALL {
             let of_kind = installed.iter().filter(|e| e.manifest.kind == kind);
             let of_kind: Vec<_> = of_kind.collect();
             if of_kind.is_empty() {
@@ -215,12 +207,7 @@ impl ExtensionsPage {
             self.install(cx, manifest.manifest_uri.clone());
         }
         let text = icon_and_rest(ui, cx, rect, &manifest.icon);
-        let mut problem = extension.config_error().map(str::to_owned);
-        if extension.is_on {
-            let not_allowed = is_not_allowed.then(|| "Waits for your permission".to_owned());
-            let failure = || Some(format!("Doesn't start: {}", extension.failure()?));
-            problem = not_allowed.or(problem).or_else(failure);
-        }
+        let problem = extension.problem(!is_not_allowed);
         let mut facts = vec![format!("v{}", manifest.version), manifest.author.clone()];
         facts.push(manifest.lang.to_uppercase());
         if extension.is_running() {
@@ -239,7 +226,7 @@ impl ExtensionsPage {
 
     fn installed_menu(&mut self, ui: &mut egui::Ui, extension: &Arc<Extension>) {
         let manifest = &extension.manifest;
-        if has_settings(extension) && menu_item(ui, Icon::Settings2, "Set it up") {
+        if extension.has_settings() && menu_item(ui, Icon::Settings2, "Set it up") {
             self.set_up(extension);
         }
         if extension.is_plugin() && menu_item(ui, Icon::ShieldCheck, "What it may do") {
@@ -260,16 +247,11 @@ impl ExtensionsPage {
     }
 
     fn set_up(&mut self, extension: &Arc<Extension>) {
-        if has_settings(extension) {
+        if extension.has_settings() {
             let values = extension.values();
             self.dialog = Some(Dialog::Settings(Arc::clone(extension), values));
         }
     }
-}
-
-fn has_settings(extension: &Extension) -> bool {
-    let config = extension.manifest.user_config.as_ref();
-    config.is_some_and(|c| !c.fields.is_empty())
 }
 
 /// An extension's icon at the left of `rect`. Gives what's left of it.
@@ -306,7 +288,7 @@ impl ExtensionsPage {
             ui.add_space(8.0);
             let entries = self.market.get().map_or(&[][..], |entries| entries);
             let number = |kind| entries.iter().filter(|e| e.kind == kind).count();
-            let kinds = KINDS.map(|kind| (kind, format!("{} {}", kind.name(), number(kind))));
+            let kinds = Kind::ALL.map(|kind| (kind, format!("{} {}", kind.name(), number(kind))));
             let all = std::iter::once((None, "All"));
             let kinds = kinds.iter().map(|(kind, name)| (Some(*kind), &**name));
             choices(ui, &mut self.kind, &all.chain(kinds).collect::<Vec<_>>());

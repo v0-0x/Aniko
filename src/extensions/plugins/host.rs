@@ -50,7 +50,7 @@ impl Host {
             backend: self.backend.clone(),
             deadline,
         });
-        let (backend, board) = (self.backend.clone(), self.board);
+        let (backend, board) = (self.backend.clone(), Arc::clone(&self.board));
         let emit = move |kind: String, json: String| {
             let done = emit(&board, &kind, json);
             match (done, backend.upgrade()) {
@@ -60,7 +60,7 @@ impl Host {
             }
         };
         host.set("emit", Func::from(emit))?;
-        let (backend, name) = (self.backend, self.name);
+        let (backend, board, name) = (self.backend, self.board, self.name);
         let toast = move |level: String, text: String| {
             let kind = if level == "error" {
                 NoticeKind::Error
@@ -68,7 +68,9 @@ impl Host {
                 NoticeKind::Success
             };
             let text: String = text.chars().take(300).collect();
-            if let Some(backend) = backend.upgrade() {
+            if board.toast(&text, kind == NoticeKind::Error)
+                && let Some(backend) = backend.upgrade()
+            {
                 backend.notify(kind, format!("{name}: {text}"));
             }
         };

@@ -20,7 +20,7 @@ use tempfile::TempDir;
 
 use self::connection::{Connection, TIMEOUT};
 use self::guard::Guard;
-pub use self::page::{Looks, Mouse, News, Page, Pressed};
+pub use self::page::{Looks, Mouse, News, Page, Pressed, in_frame};
 pub use self::remote::{Answer, Remote};
 use super::lock;
 use crate::util::process::{Running, command};

@@ -5,6 +5,7 @@ import { api, el, empty, fill, filled, go, heading, loading, query, sentence, st
 import { address, formatName, isManga, poster, row } from "./cards.js";
 import { banner } from "./banner.js";
 import { holidayIcon } from "./holiday.js";
+import { slot } from "./plugins.js";
 
 /** How many the picture goes through, and how long each is there. */
 const FEATURED = 6;
@@ -65,6 +66,7 @@ export async function discover(root, params, asked) {
         "div.content",
         { class: featured.length ? "over" : "" },
         !featured.length && el("h1", null, "Discover"),
+        slot("after-discover-screen-header"),
         kind === "ANIME" && picks,
         rows.some((one) => one.items.length)
           ? rows.map((one) => linked(one.name, one.items, "See all", "#/search?" + one.address))

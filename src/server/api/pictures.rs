@@ -14,6 +14,7 @@ use serde::Deserialize;
 use super::Of;
 use crate::backend::Backend;
 use crate::server::reply::{Answer, Failure, work};
+use crate::util::picture;
 use crate::{extensions, images, manga, paths};
 
 pub fn routes() -> Router<Arc<Backend>> {
@@ -29,6 +30,9 @@ pub fn answer(bytes: Vec<u8>) -> Answer<Response> {
         Some("gif") => "image/gif",
         Some("webp") => "image/webp",
         Some("avif") => "image/avif",
+        // Browsers don't run what's in one that's shown as a picture, nor in
+        // any answer from here.
+        _ if picture::is_svg(&bytes) => "image/svg+xml",
         _ => {
             let text = "That isn't a picture.";
             return Err(Failure::new(StatusCode::UNSUPPORTED_MEDIA_TYPE, text));

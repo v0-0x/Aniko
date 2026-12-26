@@ -1264,7 +1264,7 @@ img.picture.art.shown {
 .welcome {
   max-width: 54rem;
   margin: 0 auto;
-  padding: 26vh var(--side) 4rem;
+  padding: 14vh var(--side) 4rem;
 }
 
 .steps {

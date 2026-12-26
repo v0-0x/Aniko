@@ -184,7 +184,7 @@ async fn discover(State(backend): Of, Ask(ask): Ask<Which>) -> Answer<Json<Value
                     // Those that did come are still worth showing.
                     match found {
                         Ok(found) => rows.push(manga_row(row, found.media)),
-                        Err(e) if rows.is_empty() => return Err(e.into()),
+                        Err(e) if rows.is_empty() => return Err(e),
                         Err(e) => crate::log!("discover: {e}"),
                     }
                 }

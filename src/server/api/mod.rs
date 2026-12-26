@@ -8,10 +8,12 @@ mod cards;
 mod computer;
 mod data;
 mod devices;
+mod extensions;
 mod manga;
 mod online;
 mod pictures;
 mod playlists;
+mod plugins;
 mod profile;
 mod settings;
 mod stats;
@@ -44,6 +46,8 @@ pub fn routes() -> Router<Arc<Backend>> {
         .merge(stats::routes())
         .merge(profile::routes())
         .merge(themes::routes())
+        .merge(extensions::routes())
+        .merge(plugins::routes())
         .merge(settings::routes())
         .merge(computer::routes())
         .merge(data::routes())

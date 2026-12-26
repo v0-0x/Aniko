@@ -88,7 +88,7 @@ impl Extensions {
         installed
     }
 
-    fn get(&self, id: &str) -> Result<Arc<Extension>> {
+    pub fn get(&self, id: &str) -> Result<Arc<Extension>> {
         let installed = lock(&self.installed);
         let found = installed.get(id).cloned();
         found.ok_or_else(|| Error::new("The extension isn't installed anymore."))
@@ -116,6 +116,8 @@ impl Extensions {
         let mut changed = Vec::clone(&plugins);
         change(&mut changed);
         *plugins = Arc::new(changed);
+        drop(plugins);
+        plugins::count_change();
     }
 
     /// The plugins that run now.

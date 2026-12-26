@@ -1,10 +1,12 @@
 //! How a plugin wants something to look: of its CSS, what has a meaning here.
 //! What would put it elsewhere on the screen is left out.
 
+use serde::Serialize;
 use serde_json::{Map, Value};
 
 /// Lengths are in points.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Style {
     /// Red, green, blue and how much of it is seen.
     pub color: Option<[u8; 4]>,
@@ -31,7 +33,8 @@ pub struct Style {
     pub space_above: f32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub enum Length {
     Points(f32),
     /// Of what there is, from 0 to 1.
@@ -39,7 +42,8 @@ pub enum Length {
 }
 
 /// Where things go when there's room.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub enum Place {
     #[default]
     Start,

@@ -20,6 +20,8 @@ import { stats, year } from "./stats.js";
 import { profile } from "./profile.js";
 import { tools } from "./tools.js";
 import { settings } from "./settings.js";
+import { extensions } from "./extensions.js";
+import { barIcons, pluginPage, startPlugins } from "./plugins.js";
 import { player } from "./player.js";
 import { startRemote } from "./remote.js";
 import { startShell } from "./shell.js";
@@ -48,6 +50,8 @@ const ROUTES = {
   year: [year, "stats"],
   profile: [profile, "profile"],
   tools: [tools, "library"],
+  extensions: [extensions, "extensions"],
+  plugin: [pluginPage, null],
   settings: [settings, "settings"],
   play: [player, null],
 };
@@ -138,6 +142,7 @@ function account(anchor) {
   items.push(
     { icon: "chart", label: "Stats", act: () => go("/stats") },
     { icon: "rss", label: "Auto downloader", act: () => go("/auto") },
+    { icon: "puzzle", label: "Extensions", act: () => go("/extensions") },
     { icon: "settings", label: "Settings", act: () => go("/settings") },
   );
   menu(anchor, items);
@@ -161,6 +166,7 @@ function bars(open) {
         .concat([
           { icon: "rss", label: "Auto downloader", act: () => go("/auto") },
           { icon: "chart", label: "Stats", act: () => go("/stats") },
+          { icon: "puzzle", label: "Extensions", act: () => go("/extensions") },
           { icon: "bell", label: "News", detail: newShows + newSystem || null, act: () => go("/news") },
           { icon: "settings", label: "Settings", act: () => go("/settings") },
         ]),
@@ -177,6 +183,7 @@ function bars(open) {
     el(
       "span.tools",
       null,
+      barIcons(),
       el(
         "a.symbol",
         { href: "#/news", title: "News", "aria-label": "News", class: open === "news" ? "on" : "" },
@@ -433,6 +440,7 @@ async function start() {
   addEventListener("hashchange", open);
   addEventListener("changed", refresh);
   addEventListener("app-resumed", refresh);
+  addEventListener("plugins", frame);
   addEventListener("moved", () => shown && (shown.address = location.hash));
   addEventListener("scroll", onScroll, { passive: true });
   addEventListener("keydown", (e) => {
@@ -447,6 +455,7 @@ async function start() {
   setInterval(lookForNews, EVERY);
   lookForNews();
   open();
+  startPlugins();
 }
 
 start();
