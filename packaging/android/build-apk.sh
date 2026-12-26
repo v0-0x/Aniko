@@ -51,7 +51,8 @@ cat > "$work/keep" <<'KEEP'
 -keep class app.sabiko.MainActivity
 -keep class dev.jdtech.mpv.MPVLib { *; }
 -keepclassmembers class * { @android.webkit.JavascriptInterface <methods>; }
--keepattributes SourceFile,LineNumberTable
+# The WebView looks for the annotation when a page calls the app.
+-keepattributes SourceFile,LineNumberTable,RuntimeVisibleAnnotations
 -dontobfuscate
 -dontwarn **
 KEEP
