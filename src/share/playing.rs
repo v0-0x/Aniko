@@ -3,18 +3,22 @@
 
 use std::fs;
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use serde::Deserialize;
+use ureq::BodyReader;
 use url::form_urlencoded;
 
-use super::call::Call;
+use super::call::{AGENT, Call};
 use super::peers::Peer;
 use super::{Sharing, lock};
 use crate::backend::Backend;
 use crate::library::{Host, is_subtitles};
 use crate::online::Stream;
 use crate::paths;
+use crate::player::Source;
 use crate::util::{Error, Result, unix_now};
 
 /// The most subtitle files taken of a video, and larger than any of them is.
@@ -110,6 +114,68 @@ impl Sharing {
             })
             .collect()
     }
+}
+
+/// A file on another computer, for who can't ask that one: browsers, and
+/// ffmpeg for them.
+pub struct RemoteFile {
+    stream: Stream,
+    size: u64,
+    /// What's read next.
+    rest: Mutex<BodyReader<'static>>,
+}
+
+impl RemoteFile {
+    /// Opens what [`Sharing::playable`] gave.
+    pub fn open(stream: &Stream) -> Result<Self> {
+        let (rest, size) = ask_from(stream, 0)?;
+        Ok(Self {
+            stream: stream.clone(),
+            size,
+            rest: Mutex::new(rest),
+        })
+    }
+}
+
+/// The rest of a file from its byte `from` on, and the size of all of it.
+fn ask_from(stream: &Stream, from: u64) -> Result<(BodyReader<'static>, u64)> {
+    let mut request = AGENT
+        .get(&stream.url)
+        .header("range", format!("bytes={from}-"));
+    for (name, value) in &stream.headers {
+        request = request.header(name, value);
+    }
+    let answer = request.call()?;
+    let status = answer.status();
+    if !status.is_success() {
+        let why = match status.as_u16() {
+            404 => "The other computer doesn't have that file any more.".to_owned(),
+            _ => format!("The other computer answered {status}."),
+        };
+        return Err(Error(why));
+    }
+    let range = answer.headers().get("content-range");
+    let size = range.and_then(|range| range.to_str().ok()?.rsplit_once('/')?.1.parse().ok());
+    let size = size.ok_or_else(|| Error::new("The other computer's answer can't be read."))?;
+    Ok((answer.into_body().into_reader(), size))
+}
+
+impl Source for RemoteFile {
+    fn read(&self, buffer: &mut [u8]) -> io::Result<usize> {
+        lock(&self.rest).read(buffer)
+    }
+
+    fn seek(&self, to: u64) -> io::Result<u64> {
+        let (rest, _) = ask_from(&self.stream, to).map_err(|e| io::Error::other(e.0))?;
+        *lock(&self.rest) = rest;
+        Ok(to)
+    }
+
+    fn size(&self) -> u64 {
+        self.size
+    }
+
+    fn cancel(&self) {}
 }
 
 /// What a computer says of one of its videos.

@@ -12,6 +12,7 @@ use super::*;
 use crate::db::Db;
 use crate::history::Source;
 use crate::library::Kind;
+use crate::player::Source as _;
 use crate::settings::Settings;
 
 /// A computer with its library in `dir`.
@@ -134,6 +135,13 @@ fn shares_with_who_may_have_it() {
     };
     let stream = &playable.stream;
     assert_eq!(get(&stream.url, &stream.headers).unwrap(), "video");
+    // As does what a browser is given.
+    let file = RemoteFile::open(stream).unwrap();
+    assert_eq!(file.size(), 23);
+    file.seek(4).unwrap();
+    let mut part = [0; 5];
+    file.read(&mut part).unwrap();
+    assert_eq!(&part, b"video");
     // But no other file with the same.
     let other = stream.url.replace("Show", "Shew");
     assert!(get(&other, &stream.headers).is_err());
