@@ -1,11 +1,11 @@
 //! A newer Sabiko: what's new in it, and installing it.
 
-use egui::{Frame, Margin, RichText, ScrollArea, Ui, vec2};
+use egui::{Frame, Margin, RichText, Ui, vec2};
 use lucide_icons::Icon;
 
 use super::cx::{Action, Cx};
 use super::theme::{self, Theme};
-use super::widgets::{Look, button, icon, icon_button, line, muted, progress_line};
+use super::widgets::{Look, button, icon, icon_button, line, muted, progress_line, scrolled_at};
 use crate::settings::Settings;
 use crate::updates::{self, Stage, Status, Version};
 use crate::util::format::{ago, count};
@@ -139,7 +139,7 @@ fn changes(ui: &mut Ui, status: &Status) {
         if !status.note.is_empty() {
             muted(ui, &status.note);
         }
-        ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
+        scrolled_at(260.0).show(ui, |ui| {
             for change in &status.changes {
                 ui.label(change);
             }
@@ -152,7 +152,7 @@ fn changes(ui: &mut Ui, status: &Status) {
 }
 
 fn output(ui: &mut Ui, log: &[String]) {
-    ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
+    scrolled_at(220.0).show(ui, |ui| {
         for line in log {
             ui.label(RichText::new(line).monospace().size(11.5));
         }

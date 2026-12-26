@@ -51,7 +51,8 @@ pub struct Recovery {
 
 impl Recovery {
     pub fn remedy(&mut self, stop: &Stop, request: &Request) -> Remedy {
-        if request.source == Source::Local || request.torrent.is_some() {
+        let is_here = request.source == Source::Local && !request.is_shared();
+        if is_here || request.torrent.is_some() {
             return Remedy::GiveUp;
         }
         self.remedy_for_stream(stop, request.next_source().is_some())

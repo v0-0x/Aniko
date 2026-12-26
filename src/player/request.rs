@@ -113,6 +113,11 @@ impl Request {
         (self.episode > 0).then_some((media.id, self.episode))
     }
 
+    /// It's another computer's file, so the connection to it can be lost.
+    pub fn is_shared(&self) -> bool {
+        self.source == Source::Local && !self.stream.headers.is_empty()
+    }
+
     /// The source after the one that plays.
     pub fn next_source(&self) -> Option<&Stream> {
         let at = self.sources.iter().position(|s| *s == self.stream)?;
