@@ -14,7 +14,8 @@ use super::tab::Tab;
 use crate::extensions::lock;
 use crate::util::{Error, Result};
 
-/// What Seanime gives such pages: a channel to their plugin.
+/// What Seanime gives such pages: a channel to their plugin. The bars they
+/// scroll with don't stand out, unless the page has its own.
 const BRIDGE: &str = "<script>(() => {
     const listeners = {}, send = message => sendToSabiko(JSON.stringify(message))
     window.webview = { channel: {
@@ -27,7 +28,7 @@ const BRIDGE: &str = "<script>(() => {
         }
     }
     addEventListener('load', () => send({ loaded: true }))
-})()</script>";
+})()</script><style>html { scrollbar-width: thin; scrollbar-color: #8888 transparent }</style>";
 
 /// How a page is shown.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -368,7 +369,14 @@ fn with_bridge(html: &str) -> String {
         let end = rest.find('>').filter(|_| is_it)?;
         Some(at + 5 + end + 1)
     });
-    let (before, after) = html.split_at(head.unwrap_or(0));
+    let doctype = || {
+        let start = lower.len() - lower.trim_start().len();
+        let is_there = lower[start..].starts_with("<!doctype");
+        is_there
+            .then(|| lower.find('>').map(|end| end + 1))
+            .flatten()
+    };
+    let (before, after) = html.split_at(head.or_else(doctype).unwrap_or(0));
     format!("{before}{BRIDGE}{after}")
 }
 
@@ -449,6 +457,8 @@ mod tests {
         let page = with_bridge("<!doctype html><html><HEAD lang=en><title>A</title></head>");
         assert!(page.starts_with("<!doctype html><html><HEAD lang=en><script>"));
         assert!(with_bridge("<header>Hi</header>").starts_with("<script>"));
+        let page = with_bridge("<!DOCTYPE html><body>Hi</body>");
+        assert!(page.starts_with("<!DOCTYPE html><script>"));
     }
 
     #[test]

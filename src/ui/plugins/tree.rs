@@ -3,8 +3,8 @@
 
 use egui::{
     Align, Color32, ComboBox, CursorIcon, Frame, Id, Label, Layout, Popup, PopupCloseBehavior,
-    Rect, Response, RichText, ScrollArea, Sense, Shape as Drawing, Stroke, TextEdit, Ui, UiBuilder,
-    Vec2, vec2,
+    Rect, Response, RichText, ScrollArea, Sense, Shape as Drawing, Stroke, Ui, UiBuilder, Vec2,
+    vec2,
 };
 use lucide_icons::Icon;
 use serde_json::{Value, json};
@@ -19,7 +19,7 @@ use crate::ui::cx::Cx;
 use crate::ui::theme::{self, BAD, Theme, rgb};
 use crate::ui::widgets::{
     Look, button, check_box, choices, dialog, menu_item, menu_label, muted, paint_picture, switch,
-    text_field,
+    tab, text_area, text_field,
 };
 
 /// How long after the last key a text is told to the plugin, in seconds.
@@ -107,15 +107,18 @@ impl Tree<'_> {
         match &node.part {
             Part::Group { is_row, gap, items } => {
                 let gap = style.gap.unwrap_or(*gap);
-                self.group(
-                    ui,
-                    cx,
-                    items,
-                    style.is_row.unwrap_or(*is_row),
-                    gap,
-                    style,
-                    id,
-                );
+                if style.is_row.unwrap_or(*is_row) {
+                    self.row(ui, cx, items, gap, style.place, id);
+                } else {
+                    let align = match style.place {
+                        Place::Center => Align::Center,
+                        Place::End => Align::Max,
+                        Place::Start | Place::Between => Align::Min,
+                    };
+                    ui.with_layout(Layout::top_down(align), |ui| {
+                        self.each(ui, cx, items, gap, id);
+                    });
+                }
             }
             Part::Text(text) => show_text(ui, text, style),
             Part::Button {
@@ -201,8 +204,7 @@ impl Tree<'_> {
             Part::Tab { value, item } => {
                 let around = self.tabs.last();
                 let is_open = around.is_some_and(|(_, open)| open == value);
-                let look = if is_open { Look::Chosen } else { Look::Word };
-                if button(ui, look, None, &words(item)).clicked()
+                if tab(ui, is_open, &words(item), None)
                     && let Some((tabs, _)) = around
                 {
                     ui.data_mut(|d| d.insert_temp(*tabs, value.clone()));
@@ -228,43 +230,30 @@ impl Tree<'_> {
     // --- things with others in them ------------------------------------------------------
 
     fn column(&mut self, ui: &mut Ui, cx: &mut Cx<'_>, items: &[Node], gap: f32, id: Id) {
-        ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = gap;
-            for (index, item) in items.iter().enumerate() {
-                self.node(ui, cx, item, id.with(index));
-            }
-        });
+        ui.vertical(|ui| self.each(ui, cx, items, gap, id));
     }
 
-    #[expect(clippy::too_many_arguments, reason = "each is of one group")]
-    fn group(
+    /// One below the other.
+    fn each(&mut self, ui: &mut Ui, cx: &mut Cx<'_>, items: &[Node], gap: f32, id: Id) {
+        ui.spacing_mut().item_spacing.y = gap;
+        for (index, item) in items.iter().enumerate() {
+            self.node(ui, cx, item, id.with(index));
+        }
+    }
+
+    fn row(
         &mut self,
         ui: &mut Ui,
         cx: &mut Cx<'_>,
         items: &[Node],
-        is_row: bool,
         gap: f32,
-        style: &Style,
+        place: Place,
         id: Id,
     ) {
-        if !is_row {
-            let align = match style.place {
-                Place::Center => Align::Center,
-                Place::End => Align::Max,
-                Place::Start | Place::Between => return self.column(ui, cx, items, gap, id),
-            };
-            ui.with_layout(Layout::top_down(align), |ui| {
-                ui.spacing_mut().item_spacing.y = gap;
-                for (index, item) in items.iter().enumerate() {
-                    self.node(ui, cx, item, id.with(index));
-                }
-            });
-            return;
-        }
         let grows = |item: &Node| {
             item.style.is_growing || matches!(item.style.width, Some(Length::Share(_)))
         };
-        if style.place == Place::Start && !items.iter().any(grows) {
+        if place == Place::Start && !items.iter().any(grows) {
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = Vec2::splat(gap);
                 for (index, item) in items.iter().enumerate() {
@@ -273,7 +262,7 @@ impl Tree<'_> {
             });
             return;
         }
-        self.filled_row(ui, cx, items, gap, style.place, id);
+        self.filled_row(ui, cx, items, gap, place, id);
     }
 
     /// Something in a row, which goes to the next line if it doesn't fit.
@@ -393,8 +382,7 @@ impl Tree<'_> {
                 self.column(ui, cx, items, 12.0, id.with("items"));
                 if !footer.is_empty() {
                     ui.add_space(12.0);
-                    let (footer, style) = (footer.as_slice(), Style::default());
-                    self.group(ui, cx, footer, true, 8.0, &style, id.with("footer"));
+                    self.row(ui, cx, footer, 8.0, Place::Start, id.with("footer"));
                 }
             });
             open = !shown.should_close();
@@ -445,11 +433,7 @@ impl Tree<'_> {
                 }
             }
             FieldKind::Lines => {
-                let lines = TextEdit::multiline(&mut draft.text)
-                    .hint_text(&field.placeholder)
-                    .desired_width(width)
-                    .desired_rows(4);
-                let lines = ui.add(lines);
+                let lines = text_area(ui, &mut draft.text, &field.placeholder, width);
                 self.typed(ui, field, draft, &lines);
             }
             FieldKind::Select(options) => {

@@ -243,7 +243,8 @@ impl Part {
         Some(match kind {
             "flex" => group(props.text("direction") != "column", 2.0),
             "stack" => group(false, 2.0),
-            "div" | "p" | "tabsList" => group(kind == "tabsList", 1.0),
+            "div" | "p" => group(false, 1.0),
+            "tabsList" => group(true, 5.0),
             "text" => Self::Text(props.text("text")),
             "span" => match props.text("text") {
                 text if text.is_empty() => group(true, 0.0),

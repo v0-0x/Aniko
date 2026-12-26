@@ -331,6 +331,7 @@ fn content(ui: &Ui, cx: &mut Cx<'_>, spot: &Spot<'_>, below: &Response) {
         .close_behavior(PopupCloseBehavior::IgnoreClicks);
     let shown = popup.show(|ui| {
         ui.set_width(width);
+        ui.set_max_height(window.y - 100.0);
         ui.spacing_mut().item_spacing.y = 8.0;
         ui.horizontal(|ui| {
             ui.add_space(4.0);

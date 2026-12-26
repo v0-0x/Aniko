@@ -142,7 +142,7 @@ pub fn host(url: &Url) -> Result<String> {
     let is_here = |end: &&str| name == **end || name.ends_with(&format!(".{end}"));
     if ["localhost", "local", "lan", "internal"]
         .iter()
-        .any(|end| is_here(&end))
+        .any(is_here)
     {
         return Err(not_public());
     }

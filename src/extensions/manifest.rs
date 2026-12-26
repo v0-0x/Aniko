@@ -34,8 +34,8 @@ impl Kind {
             Self::Online => "Watch online",
             Self::Torrents => "Torrents",
             Self::Manga => "Manga",
-            Self::Plugin => "Plugin",
-            Self::CustomSource => "Custom source",
+            Self::Plugin => "Plugins",
+            Self::CustomSource => "Custom sources",
             Self::Unknown => "Something else",
         }
     }
