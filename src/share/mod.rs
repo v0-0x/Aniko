@@ -59,7 +59,7 @@ pub use devices::{Device, Grant, Question};
 pub use hub::{Hub, Status};
 pub use manga::SharedPage;
 pub use parental::{Controls, Pin, Watched, watched_by};
-pub use playing::Playable;
+pub use playing::{Playable, RemoteFile};
 pub use reception::Folders;
 pub use remote::{EpisodesWish, OthersAniCli, OthersClient, TorrentsWish};
 pub use routes::routes;

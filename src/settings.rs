@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use chrono::Datelike;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::{Value, json};
 
 use crate::anilist::{MediaKind, Status};
 use crate::db::Db;
@@ -787,7 +788,7 @@ where
     D: Deserializer<'de>,
     T: DeserializeOwned + Default,
 {
-    let value = serde_json::Value::deserialize(json)?;
+    let value = Value::deserialize(json)?;
     Ok(serde_json::from_value(value).unwrap_or_default())
 }
 
@@ -899,11 +900,41 @@ pub enum TitleLanguage {
 
 impl Settings {
     pub fn load(db: &Db) -> Self {
-        db.get_kv::<Self>(KEY).unwrap_or_default().sanitized()
+        let saved = db.get_kv::<Value>(KEY);
+        saved.map(Self::from_json).unwrap_or_default().sanitized()
+    }
+
+    /// Those that can't be read are left out, not all the others with them.
+    pub fn from_json(json: Value) -> Self {
+        if let Ok(settings) = Self::deserialize(&json) {
+            return settings;
+        }
+        let mut good = json!({});
+        let mut keep = |section: &str, name: Option<&str>, value: &Value| {
+            let mut with = good.clone();
+            match name {
+                Some(name) => with[section][name] = value.clone(),
+                None => with[section] = value.clone(),
+            }
+            if Self::deserialize(&with).is_ok() {
+                good = with;
+            }
+        };
+        for (section, value) in json.as_object().into_iter().flatten() {
+            match value.as_object() {
+                Some(values) => {
+                    for (name, value) in values {
+                        keep(section, Some(name), value);
+                    }
+                }
+                None => keep(section, None, value),
+            }
+        }
+        serde_json::from_value(good).unwrap_or_default()
     }
 
     pub fn are_saved(db: &Db) -> bool {
-        db.get_kv::<serde_json::Value>(KEY).is_some()
+        db.get_kv::<Value>(KEY).is_some()
     }
 
     pub fn save(&self, db: &Db) -> Result<()> {
@@ -965,6 +996,25 @@ mod tests {
         assert_eq!(ui.card_size, CardSize::Medium);
         assert_eq!(ui.title_language, TitleLanguage::Romaji);
         assert_eq!(ui.theme, "black");
+    }
+
+    #[test]
+    fn whats_unreadable_leaves_the_rest() {
+        let json = json!({
+            "offline": true,
+            "library": {"folders": ["/anime"], "matchThreshold": "high"},
+            "torrent": 5,
+        });
+        let settings = Settings::from_json(json);
+        assert!(settings.offline);
+        assert_eq!(settings.library.folders, [PathBuf::from("/anime")]);
+        let defaults = Settings::default();
+        assert_eq!(settings.torrent, defaults.torrent);
+        let threshold = settings.library.match_threshold;
+        assert_eq!(
+            threshold.to_bits(),
+            defaults.library.match_threshold.to_bits()
+        );
     }
 
     #[test]

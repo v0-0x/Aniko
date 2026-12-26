@@ -19,7 +19,7 @@ use crate::db::to_json;
 use crate::util::{Error, Result, unix_now};
 
 /// No proxy leads to a computer at home, and none sends elsewhere.
-static AGENT: LazyLock<Agent> = LazyLock::new(|| {
+pub(super) static AGENT: LazyLock<Agent> = LazyLock::new(|| {
     Agent::config_builder()
         .timeout_connect(Some(Duration::from_secs(5)))
         .http_status_as_error(false)

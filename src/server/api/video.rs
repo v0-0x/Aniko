@@ -21,7 +21,7 @@ use crate::server::proxy;
 use crate::server::reply::{Answer, Failure, json, work};
 use crate::server::transcode::{self, How, Start};
 use crate::server::videos::{From, Progress, Video, Wanted};
-use crate::share::{Awake, Sending};
+use crate::share::{Awake, RemoteFile, Sending};
 use crate::util::Result;
 
 type Of = State<Arc<Backend>>;
@@ -88,6 +88,10 @@ async fn file(
             From::Web(_) => {
                 let target = proxy::parse(video.path())?;
                 web_part(&video, &target, &headers)
+            }
+            From::Shared => {
+                let source = Box::new(RemoteFile::open(&video.request.stream)?);
+                Ok(send(&headers, kind_of(video.path()), source, kept))
             }
             From::Torrent => {
                 let reader = b.torrents.streamer.reader(video.path());
