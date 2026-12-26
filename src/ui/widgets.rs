@@ -7,9 +7,9 @@ use egui::epaint::RectShape;
 use egui::epaint::text::TextWrapping;
 use egui::text::LayoutJob;
 use egui::{
-    Align, Align2, Color32, CornerRadius, CursorIcon, Direction, FontId, Frame, Galley, Id, Layout,
-    Margin, Modal, ModalResponse, Painter, Pos2, Rect, Response, RichText, Role, Sense, Shape,
-    Stroke, StrokeKind, TextEdit, TextFormat, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2,
+    Align, Align2, Color32, ComboBox, CornerRadius, CursorIcon, Direction, FontId, Frame, Galley,
+    Id, Layout, Margin, Modal, ModalResponse, Painter, Pos2, Rect, Response, RichText, Role, Sense,
+    Shape, Stroke, StrokeKind, TextEdit, TextFormat, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2,
 };
 use lucide_icons::Icon;
 
@@ -279,6 +279,40 @@ fn paint_icon_button(
     response
         .on_hover_text(tooltip)
         .on_hover_cursor(CursorIcon::PointingHand)
+}
+
+/// Whether a program was found.
+pub fn badge_word(ui: &mut Ui, is_found: bool) {
+    let theme = Theme::of(ui.ctx());
+    let (text, color) = if is_found {
+        ("Found", theme.good())
+    } else {
+        ("Not found", theme::BAD)
+    };
+    ui.label(RichText::new(text).size(13.0).color(color));
+}
+
+/// One of many, in a menu. Says whether another one is chosen now.
+pub fn dropdown<T: PartialEq + Clone, S: AsRef<str>>(
+    ui: &mut Ui,
+    id: &str,
+    chosen: &mut T,
+    options: &[(T, S)],
+) -> bool {
+    let name = options.iter().find(|(option, _)| option == chosen);
+    let name = name
+        .or(options.first())
+        .map_or("", |(_, name)| name.as_ref());
+    let mut changed = false;
+    ComboBox::from_id_salt(id)
+        .selected_text(name)
+        .show_ui(ui, |ui| {
+            for (option, name) in options {
+                let option = option.clone();
+                changed |= ui.selectable_value(chosen, option, name.as_ref()).changed();
+            }
+        });
+    changed
 }
 
 /// Words of which one is chosen. Says whether another one is now.

@@ -1,14 +1,9 @@
 //! How manga are read, and where they're saved.
 
-use std::path::PathBuf;
-
-use lucide_icons::Icon;
-
-use super::{setting, toggle};
-use crate::manga;
+use super::{folder, setting, toggle};
 use crate::settings::{ReadingDirection, ReadingMode, Settings};
 use crate::ui::cx::Cx;
-use crate::ui::widgets::{Look, button, choices, muted};
+use crate::ui::widgets::{choices, dropdown, muted};
 
 pub fn show(ui: &mut egui::Ui, cx: &Cx<'_>, settings: &mut Settings) {
     let manga = &mut settings.manga;
@@ -43,22 +38,10 @@ pub fn show(ui: &mut egui::Ui, cx: &Cx<'_>, settings: &mut Settings) {
         }
         let mut options = vec![(String::new(), "The first")];
         options.extend(providers.iter().map(|p| (p.id().to_owned(), p.name())));
-        choices(ui, &mut manga.default_provider, &options);
+        dropdown(ui, "manga-provider", &mut manga.default_provider, &options);
     });
     let help = "Downloaded chapters go here, as .cbz files other readers open too.";
     setting(ui, "Folder", help, |ui| {
-        ui.horizontal(|ui| {
-            muted(ui, manga::library(manga).dir.display().to_string());
-            let choose = button(ui, Look::Word, Some(Icon::FolderOpen), "Choose");
-            if choose.clicked()
-                && let Some(folder) = rfd::FileDialog::new().pick_folder()
-            {
-                manga.dir = folder;
-            }
-            let is_chosen = !manga.dir.as_os_str().is_empty();
-            if is_chosen && button(ui, Look::Word, None, "Use ~/Manga").clicked() {
-                manga.dir = PathBuf::new();
-            }
-        });
+        folder(ui, cx, &mut manga.dir, "~/Manga");
     });
 }

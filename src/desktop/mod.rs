@@ -2,6 +2,7 @@
 //! window, has an icon in the tray, and may start with the computer.
 
 pub mod autostart;
+mod awake;
 mod instance;
 mod tray;
 
@@ -14,6 +15,7 @@ use crate::anilist::{MediaId, MediaKind};
 use crate::backend::Backend;
 use crate::notifications::{self, News};
 
+pub use awake::Awake;
 pub use instance::Instance;
 pub use tray::Tray;
 
@@ -41,7 +43,7 @@ pub fn say_it_goes_on(backend: &Backend) {
     };
     notifications::say(backend, &news);
     if let Err(e) = backend.db.set_kv(TOLD, &true) {
-        eprintln!("desktop: {e}");
+        crate::log!("desktop: {e}");
     }
 }
 

@@ -126,7 +126,7 @@ impl Downloads {
     /// Those that the app's end interrupted start again.
     pub fn new(db: Arc<Db>, window: Window) -> Self {
         let mut downloads = load(&db).unwrap_or_else(|e| {
-            eprintln!("downloads: {e}");
+            crate::log!("downloads: {e}");
             Vec::new()
         });
         for download in downloads.iter_mut().filter(|d| d.status.is_active()) {
@@ -221,7 +221,7 @@ impl Downloads {
             state.stop(&id);
             let conn = self.db.conn();
             if let Err(e) = conn.execute("DELETE FROM downloads WHERE id = ?1", [&id]) {
-                eprintln!("downloads: {e}");
+                crate::log!("downloads: {e}");
             }
         }
         self.announce();
@@ -314,7 +314,7 @@ impl Downloads {
 
     fn keep(&self, download: &Download) {
         if let Err(e) = self.save(download) {
-            eprintln!("downloads: {e}");
+            crate::log!("downloads: {e}");
         }
     }
 

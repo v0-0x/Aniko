@@ -235,7 +235,7 @@ impl Engine {
     async fn forget(&self, playing: &Playing) {
         let id = TorrentIdOrHash::Id(playing.torrent.id());
         if let Err(e) = self.session.delete(id, true).await {
-            eprintln!("torrents: {e:#}");
+            crate::log!("torrents: {e:#}");
         }
     }
 
@@ -262,7 +262,9 @@ impl Engine {
             (Arc::clone(&playing.torrent), index, size)
         };
         let stream = self.runtime.block_on(torrent.stream(index));
-        let stream = stream.inspect_err(|e| eprintln!("torrents: {e:#}")).ok()?;
+        let stream = stream
+            .inspect_err(|e| crate::log!("torrents: {e:#}"))
+            .ok()?;
         Some(Reader {
             engine: self,
             stream: Mutex::new(Box::new(stream)),

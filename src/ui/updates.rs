@@ -160,7 +160,7 @@ fn output(ui: &mut Ui, log: &[String]) {
 
 /// What the settings say of this version, and of newer ones.
 pub fn about(ui: &mut Ui, cx: &mut Cx<'_>, settings: &mut Settings) {
-    use super::pages::setting;
+    use super::pages::settings::{looking, setting};
     let status = cx.backend.updates.status();
     let here = Version::here();
     let build = match here.commit.as_str() {
@@ -195,6 +195,9 @@ pub fn about(ui: &mut Ui, cx: &mut Cx<'_>, settings: &mut Settings) {
             cx.backend.run(|b| updates::check(b));
         }
     });
+    if !looking::shows(ui, "newer version") {
+        return;
+    }
     if let Some((what, hint)) = &status.error {
         let theme = Theme::of(ui.ctx());
         ui.horizontal(|ui| {

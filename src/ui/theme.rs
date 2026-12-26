@@ -73,6 +73,27 @@ impl Theme {
         THEMES.into_iter().find(|t| t.id == id).unwrap_or(RUST)
     }
 
+    /// The theme with another accent, like `#e8622c`.
+    pub fn with_accent(self, hex: &str) -> Self {
+        let Ok(accent) = Color32::from_hex(hex) else {
+            return self;
+        };
+        Self {
+            accent,
+            on_accent: Self::on(accent),
+            ..self
+        }
+    }
+
+    /// What's readable on a colour.
+    pub fn on(color: Color32) -> Color32 {
+        if color.intensity() > 0.45 {
+            rgb(0x0a_0a_0a)
+        } else {
+            Color32::WHITE
+        }
+    }
+
     /// The ink at some strength: lines, and the ground under the pointer.
     pub fn ink(self, strength: f32) -> Color32 {
         self.text.gamma_multiply(strength)

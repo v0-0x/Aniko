@@ -180,6 +180,11 @@ fn from_file(backend: &Backend, file: &LocalFile) -> Request {
 }
 
 fn from_online(backend: &Backend, id: MediaId, episode: i32, via: Via) -> Result<Request> {
+    if !backend.settings().online_stream.enabled {
+        return Err(Error::new(
+            "It isn't in your library, and watching online is off in Settings.",
+        ));
+    }
     let media = backend.media(id)?;
     let quality = &backend.settings().ani_cli.quality;
     let (stream, mode) = online::stream(backend, &media, episode, &via, quality)?;

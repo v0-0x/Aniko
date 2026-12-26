@@ -38,7 +38,7 @@ impl Instance {
             _lock: lock,
             #[cfg(unix)]
             calls: listen(dir)
-                .inspect_err(|e| eprintln!("starting Sabiko again won't show its window: {e}"))
+                .inspect_err(|e| crate::log!("starting Sabiko again won't show its window: {e}"))
                 .ok(),
         }))
     }
@@ -89,12 +89,12 @@ fn call(dir: &Path) {
         }
         std::thread::sleep(Duration::from_millis(100));
     }
-    eprintln!("Sabiko runs already, but doesn't answer");
+    crate::log!("Sabiko runs already, but doesn't answer");
 }
 
 #[cfg(not(unix))]
 fn call(_: &Path) {
-    eprintln!("Sabiko runs already");
+    crate::log!("Sabiko runs already");
 }
 
 #[cfg(test)]

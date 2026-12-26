@@ -63,7 +63,7 @@ impl WhatsNew {
 fn mark_seen(db: &Db) {
     let newest = RELEASES.first().map_or(0, |r| r.id);
     if let Err(e) = db.set_kv(SEEN, &newest) {
-        eprintln!("news: {e}");
+        crate::log!("news: {e}");
     }
 }
 

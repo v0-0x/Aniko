@@ -124,7 +124,7 @@ impl History {
             .prepare_cached(&sql)
             .and_then(|mut stmt| stmt.query_map([id], read_row)?.collect());
         rows.unwrap_or_else(|e| {
-            eprintln!("history: {e}");
+            crate::log!("history: {e}");
             Vec::new()
         })
     }

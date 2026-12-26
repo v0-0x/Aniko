@@ -2,6 +2,7 @@
 
 mod ffi;
 mod mpv;
+pub mod outside;
 mod preview;
 mod render;
 mod request;

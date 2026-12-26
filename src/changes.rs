@@ -25,6 +25,10 @@ pub const RELEASES: &[Release] = &[
                 "Every search filter",
                 "Genres and tags to have or leave out, seasons, years, formats, countries, scores and more, and searches you can keep.",
             ),
+            (
+                "Every setting, and a search for them",
+                "Play in an mpv window of its own, any accent color, more languages, what's kept on the disk, the log, and what's installed.",
+            ),
         ],
     },
     Release {

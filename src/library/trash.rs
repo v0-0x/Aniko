@@ -243,7 +243,7 @@ fn put_back(item: &Item) -> Result<()> {
         if fs::symlink_metadata(from).is_err()
             && let Err(e) = fs::rename(to, from)
         {
-            eprintln!("trash: {}: {e}", from.display());
+            crate::log!("trash: {}: {e}", from.display());
         }
     }
     item.is_at.parent().inspect(|dir| remove_if_empty(dir));
@@ -266,7 +266,7 @@ fn delete(item: &Item) -> Result<()> {
         if let Err(e) = fs::remove_file(place)
             && e.kind() != ErrorKind::NotFound
         {
-            eprintln!("trash: {}: {e}", place.display());
+            crate::log!("trash: {}: {e}", place.display());
         }
     }
     item.is_at.parent().inspect(|dir| remove_if_empty(dir));

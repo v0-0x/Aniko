@@ -33,7 +33,7 @@ impl Tray {
         };
         menu.assume_sni_available(true)
             .spawn()
-            .inspect_err(|e| eprintln!("the tray icon can't be shown: {e}"))
+            .inspect_err(|e| crate::log!("the tray icon can't be shown: {e}"))
             .ok()
             .map(Self)
     }

@@ -87,7 +87,7 @@ pub fn fetch(db: &Db, mal_id: i64, episode: i32, length: f64) -> Vec<Skip> {
         // It answers "not found" as an error, which isn't one.
         Err(e) if e.0.contains("404") => Response::default(),
         Err(e) => {
-            eprintln!("aniskip: {e}");
+            crate::log!("aniskip: {e}");
             return Vec::new();
         }
     };

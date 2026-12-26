@@ -240,13 +240,25 @@ impl Db {
             tx.commit()
         };
         if let Err(e) = write() {
-            eprintln!("cache: {e}");
+            crate::log!("cache: {e}");
         }
     }
 
     pub fn forget_cached(&self, key: &str) -> Result<()> {
         self.conn()
             .execute("DELETE FROM cache WHERE key = ?1", [key])?;
+        Ok(())
+    }
+
+    pub fn count_cached(&self) -> usize {
+        let count: rusqlite::Result<i64> =
+            self.conn()
+                .query_row("SELECT COUNT(*) FROM cache", [], |r| r.get(0));
+        count.map_or(0, |n| n as usize)
+    }
+
+    pub fn clear_cache(&self) -> Result<()> {
+        self.conn().execute("DELETE FROM cache", [])?;
         Ok(())
     }
 
@@ -258,7 +270,7 @@ impl Db {
             [before],
         );
         if let Err(e) = pruned {
-            eprintln!("cache: {e}");
+            crate::log!("cache: {e}");
         }
     }
 }

@@ -8,7 +8,7 @@ use std::thread;
 use crate::anicli::AniCli;
 use crate::anilist::{AniList, EntryUpdate, Media, MediaId, SearchParams};
 use crate::db::Db;
-use crate::desktop::{Request, Requests, Tray, Window};
+use crate::desktop::{Awake, Request, Requests, Tray, Window};
 use crate::discord::Discord;
 use crate::downloads::{self, Downloads};
 use crate::extensions::{self, Extensions};
@@ -19,6 +19,8 @@ use crate::library::{self, Catalogue, Index, LocalFile, ScanProgress, ScanResult
 use crate::manga::{self, MangaDownloads};
 use crate::notifications::{self, News, Notifications};
 use crate::player::TrackStore;
+use crate::player::outside::Outside;
+use crate::server::Server;
 use crate::settings::Settings;
 use crate::torrents::{self, Torrents};
 use crate::updates::{self, Updates};
@@ -56,7 +58,10 @@ pub struct Backend {
     pub torrents: Torrents,
     pub notifications: Notifications,
     pub discord: Discord,
+    pub outside: Outside,
+    pub awake: Awake,
     pub updates: Updates,
+    pub server: Server,
     /// Sabiko is to start again: it closes, and does so then.
     restarts: AtomicBool,
     is_quitting: AtomicBool,
@@ -113,8 +118,12 @@ impl Backend {
             }
         }
         let library = library::Store::new(Arc::clone(&db));
-        let files = Index::new(library.all()?);
         let settings = Settings::load(&db);
+        let files = if settings.library.off {
+            Index::default()
+        } else {
+            Index::new(library.all()?)
+        };
         http::set_offline(settings.offline);
         Ok(Arc::new(Self {
             trash: Trash::new(Arc::clone(&db)),
@@ -128,7 +137,10 @@ impl Backend {
             torrents: Torrents::new(dir.join("streams")),
             notifications: Notifications::default(),
             discord: Discord::default(),
+            outside: Outside::default(),
+            awake: Awake::default(),
             updates: Updates::default(),
+            server: Server::default(),
             restarts: AtomicBool::new(false),
             is_quitting: AtomicBool::new(false),
             tray: Mutex::default(),
@@ -149,12 +161,13 @@ impl Backend {
     /// Brings everything up to date, in the background.
     pub fn start(self: &Arc<Self>) {
         let library = &self.settings().library;
-        if library.refresh_on_startup && !library.folders.is_empty() {
+        if library.refresh_on_startup && !library.off && !library.folders.is_empty() {
             self.scan(false);
         } else {
             self.watch_folders();
         }
         self.update_tray();
+        self.run(|b| b.server.follow(b));
         downloads::start(self);
         torrents::start(self);
         notifications::start(self);
@@ -300,7 +313,13 @@ impl Backend {
         http::set_offline(settings.offline);
         replace(&self.settings, settings);
         self.changed();
-        if library.folders != old.library.folders
+        if library.off != old.library.off {
+            self.reload_files();
+        }
+        if library.off {
+            self.watch_folders();
+        } else if library.off != old.library.off
+            || library.folders != old.library.folders
             || library.ignore_patterns != old.library.ignore_patterns
         {
             self.scan(false);
@@ -309,6 +328,9 @@ impl Backend {
         }
         if old.desktop.keep_running != self.settings().desktop.keep_running {
             self.update_tray();
+        }
+        if (&old.server, &old.sharing) != (&self.settings().server, &self.settings().sharing) {
+            self.run(|b| b.server.follow(b));
         }
         if old.updates != self.settings().updates {
             self.run(|b| updates::check(b));
@@ -326,7 +348,9 @@ impl Backend {
     }
 
     fn reload_files(&self) {
-        if let Some(files) = self.report(self.library.all()) {
+        if self.settings().library.off {
+            replace(&self.files, Index::default());
+        } else if let Some(files) = self.report(self.library.all()) {
             replace(&self.files, Index::new(files));
         }
         self.changed();
@@ -339,6 +363,9 @@ impl Backend {
     /// Scans the library on a thread of its own, or again after the scan
     /// that's running.
     pub fn scan(self: &Arc<Self>, full: bool) {
+        if self.settings().library.off {
+            return;
+        }
         {
             let mut scan = lock(&self.scan);
             if scan.progress.is_some() {
@@ -401,7 +428,8 @@ impl Backend {
 
     fn watch_folders(self: &Arc<Self>) {
         let settings = self.settings();
-        let watcher = settings.library.auto_refresh.then(|| {
+        let is_watched = settings.library.auto_refresh && !settings.library.off;
+        let watcher = is_watched.then(|| {
             // The watcher is the backend's own: a strong link would keep both.
             let backend = Arc::downgrade(self);
             Watcher::start(&settings.library, move || {
@@ -490,7 +518,7 @@ impl Backend {
         self.report(self.anilist.send_queued());
         // Offline, the list as it was is shown: nothing to say about that.
         if let Err(e) = self.anilist.refresh_lists() {
-            eprintln!("anilist: {e}");
+            crate::log!("anilist: {e}");
         }
         self.changed();
     }
@@ -624,7 +652,7 @@ impl Catalogue for OnAniList<'_> {
         match self.0.search(&params) {
             Ok(page) => Some(page.media),
             Err(e) => {
-                eprintln!("anilist: {e}");
+                crate::log!("anilist: {e}");
                 None
             }
         }

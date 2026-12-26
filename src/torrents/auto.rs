@@ -187,7 +187,7 @@ pub fn run(backend: &Backend) -> Result<usize> {
     for rule in rules(&backend.db)?.iter().filter(|r| r.enabled) {
         match run_rule(backend, rule) {
             Ok(n) => added += n,
-            Err(e) => eprintln!("auto downloader: {}: {e}", rule.title),
+            Err(e) => crate::log!("auto downloader: {}: {e}", rule.title),
         }
     }
     Ok(added)
@@ -213,7 +213,7 @@ fn run_rule(backend: &Backend, rule: &Rule) -> Result<usize> {
         let link = match magnet(backend, result) {
             Ok(link) => link,
             Err(e) => {
-                eprintln!("auto downloader: {e}");
+                crate::log!("auto downloader: {e}");
                 continue;
             }
         };

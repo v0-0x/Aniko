@@ -158,16 +158,22 @@ impl EntryPage {
 
             let here =
                 view.episodes.iter().filter(|e| e.file.is_some()).count() + view.others.len();
-            let first = if here > 0 { Tab::Library } else { Tab::Online };
+            let is_online = cx.settings.online_stream.enabled;
+            let first = if here > 0 || !is_online {
+                Tab::Library
+            } else {
+                Tab::Online
+            };
             let mut tab = self.tab.unwrap_or(first);
             let library = (here > 0).then_some(here);
-            let options = [
+            let mut options = vec![
                 (Tab::Library, "Library", library),
                 (Tab::Online, "Watch online", None),
                 (Tab::Torrents, "Torrents", None),
                 (Tab::Order, "Watch order", None),
                 (Tab::Details, "Details", None),
             ];
+            options.retain(|(tab, ..)| is_online || *tab != Tab::Online);
             tabs(ui, &mut tab, &options);
             if tab != self.tab.unwrap_or(first) {
                 self.tab = Some(tab);
@@ -201,6 +207,9 @@ impl EntryPage {
                 "None of your files are of this anime.",
             );
             ui.vertical_centered(|ui| {
+                if !cx.settings.online_stream.enabled {
+                    return;
+                }
                 if button(ui, Look::Filled, Some(Icon::Globe), "Watch online").clicked() {
                     self.tab = Some(Tab::Online);
                 }

@@ -187,7 +187,7 @@ impl MangaReaderPage {
                 updated_at: 0,
             };
             if let Err(e) = manga::save_position(&cx.backend.db, self.id, position) {
-                eprintln!("manga: {e}");
+                crate::log!("manga: {e}");
             }
         }
         if is_at_end && !open.is_read {
@@ -202,7 +202,7 @@ impl MangaReaderPage {
     fn zoom_to(&mut self, cx: &Cx<'_>, zoom: f32) {
         self.zoom = ((zoom.clamp(0.5, 1.0) * 100.0).round()) / 100.0;
         if let Err(e) = cx.backend.db.set_kv(ZOOM, &self.zoom) {
-            eprintln!("manga: {e}");
+            crate::log!("manga: {e}");
         }
     }
 

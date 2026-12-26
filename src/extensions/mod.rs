@@ -132,7 +132,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 impl Extensions {
     pub fn new(db: Arc<Db>) -> Self {
         let installed = load(&db).unwrap_or_else(|e| {
-            eprintln!("extensions: {e}");
+            crate::log!("extensions: {e}");
             BTreeMap::new()
         });
         Self {

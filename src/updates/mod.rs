@@ -151,7 +151,7 @@ pub fn start(backend: &Arc<Backend>) {
         }
     };
     if let Err(e) = thread::Builder::new().name("updates".into()).spawn(work) {
-        eprintln!("updates: {e}");
+        crate::log!("updates: {e}");
     }
 }
 
@@ -315,7 +315,7 @@ fn log(backend: &Backend, line: &str) {
 /// Doesn't offer this version on Home again.
 pub fn put_off(backend: &Backend, version: &Version) {
     if let Err(e) = backend.db.set_kv(LATER, &version.name()) {
-        eprintln!("updates: {e}");
+        crate::log!("updates: {e}");
     }
 }
 

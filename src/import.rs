@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use crate::db::Db;
-use crate::settings::{LibrarySettings, Settings};
+use crate::settings::{LibrarySettings, ServerSettings, Settings};
 use crate::util::{Error, Result};
 
 const IMPORTED: &str = "aniko-import";
@@ -185,6 +185,8 @@ pub fn convert_settings(aniko: Value) -> Settings {
     }
     let hide_adult = aniko["anilist"]["hideAdult"].as_bool();
     let mut settings: Settings = serde_json::from_value(aniko).unwrap_or_default();
+    // Aniko itself may still serve there.
+    settings.server = ServerSettings::default();
     settings.library.folders = folders;
     if let Some(hide) = hide_adult {
         settings.ui.hide_adult = hide;

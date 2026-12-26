@@ -27,6 +27,7 @@ mod player;
 mod playlists;
 mod providers;
 mod searches;
+mod server;
 mod settings;
 mod stats;
 mod torrents;
@@ -59,6 +60,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     instance.answer(&backend);
     backend.start();
     run(&backend, in_background)?;
+    backend.server.stop();
     backend.downloads.close();
     if backend.is_restarting() {
         // The next one is to be the one that runs.

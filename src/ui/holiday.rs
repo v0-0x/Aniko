@@ -47,16 +47,11 @@ impl Holiday {
         let Some((accent, tint)) = self.colors() else {
             return theme;
         };
-        let on_accent = if accent.intensity() > 0.55 {
-            rgb(0x0a0a0a)
-        } else {
-            Color32::WHITE
-        };
         Theme {
             background: theme.background.lerp_to_gamma(tint, 0.08),
             surface: theme.surface.lerp_to_gamma(tint, 0.08),
             accent,
-            on_accent,
+            on_accent: Theme::on(accent),
             ..theme
         }
     }

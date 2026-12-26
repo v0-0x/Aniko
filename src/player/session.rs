@@ -68,7 +68,7 @@ impl State {
 }
 
 struct Playing {
-    request: Request,
+    request: Arc<Request>,
     /// Until then, what mpv tells of may still be the file before.
     is_loaded: bool,
     tracker: Tracker,
@@ -168,7 +168,7 @@ impl Player {
     }
 
     /// What's playing, if anything is.
-    pub fn request(&self) -> Option<&Request> {
+    pub fn request(&self) -> Option<&Arc<Request>> {
         self.playing.as_ref().map(|p| &p.request)
     }
 
@@ -187,7 +187,7 @@ impl Player {
         self.mpv.set_flag("pause", false);
         self.mpv.command(&["loadfile", &request.stream.url]);
         self.playing = Some(Playing {
-            request,
+            request: Arc::new(request),
             is_loaded: false,
             tracker: Tracker::default(),
             finding_skips: None,
@@ -289,10 +289,10 @@ impl Player {
         let seconds = (seconds * 10.0).round() / 10.0;
         self.state.subtitle_delay = seconds;
         self.mpv.set_number("sub-delay", seconds);
-        if let Some((id, _)) = self.request().and_then(Request::tracked)
+        if let Some((id, _)) = self.request().and_then(|r| r.tracked())
             && let Err(e) = self.backend.db.set_kv(&delay_key(id), &seconds)
         {
-            eprintln!("subtitles: {e}");
+            crate::log!("subtitles: {e}");
         }
     }
 
@@ -420,7 +420,7 @@ impl Player {
             .get(media.id)
             .with_choice(&self.state.tracks, kind, id);
         if let Err(e) = store.save(media.id, &prefs) {
-            eprintln!("tracks: {e}");
+            crate::log!("tracks: {e}");
         }
     }
 
@@ -554,7 +554,7 @@ impl Player {
                 playing.request.source,
             );
             if let Err(e) = saved {
-                eprintln!("history: {e}");
+                crate::log!("history: {e}");
             }
         }
     }
@@ -624,9 +624,9 @@ fn loudness(volume: f64) -> f64 {
     }
 }
 
-fn read_tracks(json: &str) -> Vec<Track> {
+pub(super) fn read_tracks(json: &str) -> Vec<Track> {
     serde_json::from_str(json).unwrap_or_else(|e| {
-        eprintln!("tracks: {e}");
+        crate::log!("tracks: {e}");
         Vec::new()
     })
 }
@@ -640,7 +640,7 @@ impl Drop for Player {
 
 /// Headers as mpv's lists are written: each with its length before it, so
 /// that they can have commas.
-fn header_list(headers: &Headers) -> String {
+pub(super) fn header_list(headers: &Headers) -> String {
     let fields = headers.iter().map(|(name, value)| {
         let field = format!("{name}: {value}");
         format!("%{}%{field}", field.len())

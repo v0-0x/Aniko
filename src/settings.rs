@@ -13,13 +13,16 @@ use crate::util::Result;
 const KEY: &str = "settings";
 
 /// AniList's public client for Aniko; its login page shows a token to paste.
-pub const ANILIST_CLIENT_ID: &str = "13985";
+const ANILIST_CLIENT_ID: &str = "13985";
+/// Not the one Aniko has: both can run.
+const PORT: u16 = 43311;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
     pub library: LibrarySettings,
     pub playback: PlaybackSettings,
+    pub mpv: MpvSettings,
     pub ani_cli: AniCliSettings,
     pub online_stream: OnlineStreamSettings,
     pub torrent: TorrentSettings,
@@ -27,10 +30,13 @@ pub struct Settings {
     pub transmission: TorrentClientConfig,
     pub manga: MangaSettings,
     pub extensions: ExtensionSettings,
+    pub anilist: AnilistSettings,
     pub notify: NotifySettings,
     pub discord: DiscordSettings,
     pub desktop: DesktopSettings,
     pub updates: UpdateSettings,
+    pub server: ServerSettings,
+    pub sharing: SharingSettings,
     /// Nothing goes to the internet.
     pub offline: bool,
     pub ui: UiSettings,
@@ -41,6 +47,7 @@ impl Default for Settings {
         Self {
             library: LibrarySettings::default(),
             playback: PlaybackSettings::default(),
+            mpv: MpvSettings::default(),
             ani_cli: AniCliSettings::default(),
             online_stream: OnlineStreamSettings::default(),
             torrent: TorrentSettings::default(),
@@ -57,10 +64,13 @@ impl Default for Settings {
             },
             manga: MangaSettings::default(),
             extensions: ExtensionSettings::default(),
+            anilist: AnilistSettings::default(),
             notify: NotifySettings::default(),
             discord: DiscordSettings::default(),
             desktop: DesktopSettings::default(),
             updates: UpdateSettings::default(),
+            server: ServerSettings::default(),
+            sharing: SharingSettings::default(),
             offline: false,
             ui: UiSettings::default(),
         }
@@ -70,6 +80,8 @@ impl Default for Settings {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct LibrarySettings {
+    /// This computer has no library: its folders are kept, but not looked at.
+    pub off: bool,
     pub folders: Vec<PathBuf>,
     /// Which of the folders new downloads go to; empty for the first.
     pub download_dir: PathBuf,
@@ -78,6 +90,8 @@ pub struct LibrarySettings {
     pub refresh_on_startup: bool,
     /// How alike (0 to 1) a file's title and an anime's must be to match.
     pub match_threshold: f64,
+    /// Look for anime that aren't on the user's list on all of AniList.
+    pub match_outside_list: bool,
     /// File and folder names the scanner skips (`*` and `?` wildcards).
     pub ignore_patterns: Vec<String>,
 }
@@ -85,11 +99,13 @@ pub struct LibrarySettings {
 impl Default for LibrarySettings {
     fn default() -> Self {
         Self {
+            off: false,
             folders: Vec::new(),
             download_dir: PathBuf::new(),
             auto_refresh: true,
             refresh_on_startup: true,
             match_threshold: 0.5,
+            match_outside_list: true,
             ignore_patterns: ["*sample*", "*.part", "*NCOP*", "*NCED*"]
                 .map(String::from)
                 .to_vec(),
@@ -97,9 +113,114 @@ impl Default for LibrarySettings {
     }
 }
 
+/// Where videos play.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Screen {
+    /// In Sabiko's window.
+    #[default]
+    Here,
+    /// In an mpv of its own, set up as the user has it.
+    Mpv,
+}
+
+/// The mpv with a window of its own.
+/// What browsers and other computers get of Sabiko.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ServerSettings {
+    /// A page for browsers.
+    pub web_ui: bool,
+    /// Also for those on other devices at home.
+    pub allow_lan: bool,
+    pub port: u16,
+    /// What other devices are asked for. Empty: nothing.
+    pub password: String,
+}
+
+impl Default for ServerSettings {
+    fn default() -> Self {
+        Self {
+            web_ui: false,
+            allow_lan: false,
+            port: PORT,
+            password: String::new(),
+        }
+    }
+}
+
+/// Sharing the library with other computers and TVs at home.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct SharingSettings {
+    pub enabled: bool,
+    /// What the others call this computer. Empty: its own name.
+    pub name: String,
+    /// Which of the others downloads go to. Empty: they stay here.
+    pub download_to: String,
+    /// Don't sleep while others play from here.
+    pub keep_awake: bool,
+    /// Keep what's watched in step with the others.
+    pub auto_sync: bool,
+    /// The same for the look of it, on a hub.
+    pub sync_prefs: bool,
+    /// The same for the local list and changes to the watch order.
+    pub sync_lists: bool,
+}
+
+impl Default for SharingSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            name: String::new(),
+            download_to: String::new(),
+            keep_awake: true,
+            auto_sync: true,
+            sync_prefs: true,
+            sync_lists: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct MpvSettings {
+    pub path: String,
+    pub extra_args: String,
+    pub fullscreen: bool,
+}
+
+impl Default for MpvSettings {
+    fn default() -> Self {
+        Self {
+            path: "mpv".into(),
+            extra_args: String::new(),
+            fullscreen: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct AnilistSettings {
+    pub client_id: String,
+}
+
+impl Default for AnilistSettings {
+    fn default() -> Self {
+        Self {
+            client_id: ANILIST_CLIENT_ID.into(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct PlaybackSettings {
+    /// For the library's files.
+    pub screen: Screen,
+    /// For what's online.
+    pub stream_screen: Screen,
     pub auto_update_progress: bool,
     /// How much of an episode (0 to 1) counts as having watched it.
     pub completion_threshold: f64,
@@ -134,6 +255,8 @@ impl PlaybackSettings {
 impl Default for PlaybackSettings {
     fn default() -> Self {
         Self {
+            screen: Screen::Here,
+            stream_screen: Screen::Here,
             auto_update_progress: true,
             completion_threshold: 0.85,
             resume_playback: true,
@@ -216,6 +339,8 @@ pub struct AniCliSettings {
     /// `best`, `worst`, or a height such as `1080`.
     pub quality: String,
     pub downloader: Downloader,
+    /// Where streams are saved; empty for the library.
+    pub download_dir: PathBuf,
 }
 
 impl Default for AniCliSettings {
@@ -225,6 +350,7 @@ impl Default for AniCliSettings {
             default_mode: StreamMode::Sub,
             quality: "best".into(),
             downloader: Downloader::Auto,
+            download_dir: PathBuf::new(),
         }
     }
 }
@@ -245,6 +371,8 @@ pub enum Downloader {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct OnlineStreamSettings {
+    /// Watch online at all.
+    pub enabled: bool,
     /// `ani-cli`, or an extension's id.
     pub default_provider: String,
 }
@@ -252,6 +380,7 @@ pub struct OnlineStreamSettings {
 impl Default for OnlineStreamSettings {
     fn default() -> Self {
         Self {
+            enabled: true,
             default_provider: "ani-cli".into(),
         }
     }
@@ -525,6 +654,8 @@ impl Holiday {
 #[serde(default, rename_all = "camelCase")]
 pub struct UiSettings {
     pub theme: String,
+    /// Like `#e8622c`; empty for the theme's own.
+    pub accent: String,
     #[serde(deserialize_with = "known")]
     pub title_language: TitleLanguage,
     /// Hide the pictures and names of episodes not watched yet.
@@ -539,6 +670,8 @@ pub struct UiSettings {
     pub holiday: Holiday,
     /// Snow and the like: the window is drawn all the time then.
     pub holiday_effects: bool,
+    /// Only what goes wrong is said in the window's corner.
+    pub mute_notices: bool,
     /// Home's rows by their ids; those not in it come after.
     #[serde(deserialize_with = "ids")]
     home_order: Vec<String>,
@@ -566,6 +699,7 @@ impl Default for UiSettings {
     fn default() -> Self {
         Self {
             theme: "rust".into(),
+            accent: String::new(),
             title_language: TitleLanguage::English,
             blur_unwatched: false,
             hide_adult: true,
@@ -574,6 +708,7 @@ impl Default for UiSettings {
             reduced_motion: false,
             holiday: Holiday::Off,
             holiday_effects: false,
+            mute_notices: false,
             home_order: Vec::new(),
             home_hidden: Vec::new(),
         }
@@ -688,6 +823,12 @@ impl Settings {
         self.ui.scale = self.ui.scale.clamp(0.7, 2.0);
         if self.ani_cli.path.trim().is_empty() {
             self.ani_cli.path = defaults.ani_cli.path;
+        }
+        if self.mpv.path.trim().is_empty() {
+            self.mpv.path = defaults.mpv.path;
+        }
+        if self.anilist.client_id.trim().is_empty() {
+            self.anilist.client_id = defaults.anilist.client_id;
         }
         if self.ani_cli.quality.trim().is_empty() {
             self.ani_cli.quality = defaults.ani_cli.quality;

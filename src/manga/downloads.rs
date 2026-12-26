@@ -207,7 +207,7 @@ fn save_cover(folder: &Path, series: &Series) {
     }
     let saved = http::get_bytes(&series.cover_url).and_then(|bytes| Ok(fs::write(path, bytes)?));
     if let Err(e) = saved {
-        eprintln!("manga cover: {e}");
+        crate::log!("manga cover: {e}");
     }
 }
 

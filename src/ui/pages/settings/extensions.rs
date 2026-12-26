@@ -1,9 +1,13 @@
 //! Where extensions come from.
 
+use lucide_icons::Icon;
+
 use super::{committed_field, setting, toggle};
 use crate::settings::Settings;
+use crate::ui::cx::{Cx, Route};
+use crate::ui::widgets::{Look, button};
 
-pub fn show(ui: &mut egui::Ui, settings: &mut Settings) {
+pub fn show(ui: &mut egui::Ui, cx: &mut Cx<'_>, settings: &mut Settings) {
     let extensions = &mut settings.extensions;
     let help = "The address of the list of extensions. Seanime's works.";
     setting(ui, "Marketplace", help, |ui| {
@@ -17,4 +21,9 @@ pub fn show(ui: &mut egui::Ui, settings: &mut Settings) {
         help,
         &mut extensions.auto_update,
     );
+    setting(ui, "Your extensions", "And the marketplace's.", |ui| {
+        if button(ui, Look::Word, Some(Icon::Puzzle), "Open").clicked() {
+            cx.open(Route::Extensions);
+        }
+    });
 }

@@ -20,12 +20,14 @@ use super::widgets::{
 use crate::aniskip::SkipKind;
 use crate::backend::{Backend, NoticeKind};
 use crate::discord::{self, Activity};
+use crate::history::Source;
 use crate::jobs::Task;
 use crate::library::{SUBTITLE_EXTENSIONS, is_subtitles};
+use crate::player::outside::{self, Now};
 use crate::player::{
     Graphics, Next, Outcome, Play, Player, Previews, Request, State, TrackKind, prepare,
 };
-use crate::settings::{PlaybackSettings, SubtitleStyle};
+use crate::settings::{PlaybackSettings, Screen, SubtitleStyle};
 use crate::torrents::stream::Status;
 use crate::util::Result;
 
@@ -91,6 +93,17 @@ impl Theater {
         self.view == View::Full
     }
 
+    pub fn is_open(&self) -> bool {
+        self.view != View::Closed
+    }
+
+    /// Whether a video is running.
+    pub fn is_playing(&self) -> bool {
+        self.player
+            .as_ref()
+            .is_some_and(|player| player.request().is_some() && !player.state().paused)
+    }
+
     pub fn play(&mut self, ui: &Context, backend: &Arc<Backend>, play: Play) {
         if self.player.is_none() {
             match Player::new(Arc::clone(backend), &self.graphics, ui) {
@@ -106,7 +119,10 @@ impl Theater {
             }
         }
         self.preparing = Some(backend.run(move |b| prepare(b, &play)));
-        if self.view == View::Closed {
+        // It may turn out to be for an mpv of its own.
+        let playback = &backend.settings().playback;
+        let is_for_here = [playback.screen, playback.stream_screen] == [Screen::Here; 2];
+        if self.view == View::Closed && is_for_here {
             self.view = View::Full;
         }
         self.moved_at = ui.input(|i| i.time);
@@ -139,7 +155,15 @@ impl Theater {
         if let Some(result) = self.preparing.as_ref().and_then(Task::take) {
             self.preparing = None;
             match result {
+                Ok(request) if plays_outside(&backend.settings().playback, &request) => {
+                    self.close(ui);
+                    return outside::play(backend, request);
+                }
                 Ok(request) => {
+                    backend.outside.stop();
+                    if self.view == View::Closed {
+                        self.view = View::Full;
+                    }
                     self.previews = Some(Previews::new(&request.stream.url));
                     self.is_next_declined = false;
                     player.play(request);
@@ -173,6 +197,21 @@ impl Theater {
         }
     }
 
+    /// What's playing, here or in an mpv of its own.
+    fn now(&self, backend: &Backend) -> Option<Now> {
+        let Some((player, request)) = self.player.as_ref().and_then(|p| Some((p, p.request()?)))
+        else {
+            return backend.outside.now();
+        };
+        let state = player.state();
+        Some(Now {
+            request: Arc::clone(request),
+            position: state.position,
+            duration: state.duration,
+            paused: state.paused,
+        })
+    }
+
     /// Has Discord show what's playing, if the user wants that.
     pub fn tell_discord(&self, backend: &Backend) {
         let settings = backend.settings();
@@ -181,21 +220,20 @@ impl Theater {
             if !wanted.rich_presence || wanted.client_id.is_empty() {
                 return None;
             }
-            let player = self.player.as_ref()?;
-            let request = player.request()?;
+            let now = self.now(backend)?;
+            let request = &now.request;
             let media = request.media.as_ref()?;
-            let state = player.state();
             let detail = match request.episode {
                 0 => request.title.clone(),
                 episode => format!("Episode {episode}"),
             };
-            let is_running = state.is_loaded() && !state.paused;
+            let is_running = now.duration > 0.0 && !now.paused;
             Some(Activity {
                 application: wanted.client_id.clone(),
                 title: media.title(settings.ui.title_language).to_owned(),
                 detail,
                 image: media.cover().to_owned(),
-                times: is_running.then(|| discord::times(state.position, state.duration)),
+                times: is_running.then(|| discord::times(now.position, now.duration)),
             })
         };
         backend.discord.show(shown());
@@ -220,7 +258,7 @@ impl Theater {
         match player.draw(frame, size) {
             Ok(texture) => Some(texture),
             Err(e) => {
-                eprintln!("video: {e}");
+                crate::log!("video: {e}");
                 None
             }
         }
@@ -833,6 +871,7 @@ impl Theater {
         let button = video_button(ui, Icon::Settings, 20.0, "Speed and more");
         let mut settings = cx.settings.clone();
         let mut wants_screenshot = false;
+        let mut goes_outside = false;
         Popup::menu(&button).show(|ui| {
             menu_label(ui, "Speed");
             for speed in SPEEDS {
@@ -846,6 +885,8 @@ impl Theater {
                 player.seek(0.0);
             }
             wants_screenshot = menu_item(ui, Icon::Camera, "Screenshot (Shift+S)");
+            let is_torrent = player.request().is_some_and(|r| r.torrent.is_some());
+            goes_outside = !is_torrent && menu_item(ui, Icon::ExternalLink, "Go on in mpv");
             let playback = &mut settings.playback;
             if menu_choice(ui, playback.volume_boost, "Volume up to 300%") {
                 playback.volume_boost ^= true;
@@ -861,6 +902,24 @@ impl Theater {
         }
         if wants_screenshot {
             self.take_screenshot(cx.backend);
+        }
+        if goes_outside {
+            self.go_outside(ui.ctx(), cx.backend);
+        }
+    }
+
+    /// Goes on in an mpv of its own.
+    fn go_outside(&mut self, ui: &Context, backend: &Arc<Backend>) {
+        let playing = self.player.as_ref();
+        let request = playing.and_then(|player| {
+            Some(Request {
+                start: player.state().position,
+                ..Request::clone(player.request()?)
+            })
+        });
+        if let Some(request) = request {
+            self.close(ui);
+            outside::play(backend, request);
         }
     }
 
@@ -948,6 +1007,16 @@ impl Theater {
 }
 
 /// How the torrent that's played is doing, in words.
+/// Whether the user wants it in an mpv of its own. What's downloaded from a
+/// torrent while it plays only Sabiko can read.
+fn plays_outside(settings: &PlaybackSettings, request: &Request) -> bool {
+    let screen = match request.source {
+        Source::Local => settings.screen,
+        Source::Online => settings.stream_screen,
+    };
+    screen == Screen::Mpv && request.torrent.is_none()
+}
+
 fn torrent_status(status: Option<Status>) -> String {
     match status {
         None => "Finding out what's in the torrent".to_owned(),

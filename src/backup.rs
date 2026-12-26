@@ -444,7 +444,7 @@ pub fn restore(backend: &std::sync::Arc<Backend>, backup: &Backup) -> Result<()>
     {
         // Not worth stopping for: logging in by hand does the same.
         if let Err(e) = backend.anilist.login(token) {
-            eprintln!("backup: login: {e}");
+            crate::log!("backup: login: {e}");
         }
     }
     backend.save_settings(backup.settings(&here));

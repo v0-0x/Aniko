@@ -7,7 +7,6 @@ use super::cx::Cx;
 use super::theme::BAD;
 use super::widgets::{Look, button, dialog, muted, text_field};
 use crate::jobs::Fetch;
-use crate::settings::ANILIST_CLIENT_ID;
 
 #[derive(Default)]
 pub struct Login {
@@ -31,6 +30,7 @@ impl Login {
             return;
         }
         self.login.poll();
+        let client = &cx.settings.anilist.client_id;
         let shown = dialog(ui, "login", "Log in with AniList", 400.0, |ui| {
             muted(
                 ui,
@@ -45,7 +45,8 @@ impl Login {
             )
             .clicked()
             {
-                ui.ctx().open_url(egui::OpenUrl::new_tab(authorize_url()));
+                ui.ctx()
+                    .open_url(egui::OpenUrl::new_tab(authorize_url(client)));
             }
             ui.add_space(4.0);
             let field = text_field(ui, &mut self.code, "2. Paste it here", f32::INFINITY);
@@ -80,7 +81,7 @@ impl Login {
     }
 }
 
-fn authorize_url() -> String {
+fn authorize_url(client: &str) -> String {
     let api = "https://anilist.co/api/v2/oauth/authorize";
-    format!("{api}?client_id={ANILIST_CLIENT_ID}&response_type=token")
+    format!("{api}?client_id={client}&response_type=token")
 }

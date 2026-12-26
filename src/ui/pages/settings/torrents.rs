@@ -1,13 +1,13 @@
 //! The torrent client, searching for torrents, and downloading them by themselves.
 
-use egui::{ComboBox, DragValue};
+use egui::DragValue;
 use lucide_icons::Icon;
 
-use super::{committed_field, setting, toggle};
+use super::{committed_field, looking, setting, toggle};
 use crate::settings::{Settings, TorrentClientConfig, TorrentClientKind};
 use crate::torrents;
 use crate::ui::cx::Cx;
-use crate::ui::widgets::{Look, button, choices, heading, muted};
+use crate::ui::widgets::{Look, button, choices, dropdown};
 use crate::util::Result;
 
 pub fn show(ui: &mut egui::Ui, cx: &mut Cx<'_>, settings: &mut Settings) {
@@ -24,28 +24,23 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Cx<'_>, settings: &mut Settings) {
         TorrentClientKind::Qbittorrent => client(ui, cx, &mut settings.qbittorrent, true),
         TorrentClientKind::Transmission => client(ui, cx, &mut settings.transmission, false),
         TorrentClientKind::None => {
-            muted(ui, "Torrents can still be played without one.");
+            looking::note(ui, "Torrents can still be played without one.");
         }
     }
 
-    ui.add_space(16.0);
-    heading(ui, "Searching", None);
+    looking::part(ui, "Searching");
     let torrent = &mut settings.torrent;
     let providers = torrents::providers(cx.backend);
     let help = "Extensions can add more.";
     setting(ui, "Search with", help, |ui| {
-        let chosen = providers
-            .iter()
-            .find(|(id, _)| *id == torrent.default_provider);
-        ComboBox::from_id_salt("torrent-provider")
-            .selected_text(chosen.map_or("All providers", |(_, name)| name))
-            .show_ui(ui, |ui| {
-                let all = torrents::ALL.to_owned();
-                ui.selectable_value(&mut torrent.default_provider, all, "All providers");
-                for (id, name) in &providers {
-                    ui.selectable_value(&mut torrent.default_provider, id.clone(), name);
-                }
-            });
+        let mut options = vec![(torrents::ALL.to_owned(), "All providers".to_owned())];
+        options.extend(providers);
+        dropdown(
+            ui,
+            "torrent-provider",
+            &mut torrent.default_provider,
+            &options,
+        );
     });
     setting(ui, "Resolution", "", |ui| {
         let resolutions = [
@@ -59,8 +54,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Cx<'_>, settings: &mut Settings) {
         choices(ui, &mut torrent.preferred_resolution, &resolutions);
     });
 
-    ui.add_space(16.0);
-    heading(ui, "Downloading", None);
+    looking::part(ui, "Downloading");
     let help = "In the library, next to its other episodes when there are some.";
     toggle(
         ui,
@@ -124,12 +118,14 @@ fn client(ui: &mut egui::Ui, cx: &Cx<'_>, config: &mut TorrentClientConfig, has_
             );
         });
     }
-    if button(ui, Look::Word, Some(Icon::PlugZap), "Try the connection").clicked() {
-        cx.backend.attempt(|b| -> Result<()> {
-            let version = b.torrents.client(&b.settings())?.version()?;
-            let text = format!("Connected, version {version}");
-            b.notify(crate::backend::NoticeKind::Success, text);
-            Ok(())
-        });
-    }
+    setting(ui, "Connection", "", |ui| {
+        if button(ui, Look::Word, Some(Icon::PlugZap), "Try it").clicked() {
+            cx.backend.attempt(|b| -> Result<()> {
+                let version = b.torrents.client(&b.settings())?.version()?;
+                let text = format!("Connected, version {version}");
+                b.notify(crate::backend::NoticeKind::Success, text);
+                Ok(())
+            });
+        }
+    });
 }

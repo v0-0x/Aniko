@@ -99,7 +99,7 @@ impl Images {
                     since: now,
                 },
                 Err(e) => {
-                    eprintln!("image: {e}");
+                    crate::log!("image: {e}");
                     State::Failed { at: now }
                 }
             };
@@ -186,7 +186,7 @@ fn store(path: &PathBuf, bytes: &[u8]) {
     let temporary = path.with_extension(COUNT.fetch_add(1, Ordering::Relaxed).to_string());
     let stored = fs::write(&temporary, bytes).and_then(|()| fs::rename(&temporary, path));
     if let Err(e) = stored {
-        eprintln!("image cache: {e}");
+        crate::log!("image cache: {e}");
     }
 }
 

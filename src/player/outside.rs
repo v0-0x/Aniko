@@ -1,0 +1,459 @@
+//! Playing in an mpv with a window of its own, as the user has set it up.
+//! Sabiko follows it through its socket: progress, tracks and skipping work
+//! as in Sabiko's window.
+
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::net::UnixStream;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use super::request::{Request, prepare};
+use super::session::{header_list, read_tracks};
+use super::tracker::Tracker;
+use super::tracks::{self, SubChoice, Track, TrackKind, TrackPrefs};
+use crate::aniskip::{self, Skip};
+use crate::backend::{Backend, NoticeKind};
+use crate::jobs::Task;
+use crate::settings::{Settings, StreamMode};
+use crate::util::process::{Running, find_program};
+use crate::util::{Error, Result};
+
+/// How long mpv gets until its socket is there.
+const STARTS_WITHIN: Duration = Duration::from_secs(10);
+/// Track changes this soon after a file is loaded are mpv's own, or Sabiko's.
+const SETTLES_AFTER: Duration = Duration::from_millis(2500);
+/// A track counts as chosen by hand once it stayed for this long.
+const CHOSEN_AFTER: Duration = Duration::from_secs(1);
+
+/// What's playing there.
+#[derive(Debug, Clone)]
+pub struct Now {
+    pub request: Arc<Request>,
+    pub position: f64,
+    /// 0 until the file is loaded.
+    pub duration: f64,
+    pub paused: bool,
+}
+
+struct Playing {
+    now: Now,
+    commands: UnixStream,
+}
+
+/// The mpv that's running, if one is.
+#[derive(Default)]
+pub struct Outside {
+    playing: Mutex<Option<Playing>>,
+    /// How many times something was asked to be played there: only the last
+    /// counts.
+    asked: AtomicU64,
+    /// Held by whoever plays: the one before gets to save where it stopped.
+    turn: Mutex<()>,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// How an mpv ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum End {
+    /// It played all of the file.
+    Finished,
+    Closed,
+}
+
+impl Outside {
+    pub fn now(&self) -> Option<Now> {
+        lock(&self.playing).as_ref().map(|p| p.now.clone())
+    }
+
+    fn command(&self, command: Value) {
+        if let Some(playing) = lock(&self.playing).as_mut() {
+            send(&mut playing.commands, command);
+        }
+    }
+
+    pub fn toggle_pause(&self) {
+        self.command(json!(["cycle", "pause"]));
+    }
+
+    pub fn seek_by(&self, seconds: f64) {
+        self.command(json!(["seek", seconds, "relative+exact"]));
+    }
+
+    pub fn stop(&self) {
+        self.command(json!(["quit"]));
+    }
+}
+
+/// Plays something there, instead of what's playing there now, and then what
+/// comes after it if the settings say so.
+pub fn play(backend: &Arc<Backend>, request: Request) {
+    let backend = Arc::clone(backend);
+    thread::spawn(move || {
+        let outside = &backend.outside;
+        let number = outside.asked.fetch_add(1, Ordering::SeqCst) + 1;
+        outside.stop();
+        let _turn = lock(&outside.turn);
+        let mut next = Some(request);
+        while let Some(request) = next.take() {
+            if outside.asked.load(Ordering::SeqCst) != number {
+                return;
+            }
+            let after = request.next.clone();
+            match run(&backend, request) {
+                Ok(End::Finished) if backend.settings().playback.auto_play_next => {
+                    let prepared = after.map(|after| prepare(&backend, &after.play));
+                    match prepared.transpose() {
+                        Ok(request) => next = request,
+                        Err(e) => backend.notify(NoticeKind::Error, e.to_string()),
+                    }
+                }
+                Ok(_) => {}
+                Err(e) => backend.notify(NoticeKind::Error, e.to_string()),
+            }
+        }
+    });
+}
+
+/// The arguments mpv is started with.
+fn arguments(settings: &Settings, request: &Request, title: &str, socket: &Path) -> Vec<String> {
+    let playback = &settings.playback;
+    let mut arguments = vec![
+        format!("--input-ipc-server={}", socket.display()),
+        "--force-window=immediate".to_owned(),
+        "--keep-open=no".to_owned(),
+        "--idle=no".to_owned(),
+        format!("--force-media-title={title}"),
+        format!("--start={:.2}", request.start),
+        format!("--alang={}", playback.preferred_audio_lang),
+        format!("--slang={}", playback.preferred_sub_lang),
+    ];
+    let stream = &request.stream;
+    if !stream.referrer.is_empty() {
+        arguments.push(format!("--referrer={}", stream.referrer));
+    }
+    if !stream.headers.is_empty() {
+        let headers = header_list(&stream.headers);
+        arguments.push(format!("--http-header-fields={headers}"));
+    }
+    if !stream.subtitles.is_empty() {
+        arguments.push(format!("--sub-file={}", stream.subtitles));
+    }
+    if settings.mpv.fullscreen {
+        arguments.push("--fs".to_owned());
+    }
+    arguments.extend(settings.mpv.extra_args.split_whitespace().map(String::from));
+    arguments.extend(["--".to_owned(), stream.url.clone()]);
+    arguments
+}
+
+fn send(socket: &mut UnixStream, command: Value) {
+    let mut line = json!({ "command": command }).to_string();
+    line.push('\n');
+    // It fails when mpv has just been closed: nothing is left to tell then.
+    let _ = socket.write_all(line.as_bytes());
+}
+
+/// Plays one thing, and returns once its window is closed.
+fn run(backend: &Arc<Backend>, request: Request) -> Result<End> {
+    let settings = backend.settings();
+    let program = find_program(&settings.mpv.path).ok_or_else(|| {
+        Error::new("mpv wasn't found. Install it, or set where it is in Settings › Playback.")
+    })?;
+    let dir = tempfile::Builder::new().prefix("sabiko-mpv").tempdir()?;
+    let socket: PathBuf = dir.path().join("socket");
+    let title = title(&request, &settings);
+    let mut command = Command::new(program);
+    command
+        .args(arguments(&settings, &request, &title, &socket))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let mut mpv =
+        Running::start(&mut command).map_err(|e| Error(format!("mpv couldn't be started: {e}")))?;
+    let connection = connect(&mut mpv, &socket)?;
+    let request = Arc::new(request);
+    let now = Now {
+        position: request.start,
+        duration: 0.0,
+        paused: false,
+        request: Arc::clone(&request),
+    };
+    let commands = connection.try_clone()?;
+    *lock(&backend.outside.playing) = Some(Playing { now, commands });
+    backend.redraw();
+    let end = Follower::new(backend, request).follow(connection);
+    *lock(&backend.outside.playing) = None;
+    backend.changed();
+    // Its window is closed, or its socket is: either way it's over.
+    let asked = Instant::now();
+    mpv.wait(|| asked.elapsed() > Duration::from_secs(3))?;
+    Ok(end)
+}
+
+fn title(request: &Request, settings: &Settings) -> String {
+    let Some(media) = &request.media else {
+        return request.title.clone();
+    };
+    let anime = media.title(settings.ui.title_language);
+    match request.episode {
+        0 => format!("{anime} · {}", request.title),
+        episode => format!("{anime} · Episode {episode}"),
+    }
+}
+
+fn connect(mpv: &mut Running, socket: &Path) -> Result<UnixStream> {
+    let started = Instant::now();
+    loop {
+        if let Ok(connection) = UnixStream::connect(socket) {
+            return Ok(connection);
+        }
+        if let Some(status) = mpv.child().try_wait()? {
+            return Err(Error(format!(
+                "mpv ended right away ({status}). Are its extra arguments right?"
+            )));
+        }
+        if started.elapsed() > STARTS_WITHIN {
+            mpv.wait(|| true)?;
+            return Err(Error::new("mpv didn't answer."));
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// Something mpv tells by itself.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct Event {
+    event: String,
+    name: String,
+    data: Value,
+    reason: String,
+}
+
+struct Follower<'a> {
+    backend: &'a Arc<Backend>,
+    request: Arc<Request>,
+    tracker: Tracker,
+    position: f64,
+    duration: f64,
+    tracks: Vec<Track>,
+    loaded_at: Option<Instant>,
+    /// The tracks to play were chosen.
+    has_chosen: bool,
+    /// A track changed by hand, unless it changes again.
+    picked: Option<(TrackKind, Option<i64>, Instant)>,
+    finding_skips: Option<Task<Vec<Skip>>>,
+    skips: Vec<Skip>,
+    skipped: Vec<f64>,
+}
+
+impl<'a> Follower<'a> {
+    fn new(backend: &'a Arc<Backend>, request: Arc<Request>) -> Self {
+        Self {
+            backend,
+            position: request.start,
+            request,
+            tracker: Tracker::default(),
+            duration: 0.0,
+            tracks: Vec::new(),
+            loaded_at: None,
+            has_chosen: false,
+            picked: None,
+            finding_skips: None,
+            skips: Vec::new(),
+            skipped: Vec::new(),
+        }
+    }
+
+    fn follow(mut self, mut connection: UnixStream) -> End {
+        let watched = ["time-pos", "duration", "pause", "track-list", "aid", "sid"];
+        for (id, name) in watched.iter().enumerate() {
+            send(&mut connection, json!(["observe_property", id + 1, name]));
+        }
+        let mut end = End::Closed;
+        for line in BufReader::new(connection).lines().map_while(Result::ok) {
+            let Ok(event) = serde_json::from_str::<Event>(&line) else {
+                continue;
+            };
+            match event.event.as_str() {
+                "file-loaded" => self.loaded_at = Some(Instant::now()),
+                "end-file" => {
+                    // Its tracks are gone, which isn't a choice.
+                    self.picked = None;
+                    if event.reason == "eof" {
+                        end = End::Finished;
+                    }
+                }
+                "property-change" => self.changed(&event.name, &event.data),
+                _ => {}
+            }
+        }
+        self.ended(end);
+        end
+    }
+
+    fn changed(&mut self, name: &str, value: &Value) {
+        let number = value.as_f64();
+        match name {
+            // Without a value, the file has just ended.
+            "time-pos" => self.position = number.unwrap_or(self.position),
+            "duration" => self.duration = number.unwrap_or(self.duration),
+            "track-list" if value.is_array() => self.tracks = read_tracks(&value.to_string()),
+            "aid" => self.track_changed(TrackKind::Audio, value.as_i64()),
+            "sid" => self.track_changed(TrackKind::Sub, value.as_i64()),
+            _ => {}
+        }
+        let is_paused = (name == "pause").then_some(value == &Value::Bool(true));
+        if let Some(playing) = lock(&self.backend.outside.playing).as_mut() {
+            let now = &mut playing.now;
+            // Its clock shows only seconds.
+            let is_new = now.position.floor() != self.position.floor() || is_paused.is_some();
+            now.position = self.position;
+            now.duration = self.duration;
+            now.paused = is_paused.unwrap_or(now.paused);
+            if is_new {
+                self.backend.redraw();
+            }
+        }
+        if is_paused == Some(true) {
+            self.save_position();
+        }
+        if self.loaded_at.is_some() && !self.has_chosen && !self.tracks.is_empty() {
+            self.has_chosen = true;
+            self.choose_tracks();
+        }
+        if name == "time-pos" {
+            self.keep_choice();
+            self.track_progress();
+            self.skip();
+        }
+    }
+
+    fn track_changed(&mut self, kind: TrackKind, id: Option<i64>) {
+        let is_settled = self
+            .loaded_at
+            .is_some_and(|at| at.elapsed() > SETTLES_AFTER);
+        if is_settled {
+            self.picked = Some((kind, id, Instant::now()));
+        }
+    }
+
+    fn command(&self, command: Value) {
+        self.backend.outside.command(command);
+    }
+
+    fn choose_tracks(&self) {
+        let settings = self.backend.settings();
+        let prefs = match &self.request.media {
+            Some(media) if settings.playback.remember_tracks => self.backend.tracks.get(media.id),
+            _ => TrackPrefs::default(),
+        };
+        let is_dub = self.request.via.mode == StreamMode::Dub;
+        let choice = tracks::choose(&self.tracks, &prefs, is_dub, &settings.playback);
+        if let Some(id) = choice.audio {
+            self.command(json!(["set_property", "aid", id]));
+        }
+        match choice.sub {
+            Some(SubChoice::Track(id)) => self.command(json!(["set_property", "sid", id])),
+            Some(SubChoice::Off) => self.command(json!(["set_property", "sid", "no"])),
+            None => {}
+        }
+    }
+
+    /// Remembers a track changed by hand for the anime's next episodes.
+    fn keep_choice(&mut self) {
+        let is_chosen = |(.., at): &mut (_, _, Instant)| at.elapsed() > CHOSEN_AFTER;
+        let Some((kind, id, _)) = self.picked.take_if(is_chosen) else {
+            return;
+        };
+        let Some(media) = &self.request.media else {
+            return;
+        };
+        if self.backend.settings().playback.remember_tracks {
+            let store = &self.backend.tracks;
+            let prefs = store.get(media.id).with_choice(&self.tracks, kind, id);
+            if let Err(e) = store.save(media.id, &prefs) {
+                crate::log!("tracks: {e}");
+            }
+        }
+    }
+
+    fn track_progress(&mut self) {
+        let Some((id, episode)) = self.request.tracked() else {
+            return;
+        };
+        let threshold = self.backend.settings().playback.completion_threshold;
+        let due = (self.tracker).at(Instant::now(), self.position, self.duration, threshold);
+        if due.started {
+            self.backend.started_watching(id);
+        }
+        if due.finished {
+            self.backend.finished_episode(id, episode);
+        }
+        if due.save_position {
+            self.save_position();
+        }
+    }
+
+    fn save_position(&self) {
+        if let Some(episode) = self.request.tracked()
+            && self.duration > 0.0
+        {
+            let (at, length) = (self.position, self.duration);
+            let history = &self.backend.history;
+            if let Err(e) = history.save(episode, at, length, self.request.source) {
+                crate::log!("history: {e}");
+            }
+        }
+    }
+
+    fn skip(&mut self) {
+        let Some((_, episode)) = self.request.tracked() else {
+            return;
+        };
+        if self.finding_skips.is_none() && self.duration > 0.0 {
+            let mal_id = self.request.media.as_ref().and_then(|m| m.id_mal);
+            let length = self.duration;
+            self.finding_skips = Some(self.backend.run(move |b| {
+                mal_id.map_or_else(Vec::new, |mal| aniskip::fetch(&b.db, mal, episode, length))
+            }));
+        }
+        if let Some(skips) = self.finding_skips.as_ref().and_then(Task::take) {
+            self.skips = skips;
+        }
+        let at = self.position;
+        let settings = self.backend.settings();
+        let due = self.skips.iter().find(|skip| {
+            let is_playing = skip.start <= at && at < skip.end - 1.0;
+            is_playing && skip.kind.is_automatic(&settings.playback)
+        });
+        if let Some(skip) = due.filter(|skip| !self.skipped.contains(&skip.start)) {
+            self.command(json!(["seek", skip.end, "absolute+exact"]));
+            let text = format!("Skipped the {}", skip.kind.label());
+            self.command(json!(["show-text", text, 2000]));
+            self.skipped.push(skip.start);
+        }
+    }
+
+    fn ended(&mut self, end: End) {
+        if end == End::Finished
+            && let Some((id, episode)) = self.request.tracked()
+        {
+            self.position = self.duration;
+            if self.tracker.ended() {
+                self.backend.finished_episode(id, episode);
+            }
+        }
+        self.save_position();
+    }
+}

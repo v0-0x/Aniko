@@ -27,7 +27,7 @@ impl Pool {
                 }
             });
             if let Err(e) = spawned {
-                eprintln!("{name}: {e}");
+                crate::log!("{name}: {e}");
             }
         }
         Self { jobs, window }

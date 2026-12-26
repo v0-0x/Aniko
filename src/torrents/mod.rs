@@ -99,7 +99,7 @@ pub fn start(backend: &Arc<Backend>) {
             let every = Duration::from_secs(60 * u64::from(settings.auto_download_minutes.max(5)));
             if settings.auto_downloader && checked.elapsed() >= every {
                 if let Err(e) = auto::run(&backend) {
-                    eprintln!("auto downloader: {e}");
+                    crate::log!("auto downloader: {e}");
                 }
                 checked = Instant::now();
             }
@@ -108,7 +108,7 @@ pub fn start(backend: &Arc<Backend>) {
         }
     };
     if let Err(e) = thread::Builder::new().name("torrents".into()).spawn(work) {
-        eprintln!("torrents: {e}");
+        crate::log!("torrents: {e}");
     }
 }
 

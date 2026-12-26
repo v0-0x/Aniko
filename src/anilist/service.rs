@@ -231,7 +231,7 @@ impl AniList {
         if self.session().number == number
             && let Err(e) = self.logout()
         {
-            eprintln!("anilist: {e}");
+            crate::log!("anilist: {e}");
         }
     }
 
@@ -527,7 +527,7 @@ impl AniList {
         match rows {
             Ok(entries) => Collection::new(entries),
             Err(e) => {
-                eprintln!("local list: {e}");
+                crate::log!("local list: {e}");
                 Collection::default()
             }
         }
@@ -611,7 +611,7 @@ impl AniList {
                     found.extend(page.media.into_iter().map(|m| (m.id, m)));
                 }
                 Err(e) => {
-                    eprintln!("anilist: {e}");
+                    crate::log!("anilist: {e}");
                     let stale = chunk.iter().filter_map(|id| self.known_media(*id));
                     found.extend(stale.map(|m| (m.id, m)));
                 }

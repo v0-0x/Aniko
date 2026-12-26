@@ -97,7 +97,7 @@ pub fn start(backend: &Arc<Backend>) {
         }
     };
     if let Err(e) = thread::Builder::new().name("news".into()).spawn(work) {
-        eprintln!("notifications: {e}");
+        crate::log!("notifications: {e}");
     }
 }
 
@@ -119,7 +119,7 @@ pub fn record(backend: &Backend, news: News, is_said: bool) {
         );
         log.truncate(MAX_SYSTEM);
         if let Err(e) = backend.db.set_kv(SYSTEM, &log) {
-            eprintln!("notifications: {e}");
+            crate::log!("notifications: {e}");
         }
     }
     backend.changed();
@@ -130,7 +130,7 @@ pub fn record(backend: &Backend, news: News, is_said: bool) {
 
 pub fn clear_system(backend: &Backend) {
     if let Err(e) = backend.db.delete_kv(SYSTEM) {
-        eprintln!("notifications: {e}");
+        crate::log!("notifications: {e}");
     }
     backend.changed();
 }
@@ -146,7 +146,7 @@ pub fn mark_seen(backend: &Backend, shows: bool, system: bool) {
         seen.system = now;
     }
     if let Err(e) = backend.db.set_kv(SEEN, &seen) {
-        eprintln!("notifications: {e}");
+        crate::log!("notifications: {e}");
     }
     backend.changed();
 }
@@ -232,10 +232,10 @@ fn look_for_episodes(backend: &Backend) {
         .collect();
     let aired = match backend.anilist.aired(&ids, unix_now() - WEEK) {
         Ok(aired) => aired,
-        Err(e) => return eprintln!("notifications: {e}"),
+        Err(e) => return crate::log!("notifications: {e}"),
     };
     if let Err(e) = backend.db.set_kv(AIRED, &aired) {
-        eprintln!("notifications: {e}");
+        crate::log!("notifications: {e}");
     }
     backend.changed();
     let language = backend.settings().ui.title_language;
@@ -294,7 +294,7 @@ fn untold<'e>(
         }
     }
     if let Err(e) = db.set_kv(TOLD, &told) {
-        eprintln!("notifications: {e}");
+        crate::log!("notifications: {e}");
     }
     untold
 }
@@ -314,7 +314,7 @@ pub fn say(backend: &Backend, news: &News) {
         .show();
     let shown = match shown {
         Ok(shown) => shown,
-        Err(e) => return eprintln!("notifications: {e}"),
+        Err(e) => return crate::log!("notifications: {e}"),
     };
     let ask = backend.asker();
     let request = Request::Open(news.media);

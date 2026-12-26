@@ -16,12 +16,10 @@ mod media_head;
 mod playlists;
 mod schedule;
 mod search;
-mod settings;
+pub mod settings;
 mod stats;
 mod torrents;
 mod year;
-
-pub use settings::setting;
 
 use super::cx::{Page, Route};
 use super::widgets::{BAR_HEIGHT, PAGE_MARGIN};

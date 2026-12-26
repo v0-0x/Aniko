@@ -79,7 +79,7 @@ pub fn update_all(backend: &Backend) {
         if newer.iter().any(|(id, _)| *id == manifest.id)
             && let Err(e) = backend.extensions.install(&manifest.manifest_uri)
         {
-            eprintln!("{}: {e}", manifest.name);
+            crate::log!("{}: {e}", manifest.name);
         }
     }
 }

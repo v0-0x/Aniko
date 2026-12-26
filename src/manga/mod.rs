@@ -337,7 +337,7 @@ pub fn start_reading(backend: &Backend, id: MediaId, start: &Start) -> Result<Re
         match chapters(backend, &reading.provider, &media, false) {
             Ok(found) => reading.chapters = found.chapters,
             Err(e) if *start != Start::GoOn => return Err(e),
-            Err(e) => eprintln!("manga: {e}"),
+            Err(e) => crate::log!("manga: {e}"),
         }
     }
     if reading.chapters.is_empty() {
@@ -414,7 +414,7 @@ pub fn new_chapters(backend: &Backend, reading: &[&ListEntry]) -> HashMap<MediaI
     if now_noticed != noticed
         && let Err(e) = db.set_kv(NOTICED, &now_noticed)
     {
-        eprintln!("manga: {e}");
+        crate::log!("manga: {e}");
     }
     new
 }
@@ -479,7 +479,7 @@ pub fn look_for_new_chapters(backend: &Backend) -> bool {
             }
             db.cache(&mark, &true, 6 * HOUR);
             if let Err(e) = chapters(backend, provider.id(), &entry.media, false) {
-                eprintln!("manga: {e}");
+                crate::log!("manga: {e}");
             }
             has_looked = true;
             std::thread::sleep(Duration::from_secs(1));

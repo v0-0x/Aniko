@@ -38,7 +38,7 @@ pub fn start(backend: &Arc<Backend>) {
             }
         };
         if let Err(e) = thread::Builder::new().name(name).spawn(work) {
-            eprintln!("downloads: {e}");
+            crate::log!("downloads: {e}");
         }
     }
 }
@@ -85,7 +85,7 @@ pub fn queue(
     episodes: &[i32],
     quality: &str,
 ) -> Result<()> {
-    if folder_for(backend, media.id, "").is_none() {
+    if folder_for_stream(backend, media.id, "").is_none() {
         return Err(Error::new(
             "Add a folder under Settings › Library first: downloads go there.",
         ));
@@ -126,7 +126,7 @@ fn download(backend: &Arc<Backend>, run: &Run) -> Result<PathBuf> {
         return Err(Error::new("Canceled"));
     }
 
-    let dir = folder_for(backend, media_id, &run.download.title)
+    let dir = folder_for_stream(backend, media_id, &run.download.title)
         .ok_or_else(|| Error::new("There's no library folder to download to."))?;
     let title = &run.download.title;
     let tag = mode.as_str().to_uppercase();
@@ -151,7 +151,9 @@ fn download(backend: &Arc<Backend>, run: &Run) -> Result<PathBuf> {
     if let Some(subtitles) = subtitles {
         fs::rename(work.0.join(&subtitles), dir.join(&subtitles))?;
     }
-    add_to_library(backend, &saved, media_id, episode)?;
+    if is_in_library(&backend.settings().library, &saved) {
+        add_to_library(backend, &saved, media_id, episode)?;
+    }
     Ok(saved)
 }
 
@@ -210,6 +212,27 @@ fn add_to_library(backend: &Backend, path: &Path, id: MediaId, episode: i32) -> 
     })
 }
 
+fn is_in_library(library: &LibrarySettings, path: &Path) -> bool {
+    !library.off && library.folders.iter().any(|dir| path.starts_with(dir))
+}
+
+/// The same for streams, which can have a folder of their own.
+fn folder_for_stream(backend: &Backend, id: MediaId, title: &str) -> Option<PathBuf> {
+    let chosen = &backend.settings().ani_cli.download_dir;
+    if chosen.as_os_str().is_empty() {
+        folder_for(backend, id, title)
+    } else {
+        Some(chosen.join(folder_name(id, title)))
+    }
+}
+
+fn folder_name(id: MediaId, title: &str) -> String {
+    match title.trim() {
+        "" => format!("AniList {id}"),
+        title => file_name(title),
+    }
+}
+
 /// Where an anime's new episodes go: with those that are here already, or a
 /// folder of its own, but never loose in the library's folder. `None` without
 /// a library folder.
@@ -217,17 +240,15 @@ pub fn folder_for(backend: &Backend, id: MediaId, title: &str) -> Option<PathBuf
     let settings = backend.settings();
     let new = download_dir(&settings.library)?;
     let own = own_folder(&backend.files(), id, &settings.library.folders);
-    Some(own.filter(|dir| dir.is_dir()).unwrap_or_else(|| {
-        let name = match title.trim() {
-            "" => format!("AniList {id}"),
-            title => file_name(title),
-        };
-        new.join(name)
-    }))
+    let own = own.filter(|dir| dir.is_dir());
+    Some(own.unwrap_or_else(|| new.join(folder_name(id, title))))
 }
 
 /// The library folder that new anime go to.
 pub fn download_dir(settings: &LibrarySettings) -> Option<PathBuf> {
+    if settings.off {
+        return None;
+    }
     let chosen = Some(&settings.download_dir).filter(|dir| settings.folders.contains(dir));
     chosen.or(settings.folders.first()).cloned()
 }

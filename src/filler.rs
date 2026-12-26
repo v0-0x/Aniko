@@ -66,7 +66,7 @@ pub fn fetch(db: &Db, media: &Media) -> Filler {
             filler
         }
         Err(e) => {
-            eprintln!("filler: {e}");
+            crate::log!("filler: {e}");
             db.cache(&missed, &true, RETRY_AFTER);
             known(db, media.id)
         }

@@ -9,6 +9,7 @@ mod cx;
 mod holiday;
 mod login;
 mod media_picker;
+mod now_playing;
 mod pages;
 mod place;
 mod quick_search;
@@ -30,8 +31,8 @@ use egui::{
 };
 
 use crate::anilist::{MediaId, MediaKind};
-use crate::backend::Backend;
-use crate::desktop::Request;
+use crate::backend::{Backend, NoticeKind};
+use crate::desktop::{Awake, Request};
 use crate::images::Images;
 use crate::jobs::Task;
 use crate::paths;
@@ -93,6 +94,8 @@ pub struct App {
     /// The last is the one that's open; never empty.
     visits: Vec<Visit>,
     next_visit: u64,
+    /// Those gone back from: the last is the first to go forward to.
+    left: Vec<Visit>,
     mine: Mine,
     theater: Theater,
     toasts: Toasts,
@@ -115,6 +118,8 @@ impl App {
         let ui = &cc.egui_ctx;
         backend.window().set(Some(ui.clone()));
         theme::install_fonts(ui);
+        // Kept with the settings instead.
+        ui.options_mut(|o| o.zoom_with_keyboard = false);
         let cache = paths::image_cache_dir();
         paths::create_private_dir(&cache)?;
         let mut app = Self {
@@ -123,6 +128,7 @@ impl App {
             logo: ui.load_texture("logo", logo, TextureOptions::LINEAR),
             visits: Vec::new(),
             next_visit: 0,
+            left: Vec::new(),
             mine: Mine::default(),
             theater: Theater::new(Graphics::new(cc)?),
             toasts: Toasts::default(),
@@ -143,6 +149,7 @@ impl App {
         if self.visits.len() == HISTORY {
             self.visits.remove(0);
         }
+        self.left.clear();
         self.next_visit += 1;
         self.visits.push(Visit {
             number: self.next_visit,
@@ -184,10 +191,13 @@ impl App {
         if self.visits.len() < 2 {
             return;
         }
-        let left = self.visits.pop();
-        if left.is_some_and(|visit| visit.page.is_full()) {
+        let Some(left) = self.visits.pop() else {
+            return;
+        };
+        if left.page.is_full() {
             ui.send_viewport_cmd(ViewportCommand::Fullscreen(false));
         }
+        self.left.push(left);
     }
 
     fn act(&mut self, ui: &egui::Context, action: Action) {
@@ -208,14 +218,39 @@ impl App {
         }
     }
 
-    /// Back with Alt+Left or a mouse's button.
+    /// Back and forward with Alt and the arrows, or a mouse's buttons.
     fn keys(&mut self, ui: &egui::Context) {
         let goes_back = ui.input_mut(|i| {
             i.consume_key(Modifiers::ALT, Key::ArrowLeft)
                 || i.pointer.button_clicked(PointerButton::Extra1)
         });
+        let goes_forward = ui.input_mut(|i| {
+            i.consume_key(Modifiers::ALT, Key::ArrowRight)
+                || i.pointer.button_clicked(PointerButton::Extra2)
+        });
         if goes_back {
             self.back(ui);
+        } else if goes_forward && let Some(visit) = self.left.pop() {
+            self.visits.push(visit);
+        }
+    }
+
+    /// Everything larger or smaller, like a browser does it.
+    fn zoom(&self, ui: &egui::Context) {
+        const STEPS: [f32; 9] = [0.7, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0];
+        let is_pressed = |key| ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, key));
+        let now = self.backend.settings().ui.scale;
+        let scale = if is_pressed(Key::Plus) || is_pressed(Key::Equals) {
+            STEPS.into_iter().find(|s| *s > now + 0.01)
+        } else if is_pressed(Key::Minus) {
+            STEPS.into_iter().rfind(|s| *s < now - 0.01)
+        } else {
+            is_pressed(Key::Num0).then_some(1.0)
+        };
+        if let Some(scale) = scale {
+            let mut settings = (*self.backend.settings()).clone();
+            settings.ui.scale = scale;
+            self.backend.save_settings(settings);
         }
     }
 }
@@ -227,6 +262,7 @@ impl eframe::App for App {
         self.backend.notifications.set_in_front(is_in_front);
         self.mine.update(&self.backend);
         self.theater.tell_discord(&self.backend);
+        Awake::keep(&self.backend, self.theater.is_playing());
         if self.backend.is_restarting() {
             ui.send_viewport_cmd(ViewportCommand::Close);
         }
@@ -234,10 +270,13 @@ impl eframe::App for App {
             self.answer(ui, request);
         }
         self.place.update(ui);
-        self.toasts.add(ui, self.backend.take_notices());
+        self.zoom(ui);
         let settings = self.backend.settings();
+        let mut notices = self.backend.take_notices();
+        notices.retain(|n| !settings.ui.mute_notices || n.kind == NoticeKind::Error);
+        self.toasts.add(ui, notices);
         let holiday = settings.ui.holiday.now();
-        let theme = holiday.dress(Theme::find(&settings.ui.theme));
+        let theme = holiday.dress(Theme::find(&settings.ui.theme).with_accent(&settings.ui.accent));
         let moves = !settings.ui.reduced_motion;
         if Theme::applied(ui) != Some(theme) || self.moves != moves {
             theme.apply(ui, moves);
@@ -294,6 +333,9 @@ impl eframe::App for App {
             holiday::paint_effect(ui.ctx(), settings.ui.holiday.now());
         }
         self.theater.show(ui, frame, &mut cx);
+        if !self.theater.is_open() {
+            now_playing::show(ui.ctx(), &mut cx);
+        }
         self.login.show(ui.ctx(), &cx);
         // Each says whether it stays.
         self.add_to_playlist
@@ -324,6 +366,7 @@ impl eframe::App for App {
         self.backend.notifications.set_in_front(false);
         self.backend.torrents.streamer.stop();
         self.backend.discord.show(None);
+        Awake::keep(&self.backend, false);
         self.place.save(&self.backend.db);
     }
 

@@ -28,7 +28,8 @@ tempfile = "3"
 ureq = { version = "3", features = ["cookies", "json", "platform-verifier"] }
 roxmltree = "0.21.3"
 librqbit = { version = "9.1.0", default-features = false, features = ["rust-tls"] }
-tokio = { version = "1.55.0", default-features = false, features = ["rt-multi-thread", "io-util", "time", "sync", "macros"] }
+tokio = { version = "1.55.0", default-features = false, features = ["rt-multi-thread", "io-util", "net", "time", "sync", "macros"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
 rquickjs = { version = "0.15", features = ["macro"] }
 oxc = { version = "0.146.0", default-features = false, features = ["transformer", "codegen", "semantic"] }
 dom_query = "0.30.1"
@@ -40,6 +41,7 @@ base64 = "0.23.1"
 getrandom = "0.4.4"
 zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
 ksni = { version = "0.4", features = ["blocking"] }
+zbus = { version = "5", default-features = false, features = ["blocking-api"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

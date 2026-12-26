@@ -139,7 +139,7 @@ fn start() -> Arc<Shared> {
     let told = Arc::clone(&shared);
     let work = move || keep_told(&told);
     if let Err(e) = thread::Builder::new().name("discord".into()).spawn(work) {
-        eprintln!("discord: {e}");
+        crate::log!("discord: {e}");
     }
     shared
 }

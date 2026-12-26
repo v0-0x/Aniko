@@ -38,6 +38,8 @@ pub struct Matcher<'a, C> {
     catalogue: &'a C,
     threshold: f64,
     /// The user's list, with the titles ready to compare.
+    /// Whether anime that aren't listed are looked for.
+    searches_all: bool,
     listed: Vec<Candidate>,
     searches: HashMap<String, Vec<Candidate>>,
     /// AniList couldn't be asked about everything: a later scan may do better.
@@ -81,10 +83,11 @@ struct Group {
 }
 
 impl<'a, C: Catalogue> Matcher<'a, C> {
-    pub fn new(catalogue: &'a C, threshold: f64) -> Self {
+    pub fn new(catalogue: &'a C, threshold: f64, searches_all: bool) -> Self {
         Self {
             catalogue,
             threshold,
+            searches_all,
             listed: catalogue.listed().into_iter().map(Candidate::new).collect(),
             searches: HashMap::new(),
             incomplete: false,
@@ -140,7 +143,7 @@ impl<'a, C: Catalogue> Matcher<'a, C> {
     fn best_match(&mut self, group: &Group) -> Match {
         let queries = queries(group);
         let mut best = best_of(&queries, &self.listed, group);
-        if queries.is_empty() || best.score >= SURE && !best.other_season {
+        if queries.is_empty() || !self.searches_all || best.score >= SURE && !best.other_season {
             return best;
         }
         // The two most specific ways to ask.
@@ -479,14 +482,14 @@ mod tests {
             found: Some(vec![s1, r2.clone()]),
             ..Fake::default()
         };
-        let best = Matcher::new(&online, 0.5).best_match(&group);
+        let best = Matcher::new(&online, 0.5, true).best_match(&group);
         assert_eq!(best.media.unwrap().id, 1);
 
         let offline = Fake {
             listed: vec![r2],
             ..Fake::default()
         };
-        let mut matcher = Matcher::new(&offline, 0.5);
+        let mut matcher = Matcher::new(&offline, 0.5, true);
         assert!(matcher.best_match(&group).media.is_none());
         assert!(matcher.incomplete);
         let r2_files = named("Code Geass Hangyaku no Lelouch R2", "Code Geass R2", 0);
@@ -508,7 +511,7 @@ mod tests {
             details: vec![first.clone(), second.clone()],
             ..Fake::default()
         };
-        let matcher = Matcher::new(&fake, 0.5);
+        let matcher = Matcher::new(&fake, 0.5, true);
         assert_eq!(matcher.resolve_absolute(&first, 30), Some((2, 6)));
         assert_eq!(matcher.resolve_absolute(&second, 30), Some((2, 6)));
     }
@@ -532,7 +535,7 @@ mod tests {
             ..LocalFile::default()
         }];
         let mut titles = Vec::new();
-        Matcher::new(&fake, 0.5).match_files(&mut files, |_, _, t| titles.push(t.to_owned()));
+        Matcher::new(&fake, 0.5, true).match_files(&mut files, |_, _, t| titles.push(t.to_owned()));
         assert_eq!((files[0].media_id, files[0].episode), (9, 1));
         assert_eq!(titles, ["Your Name"]);
     }

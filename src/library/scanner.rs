@@ -101,7 +101,11 @@ pub fn scan(
 
     let (mut to_match, mut files): (Vec<_>, Vec<_>) =
         changed.into_iter().partition(|f| !f.locked && !f.ignored);
-    let mut matcher = Matcher::new(catalogue, settings.match_threshold);
+    let mut matcher = Matcher::new(
+        catalogue,
+        settings.match_threshold,
+        settings.match_outside_list,
+    );
     matcher.match_files(&mut to_match, |done, total, title| {
         progress(ScanProgress {
             message: format!("Matching {title}"),

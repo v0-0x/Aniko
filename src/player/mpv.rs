@@ -85,7 +85,7 @@ impl Mpv {
                 unsafe { (lib.set_option_string)(handle, c_name.as_ptr(), c_value.as_ptr()) };
             // An option this version doesn't know isn't worth failing for.
             if code < 0 {
-                eprintln!("mpv: {name}={value}: {}", mpv.error(code));
+                crate::log!("mpv: {name}={value}: {}", mpv.error(code));
             }
         }
         // SAFETY: a live handle that isn't initialized yet.
@@ -114,7 +114,7 @@ impl Mpv {
 
     fn log_failure(&self, what: &str, code: c_int) {
         if code < 0 {
-            eprintln!("mpv: {what}: {}", self.error(code));
+            crate::log!("mpv: {what}: {}", self.error(code));
         }
     }
 
@@ -238,7 +238,7 @@ impl Mpv {
                     // SAFETY: what `data` is for this event.
                     let message = unsafe { &*event.data.cast::<ffi::EventLogMessage>() };
                     self.last_error = text(message.text).trim().to_owned();
-                    eprintln!("mpv: {}: {}", text(message.prefix), self.last_error);
+                    crate::log!("mpv: {}: {}", text(message.prefix), self.last_error);
                 }
                 ffi::EVENT_PROPERTY_CHANGE => {
                     let name = usize::try_from(event.reply_userdata)

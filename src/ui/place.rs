@@ -34,7 +34,7 @@ impl Place {
 
     pub fn save(&self, db: &Db) {
         if let Err(e) = db.set_kv(KEY, self) {
-            eprintln!("window: {e}");
+            crate::log!("window: {e}");
         }
     }
 
