@@ -44,6 +44,21 @@ export function fill(node, ...children) {
   return add(node, children);
 }
 
+/** An SVG with this inside. */
+export function drawing(view, inside, names) {
+  const box = document.createElement("div");
+  box.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${view}" class="${names}" aria-hidden="true">${inside}</svg>`;
+  return box.firstChild;
+}
+
+/** The symbols that are filled in: a font has only their lines. */
+const FILLED = {
+  play: "M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z",
+  star: "M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z",
+};
+
+export const filledIcon = (name) => drawing("0 0 24 24", `<path d="${FILLED[name]}"/>`, "icon");
+
 export function icon(name) {
   return el("i.icon", { "aria-hidden": "true" }, icons[name] || "");
 }
@@ -55,7 +70,14 @@ export function word(symbol, label, onclick, props) {
 
 /** The one button of a page that's filled. */
 export function filled(symbol, label, onclick, props) {
-  return el("button.filled", Object.assign({ onclick }, props), symbol && icon(symbol), label);
+  const sign = symbol && (FILLED[symbol] ? filledIcon(symbol) : icon(symbol));
+  return el("button.filled", Object.assign({ onclick }, props), sign, label);
+}
+
+/** One of several to choose from. */
+export function chip(label, isOn, onclick, count) {
+  const props = { class: isOn ? "chip on" : "chip", "aria-pressed": String(isOn) };
+  return word(null, [label, count != null && el("small", null, String(count))], onclick, props);
 }
 
 export function iconButton(symbol, label, onclick, props) {
@@ -64,11 +86,11 @@ export function iconButton(symbol, label, onclick, props) {
 }
 
 export function heading(text, count, ...more) {
-  return el("h2", null, text, count != null && el("small", null, String(count)), el("hr"), more);
+  return el("h2", null, el("span", null, text), el("hr"), count != null && el("small", null, String(count)), more);
 }
 
 export function empty(symbol, title, text, ...more) {
-  return el("div.empty", null, icon(symbol), el("h3", null, title), el("p", null, text), more);
+  return el("div.empty", null, icon(symbol), el("h3", null, title), text && el("p", null, text), more);
 }
 
 export function loading() {
@@ -188,23 +210,30 @@ export function go(path) {
 export function toast(text, isBad, isAlwaysShown) {
   const isMuted = state.app && state.app.mutesNotices;
   if (isMuted && !isBad && !isAlwaysShown) return;
-  show(el("div.toast", { class: isBad ? "bad" : "" }, text), isBad ? 7000 : 3500);
+  show(text, isBad, null, isBad ? 8000 : 4000);
 }
 
 /** Says something, with a button for a while: to undo it, most often. */
 export function offer(text, label, act) {
-  const accept = () => {
-    one.remove();
-    act();
-  };
-  const one = el("div.toast.offer", null, text, word(null, label, accept));
-  show(one, 12000);
+  show(text, false, { label, act }, 12000);
 }
 
-function show(one, lasts) {
+const MOST_TOASTS = 3;
+
+function show(text, isBad, answer, lasts) {
   let all = document.querySelector(".toasts");
   if (!all) document.body.append((all = el("div.toasts", { role: "status" })));
-  all.append(one);
+  const one = el("div.toast", { class: isBad ? "bad" : "" }, icon(isBad ? "wrong" : "done"), el("span", null, text));
+  const accept = () => {
+    one.remove();
+    answer.act();
+  };
+  if (answer) one.append(el("button.answer", { onclick: accept }, answer.label));
+  one.append(el("button.shut", { "aria-label": "Close", tabindex: "-1", onclick: () => one.remove() }, icon("close")));
+  // Said again, it stays longer instead of being there twice.
+  Array.from(all.children).filter((old) => old.textContent === one.textContent).forEach((old) => old.remove());
+  all.prepend(one);
+  Array.from(all.children).slice(MOST_TOASTS).forEach((old) => old.remove());
   setTimeout(() => one.remove(), lasts);
 }
 
@@ -247,14 +276,18 @@ function overlay(box, back, onclose) {
   return one.close;
 }
 
-/** `fill` gets the dialog's box and how to close it. */
-export function dialog(title, make, onclose) {
-  const box = el("div.dialog", { role: "dialog", "aria-modal": "true", "aria-label": title });
+/**
+ * `make` gets what's inside of the dialog and how to close it. With `kind`
+ * it's another size.
+ */
+export function dialog(title, make, onclose, kind) {
+  const box = el("div.dialog", { role: "dialog", "aria-modal": "true", "aria-label": title, class: kind });
   const back = el("div.back.dim", null, box);
   const close = overlay(box, back, onclose);
-  const shut = iconButton("close", "Close", close);
-  box.append(el("header", null, el("h2", null, title), shut));
-  make(box, close);
+  const shut = iconButton("close", "Close", close, { title: null });
+  const body = el("div.body");
+  box.append(el("header", null, el("h2", null, title), shut), body);
+  make(body, close);
   const first = box.querySelector("input, .filled, [autofocus]") || shut;
   first.focus({ preventScroll: true });
   return close;
@@ -274,52 +307,75 @@ export function confirm(title, text, label, act) {
 }
 
 /**
- * A menu at `anchor`, or at the bottom of a phone. An item is
- * `{ icon, label, act, isOn }`, `{ heading }`, or an element.
+ * A menu below `anchor`, at its end or with `isAtStart` at its start. An item
+ * is `{ icon, label, act }`, with `isOn` if it can be chosen; `{ heading }`;
+ * `"line"`; or an element.
  */
-export function menu(anchor, items, onclose) {
-  const box = el("div.menu", { role: "menu" });
+export function menu(anchor, items, onclose, isAtStart, kind) {
+  const box = el("div.menu", { role: "menu", tabindex: "-1", class: kind });
   const back = el("div.back", null, box);
-  const close = overlay(box, back, onclose);
+  const isButton = anchor instanceof Element;
+  if (isButton) anchor.classList.add("open");
+  const close = overlay(box, back, () => {
+    if (isButton) anchor.classList.remove("open");
+    if (onclose) onclose();
+  });
   items.filter(Boolean).forEach((item) => {
     if (item instanceof Node) return box.append(item);
+    if (item === "line") return box.append(el("hr"));
     if (item.heading) return box.append(el("small", null, item.heading));
     const act = () => {
       close();
       item.act();
     };
-    const mark = item.isOn == null ? item.icon : item.isOn ? "check" : null;
-    const one = el("button", { role: "menuitem", onclick: act }, mark ? icon(mark) : el("i.icon"));
-    if (item.isOn) one.classList.add("on");
-    one.append(item.label);
-    if (item.detail) one.append(el("em", null, item.detail));
+    const names = [item.isDanger && "danger", item.isHere && "here"].filter(Boolean).join(" ");
+    const props = { role: "menuitem", onclick: act, class: names, disabled: item.isOff };
+    const sign = item.icon instanceof Node ? item.icon : item.icon && icon(item.icon);
+    const one = el("button", props, sign, item.label, item.detail && el("em", null, item.detail), item.count > 0 && el("b.count", null, most(item.count)));
+    if (item.isOn) one.append(el("i.icon.chosen", { "aria-label": "Chosen" }, icons.check));
     box.append(one);
   });
-  if (innerWidth > 640 || state.isTv) {
-    const at = anchor.getBoundingClientRect();
-    const all = back.getBoundingClientRect();
-    // A TV's page is larger, which not all browsers measure alike.
-    box.style.left = "0";
-    const start = box.getBoundingClientRect().left;
-    box.style.left = "100px";
-    const scale = (box.getBoundingClientRect().left - start) / 100 || 1;
-    box.style.maxHeight = (all.height - 16) / scale + "px";
-    const { width, height } = box.getBoundingClientRect();
-    const left = Math.min(at.left, all.right - width - 8);
-    const isBelow = at.bottom + height + 12 < all.bottom || at.top < height + 12;
-    const top = isBelow ? at.bottom + 6 : at.top - height - 6;
-    box.style.left = Math.max(8, left) / scale + "px";
-    box.style.top = Math.max(8, Math.min(top, all.bottom - height - 8)) / scale + "px";
-  } else {
-    back.classList.add("dim");
-    box.classList.add("sheet");
-  }
-  const first = box.querySelector(".on") || box.querySelector("button");
+  place(box, back, anchor, isButton && !isAtStart);
+  const first = box.querySelector("button");
   if (first) first.focus({ preventScroll: true });
   return close;
 }
 
-/** What's done by a right click, or by a touch that lasts. */
+/** Counts have room for two digits. */
+export const most = (count) => (count > 99 ? "99+" : String(count));
+
+function place(box, back, anchor, isAtEnd) {
+  const at = anchor.getBoundingClientRect();
+  const all = back.getBoundingClientRect();
+  // A TV's page is larger, which not all browsers measure alike.
+  box.style.left = "0";
+  box.style.animation = "none";
+  const start = box.getBoundingClientRect().left;
+  box.style.left = "100px";
+  const scale = (box.getBoundingClientRect().left - start) / 100 || 1;
+  box.style.maxHeight = (all.height - 16) / scale + "px";
+  const { width, height } = box.getBoundingClientRect();
+  const left = Math.min(isAtEnd ? at.right - width : at.left, all.right - width - 8);
+  const isBelow = at.bottom + height + 12 < all.bottom || at.top < height + 12;
+  const top = isBelow ? at.bottom + 6 : at.top - height - 6;
+  box.style.left = Math.max(8, left) / scale + "px";
+  box.style.top = Math.max(8, Math.min(top, all.bottom - height - 8)) / scale + "px";
+  box.style.transformOrigin = `${isAtEnd ? "right" : "left"} ${isBelow ? "top" : "bottom"}`;
+  box.style.animation = "";
+}
+
+/** A place for a menu: where the pointer is, or else on what's asked. */
+function pointed(e, node) {
+  const { left, right, top, bottom } = node.getBoundingClientRect();
+  const isIn = e.clientX >= left && e.clientX <= right && e.clientY >= top && e.clientY <= bottom;
+  const [x, y] = isIn ? [e.clientX, e.clientY - 4] : [(left + right) / 2, (top * 2 + bottom) / 3];
+  return { getBoundingClientRect: () => ({ left: x, right: x, top: y, bottom: y }) };
+}
+
+/**
+ * What's done by a right click, or by a touch that lasts. `act` gets where
+ * that was.
+ */
 export function onHold(node, act) {
   let timer = 0;
   let wasHeld = false;
@@ -328,15 +384,16 @@ export function onHold(node, act) {
   const stop = () => clearTimeout(timer);
   node.addEventListener("contextmenu", (e) => {
     e.preventDefault();
-    if (!wasHeld) act(node);
+    if (!wasHeld) act(pointed(e, node));
   });
   node.addEventListener(
     "touchstart",
-    () => {
+    (e) => {
       wasHeld = false;
+      const at = pointed(e.touches[0], node);
       timer = setTimeout(() => {
         wasHeld = true;
-        act(node);
+        act(at);
       }, 500);
     },
     { passive: true },
@@ -358,16 +415,45 @@ export function toggle(isOn, label, onchange) {
   return el("label.switch", null, input, el("i"));
 }
 
+/** What a button is for, a moment after it's pointed at. */
+export function startTips() {
+  let [tip, timer] = [null, 0];
+  const hide = () => {
+    clearTimeout(timer);
+    if (tip) tip.remove();
+    tip = null;
+  };
+  const show = (node) => {
+    if (!node.isConnected || topmost() && !topmost().contains(node)) return;
+    const { left, right, top, bottom } = node.getBoundingClientRect();
+    tip = el("div.tip", { role: "tooltip" }, node.dataset.tip);
+    (document.fullscreenElement || document.body).append(tip);
+    const { offsetWidth: width, offsetHeight: height } = tip;
+    const isBelow = node.closest(".bar") || top < height + 16;
+    const middle = (left + right - width) / 2;
+    tip.style.left = Math.max(8, Math.min(middle, innerWidth - width - 8)) + "px";
+    tip.style.top = (isBelow ? bottom + 8 : top - height - 8) + "px";
+  };
+  document.addEventListener("pointerover", (e) => {
+    const node = e.pointerType === "mouse" && e.target.closest("button[title], a.symbol[title], [data-tip]");
+    if (tip || timer) hide();
+    if (!node) return;
+    if (node.title) node.dataset.tip = node.title;
+    node.removeAttribute("title");
+    timer = setTimeout(show, 350, node);
+  });
+  document.addEventListener("pointerdown", hide, true);
+}
+
 /** Buttons of which one is chosen: `[[value, name], …]`. */
 export function choices(options, value, onchange) {
   const box = el("div.choices");
   options.forEach(([option, name]) => {
-    const button = word(null, name, () => {
+    const button = chip(name, option === value, () => {
       box.querySelectorAll(".on").forEach((b) => b.classList.remove("on"));
       button.classList.add("on");
       onchange(option);
     });
-    if (option === value) button.classList.add("on");
     box.append(button);
   });
   return box;
@@ -389,6 +475,8 @@ export function select(options, value, onchange, props) {
           onchange(option);
         },
       })),
+      null,
+      true,
     );
   const button = el("button.word.select", Object.assign({ onclick: show }, props), label);
   button.append(icon("chevronDown"));
@@ -434,6 +522,12 @@ export function field(placeholder, value, onenter, props) {
   return input;
 }
 
+/** A field with a sign at its start. */
+export const signed = (symbol, input) => el("span.with-sign", null, icon(symbol), input);
+
+/** A field with what it's for over it, and more about it below. */
+export const asked = (name, input, more) => el("label.asked", null, el("b", null, name), input, more && el("small", null, more));
+
 /** Waits until nothing comes for a moment: a search while it's typed. */
 export function later(act, wait) {
   let timer = 0;
@@ -470,15 +564,11 @@ export function countdown(seconds) {
 
 export function ago(unix) {
   const seconds = Date.now() / 1000 - unix;
-  const units = [
-    [31536000, "year"],
-    [2592000, "month"],
-    [86400, "day"],
-    [3600, "hour"],
-    [60, "minute"],
-  ];
-  const unit = units.find(([length]) => seconds >= length);
-  return unit ? plural(Math.floor(seconds / unit[0]), unit[1]) + " ago" : "just now";
+  if (seconds < 60) return "just now";
+  if (seconds < 3600) return Math.floor(seconds / 60) + "m ago";
+  if (seconds < 86400) return Math.floor(seconds / 3600) + "h ago";
+  if (seconds < 86400 * 30) return Math.floor(seconds / 86400) + "d ago";
+  return new Date(unix * 1000).toLocaleDateString();
 }
 
 export function size(bytes) {

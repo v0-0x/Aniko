@@ -86,6 +86,7 @@ impl Cards {
             "watched": item.watched,
             "resumeAt": item.resume_at,
             "left": item.left,
+            "runtime": item.media.duration,
             "isHere": item.is_here,
         })
     }

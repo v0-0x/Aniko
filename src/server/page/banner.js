@@ -9,7 +9,7 @@ const MOST_MARKS = 8;
  * by itself, but not while it's pointed at or has the keyboard.
  */
 export function banner(items, words, seconds) {
-  const box = el("div.banner");
+  const box = el("div.banner", { class: seconds ? "" : "high" });
   let shown = 0;
   let soon = 0;
   const show = (index) => {
@@ -22,15 +22,16 @@ export function banner(items, words, seconds) {
     const had = box.contains(at) && at.dataset.is;
     fill(
       box,
-      picture((item.media || item).banner, { class: "art" }),
+      picture((item.media || item).banner || item.image || (item.media || item).cover),
+      el("i.shade"),
       el("div.words", null, words(item, shown)),
       items.length > 1 &&
         el(
           "div.marks",
           null,
           marks,
-          iconButton("chevronLeft", "Previous", () => show(shown - 1), { class: "round", "data-is": "previous" }),
-          iconButton("chevronRight", "Next", () => show(shown + 1), { class: "round", "data-is": "next" }),
+          iconButton("chevronLeft", "Previous", () => show(shown - 1), { class: "round glass", "data-is": "previous" }),
+          iconButton("chevronRight", "Next", () => show(shown + 1), { class: "round glass", "data-is": "next" }),
         ),
     );
     const next = had && box.querySelector(`[data-is=${had}]`);

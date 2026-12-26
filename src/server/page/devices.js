@@ -2,7 +2,7 @@
 // each gets, which is only decided at the computer Sabiko runs on.
 
 import {
-  api, attempt, choices, confirm, el, field, fill, heading, icon, iconButton, select, state, timeOfDay,
+  api, attempt, chip, confirm, el, field, fill, heading, icon, iconButton, select, state, timeOfDay,
   toast, toggle, word,
 } from "./ui.js";
 import { redraw, whileShown } from "./live.js";
@@ -261,5 +261,7 @@ export function whose(hosts, chosen, onchange) {
   const own = state.app.hasLibrary ? [["here", state.app.isHere ? "This computer" : "Aniko's computer"]] : [];
   const options = [["", "Every library"]].concat(own, hosts.map((host) => [host.id, host.name]));
   const known = options.some(([id]) => id === chosen) ? chosen : "";
-  return options.length > 4 ? el("div.controls", null, select(options, known, onchange)) : choices(options, known, onchange);
+  if (options.length > 4) return el("div.controls", null, select(options, known, onchange));
+  const sign = (id) => id !== "" && icon(id === "here" ? "drive" : "share");
+  return el("div.choices.whose", null, options.map(([id, name]) => chip([sign(id), name], id === known, () => onchange(id))));
 }

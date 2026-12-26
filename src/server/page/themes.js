@@ -5,13 +5,14 @@ import { api, attempt, el, fill, go, icon, loading, menu, state, toggle } from "
 import { holidayIcon } from "./holiday.js";
 
 /** A small window in a theme's colors. */
-function smallWindow({ background, surface, text, accent, faint }) {
+function smallWindow({ background, text, accent, faint }) {
+  const line = (background) => el("i", { style: { background } });
   return el(
     "span.small-window",
-    { style: { background, borderColor: surface } },
-    el("i", { style: { background: surface } }),
+    { style: { background } },
     el("b", { style: { background: text } }),
-    el("b", { style: { background: faint } }),
+    line(faint),
+    line(faint),
     el("u", { style: { background: accent } }),
   );
 }
@@ -27,22 +28,30 @@ function tile(kind, isOn, name, act, ...inside) {
  */
 export function looks(all, ui, change) {
   const colors = all.themes.map((theme) =>
-    tile("theme", ui.theme === theme.id, theme.name, () => change({ theme: theme.id, accent: "" }), smallWindow(theme.colors), el("span", null, theme.name)),
+    tile(
+      "theme",
+      ui.theme === theme.id,
+      theme.name,
+      () => change({ theme: theme.id, accent: "" }),
+      smallWindow(theme.colors),
+      icon("check"),
+      el("span", null, theme.name),
+    ),
   );
   const holidays = all.holidays.map((one) =>
     tile("holiday", ui.holiday === one.id, `${one.name}, ${one.when}`, () => change({ holiday: one.id }), holidayIcon(one.id), el("span", null, one.name)),
   );
   const today = all.holidays.find((one) => one.id === all.today);
-  const mode = (id, symbol, name, note) =>
-    tile("mode", ui.holiday === id, name, () => change({ holiday: id }), icon(symbol), el("span", null, name, el("em", null, note)));
+  const mode = (id, sign, name, note) =>
+    tile("mode", ui.holiday === id, name, () => change({ holiday: id }), sign, el("span", null, name, el("em", null, note)));
   return {
     colors: el("div.themes", null, colors),
     holidays: [
       el(
         "div.modes",
         null,
-        mode("auto", "calendar", "By the date", today ? `${today.name} now` : "None right now"),
-        mode("off", "off", "Off", "Plain colors all year"),
+        mode("auto", icon("calendar"), "By the date", today ? `${today.name} now` : "None right now"),
+        mode("off", el("i.none"), "Off", "Plain colors all year"),
       ),
       el("div.holidays", null, holidays),
     ],
@@ -60,33 +69,32 @@ export async function chooseLook(anchor) {
     show();
     if (isDone) dispatchEvent(new Event("changed"));
   };
+  const toSettings = () => {
+    close();
+    go("/settings?tab=look");
+  };
   const show = () => {
     const at = Array.from(box.querySelectorAll("button, input")).indexOf(document.activeElement);
     const worn = all.holidays.find((one) => one.id === (ui.holiday === "auto" ? all.today : ui.holiday));
     const { colors, holidays } = looks(all, ui, change);
-    const theme = all.themes.find((one) => one.id === ui.theme);
+    const theme = all.themes.find((one) => one.id === ui.theme) || all.themes[0];
     const animation = worn ? `Animation: ${worn.effect}` : "Holiday animations";
     const moves = toggle(Boolean(worn) && ui.holidayEffects, animation, (isOn) => change({ holidayEffects: isOn }));
     moves.querySelector("input").disabled = !worn;
     fill(
       box,
-      theme && el("p", null, el("strong", null, "Themes"), el("em", null, worn ? `${theme.name} with ${worn.name}` : theme.name)),
+      el(
+        "header",
+        null,
+        smallWindow(theme.colors),
+        el("p", null, el("strong", null, "Themes"), el("em", null, worn ? `${theme.name} with ${worn.name}` : theme.name)),
+      ),
       el("small", null, "Colors"),
       colors,
       el("small", null, "Holiday theme"),
       holidays,
-      el("div.line", { class: worn ? "" : "past" }, el("span", null, animation), moves),
-      el(
-        "button.word",
-        {
-          onclick: () => {
-            close();
-            go("/settings?tab=look");
-          },
-        },
-        icon("settings"),
-        "More in Settings",
-      ),
+      el("label.moves", { class: worn ? "" : "off" }, icon("sparkles"), el("span", null, animation), moves),
+      el("button.to-settings", { onclick: toSettings }, icon("settings2"), el("span", null, "More in Settings"), icon("chevronRight")),
     );
     const next = box.querySelectorAll("button, input")[at] || box.querySelector(".on");
     if (next) next.focus({ preventScroll: true });

@@ -87,6 +87,7 @@ async fn status(State(backend): Of) -> Json<Value> {
         "downloads": backend.downloads.active_count(),
         "manga": backend.manga_downloads.active_count(),
         "torrents": if shows_torrents { backend.torrents.active_count() } else { 0 },
+        "unmatched": backend.files().unmatched.len(),
         "hasServer": backend.sharing.has_hub(),
         "canSync": backend.sharing.has_company(),
         "canUpload": !backend.sharing.takers().is_empty(),
@@ -228,14 +229,16 @@ async fn news(State(backend): Of) -> Answer<Json<Value>> {
     .await
 }
 
-async fn see_news(State(backend): Of) -> Answer<Json<()>> {
-    json(backend, |b| {
-        let news = notifications::all(b);
-        for list in [List::Shows, List::System] {
-            // The latest comes first.
-            if let Some(latest) = news.of(list).first() {
-                notifications::mark_seen(b, list, latest.at);
-            }
+#[derive(Deserialize)]
+struct Seen {
+    list: List,
+}
+
+async fn see_news(State(backend): Of, Json(seen): Json<Seen>) -> Answer<Json<()>> {
+    json(backend, move |b| {
+        // The latest comes first.
+        if let Some(latest) = notifications::all(b).of(seen.list).first() {
+            notifications::mark_seen(b, seen.list, latest.at);
         }
         Ok(())
     })

@@ -1,0 +1,1019 @@
+/* Anime, manga and episodes: their pictures in grids and rows, the art at the
+   top of a page, and lists of lines. */
+
+/* --- covers -------------------------------------------------------------------- */
+
+.item {
+  position: relative;
+  min-width: 0;
+}
+
+.poster,
+.episode {
+  display: block;
+  position: relative;
+  min-width: 0;
+  border-radius: 10px;
+}
+
+/* As high as it should be for its width, also where a style for that isn't
+   known. */
+.cover,
+.still {
+  position: relative;
+  display: block;
+  margin-bottom: 10px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--surface);
+  transition: transform 0.2s var(--ease);
+}
+
+.cover {
+  padding-top: 150%;
+}
+
+.still {
+  padding-top: 56.25%;
+}
+
+.cover > .picture,
+.still > .picture {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  transition: opacity 0.25s, filter 0.3s var(--ease);
+}
+
+/* A hairline, so dark covers don't melt into the page. */
+.cover::after,
+.still::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+  pointer-events: none;
+  transition: box-shadow 0.3s var(--ease);
+}
+
+.poster strong {
+  display: block;
+  padding: 0 2px;
+  overflow: hidden;
+  color: rgba(var(--ink), 0.9);
+  font-size: 13px;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.poster em {
+  display: flex;
+  align-items: center;
+  margin-top: 4px;
+  padding: 0 2px;
+  color: var(--faint);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.poster em > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.poster em > b {
+  flex: none;
+  margin-left: auto;
+  padding-left: 6px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Which list it's on. */
+.poster em > i {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: rgba(var(--veil), 0.5);
+}
+
+.poster i.current,
+.poster i.repeating {
+  background: #38bdf8;
+}
+
+.poster i.planning {
+  background: #a78bfa;
+}
+
+.poster i.completed {
+  background: #34d399;
+}
+
+.poster i.paused {
+  background: #fbbf24;
+}
+
+.poster i.dropped {
+  background: #fb7185;
+}
+
+/* What's said on a picture. */
+.on-picture {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.75);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.on-picture .icon {
+  width: 12px;
+  height: 12px;
+  margin-right: 4px;
+  font-size: 12px;
+}
+
+.on-picture.low {
+  bottom: 14px;
+  left: 14px;
+}
+
+.signs {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+}
+
+.signs > * {
+  position: static;
+  width: fit-content;
+  margin-bottom: 4px;
+}
+
+.signs > .new {
+  display: block;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 20px;
+  letter-spacing: -0.003em;
+}
+
+.on-picture.rated {
+  top: 14px;
+  right: 44px;
+  opacity: 0;
+  transition: opacity 0.16s var(--ease);
+}
+
+.rated .icon {
+  color: #fcd34d;
+}
+
+.how-far {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 3px;
+  background: rgba(0, 0, 0, 0.5);
+}
+
+.how-far > u {
+  display: block;
+  height: 100%;
+  border-radius: 0 3px 3px 0;
+  background: var(--accent);
+}
+
+/* What can be done with it: under the pointer, and always where there's
+   none. */
+.item > .corner {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 28px;
+  height: 28px;
+  background: rgba(0, 0, 0, 0.75);
+  color: #fff;
+  opacity: 0;
+}
+
+.item > .corner:focus-visible,
+.item > .corner.open {
+  opacity: 1;
+}
+
+.item > .corner:not(:disabled):not(.on):hover {
+  background: rgba(0, 0, 0, 0.85);
+  color: #fff;
+}
+
+@media (hover: none) {
+  .item > .corner,
+  .on-picture.rated {
+    opacity: 1;
+  }
+}
+
+@media (hover: hover) {
+  .item:hover > .corner,
+  .item:hover .rated {
+    opacity: 1;
+  }
+
+  .item:hover .cover,
+  .item:hover .still.can {
+    transform: translateY(-4px);
+  }
+
+  .item:hover .cover > .picture.shown {
+    filter: brightness(1.1);
+  }
+
+  .item:hover .cover::after,
+  .item:hover .still::after {
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
+  }
+
+  .item:hover .poster strong {
+    color: var(--text);
+  }
+
+  .item > .corner {
+    transition: opacity 0.16s var(--ease), background-color 0.16s var(--ease), transform 0.2s var(--ease);
+  }
+
+  .item:hover > .poster + .corner {
+    transform: translateY(-4px);
+  }
+}
+
+.poster:active .cover {
+  transform: translateY(-1px);
+}
+
+.posters {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  grid-gap: 24px 16px;
+}
+
+.posters.size-sm {
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+}
+
+.posters.size-lg {
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+}
+
+.posters > .end,
+.episodes > .end {
+  grid-column: 1 / -1;
+}
+
+/* --- episodes ----------------------------------------------------------------------- */
+
+.episodes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  grid-gap: 24px 20px;
+}
+
+.still > .number {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--raised);
+  color: rgba(var(--veil), 0.15);
+  font-size: 30px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.still.hidden > .picture {
+  filter: blur(24px);
+  transform: scale(1.1);
+}
+
+.still.watched > .picture.shown {
+  opacity: 0.75;
+}
+
+.item:hover .still.watched > .picture.shown {
+  opacity: 1;
+}
+
+.still .go {
+  position: absolute;
+  bottom: 14px;
+  left: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #fff;
+  color: #000;
+  opacity: 0;
+  transition: opacity 0.2s var(--ease);
+}
+
+.large .still .go {
+  width: 32px;
+  height: 32px;
+}
+
+.still .go .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.item:hover .go {
+  opacity: 1;
+}
+
+.still .resume {
+  right: 14px;
+  bottom: 14px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.7);
+}
+
+.still .tag {
+  top: 14px;
+  left: 14px;
+  background: #fbbf24;
+  color: #0a0a0a;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: -0.003em;
+  text-transform: uppercase;
+}
+
+.still .tag.recap {
+  background: #38bdf8;
+}
+
+.episode {
+  padding: 0;
+}
+
+.episode strong {
+  display: flex;
+  align-items: center;
+  padding: 0 36px 0 2px;
+  font-size: 13.5px;
+  line-height: 20px;
+}
+
+.episode strong > * {
+  margin-right: 6px;
+}
+
+.episode strong > .icon {
+  width: 14px;
+  color: #34d399;
+  font-size: 14px;
+}
+
+.episode strong > em {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.episode strong > span {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.episode > em {
+  display: flex;
+  align-items: center;
+  margin-top: 2px;
+  padding: 0 32px 0 2px;
+  font-size: 12px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.episode > em > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.episode > em b {
+  color: rgba(var(--ink), 0.8);
+  font-weight: 400;
+}
+
+.episode > em i:not(.icon),
+.episode > em .icon {
+  flex: none;
+  margin-left: 8px;
+  color: var(--faint);
+  font-size: 12px;
+  font-style: normal;
+}
+
+.episode > em .icon {
+  width: 12px;
+}
+
+.large .episode strong {
+  font-size: 15px;
+  line-height: 22.5px;
+}
+
+.large .episode > em {
+  font-size: 13.5px;
+  line-height: 20px;
+}
+
+.item > .about-it {
+  position: absolute;
+  right: -4px;
+  bottom: 8px;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+}
+
+.large > .about-it {
+  bottom: 14px;
+}
+
+.missing,
+.past {
+  opacity: 0.5;
+}
+
+/* Two buttons on the picture of what's gone on with. */
+.on-still {
+  position: absolute;
+  z-index: 1;
+  top: 14px;
+  right: 14px;
+  display: flex;
+  opacity: 0;
+  transition: opacity 0.16s var(--ease);
+}
+
+.item:hover .on-still,
+.on-still:focus-within {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .on-still {
+    opacity: 1;
+  }
+}
+
+.on-still > * {
+  width: 28px;
+  height: 28px;
+  margin-left: 4px;
+  background: rgba(0, 0, 0, 0.7);
+  color: #fff;
+}
+
+.on-still > .symbol:not(:disabled):not(.on):hover {
+  background: rgba(0, 0, 0, 0.85);
+  color: #fff;
+}
+
+.on-still > .done {
+  background: rgba(16, 185, 129, 0.9);
+}
+
+/* --- rows ---------------------------------------------------------------------------------- */
+
+.row-box {
+  position: relative;
+}
+
+.row {
+  display: grid;
+  grid-auto-columns: 160px;
+  grid-auto-flow: column;
+  grid-gap: 16px;
+  justify-content: start;
+  margin: -2px -8px 0;
+  padding: 6px 8px 12px;
+  overflow-x: auto;
+  scroll-padding: 0 8px;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+}
+
+.row > * {
+  scroll-snap-align: start;
+}
+
+.row.wide {
+  grid-auto-columns: 400px;
+  grid-gap: 20px;
+  margin-top: -6px;
+  padding-bottom: 8px;
+}
+
+.row-box > .arrow {
+  position: absolute;
+  z-index: 2;
+  top: 38%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  margin-top: -18px;
+  border-radius: 50%;
+  background: var(--raised);
+  opacity: 0;
+  transition: opacity 0.16s var(--ease), background-color 0.16s var(--ease);
+}
+
+.row-box > .arrow .icon {
+  width: 20px;
+  font-size: 20px;
+}
+
+.row-box > .back-arrow {
+  left: -12px;
+}
+
+.row-box > .on-arrow {
+  right: -12px;
+}
+
+.row-box:hover > .arrow {
+  opacity: 1;
+}
+
+.row-box > .arrow:hover {
+  background: var(--bright);
+}
+
+.row-box.wide > .arrow {
+  top: 112px;
+  width: 40px;
+  height: 40px;
+  margin-top: -20px;
+  border: 1px solid rgba(var(--veil), 0.1);
+  background: rgba(0, 0, 0, 0.6);
+  color: rgba(255, 255, 255, 0.85);
+  opacity: 1;
+}
+
+.row-box.wide > .arrow:hover {
+  background: rgba(0, 0, 0, 0.8);
+  color: #fff;
+}
+
+.row-box.wide > .back-arrow {
+  left: 4px;
+}
+
+.row-box.wide > .on-arrow {
+  right: 4px;
+}
+
+@media (hover: none) {
+  .row-box > .arrow {
+    display: none;
+  }
+}
+
+.tv .row-box > .arrow {
+  display: none;
+}
+
+/* Each comes a moment after the one before it, the first dozen. */
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+.page:not(.again) .stagger > :nth-child(-n + 40) {
+  animation: rise-in 0.3s var(--ease) backwards;
+  animation-delay: 0.22s;
+}
+
+.page:not(.again) .stagger > :nth-child(1) { animation-delay: 0s; }
+.page:not(.again) .stagger > :nth-child(2) { animation-delay: 0.02s; }
+.page:not(.again) .stagger > :nth-child(3) { animation-delay: 0.04s; }
+.page:not(.again) .stagger > :nth-child(4) { animation-delay: 0.06s; }
+.page:not(.again) .stagger > :nth-child(5) { animation-delay: 0.08s; }
+.page:not(.again) .stagger > :nth-child(6) { animation-delay: 0.1s; }
+.page:not(.again) .stagger > :nth-child(7) { animation-delay: 0.12s; }
+.page:not(.again) .stagger > :nth-child(8) { animation-delay: 0.14s; }
+.page:not(.again) .stagger > :nth-child(9) { animation-delay: 0.16s; }
+.page:not(.again) .stagger > :nth-child(10) { animation-delay: 0.18s; }
+.page:not(.again) .stagger > :nth-child(11) { animation-delay: 0.2s; }
+
+.tv .stagger > *,
+.calm .stagger > * {
+  animation: none !important;
+}
+
+/* --- the art at the top of a page --------------------------------------------------------------- */
+
+.banner {
+  position: relative;
+  height: 66vh;
+  min-height: 420px;
+  max-height: 680px;
+  overflow: hidden;
+}
+
+.banner > .picture {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background: none;
+  -webkit-mask-image: linear-gradient(#000 80%, transparent);
+  mask-image: linear-gradient(#000 80%, transparent);
+  transition: opacity 0.5s var(--ease);
+}
+
+.banner > span.picture {
+  background: var(--panel);
+}
+
+.banner > .shade {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  background: linear-gradient(to right, rgba(var(--ground), 0.8), rgba(var(--ground), 0.25), rgba(var(--ground), 0)),
+    linear-gradient(to top, rgb(var(--ground)), rgba(var(--ground), 0.6), rgba(var(--ground), 0.05));
+}
+
+.banner .words {
+  position: absolute;
+  right: 0;
+  bottom: 96px;
+  left: 0;
+  max-width: 768px;
+  padding: 0 var(--side);
+  color: rgb(var(--veil));
+  animation: rise-in 0.28s var(--ease) both;
+}
+
+.banner.high .words,
+.banner.high .marks {
+  bottom: 112px;
+}
+
+.banner .words > small {
+  display: block;
+  color: rgba(var(--veil), 0.65);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+  letter-spacing: -0.003em;
+}
+
+.banner h1 {
+  display: -webkit-box;
+  margin-top: 6px;
+  overflow: hidden;
+  font-size: 44px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.1;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.banner p {
+  margin-top: 8px;
+  overflow: hidden;
+  color: rgba(var(--veil), 0.8);
+  font-size: 15px;
+  line-height: 22.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.banner p em {
+  color: rgba(var(--veil), 0.5);
+}
+
+.banner .progress {
+  width: 256px;
+  max-width: 100%;
+  margin-top: 12px;
+  background: rgba(var(--veil), 0.2);
+}
+
+.banner .buttons {
+  margin-top: 16px;
+}
+
+.banner .buttons > * {
+  margin: 0 8px 0 0;
+}
+
+.marks {
+  position: absolute;
+  right: var(--side);
+  bottom: 96px;
+  display: flex;
+  align-items: center;
+}
+
+.mark {
+  width: 10px;
+  height: 4px;
+  margin-right: 6px;
+  border-radius: 4px;
+  background: rgba(var(--veil), 0.3);
+  transition: width 0.3s var(--ease), background-color 0.3s var(--ease);
+}
+
+.mark:hover {
+  background: rgba(var(--veil), 0.5);
+}
+
+.mark.on {
+  width: 20px;
+  background: rgb(var(--veil));
+}
+
+.marks .round {
+  width: 32px;
+  height: 32px;
+  margin-left: 4px;
+  border-radius: 50%;
+  color: var(--text);
+}
+
+.marks .mark + .round {
+  margin-left: 6px;
+}
+
+.page > .cluster {
+  position: absolute;
+  z-index: 3;
+  top: calc(var(--bar) + 12px);
+  right: var(--side);
+}
+
+.page > .bell-cluster {
+  display: none;
+}
+
+/* What's over the end of the art. */
+.content.over {
+  position: relative;
+  z-index: 2;
+  margin-top: -56px;
+  padding-top: 0;
+}
+
+.banner.high ~ .content.over {
+  margin-top: -80px;
+}
+
+/* Parts with the same room between them, whichever have something. */
+.over > :not(:empty) ~ :not(:empty),
+.stack > :not(:empty) ~ :not(:empty) {
+  margin-top: 40px;
+}
+
+section > h2:first-child {
+  margin-top: 0;
+}
+
+/* --- lists of lines ------------------------------------------------------------------------------- */
+
+.lines.wide {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  grid-gap: 0 32px;
+}
+
+.lines.tall {
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+.lines > .word {
+  display: flex;
+  justify-content: flex-start;
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 56px;
+  padding: 10px 0;
+}
+
+.rows {
+  border-top: 1px solid var(--thin);
+}
+
+.rows > .line,
+.rows > * > .line {
+  border-bottom: 1px solid var(--thin);
+}
+
+.line > a,
+.line > label,
+.line > span {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+}
+
+.line > span,
+.line > a > span,
+.line > label > span {
+  display: block;
+  flex: 1;
+  min-width: 0;
+}
+
+.line > .switch {
+  display: inline-block;
+  flex: none;
+}
+
+.line .sign {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+}
+
+.line .picture {
+  flex: none;
+  width: 40px;
+  height: 56px;
+  margin-right: 14px;
+  border-radius: 6px;
+}
+
+.line .picture.wide {
+  width: 96px;
+  height: 54px;
+}
+
+.line strong,
+.line em {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.line strong {
+  overflow-wrap: anywhere;
+}
+
+.line em {
+  margin-top: 2px;
+  font-size: 13px;
+}
+
+.line > em {
+  flex: none;
+  margin: 0 0 0 12px;
+}
+
+.line .symbol {
+  flex: none;
+}
+
+.line.on strong {
+  color: var(--accent);
+}
+
+.line input[type="checkbox"]:not(.switch input) {
+  flex: none;
+  margin-right: 14px;
+}
+
+/* --- on a phone ------------------------------------------------------------------------------------- */
+
+@media (max-width: 767px) {
+  .banner h1 {
+    font-size: 36px;
+  }
+}
+
+@media (max-width: 639px) {
+  .banner {
+    height: 440px;
+    min-height: 0;
+  }
+
+  .banner.high .words {
+    padding-right: 104px;
+  }
+
+  .banner.high .words > small {
+    display: none;
+  }
+
+  .banner .mark {
+    display: none;
+  }
+
+  .marks {
+    right: 16px;
+  }
+
+  .banner:not(.high) .marks {
+    top: 16px;
+    bottom: auto;
+  }
+
+  .page > .cluster {
+    top: 16px;
+    right: 16px;
+  }
+
+  .page > .kinds {
+    right: auto;
+    left: 16px;
+  }
+
+  .page > .bell-cluster {
+    right: auto;
+    left: 16px;
+    display: flex;
+  }
+
+  .row.wide {
+    grid-auto-columns: 82vw;
+  }
+}
+
+/* --- on a TV ------------------------------------------------------------------------------------------ */
+
+/* A card lights up its picture, from the inside: a row cuts off what's around
+   it. */
+.tv .poster:focus,
+.tv .episode:focus {
+  outline: none !important;
+}
+
+.tv .poster:focus .cover::after,
+.tv .episode:focus .still::after {
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 3px var(--accent), inset 0 0 0 5px rgba(0, 0, 0, 0.4);
+}
+
+.tv .poster:focus .picture.shown,
+.tv .episode:focus .picture.shown {
+  filter: brightness(1.12);
+}
+
+/* What only a pointer finds is in the menu. */
+.tv .item > .corner,
+.tv .on-still {
+  display: none;
+}
