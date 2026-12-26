@@ -1,146 +1,65 @@
-//! What Sabiko keeps on the disk, and what it said of itself.
+//! Where everything is kept, and what was watched.
 
-use egui::RichText;
+use egui::Ui;
 use lucide_icons::Icon;
 
-use super::backup::BackupSection;
-use super::{looking, setting};
+use super::looking;
+use super::rows::{code, setting};
 use crate::backend::NoticeKind;
-use crate::jobs::Task;
-use crate::kept::{Kept, delete_pictures};
 use crate::paths;
 use crate::ui::cx::Cx;
-use crate::ui::theme::{self, Theme};
-use crate::ui::widgets::{Look, button, scrolled_at};
-use crate::util::format::{count, file_size};
-use crate::util::log;
+use crate::ui::widgets::{Button, Hint, Look, Size};
 use crate::util::process::open_folder;
 
 #[derive(Default)]
 pub struct DataSection {
-    backup: BackupSection,
-    kept: Option<Kept>,
-    counting: Option<Task<Kept>>,
     /// The history is cleared by one more click.
     asks_to_forget: bool,
 }
 
 impl DataSection {
-    pub fn show(&mut self, ui: &mut egui::Ui, cx: &Cx<'_>) {
-        if looking::shows(ui, "backup restore save export import logins") {
-            self.backup.show(ui, cx);
-        }
-        looking::part(ui, "On the disk");
-        let dir = paths::data_dir();
-        let help = "Your list, history, settings and extensions.";
-        setting(ui, "Data folder", help, |ui| {
-            if button(ui, Look::Word, Some(Icon::FolderOpen), "Open").clicked() {
-                let dir = dir.clone();
-                cx.backend.attempt(move |_| open_folder(&dir));
-            }
-            ui.label(RichText::new(dir.to_string_lossy()).font(theme::mono(12.0)));
+    pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
+        looking::group(ui, "Data", "", |ui| {
+            let dir = paths::data_dir();
+            let help = "Database, cache and extension storage";
+            setting(ui, "Data folder", help, |ui| {
+                let open = Button::icon(Icon::FolderOpen, "Open it").size(Size::Small);
+                if open.show(ui).clicked() {
+                    let dir = dir.clone();
+                    cx.backend.attempt(move |_| open_folder(&dir));
+                }
+                let dir = dir.to_string_lossy();
+                code(ui, &dir).hint(dir);
+            });
+            self.history(ui, cx);
         });
-        self.history(ui, cx);
-        self.cache(ui, cx);
-        looking::part(ui, "Log");
-        if looking::shows(ui, "log errors debug") {
-            show_log(ui);
-        }
     }
 
-    fn history(&mut self, ui: &mut egui::Ui, cx: &Cx<'_>) {
-        let help = "What was watched here and where it stopped, for Continue watching and Stats. Your list stays as it is.";
+    fn history(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
+        let help = "Clears what was watched here and where it stopped, for Continue watching and Stats. Your list stays as it is.";
         setting(ui, "Watch history", help, |ui| {
+            let button = |ui: &mut Ui, look, symbol, label| {
+                let button = Button::new(label).look(look).size(Size::Small);
+                button.with(symbol).show(ui).clicked()
+            };
             if !self.asks_to_forget {
-                let clear = button(ui, Look::Word, Some(Icon::Trash), "Clear");
-                self.asks_to_forget = clear.clicked();
+                let label = "Clear history";
+                self.asks_to_forget = button(ui, Look::Danger, Some(Icon::Trash2), label);
                 return;
             }
-            if button(ui, Look::Word, None, "Keep it").clicked() {
+            let is_sure = button(ui, Look::Danger, Some(Icon::Trash2), "Clear all of it");
+            if button(ui, Look::Quiet, None, "Keep it") {
                 self.asks_to_forget = false;
             }
-            if button(ui, Look::Filled, Some(Icon::Trash), "Clear all of it").clicked() {
+            if is_sure {
                 self.asks_to_forget = false;
                 cx.backend.attempt(|b| {
                     b.history.clear()?;
                     b.changed();
-                    b.notify(NoticeKind::Success, "The watch history is empty");
+                    b.notify(NoticeKind::Success, "Watch history cleared");
                     Ok(())
                 });
             }
         });
     }
-
-    fn cache(&mut self, ui: &mut egui::Ui, cx: &Cx<'_>) {
-        if let Some(kept) = self.counting.as_ref().and_then(Task::take) {
-            self.counting = None;
-            self.kept = Some(kept);
-        }
-        if self.kept.is_none() && self.counting.is_none() {
-            self.counting = Some(cx.backend.run(|b| Kept::count(&b.db)));
-        }
-        let kept = self.kept.unwrap_or_default();
-        let mut is_cleared = false;
-        let help = format!(
-            "{} from AniList and others, to be there at once and offline.",
-            count(kept.answers, "answer")
-        );
-        setting(ui, "Cache", &help, |ui| {
-            if button(ui, Look::Word, Some(Icon::Trash), "Clear").clicked() {
-                is_cleared = true;
-                cx.backend.attempt(|b| {
-                    b.db.clear_cache()?;
-                    b.changed();
-                    b.notify(NoticeKind::Success, "The cache is empty");
-                    Ok(())
-                });
-            }
-        });
-        let help = format!(
-            "{}, {}: covers, banners and episodes.",
-            count(kept.pictures, "picture"),
-            file_size(kept.bytes.cast_signed())
-        );
-        setting(ui, "Pictures", &help, |ui| {
-            if button(ui, Look::Word, Some(Icon::Trash), "Delete").clicked() {
-                is_cleared = true;
-                cx.backend.attempt(|b| {
-                    delete_pictures()?;
-                    let text = "The pictures are gone. They come back as they're needed.";
-                    b.notify(NoticeKind::Success, text);
-                    Ok(())
-                });
-            }
-        });
-        if is_cleared {
-            // Counted after that, as workers take jobs in order, or nearly.
-            self.kept = None;
-            self.counting = None;
-        }
-    }
-}
-
-fn show_log(ui: &mut egui::Ui) {
-    let lines = log::lines();
-    if lines.is_empty() {
-        looking::note(ui, "Nothing went wrong since Aniko started.");
-        return;
-    }
-    let theme = Theme::of(ui.ctx());
-    let copy = button(ui, Look::Word, Some(Icon::Copy), "Copy");
-    if copy.clicked() {
-        ui.copy_text(lines.join("\n"));
-    }
-    let frame = egui::Frame::new()
-        .fill(theme.surface)
-        .corner_radius(theme::RADIUS)
-        .inner_margin(12);
-    frame.show(ui, |ui| {
-        let list = scrolled_at(320.0).stick_to_bottom(true);
-        list.auto_shrink([false, true]).show(ui, |ui| {
-            for line in &lines {
-                ui.label(RichText::new(line).font(theme::mono(11.5)));
-            }
-        });
-    });
 }

@@ -1,19 +1,23 @@
-//! Sabiko's page in browsers, who can open it, and how videos are converted
-//! for them.
+//! Aniko in browsers: who can open it, and where.
 
 use std::time::{Duration, Instant};
 
-use egui::{Color32, CornerRadius, OpenUrl, Rect, Sense, pos2, vec2};
+use egui::{
+    Color32, CornerRadius, CursorIcon, OpenUrl, Pos2, Rect, Response, Role, Sense, Ui, UiBuilder,
+    Vec2, WidgetInfo, pos2, vec2,
+};
 use lucide_icons::Icon;
 use qrcodegen::{QrCode, QrCodeEcc};
 
-use super::{committed_field, looking, setting};
-use crate::jobs::Task;
+use super::fields::{Typed, number};
+use super::looking;
+use super::rows::{Row, note, paragraph, setting, setting_below, toggle};
+use crate::backend::NoticeKind;
 use crate::server::home;
-use crate::server::transcode::{self, Programs};
-use crate::settings::{HwAccel, ServerSettings, Settings, TranscodeMode, TranscodeSettings};
+use crate::settings::{ServerSettings, Settings};
 use crate::ui::cx::Cx;
-use crate::ui::widgets::{Look, badge_word, button, choices, dropdown, muted, switch};
+use crate::ui::theme::{self, Theme};
+use crate::ui::widgets::{Button, Hint, Look, Size, paint_icon, switch};
 
 /// How often this computer's addresses are looked up while they're shown.
 const LOOK_EVERY: Duration = Duration::from_secs(10);
@@ -46,190 +50,168 @@ impl Found {
 #[derive(Default)]
 pub struct NetworkSection {
     found: Option<Found>,
-    programs: Programs,
-    /// Where the programs were looked for.
-    looked_in: Option<(String, String)>,
-    looking: Option<Task<Programs>>,
 }
 
 impl NetworkSection {
-    pub fn show(&mut self, ui: &mut egui::Ui, cx: &Cx<'_>, settings: &mut Settings) {
-        self.page(ui, cx, &mut settings.server);
-        self.converting(ui, cx, &mut settings.transcode);
+    pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>, settings: &mut Settings) {
+        let about = "Connections from the internet are always refused.";
+        looking::group(ui, "Web UI & network", about, |ui| {
+            self.page(ui, cx, &mut settings.server);
+            let help = "Nothing goes to the internet: Aniko uses what it has here (your list, downloads, covers seen) and list changes wait. Other devices at home still work.";
+            let row = Row::new("Offline mode").help(help);
+            row.words("internet no connection plane").beside(ui, |ui| {
+                switch(ui, &mut settings.offline);
+            });
+            let help = "Changes at once. No restart needed.";
+            setting(ui, "Port", help, |ui| {
+                let mut port = u32::from(settings.server.port);
+                number(ui, &mut port, 1024..=65535, 112.0);
+                settings.server.port = u16::try_from(port).unwrap_or(settings.server.port);
+            });
+            if let Some(trouble) = cx.backend.server.trouble() {
+                note(ui, &trouble, Theme::of(ui.ctx()).warning());
+            }
+        });
     }
 
-    fn page(&mut self, ui: &mut egui::Ui, cx: &Cx<'_>, server: &mut ServerSettings) {
+    fn page(&mut self, ui: &mut Ui, cx: &Cx<'_>, server: &mut ServerSettings) {
         let here = format!("http://127.0.0.1:{}", server.port);
-        let help = format!("Aniko in a browser, on this computer at {here}.");
-        setting(ui, "Web page", &help, |ui| {
+        let help = format!("Open Aniko in a browser at {here}");
+        setting(ui, "Web UI", &help, |ui| {
             if switch(ui, &mut server.web_ui).changed() && !server.web_ui {
                 server.allow_lan = false;
             }
-            if cx.backend.server.address().is_some()
-                && button(ui, Look::Word, Some(Icon::ExternalLink), "Open").clicked()
-            {
+            let open = Button::new("Open").look(Look::Quiet).size(Size::Small);
+            if cx.backend.server.address().is_some() && open.show(ui).clicked() {
                 ui.ctx().open_url(OpenUrl::new_tab(&here));
             }
         });
-        let help = "Phones, TVs and other computers at home can open it. The internet can't.";
-        setting(ui, "Allow devices on my network", help, |ui| {
-            if switch(ui, &mut server.allow_lan).changed() && server.allow_lan {
-                server.web_ui = true;
-            }
-        });
-        if server.allow_lan {
-            if cfg!(windows) {
-                looking::note(
-                    ui,
-                    "If Windows asks whether Aniko may use private networks, allow it.",
-                );
-            } else if cfg!(target_os = "macos") {
-                looking::note(
-                    ui,
-                    "If macOS asks whether Aniko may find devices on your network, or accept connections, allow it.",
-                );
-            }
-            self.addresses(ui, server.port);
-            let help = "Asked once per device. Not needed on this computer.";
-            setting(ui, "Network password", help, |ui| {
-                let password = &mut server.password;
-                committed_field(ui, "network-password", password, "None", 220.0, true);
-            });
+        let help = "Open Aniko in a browser on phones, TVs and other computers at home.";
+        let allows = &mut server.allow_lan;
+        if toggle(ui, "Allow devices on my network", help, allows) && server.allow_lan {
+            server.web_ui = true;
         }
-        setting(ui, "Port", "The page moves there at once.", |ui| {
-            let mut port = server.port.to_string();
-            committed_field(ui, "network-port", &mut port, "43311", 90.0, false);
-            if let Ok(port @ 1024..) = port.trim().parse() {
-                server.port = port;
-            }
-        });
-        if let Some(trouble) = cx.backend.server.trouble() {
-            looking::note(ui, &trouble);
+        if !server.allow_lan {
+            return;
         }
+        let asks = if cfg!(windows) {
+            "If Windows asks whether Aniko may use private networks, allow it."
+        } else if cfg!(target_os = "macos") {
+            "If macOS asks whether Aniko may find devices on your network, or accept connections, allow it."
+        } else {
+            ""
+        };
+        if !asks.is_empty() {
+            note(ui, asks, Theme::of(ui.ctx()).faint);
+        }
+        self.addresses(ui, cx, server.port);
+        let help = "Asked once per device. Not needed on this computer.";
+        setting_below(ui, "Network password", help, |ui| {
+            let field = Typed::new("Leave empty for no password");
+            field.secret(ui, &mut server.password);
+        });
     }
 
     /// What to type on another device, or to point a phone's camera at.
-    fn addresses(&mut self, ui: &mut egui::Ui, port: u16) {
-        if !looking::shows(ui, "addresses devices phone tv qr code") {
-            return;
-        }
+    fn addresses(&mut self, ui: &mut Ui, cx: &Cx<'_>, port: u16) {
         let is_known = |found: &Found| found.port == port && found.at.elapsed() < LOOK_EVERY;
         if !self.found.as_ref().is_some_and(is_known) {
             self.found = Some(Found::look(port));
         }
         let Some(found) = &self.found else { return };
+        if !looking::shows(
+            ui,
+            &["On your other devices, open address phone tv qr code"],
+        ) {
+            return;
+        }
+        let theme = Theme::of(ui.ctx());
+        ui.add_space(14.0);
         if found.addresses.is_empty() {
-            muted(
-                ui,
-                "This computer isn't on a network. Connect it to your Wi-Fi or router.",
-            );
+            let text = "Can't find this computer's network address. Check that it's connected to your router.";
+            paragraph(ui, text, theme::sans(14.0), theme.warning(), 20.0);
             ui.add_space(14.0);
             return;
         }
-        ui.horizontal(|ui| {
-            if let Some(code) = &found.code {
-                paint_code(ui, code);
-                ui.add_space(16.0);
-            }
-            ui.vertical(|ui| {
-                for address in &found.addresses {
-                    ui.horizontal(|ui| {
-                        ui.label(address);
-                        if button(ui, Look::Word, Some(Icon::Copy), "Copy").clicked() {
-                            ui.copy_text(address.clone());
-                        }
-                    });
-                }
-                muted(
-                    ui,
-                    "Type one with http://, not https://. On a Mac, browsers need Local Network \
-                     access in the system's settings. A VPN on this computer can block other \
-                     devices.",
-                );
-            });
-        });
-        ui.add_space(18.0);
-    }
-
-    fn converting(&mut self, ui: &mut egui::Ui, cx: &Cx<'_>, transcode: &mut TranscodeSettings) {
-        looking::part(ui, "Converting videos");
-        self.look_for_programs(cx, transcode);
-        let help = "What a browser or a TV can't play is converted by ffmpeg while it plays.";
-        setting(ui, "ffmpeg", help, |ui| {
-            for (name, version) in [
-                ("ffprobe", &self.programs.ffprobe),
-                ("ffmpeg", &self.programs.ffmpeg),
-            ] {
-                if self.looking.is_none() {
-                    badge_word(ui, version.is_some());
-                }
-                let version = version.as_deref().unwrap_or_default();
-                muted(ui, format!("{name} {version}").trim_end());
-                ui.add_space(8.0);
-            }
-        });
-        setting(ui, "Convert", "", |ui| {
-            let modes = [
-                (TranscodeMode::Transcode, "Always"),
-                (TranscodeMode::Direct, "Never"),
-                (TranscodeMode::Auto, "When needed"),
-            ];
-            choices(ui, &mut transcode.mode, &modes);
-        });
-        let help = "Your graphics card converts it, if it can. It's faster and quieter.";
-        setting(ui, "Hardware acceleration", help, |ui| {
-            let kinds = HwAccel::choices(transcode.hw_accel);
-            dropdown(ui, "hardware", &mut transcode.hw_accel, &kinds);
-        });
-        if transcode.hw_accel == HwAccel::Vaapi {
-            setting(ui, "VA-API device", "", |ui| {
-                let node = &mut transcode.vaapi_node;
-                committed_field(ui, "vaapi", node, "/dev/dri/renderD128", 220.0, false);
-            });
+        let whole = ui.available_rect_before_wrap();
+        let code_size = found.code.as_ref().map(size_of).unwrap_or_default();
+        let words = whole.with_max_x(whole.right() - code_size - 24.0);
+        let builder = UiBuilder::new().id_salt("addresses").max_rect(words);
+        let mut words = ui.new_child(builder);
+        addresses(&mut words, cx, &found.addresses);
+        let height = words.min_rect().height().max(code_size);
+        let place = Rect::from_min_size(whole.min, vec2(whole.width(), height));
+        if let Some(code) = &found.code {
+            let at = pos2(place.right() - code_size, place.top());
+            paint_code(ui, at, code);
         }
-        let help = "The faster, the less the processor has to do, and the larger the video.";
-        setting(ui, "Speed", help, |ui| {
-            let presets = TranscodeSettings::PRESETS.map(|name| (name.to_owned(), name));
-            dropdown(ui, "preset", &mut transcode.preset, &presets);
-        });
-        for (name, path) in [
-            ("ffmpeg", &mut transcode.ffmpeg_path),
-            ("ffprobe", &mut transcode.ffprobe_path),
-        ] {
-            setting(ui, &format!("Path of {name}"), "", |ui| {
-                committed_field(ui, name, path, name, 260.0, false);
-            });
-        }
-    }
-
-    fn look_for_programs(&mut self, cx: &Cx<'_>, settings: &TranscodeSettings) {
-        let paths = (settings.ffmpeg_path.clone(), settings.ffprobe_path.clone());
-        if self.looked_in.as_ref() != Some(&paths) {
-            self.looked_in = Some(paths);
-            let settings = settings.clone();
-            self.looking = Some(cx.backend.run(move |_| transcode::programs(&settings)));
-        }
-        if let Some(programs) = self.looking.as_ref().and_then(Task::take) {
-            self.programs = programs;
-            self.looking = None;
-        }
+        ui.allocate_rect(place, Sense::hover());
+        ui.add_space(14.0);
     }
 }
 
+/// Each to be copied with a click, and what can be in the way.
+fn addresses(ui: &mut Ui, cx: &Cx<'_>, addresses: &[String]) {
+    let theme = Theme::of(ui.ctx());
+    let title = "On your other devices, open";
+    paragraph(ui, title, theme::medium(14.0), theme.text, 20.0);
+    ui.add_space(8.0);
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = Vec2::splat(8.0);
+        for address in addresses {
+            if address_button(ui, address).clicked() {
+                ui.copy_text(address.clone());
+                cx.backend.notify(NoticeKind::Success, "Address copied");
+            }
+        }
+    });
+    ui.add_space(8.0);
+    let text = "Use http://, not https://. On a Mac, Chrome, Brave and Firefox need Local Network \
+                access in System Settings › Privacy & Security. A VPN on this computer can block \
+                other devices.";
+    paragraph(ui, text, theme::sans(12.0), theme.faint, 16.0);
+}
+
+fn address_button(ui: &mut Ui, address: &str) -> Response {
+    let theme = Theme::of(ui.ctx());
+    let font = theme::mono(14.0);
+    let text = ui
+        .painter()
+        .layout_no_wrap(address.to_owned(), font, theme.text);
+    let size = vec2(text.size().x + 46.0, 32.0);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, address));
+    let is_lit = response.hovered() || response.has_focus();
+    let ground = theme.ink(if is_lit { 0.12 } else { 0.05 });
+    let painter = ui.painter();
+    painter.rect_filled(rect, 8.0, ground);
+    let at = rect.left_center() + vec2(12.0, -text.size().y / 2.0);
+    painter.galley(at, text, theme.text);
+    let at = rect.right_center() - vec2(19.0, 0.0);
+    paint_icon(painter, at, Icon::Copy, 14.0, theme.faint);
+    response
+        .on_hover_cursor(CursorIcon::PointingHand)
+        .hint("Copy")
+}
+
+/// How large a square of the code is, and the margin around it, of those.
+const DOT: f32 = 3.0;
+const MARGIN: i32 = 3;
+
+fn size_of(code: &QrCode) -> f32 {
+    (code.size() + 2 * MARGIN) as f32 * DOT
+}
+
 /// Dark on light with a margin, as cameras want it.
-fn paint_code(ui: &mut egui::Ui, code: &QrCode) {
-    const DOT: f32 = 4.0;
-    const MARGIN: i32 = 3;
-    let side = (code.size() + 2 * MARGIN) as f32 * DOT;
-    let (rect, _) = ui.allocate_exact_size(vec2(side, side), Sense::hover());
+fn paint_code(ui: &Ui, corner: Pos2, code: &QrCode) {
+    let rect = Rect::from_min_size(corner, Vec2::splat(size_of(code)));
     let painter = ui.painter();
     painter.rect_filled(rect, 6.0, Color32::WHITE);
     for y in 0..code.size() {
         for x in 0..code.size() {
             if code.get_module(x, y) {
                 let at = vec2((x + MARGIN) as f32, (y + MARGIN) as f32) * DOT;
-                let from = rect.min + at;
-                let dot = Rect::from_min_max(from, pos2(from.x + DOT, from.y + DOT));
+                let dot = Rect::from_min_size(rect.min + at, Vec2::splat(DOT));
                 painter.rect_filled(dot, CornerRadius::ZERO, Color32::BLACK);
             }
         }

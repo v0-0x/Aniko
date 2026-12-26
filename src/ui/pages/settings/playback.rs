@@ -1,15 +1,12 @@
-//! How videos play, in Sabiko's window and in an mpv of its own.
+//! How videos play, and what's told of that on Discord.
 
-use egui::{Align2, Color32, Direction, Rect, Sense, Shape, pos2, vec2};
+use egui::Ui;
 
-use super::{committed_field, looking, percent, setting, toggle};
-use crate::settings::{
-    PlaybackSettings, Screen, Settings, SubtitleBackground, SubtitlePosition, SubtitleSize,
-    SubtitleStyle,
-};
-use crate::ui::theme::{self, rgb};
-use crate::ui::widgets::{badge_word, choices, dropdown};
-use crate::util::process::find_program;
+use super::fields::{Typed, slider};
+use super::rows::{Row, setting, setting_below, toggle};
+use super::{looking, subtitles};
+use crate::settings::{PlaybackSettings, Screen, Settings};
+use crate::ui::widgets::dropdown_of;
 
 const LANGUAGES: [(&str, &str); 10] = [
     ("jpn,ja", "Japanese"),
@@ -21,68 +18,69 @@ const LANGUAGES: [(&str, &str); 10] = [
     ("ita,it", "Italian"),
     ("ara,ar", "Arabic"),
     ("rus,ru", "Russian"),
-    ("", "As the file has it"),
+    ("", "File default"),
 ];
 
-const SCREENS: [(Screen, &str); 2] = [(Screen::Mpv, "mpv"), (Screen::Here, "Aniko")];
+pub const SCREENS: [(Screen, &str); 2] = [(Screen::Here, "In-app player"), (Screen::Mpv, "mpv")];
 
-pub fn show(ui: &mut egui::Ui, settings: &mut Settings) {
+pub fn show(ui: &mut Ui, settings: &mut Settings) {
     let playback = &mut settings.playback;
-    let help = "In this window, or an mpv window of its own with your mpv's settings and keys.";
-    setting(ui, "Play my files in", help, |ui| {
-        choices(ui, &mut playback.screen, &SCREENS);
+    looking::group(ui, "Player", "", |ui| player(ui, playback));
+    looking::group(ui, "Progress", "", |ui| {
+        let help = "Mark episodes as watched on AniList when you finish them";
+        let updates = &mut playback.auto_update_progress;
+        toggle(ui, "Update progress automatically", help, updates);
+        let threshold = &mut playback.completion_threshold;
+        let name = format!("Count as watched at {:.0}%", *threshold * 100.0);
+        let row = Row::new(&name).id("count as watched");
+        row.below(ui, |ui| slider(ui, threshold, 0.5..=0.98, 0.01));
     });
-    let help = "What's played from a torrent always plays here.";
-    setting(ui, "Play streams in", help, |ui| {
-        choices(ui, &mut playback.stream_screen, &SCREENS);
+    looking::group(ui, "Audio & subtitles", "", |ui| {
+        let remembers = &mut playback.remember_tracks;
+        toggle(ui, "Remember my track choice per anime", "", remembers);
+        let audio = &mut playback.preferred_audio_lang;
+        setting(ui, "Preferred audio language", "", |ui| language(ui, audio));
+        let subtitle = &mut playback.preferred_sub_lang;
+        setting(ui, "Preferred subtitle language", "", |ui| {
+            language(ui, subtitle);
+        });
     });
-    watching(ui, playback);
-    looking::part(ui, "Audio and subtitles");
-    let help = "For each anime: the audio and subtitles you chose last.";
-    let remembers = &mut playback.remember_tracks;
-    toggle(ui, "Remember audio and subtitles", help, remembers);
-    let audio = &mut playback.preferred_audio_lang;
-    setting(ui, "Audio language", "", |ui| language(ui, "audio", audio));
-    let subtitle = &mut playback.preferred_sub_lang;
-    setting(ui, "Subtitle language", "", |ui| {
-        language(ui, "subtitles", subtitle);
+    subtitles::show(ui, &mut playback.subtitles);
+    looking::group(ui, "In-app player", "", |ui| {
+        let help = "For quiet videos. It can sound bad.";
+        toggle(ui, "Volume up to 300%", help, &mut playback.volume_boost);
+        let help = "Your graphics card decodes the video. Turn it off if the picture is broken.";
+        let decodes = &mut playback.hardware_decoding;
+        toggle(ui, "Hardware decoding", help, decodes);
+        let help = "Its format, frame rate and what was dropped. Also with i while playing.";
+        toggle(ui, "Show how it plays", help, &mut playback.stats);
     });
-    subtitles(ui, &mut playback.subtitles);
-    looking::part(ui, "Aniko's player");
-    let help = "For quiet videos. It can sound bad.";
-    toggle(ui, "Volume up to 300 %", help, &mut playback.volume_boost);
-    let help = "Your graphics card decodes the video. Turn it off if the picture is broken.";
-    let decodes = &mut playback.hardware_decoding;
-    toggle(ui, "Hardware decoding", help, decodes);
-    toggle(ui, "Show how it plays", "Also with i.", &mut playback.stats);
-    mpv(ui, settings);
-    discord(ui, settings);
 }
 
-fn watching(ui: &mut egui::Ui, playback: &mut PlaybackSettings) {
-    let resumes = &mut playback.resume_playback;
-    toggle(ui, "Go on where I stopped", "", resumes);
-    let goes_on = &mut playback.auto_play_next;
-    toggle(ui, "Play the next episode by itself", "", goes_on);
-    let help = "The next episode is the next that isn't filler.";
-    toggle(ui, "Skip filler", help, &mut playback.skip_filler);
-    let help = "Without it, a button to skip shows.";
-    toggle(ui, "Skip openings", help, &mut playback.skip_intro_ani_skip);
-    toggle(ui, "Skip endings", "", &mut playback.skip_outro_ani_skip);
-    let recaps = &mut playback.skip_recap_ani_skip;
-    toggle(ui, "Skip recaps and previews", "", recaps);
-    looking::part(ui, "Progress");
-    let help = "An episode you've watched counts on your list.";
-    let updates = &mut playback.auto_update_progress;
-    toggle(ui, "Update my progress", help, updates);
-    setting(ui, "Counts as watched after", "", |ui| {
-        percent(ui, &mut playback.completion_threshold, 0.5..=0.98);
+fn player(ui: &mut Ui, playback: &mut PlaybackSettings) {
+    let help = "mpv opens in its own window. The in-app player also works on other devices.";
+    setting(ui, "Default player for local files", help, |ui| {
+        dropdown_of(ui, "player", 192.0, &mut playback.screen, &SCREENS);
     });
+    let resumes = &mut playback.resume_playback;
+    toggle(ui, "Resume where I left off", "", resumes);
+    let goes_on = &mut playback.auto_play_next;
+    toggle(ui, "Auto play next episode", "", goes_on);
+    let help = "Up next goes past episodes MyAnimeList marks as filler";
+    toggle(ui, "Skip filler", help, &mut playback.skip_filler);
+    let help = "Uses AniSkip timestamps";
+    let openings = &mut playback.skip_intro_ani_skip;
+    toggle(ui, "Skip openings automatically", help, openings);
+    let endings = &mut playback.skip_outro_ani_skip;
+    toggle(ui, "Skip endings automatically", "", endings);
+    let help = "Where AniSkip has them";
+    let recaps = &mut playback.skip_recap_ani_skip;
+    toggle(ui, "Skip recaps and previews automatically", help, recaps);
 }
 
 /// Codes with commas between them, the most wanted first: those the user
 /// typed before there was a list stay.
-fn language(ui: &mut egui::Ui, id: &str, codes: &mut String) {
+fn language(ui: &mut Ui, codes: &mut String) {
     let mut options: Vec<(String, &str)> = LANGUAGES
         .iter()
         .map(|(codes, name)| ((*codes).to_owned(), *name))
@@ -91,105 +89,18 @@ fn language(ui: &mut egui::Ui, id: &str, codes: &mut String) {
     if !options.iter().any(|(codes, _)| *codes == own) {
         options.push((own.clone(), &own));
     }
-    dropdown(ui, id, codes, &options);
+    dropdown_of(ui, "language", 176.0, codes, &options);
 }
 
-/// How subtitles look that don't say so themselves.
-fn subtitles(ui: &mut egui::Ui, style: &mut SubtitleStyle) {
-    let help = "For subtitles without a look of their own.";
-    setting(ui, "Subtitle size", help, |ui| {
-        let sizes = [
-            (SubtitleSize::ExtraLarge, "Huge"),
-            (SubtitleSize::Large, "Large"),
-            (SubtitleSize::Medium, "Medium"),
-            (SubtitleSize::Small, "Small"),
-        ];
-        choices(ui, &mut style.size, &sizes);
-    });
-    setting(ui, "Behind subtitles", "", |ui| {
-        let grounds = [
-            (SubtitleBackground::Solid, "Black"),
-            (SubtitleBackground::Box, "See-through"),
-            (SubtitleBackground::None, "Nothing"),
-        ];
-        choices(ui, &mut style.background, &grounds);
-    });
-    setting(ui, "Where subtitles are", "", |ui| {
-        let positions = [
-            (SubtitlePosition::Raised, "Higher"),
-            (SubtitlePosition::Bottom, "At the bottom"),
-        ];
-        choices(ui, &mut style.position, &positions);
-    });
-    if looking::shows(ui, "how subtitles look") {
-        sample(ui, *style);
-        ui.add_space(14.0);
-    }
-}
-
-/// A line of subtitles as they'd look.
-fn sample(ui: &mut egui::Ui, style: SubtitleStyle) {
-    let size = vec2(ui.available_width(), 120.0);
-    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-    let painter = ui.painter().with_clip_rect(rect);
-    let colors = [rgb(0x0c4a6e), rgb(0x92400e)];
-    let shape = Shape::gradient_rect(rect, Direction::LeftToRight, colors);
-    painter.add(shape);
-    let font = theme::medium(20.0 * style.size.scale() as f32);
-    let text = "This is how subtitles look.".to_owned();
-    let line = painter.layout_no_wrap(text, font, Color32::WHITE);
-    let lift = match style.position {
-        SubtitlePosition::Bottom => 10.0,
-        SubtitlePosition::Raised => 34.0,
-    };
-    let at = pos2(rect.center().x, rect.bottom() - lift);
-    let place = Align2::CENTER_BOTTOM.anchor_size(at, line.size());
-    let ground = |opacity| {
-        let ground: Rect = place.expand2(vec2(8.0, 2.0));
-        painter.rect_filled(ground, 2.0, Color32::from_black_alpha(opacity));
-    };
-    match style.background {
-        SubtitleBackground::Solid => ground(235),
-        SubtitleBackground::Box => ground(140),
-        SubtitleBackground::None => {
-            for by in [
-                vec2(-1.5, 0.0),
-                vec2(1.5, 0.0),
-                vec2(0.0, -1.5),
-                vec2(0.0, 1.5),
-            ] {
-                let at = place.min + by;
-                painter.galley_with_override_text_color(at, line.clone(), Color32::BLACK);
-            }
-        }
-    }
-    painter.galley(place.min, line, Color32::WHITE);
-}
-
-fn mpv(ui: &mut egui::Ui, settings: &mut Settings) {
-    let mpv = &mut settings.mpv;
-    looking::part(ui, "mpv's own window");
-    let help = "The command, or where it is.";
-    setting(ui, "mpv", help, |ui| {
-        committed_field(ui, "mpv-path", &mut mpv.path, "mpv", 220.0, false);
-        badge_word(ui, find_program(&mpv.path).is_some());
-    });
-    let help = "For example --profile=gpu-hq --hwdec=auto";
-    setting(ui, "Extra arguments", help, |ui| {
-        committed_field(ui, "mpv-arguments", &mut mpv.extra_args, "", 300.0, false);
-    });
-    toggle(ui, "Start mpv in fullscreen", "", &mut mpv.fullscreen);
-}
-
-fn discord(ui: &mut egui::Ui, settings: &mut Settings) {
-    looking::part(ui, "Discord");
+pub fn discord(ui: &mut Ui, settings: &mut Settings) {
     let discord = &mut settings.discord;
-    let help = "On your Discord profile, if Discord runs on this computer.";
-    let shows = &mut discord.rich_presence;
-    toggle(ui, "Show what I'm watching on Discord", help, shows);
-    let name = "Discord application ID";
-    let help = "Make an application at discord.com/developers and paste its ID.";
-    setting(ui, name, help, |ui| {
-        committed_field(ui, name, &mut discord.client_id, "ID", 200.0, false);
+    let about = "Uses the Discord app on this computer.";
+    looking::group(ui, "Rich presence", about, |ui| {
+        let shows = &mut discord.rich_presence;
+        toggle(ui, "Show what I'm watching", "", shows);
+        let help = "Create an application at discord.com/developers and paste its Application ID.";
+        setting_below(ui, "Discord application ID", help, |ui| {
+            Typed::new("").show(ui, &mut discord.client_id);
+        });
     });
 }

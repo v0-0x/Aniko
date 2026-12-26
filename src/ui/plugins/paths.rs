@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 use crate::anilist::MediaId;
 use crate::extensions::plugins::plain;
 use crate::ui::cx::Route;
+use crate::ui::pages::settings::parts::named;
 
 /// The path of one of Sabiko's pages, and what's asked for there.
 pub fn of(route: &Route) -> (&'static str, Value) {
@@ -61,7 +62,7 @@ pub fn route(path: &str, query: &Value) -> Route {
         "/lists" | "/anilist" => Route::Lists,
         "/profile" => Route::Profile(Some(asked("user")).filter(|user| !user.is_empty())),
         "/schedule" => Route::Schedule,
-        "/settings" => Route::Settings,
+        "/settings" => named(&asked("tab")).map_or(Route::Settings, Route::SettingsAt),
         "/downloads" => Route::Downloads,
         "/torrent-list" => Route::Torrents,
         "/auto-downloader" => Route::AutoDownloader,
@@ -78,6 +79,7 @@ pub fn route(path: &str, query: &Value) -> Route {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui::cx::Section;
 
     #[test]
     fn leads_there_and_back() {
@@ -99,5 +101,9 @@ mod tests {
         assert_eq!(route("/entry?id=7", &none), Route::Anime(7));
         assert_eq!(route("/entry", &none), Route::Home);
         assert_eq!(route("/elsewhere", &none), Route::Home);
+        assert_eq!(route("/settings", &none), Route::Settings);
+        let torrents = Route::SettingsAt(Section::Torrents);
+        assert_eq!(route("/settings?tab=torrent-client", &none), torrents);
+        assert_eq!(route("/settings", &json!({ "tab": "torrents" })), torrents);
     }
 }

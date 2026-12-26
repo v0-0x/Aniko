@@ -28,19 +28,18 @@ pub fn routes() -> Router<Arc<Backend>> {
 /// Where the browser's page has what the window has at `route`.
 fn address(route: &Route) -> Option<String> {
     let section = |section| match section {
+        Section::Account | Section::Alerts => "account",
+        Section::Appearance => "look",
+        Section::Playback | Section::Discord | Section::Mpv => "playback",
         Section::Library => "library",
-        Section::Playback => "playback",
         Section::Online => "online",
-        Section::Downloads => "downloads",
         Section::Torrents => "torrents",
         Section::Manga => "manga",
         Section::Extensions => "extensions",
-        Section::Appearance => "look",
-        Section::Desktop => "desktop",
         Section::Devices => "devices",
-        Section::Network => "network",
-        Section::Account => "account",
-        Section::Data => "data",
+        Section::Network | Section::Conversion => "network",
+        Section::Desktop => "desktop",
+        Section::Data | Section::Logs => "data",
         Section::Updates => "updates",
     };
     let tools = |tab| match tab {

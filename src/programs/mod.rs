@@ -27,32 +27,38 @@ pub struct Program {
 
 pub const ANI_CLI: Program = Program {
     name: "ani-cli",
-    about: "Watching and downloading from its sites.",
+    about: if cfg!(windows) {
+        "Sub/dub streaming and downloads. Needs Git Bash"
+    } else {
+        "Sub/dub streaming and downloads"
+    },
     page: "https://github.com/pystardust/ani-cli#install",
 };
 
 pub const FFMPEG: Program = Program {
     name: "ffmpeg",
-    about: "Downloads where yt-dlp isn't there, and telling which files have a dub.",
+    about: "Episode downloads, and converting video for browsers and TVs",
     page: "https://ffmpeg.org/download.html",
 };
 
+pub const MPV: Program = Program {
+    name: "mpv",
+    about: "External player",
+    page: "https://mpv.io/installation/",
+};
+
 pub const ALL: [Program; 5] = [
+    FFMPEG,
     ANI_CLI,
+    MPV,
     Program {
         name: "yt-dlp",
-        about: "Faster downloads.",
+        about: "Faster, more reliable episode downloads",
         page: "https://github.com/yt-dlp/yt-dlp/wiki/Installation",
-    },
-    FFMPEG,
-    Program {
-        name: "mpv",
-        about: "Playing in a window of its own.",
-        page: "https://mpv.io/installation/",
     },
     Program {
         name: "GitHub CLI",
-        about: "Updates from a private repository.",
+        about: "Updates from a private repository",
         page: "https://cli.github.com/",
     },
 ];

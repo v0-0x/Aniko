@@ -29,9 +29,21 @@ pub fn icon_field(
     hint: &str,
     width: f32,
 ) -> Response {
+    symbol_field(ui, symbol, None, text, hint, width)
+}
+
+/// The same with an icon that has a color of its own.
+pub fn symbol_field(
+    ui: &mut Ui,
+    symbol: Icon,
+    color: Option<Color32>,
+    text: &mut String,
+    hint: &str,
+    width: f32,
+) -> Response {
     let response = show_text_field(ui, TextEdit::singleline(text), hint, width, 28);
     let at = response.rect.left_center() + vec2(10.0, 0.0);
-    let color = Theme::of(ui.ctx()).faint;
+    let color = color.unwrap_or(Theme::of(ui.ctx()).faint);
     paint_icon(ui.painter(), at, symbol, 16.0, color);
     response
 }
@@ -59,10 +71,9 @@ fn show_text_field(ui: &mut Ui, field: TextEdit<'_>, hint: &str, width: f32, lef
     };
     let field = field
         .hint_text(RichText::new(hint).color(theme.faint))
-        .margin(margin)
         .align(Align2::LEFT_CENTER)
         .min_size(vec2(0.0, HEIGHT))
-        .frame(egui::Frame::NONE)
+        .frame(egui::Frame::NONE.inner_margin(margin))
         .desired_width(width);
     let response = with_text_menu(ui, field);
     line_below(ui, &response, response.has_focus());
