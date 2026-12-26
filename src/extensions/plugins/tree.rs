@@ -1,17 +1,20 @@
 //! What a plugin draws, as the tree of components it makes. All of it comes
 //! from the plugin: what doesn't make sense is left out.
 
+use serde::Serialize;
 use serde_json::{Map, Value};
 
 use super::style::Style;
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Node {
     pub part: Part,
     pub style: Style,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Part {
     /// Others in a row, or below each other.
     Group {
@@ -85,7 +88,8 @@ pub enum Part {
 }
 
 /// What something means, which its colour says.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub enum Intent {
     #[default]
     Plain,
@@ -97,7 +101,8 @@ pub enum Intent {
 }
 
 /// Something to type in or choose from.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Field {
     pub kind: FieldKind,
     pub label: String,
@@ -112,7 +117,8 @@ pub struct Field {
     pub enter: String,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub enum FieldKind {
     Line,
     Lines,
@@ -122,7 +128,8 @@ pub enum FieldKind {
     Switch,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Choice {
     pub value: Value,
     pub label: String,

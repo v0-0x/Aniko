@@ -8,6 +8,7 @@ import {
 import { poster } from "./cards.js";
 import { details, head, overArt } from "./anime.js";
 import { has } from "./browse.js";
+import { slot } from "./plugins.js";
 
 export async function mangaList(root) {
   let shown = null;
@@ -38,7 +39,7 @@ export async function mangaList(root) {
           "div.content",
           null,
           el("h1", null, "Manga"),
-          !here.hasProvider && el("p", null, "Chapters come from extensions. Install one in Sabiko's window, under Extensions."),
+          !here.hasProvider && el("p", null, "Chapters come from ", el("a.link", { href: "#/extensions" }, "extensions"), ". Install one first."),
           tabs(names, tab, (chosen) => {
             shown = chosen;
             show();
@@ -121,7 +122,7 @@ export async function manga(root, [id]) {
       draw();
     };
     const names = [["chapters", "Chapters", found && found.chapters.length], ["details", "Details"]];
-    overArt(root, page, head(page, read, [refresh]), tabs(names, tab, choose), panel);
+    overArt(root, page, head(page, read, [refresh]), tabs(names, tab, choose), panel, slot("manga-entry-screen-bottom"));
     if (tab === "details") fill(panel, details(page));
     else if (found) fill(panel, chapters());
   };
@@ -246,7 +247,7 @@ export async function manga(root, [id]) {
       ? empty("info", "Couldn't load chapters", found.error)
       : providers.length
         ? empty("book", "No chapters found", "This provider doesn't have it, or has it by another name.", filled("link", "Change match", match))
-        : empty("book", "No manga provider installed", "Chapters come from extensions. Install one in Sabiko's window, under Extensions.");
+        : empty("book", "No manga provider installed", "Chapters come from extensions. Install one first.", filled("puzzle", "Open Extensions", () => go("/extensions")));
     return [
       el(
         "div.controls",

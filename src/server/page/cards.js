@@ -5,6 +5,8 @@ import {
   picture, plural, sentence, state, toast, word,
 } from "./ui.js";
 
+import { mediaItems } from "./plugins.js";
+
 export const STATUSES = ["CURRENT", "REPEATING", "PLANNING", "PAUSED", "COMPLETED", "DROPPED"];
 
 export function statusName(status, isManga) {
@@ -80,7 +82,7 @@ export function mediaMenu(media, more) {
         act: () => finished(media, progress + 1),
       });
     }
-    menu(anchor, items.concat([{ heading: media.title }], statusItems(media)));
+    menu(anchor, items.concat([{ heading: media.title }], statusItems(media), mediaItems(media, true)));
   };
 }
 

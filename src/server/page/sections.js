@@ -230,8 +230,16 @@ function manga(make) {
     make.one("manga", "direction", "Reading direction", "Which way pages are turned.", [["ltr", "Left to right"], ["rtl", "Right to left"]]),
     providers.length
       ? make.pick("manga", "defaultProvider", "Provider", text, [["", "The first"]].concat(named(providers)))
-      : make.line("Provider", text, el("em", null, "Install one on the Extensions page.")),
+      : make.line("Provider", text, el("a.word", { href: "#/extensions" }, icon("puzzle"), "Install one")),
     make.isHere && folder(make, "manga", "dir", "Folder", "Downloaded chapters go here, as .cbz files other readers open too.", "~/Manga"),
+  ];
+}
+
+function extensions(make) {
+  return [
+    make.isHere && make.typed("extensions", "marketplaceUrl", "Marketplace", "The address of the list of extensions. Seanime's works.", { class: "", placeholder: "https://…" }, (address) => address.trim()),
+    make.onOff("extensions", "autoUpdate", "Keep extensions up to date", "Installs newer versions when Sabiko starts."),
+    make.line("Your extensions", "And the marketplace's.", el("a.word", { href: "#/extensions" }, icon("puzzle"), "Open")),
   ];
 }
 
@@ -346,6 +354,7 @@ export const SECTIONS = [
   { id: "downloads", name: "Downloads", show: downloads },
   { id: "torrents", name: "Torrents", about: "qbittorrent transmission nyaa rss", show: torrents },
   { id: "manga", name: "Manga", about: "reader", show: manga },
+  { id: "extensions", name: "Extensions", about: "marketplace plugins", show: extensions },
   { id: "look", name: "Appearance", about: "ui look", show: appearance },
   { id: "desktop", name: "Desktop app", about: "programs install", show: desktop, isHere: true },
   { id: "network", name: "Network", about: "web page browser phone tv transcoding ffmpeg", show: network },

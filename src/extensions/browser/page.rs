@@ -30,6 +30,19 @@ const BRIDGE: &str = "<script>(() => {
     addEventListener('load', () => send({ loaded: true }))
 })()</script><style>html { scrollbar-width: thin; scrollbar-color: #8888 transparent }</style>";
 
+/// The same for a page in another page: that passes on what's sent.
+const FRAME: &str = "<script>
+    const sendToSabiko = message => parent.postMessage(message, '*')
+    addEventListener('message', event => {
+        if (event.source === parent) window.receiveFromSabiko(event.data.name, event.data.payload)
+    })
+</script>";
+
+/// A plugin's page, for a frame in Sabiko's own page.
+pub fn in_frame(html: &str) -> String {
+    put_in(html, &format!("{FRAME}{BRIDGE}"))
+}
+
 /// How a page is shown.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Looks {
@@ -268,7 +281,7 @@ impl Inside {
         let frame = tab.call("Page.getFrameTree", json!({}))?;
         let frame = &frame["frameTree"]["frame"]["id"];
         let html = if self.runs_scripts {
-            with_bridge(html)
+            put_in(html, BRIDGE)
         } else {
             html.to_owned()
         };
@@ -361,7 +374,8 @@ fn no_picture() -> Error {
     Error::new("The browser made no picture.")
 }
 
-fn with_bridge(html: &str) -> String {
+/// A page with something more at the start of its head.
+fn put_in(html: &str, more: &str) -> String {
     let lower = html.to_ascii_lowercase();
     let head = lower.match_indices("<head").find_map(|(at, _)| {
         let rest = &lower[at + 5..];
@@ -377,7 +391,7 @@ fn with_bridge(html: &str) -> String {
             .flatten()
     };
     let (before, after) = html.split_at(head.or_else(doctype).unwrap_or(0));
-    format!("{before}{BRIDGE}{after}")
+    format!("{before}{more}{after}")
 }
 
 fn read_message(message: &str) -> Option<News> {
@@ -454,10 +468,10 @@ mod tests {
 
     #[test]
     fn puts_the_bridge_into_the_head() {
-        let page = with_bridge("<!doctype html><html><HEAD lang=en><title>A</title></head>");
+        let page = in_frame("<!doctype html><html><HEAD lang=en><title>A</title></head>");
         assert!(page.starts_with("<!doctype html><html><HEAD lang=en><script>"));
-        assert!(with_bridge("<header>Hi</header>").starts_with("<script>"));
-        let page = with_bridge("<!DOCTYPE html><body>Hi</body>");
+        assert!(put_in("<header>Hi</header>", BRIDGE).starts_with("<script>"));
+        let page = put_in("<!DOCTYPE html><body>Hi</body>", BRIDGE);
         assert!(page.starts_with("<!DOCTYPE html><script>"));
     }
 

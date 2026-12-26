@@ -1,7 +1,11 @@
 //! What a plugin shows now, and what it asks the window for.
 
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
+use serde::Serialize;
 use serde_json::Value;
 
 use super::style::points;
@@ -10,8 +14,20 @@ use super::tree::{Node, is_true, plain};
 /// More than this isn't what a tray needs.
 const MAX_STATE: usize = 8 << 20;
 
+/// Counts what changed of all plugins, for the page in browsers.
+static CHANGES: AtomicU64 = AtomicU64::new(0);
+
+/// How many changes there were until now.
+pub fn changes() -> u64 {
+    CHANGES.load(Ordering::Acquire)
+}
+
+pub fn count_change() -> u64 {
+    CHANGES.fetch_add(1, Ordering::AcqRel) + 1
+}
+
 /// Everything a plugin shows.
-#[derive(Debug, Default, PartialEq)]
+#[derive(Debug, Default, PartialEq, Serialize)]
 pub struct Shown {
     pub trays: Vec<Tray>,
     pub buttons: Vec<Button>,
@@ -21,7 +37,8 @@ pub struct Shown {
 }
 
 /// An icon in the bar.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Tray {
     pub id: String,
     pub icon: String,
@@ -36,7 +53,8 @@ pub struct Tray {
 }
 
 /// Something to press on the page of an anime or manga.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Button {
     pub id: String,
     pub place: String,
@@ -49,7 +67,8 @@ pub struct Button {
 }
 
 /// A web page of the plugin's own.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct WebPage {
     pub id: String,
     /// The part of Seanime's pages it's shown in.
@@ -59,6 +78,8 @@ pub struct WebPage {
     pub height: f32,
     pub max_width: Option<f32>,
     pub is_hidden: bool,
+    /// Browsers ask for it on its own.
+    #[serde(skip)]
     pub html: Arc<str>,
 }
 
@@ -139,7 +160,8 @@ impl Shown {
 }
 
 /// Something a plugin asks the window for.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub enum Wish {
     /// Open one of its trays, or close it.
     Tray(String, bool),
@@ -176,11 +198,24 @@ impl Wish {
 }
 
 /// What a plugin sends one of its web pages.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Message {
     pub page: String,
     pub name: String,
     pub payload: Value,
+}
+
+/// The same for browsers, of which there may be several.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Said {
+    Wish(Wish),
+    Message(Message),
+    #[serde(rename_all = "camelCase")]
+    Toast {
+        text: String,
+        is_bad: bool,
+    },
 }
 
 #[derive(Default)]
@@ -190,6 +225,24 @@ struct Inside {
     shown: Arc<Shown>,
     wishes: Vec<Wish>,
     messages: Vec<Message>,
+    /// The last of both, with the number of the change that each was.
+    said: VecDeque<(u64, Said)>,
+    /// When something was last done in a browser, and not in the window since.
+    used_in_browser: Option<Instant>,
+}
+
+impl Inside {
+    fn say(&mut self, said: Said) {
+        if self.said.len() == Board::MOST {
+            self.said.pop_front();
+        }
+        self.said.push_back((count_change(), said));
+    }
+
+    fn is_for_window(&self) -> bool {
+        self.used_in_browser
+            .is_none_or(|at| at.elapsed() > Board::ANSWERS_WITHIN)
+    }
 }
 
 /// Where a plugin puts what it shows, and the window looks.
@@ -199,6 +252,9 @@ pub struct Board(Mutex<Inside>);
 impl Board {
     /// So that a plugin can't fill the memory when nobody looks.
     const MOST: usize = 200;
+    /// What a plugin wants this long after something was done with it is
+    /// taken to come of that.
+    const ANSWERS_WITHIN: Duration = Duration::from_secs(10);
 
     fn lock(&self) -> MutexGuard<'_, Inside> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
@@ -222,12 +278,14 @@ impl Board {
         let mut inside = self.lock();
         inside.state = state;
         inside.shown = shown;
+        count_change();
         Ok(true)
     }
 
     pub fn wish(&self, wish: Wish) {
         let mut inside = self.lock();
-        if inside.wishes.len() < Self::MOST {
+        inside.say(Said::Wish(wish.clone()));
+        if inside.is_for_window() && inside.wishes.len() < Self::MOST {
             inside.wishes.push(wish);
         }
     }
@@ -238,9 +296,35 @@ impl Board {
 
     pub fn send(&self, message: Message) {
         let mut inside = self.lock();
+        inside.say(Said::Message(message.clone()));
         if inside.messages.len() < Self::MOST {
             inside.messages.push(message);
         }
+    }
+
+    /// Says something for a moment, in a browser if the plugin was just used
+    /// there. Tells whether it's for the window instead.
+    pub fn toast(&self, text: &str, is_bad: bool) -> bool {
+        let mut inside = self.lock();
+        let is_for_window = inside.is_for_window();
+        if !is_for_window {
+            let text = text.to_owned();
+            inside.say(Said::Toast { text, is_bad });
+        }
+        is_for_window
+    }
+
+    /// Notes where the plugin was used: what it then wants is for there.
+    pub fn used(&self, in_browser: bool) {
+        self.lock().used_in_browser = in_browser.then(Instant::now);
+    }
+
+    /// What was said after one change, until another.
+    pub fn said(&self, after: u64, until: u64) -> Vec<Said> {
+        let inside = self.lock();
+        let said = inside.said.iter();
+        let said = said.filter(|(at, _)| *at > after && *at <= until);
+        said.map(|(_, said)| said.clone()).collect()
     }
 
     /// What was sent since it was last asked for.
@@ -273,6 +357,25 @@ mod tests {
         assert_eq!((page.height, page.in_bar.as_deref()), (300.0, Some("Mine")));
         assert!(board.show("{".to_owned()).is_err());
         assert_eq!(board.shown(), shown);
+    }
+
+    #[test]
+    fn answers_where_it_was_used() {
+        let board = Board::default();
+        let start = changes();
+        board.wish(Wish::Reload);
+        let first = changes();
+        board.used(true);
+        board.wish(Wish::Copy("a".to_owned()));
+        assert_eq!(board.take_wishes(), [Wish::Reload]);
+        assert_eq!(board.said(start, first), [Said::Wish(Wish::Reload)]);
+        assert_eq!(board.said(start, changes()).len(), 2);
+        assert!(!board.toast("Hi", false));
+        assert_eq!(board.said(start, changes()).len(), 3);
+        board.used(false);
+        assert!(board.toast("Hi", false));
+        board.wish(Wish::Reload);
+        assert_eq!(board.take_wishes(), [Wish::Reload]);
     }
 
     #[test]

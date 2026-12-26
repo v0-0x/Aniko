@@ -11,6 +11,7 @@ import {
 } from "./cards.js";
 import { online } from "./online.js";
 import { torrents } from "./torrents.js";
+import { mediaButtons, mediaItems, slot } from "./plugins.js";
 import { addFiles, filesOf, ignore, match, unmatch } from "./match.js";
 
 /** The art behind a page's top, and what's on it. */
@@ -89,7 +90,7 @@ export function head(media, play, more) {
           label: "View on MyAnimeList",
           act: () => window.open(`https://myanimelist.net/${kind}/${media.malId}`, "_blank", "noopener"),
         },
-      ].concat(more),
+      ].concat(more, mediaItems(media)),
     ),
   );
   const line = el("p.facts", null);
@@ -107,7 +108,7 @@ export function head(media, play, more) {
       line,
       el("p.genre-links", null, media.genres.slice(0, 5).map((g) => el("a", { href: search(g) }, g))),
       media.description && [about, expand],
-      el("div.buttons", null, play, listButtons(media), dots),
+      el("div.buttons", null, play, listButtons(media), mediaButtons(media), dots),
     ),
   );
   requestAnimationFrame(() => (expand.hidden = about.scrollHeight <= about.clientHeight + 2));
@@ -278,7 +279,8 @@ export async function anime(root, [id], asked) {
       label: "Refresh details",
       act: () => attempt(async () => show(await load(true))),
     };
-    const top = [head(media, play, [more]), tabs(names, shown, choose), panel];
+    const after = ["after-anime-entry-episode-list", "after-anime-episode-list", "anime-screen-bottom"];
+    const top = [head(media, play, [more]), slot("before-anime-entry-episode-list"), tabs(names, shown, choose), panel, after.map(slot)];
     overArt(root, media, top);
 
     if (shown === "library") {

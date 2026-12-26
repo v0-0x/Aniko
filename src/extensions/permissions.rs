@@ -98,8 +98,95 @@ pub fn revoke(db: &Db, id: &str) -> Result<()> {
     db.delete_kv(&key(id))
 }
 
+/// One thing that a plugin asks for, in words.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Point {
+    pub topic: Topic,
+    pub text: String,
+    /// Why, as the plugin says.
+    pub reason: String,
+    /// It's not to be allowed lightly.
+    #[serde(rename = "isRisky")]
+    pub is_risky: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Topic {
+    Usual,
+    Login,
+    Web,
+}
+
+impl Permissions {
+    /// What it asks for; one that it's nothing, when that's so.
+    pub fn points(&self) -> Vec<Point> {
+        let unsupported: Vec<_> = self.unsupported().collect();
+        let known = self.scopes.iter().map(String::as_str);
+        let scopes = known.filter(|scope| !unsupported.contains(scope));
+        let mut points: Vec<_> = scopes
+            .map(|scope| Point {
+                topic: if scope == ANILIST_TOKEN {
+                    Topic::Login
+                } else {
+                    Topic::Usual
+                },
+                text: describe(scope).to_owned(),
+                reason: String::new(),
+                is_risky: scope == ANILIST_TOKEN,
+            })
+            .collect();
+        let domains = self.domains();
+        if !domains.is_empty() {
+            let is_risky = domains.iter().any(|domain| domain.trim() == "*");
+            points.push(Point {
+                topic: Topic::Web,
+                text: if is_risky {
+                    "Connect to any website".to_owned()
+                } else {
+                    format!("Connect to {}", domains.join(", "))
+                },
+                reason: self.allow.network_access.reasoning.trim().to_owned(),
+                is_risky,
+            });
+        }
+        if self.scopes.is_empty() && domains.is_empty() {
+            points.push(Point {
+                topic: Topic::Usual,
+                text: "Nothing special".to_owned(),
+                reason: String::new(),
+                is_risky: false,
+            });
+        }
+        points
+    }
+
+    /// What else there is to know before it's allowed.
+    pub fn remarks(&self) -> Vec<String> {
+        let mut remarks = Vec::new();
+        if self.has(ANILIST_TOKEN) {
+            let text = "It can act as you on AniList. Only allow that if you trust its author.";
+            remarks.push(text.to_owned());
+        }
+        let mut missing: Vec<_> = self.unsupported().collect();
+        missing.sort_unstable();
+        if !missing.is_empty() {
+            let missing = missing.join(", ");
+            remarks.push(format!(
+                "Sabiko has nothing for {missing}: what needs that doesn't work."
+            ));
+        }
+        if !self.allow.unsafe_flags.is_empty() {
+            let text = "It also wants to change Seanime's pages, which Sabiko doesn't have.";
+            remarks.push(text.to_owned());
+        }
+        remarks.push("Plugins can't reach your files, programs or home network.".to_owned());
+        remarks
+    }
+}
+
 /// What a scope lets a plugin do.
-pub fn describe(scope: &str) -> &str {
+fn describe(scope: &str) -> &str {
     match scope {
         ANILIST => "Read and change your AniList lists",
         ANILIST_TOKEN => "Use your AniList login itself",
@@ -125,6 +212,23 @@ mod tests {
         assert!(is_granted(&db, "one", &asked_for) && !is_granted(&db, "two", &asked_for));
         asked_for.scopes.push(ANILIST_TOKEN.to_owned());
         assert!(!is_granted(&db, "one", &asked_for));
+    }
+
+    #[test]
+    fn says_what_is_asked_for() {
+        let mut asked_for = Permissions::default();
+        assert_eq!(asked_for.points()[0].text, "Nothing special");
+        assert_eq!(asked_for.remarks().len(), 1);
+        asked_for.scopes = [ANILIST_TOKEN, "playback"].map(str::to_owned).to_vec();
+        asked_for.allow.network_access = NetworkAccess {
+            allowed_domains: vec!["*".to_owned()],
+            reasoning: "Any instance".to_owned(),
+        };
+        let points = asked_for.points();
+        let topics: Vec<_> = points.iter().map(|p| (p.topic, p.is_risky)).collect();
+        assert_eq!(topics, [(Topic::Login, true), (Topic::Web, true)]);
+        assert_eq!(points[1].reason, "Any instance");
+        assert!(asked_for.remarks()[1].contains("playback"));
     }
 
     #[test]

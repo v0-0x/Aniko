@@ -78,7 +78,7 @@ export function loading() {
 /** A picture from anywhere, kept on the computer. It fades in. */
 export function picture(url, props) {
   if (!url) return el("span.picture", props);
-  const isHere = url.startsWith("/");
+  const isHere = address(url) === url;
   const image = el("img.picture", Object.assign({ alt: "", decoding: "async" }, props));
   image.loading = "lazy";
   image.addEventListener("load", () => image.classList.add("shown"));
@@ -92,7 +92,7 @@ export function picture(url, props) {
 }
 
 export function address(url) {
-  return url.startsWith("/") ? url : "/api/picture?url=" + encodeURIComponent(url);
+  return /^(\/|data:image\/)/.test(url) ? url : "/api/picture?url=" + encodeURIComponent(url);
 }
 
 /** Many at a time only once they're scrolled to: some lists have thousands. */
@@ -277,10 +277,10 @@ export function confirm(title, text, label, act) {
  * A menu at `anchor`, or at the bottom of a phone. An item is
  * `{ icon, label, act, isOn }`, `{ heading }`, or an element.
  */
-export function menu(anchor, items) {
+export function menu(anchor, items, onclose) {
   const box = el("div.menu", { role: "menu" });
   const back = el("div.back", null, box);
-  const close = overlay(box, back);
+  const close = overlay(box, back, onclose);
   items.filter(Boolean).forEach((item) => {
     if (item instanceof Node) return box.append(item);
     if (item.heading) return box.append(el("small", null, item.heading));

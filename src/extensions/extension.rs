@@ -150,6 +150,23 @@ impl Extension {
         self.manifest.config_error(&self.config)
     }
 
+    /// What keeps it from doing its work while it's on.
+    pub fn problem(&self, is_granted: bool) -> Option<String> {
+        let unset = self.config_error().map(str::to_owned);
+        if !self.is_on {
+            return unset;
+        }
+        let not_allowed = (!is_granted).then(|| "Waits for your permission".to_owned());
+        let failure = || Some(format!("Doesn't start: {}", self.failure()?));
+        not_allowed.or(unset).or_else(failure)
+    }
+
+    /// Whether there's something to set up.
+    pub fn has_settings(&self) -> bool {
+        let config = self.manifest.user_config.as_ref();
+        config.is_some_and(|c| !c.fields.is_empty())
+    }
+
     pub fn log_lines(&self) -> Vec<LogLine> {
         self.log.lines()
     }

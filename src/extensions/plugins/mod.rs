@@ -10,10 +10,10 @@ mod tree;
 
 use std::sync::Arc;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-pub use self::board::{Board, Button, Message, Shown, Tray, WebPage, Wish};
+pub use self::board::{Board, Button, Message, Shown, Tray, WebPage, Wish, changes, count_change};
 pub use self::host::{Host, collection};
 pub use self::style::{Length, Place, Style};
 pub use self::tree::{Choice, Field, FieldKind, Intent, Node, Part, is_true, plain};
@@ -34,7 +34,7 @@ pub struct Plugin {
 }
 
 /// Something that happened in what a plugin shows.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Event {
     Handler {
@@ -82,7 +82,15 @@ pub enum Event {
 }
 
 impl Plugin {
+    /// Tells it what happened in the window.
     pub fn send(&self, event: &Event) {
+        self.board.used(false);
+        self.runtime.event(to_json(event));
+    }
+
+    /// The same, of what happened in a browser.
+    pub fn send_from_browser(&self, event: &Event) {
+        self.board.used(true);
         self.runtime.event(to_json(event));
     }
 

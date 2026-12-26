@@ -10,6 +10,7 @@ import { missingPrograms } from "./system.js";
 import { showUnseenNews, updateBanner } from "./updates.js";
 import { addLibraryFolder } from "./folders.js";
 import { scan, scanAll } from "./browse.js";
+import { slot } from "./plugins.js";
 
 const ORDERS = [
   ["activity", "Recent activity"],
@@ -166,11 +167,13 @@ export async function home(root) {
         "div.content",
         { class: top ? "over" : "" },
         !top && !isEmpty && el("h1", null, "Home"),
+        slot("after-home-screen-toolbar"),
         newer,
         isEmpty && welcome(),
         unknown > 0 && el("p", null, `${looking} still being looked up on AniList.`),
         programs,
         parts,
+        slot("home-screen-bottom"),
       ),
     );
   };

@@ -8,6 +8,7 @@ import {
   address, formatName, mediaMenu, posters, row, statusItems, statusName,
 } from "./cards.js";
 import { addLibraryFolder } from "./folders.js";
+import { slot } from "./plugins.js";
 
 export const scan = () => attempt(() => api("library/scan", { full: false }), "Looking for new files");
 
@@ -263,7 +264,7 @@ export async function schedule(root) {
       const why = showsAll ? "No episodes found." : "Nothing from your list airs this week.";
       const none = empty("calendar", "Nothing scheduled", why, !showsAll && word(null, "Show all", () => choose(true)));
       const by = tabs([["mine", "My list"], ["all", "All"]], showsAll ? "all" : "mine", (chosen) => choose(chosen === "all"));
-      fill(root, el("div.content", null, el("div.title", null, el("h1", null, "Schedule"), by), shown.length ? parts : none));
+      fill(root, el("div.content", null, el("div.title", null, el("h1", null, "Schedule"), by), slot("schedule-screen-top"), shown.length ? parts : none, slot("schedule-screen-bottom")));
     };
     show();
   };
