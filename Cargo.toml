@@ -47,7 +47,6 @@ qrcodegen = "1"
 zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
 wreq = { version = "0.16", default-features = false, features = ["brotli", "cookies", "deflate", "gzip", "stream", "tokio-rt", "zstd"] }
 wreq-util = { version = "0.2", default-features = false, features = ["emulation", "tokio-rt"] }
-rustls-native-certs = "0.8"
 percent-encoding = "2"
 futures-util = { version = "0.3", default-features = false }
 avif-decode = { version = "3", default-features = false }
@@ -55,13 +54,14 @@ avif-parse = "2.1"
 resvg = { version = "0.51", default-features = false }
 tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 
-# The window: Android's app shows the page instead.
+# The window, and what else only computers have: Android's app shows the page.
 [target.'cfg(not(target_os = "android"))'.dependencies]
 eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "glow", "links", "system_fonts", "wayland", "x11"] }
 egui = "0.38"
 libloading = "0.9"
 raw-window-handle = "0.6"
 rfd = "0.18"
+rustls-native-certs = "0.8"
 # What egui paints letters with; here it paints the holidays' drawings.
 vello_cpu = { version = "0.4", default-features = false, features = ["std", "u8_pipeline"] }
 
@@ -79,6 +79,7 @@ zbus = { version = "5", default-features = false, features = ["blocking-api"] }
 [target.'cfg(target_os = "android")'.dependencies]
 # It has no bindings for Android ready.
 rquickjs = { version = "0.15", features = ["bindgen"] }
+webpki-root-certs = "1"
 
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 tray-icon = { version = "0.29", default-features = false }

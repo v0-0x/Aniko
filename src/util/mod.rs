@@ -10,6 +10,7 @@ pub mod picture;
 pub mod process;
 pub mod socket;
 pub mod text;
+pub mod trust;
 #[cfg(windows)]
 pub mod windows;
 

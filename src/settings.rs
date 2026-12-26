@@ -901,7 +901,20 @@ pub enum TitleLanguage {
 impl Settings {
     pub fn load(db: &Db) -> Self {
         let saved = db.get_kv::<Value>(KEY);
-        saved.map(Self::from_json).unwrap_or_default().sanitized()
+        saved.map_or_else(Self::first, Self::from_json).sanitized()
+    }
+
+    /// Before the user changed any.
+    fn first() -> Self {
+        let mut settings = Self::default();
+        if cfg!(target_os = "android") {
+            // It plays what the computers at home share, and has no files.
+            settings.library.off = true;
+            settings.sharing.enabled = true;
+            // A TV is slow at drawing them.
+            settings.ui.holiday_effects = false;
+        }
+        settings
     }
 
     /// Those that can't be read are left out, not all the others with them.

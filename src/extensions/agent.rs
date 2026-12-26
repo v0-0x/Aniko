@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use ureq::config::Config;
 use ureq::http::Uri;
-use ureq::tls::{RootCerts, TlsConfig};
+use ureq::tls::TlsConfig;
 use ureq::unversioned::resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver};
 use ureq::unversioned::transport::{ConnectionDetails, Connector, DefaultConnector, NextTimeout};
 use ureq::{Agent, Proxy};
@@ -14,13 +14,13 @@ use url::Url;
 
 use super::fetch::BROWSER;
 use super::reach;
-use crate::util::Error;
 use crate::util::http::stop_offline;
+use crate::util::{Error, trust};
 
 const TIMEOUT: Duration = Duration::from_secs(35);
 
 pub fn agent() -> Agent {
-    let tls = TlsConfig::builder().root_certs(RootCerts::PlatformVerifier);
+    let tls = TlsConfig::builder().root_certs(trust::roots());
     let config = Agent::config_builder()
         .timeout_global(Some(TIMEOUT))
         .http_status_as_error(false)

@@ -8,11 +8,11 @@ use std::time::Duration;
 use serde::de::DeserializeOwned;
 use ureq::http::{Request, Response};
 use ureq::middleware::MiddlewareNext;
-use ureq::tls::{RootCerts, TlsConfig};
+use ureq::tls::TlsConfig;
 use ureq::typestate::WithoutBody;
 use ureq::{Agent, Body, RequestBuilder, SendBody};
 
-use super::{Error, Result};
+use super::{Error, Result, trust};
 
 static IS_OFFLINE: AtomicBool = AtomicBool::new(false);
 
@@ -49,11 +49,7 @@ pub static AGENT: LazyLock<Agent> = LazyLock::new(|| {
         .http_status_as_error(false)
         .user_agent(concat!("Sabiko/", env!("CARGO_PKG_VERSION")))
         .middleware(stop_offline)
-        .tls_config(
-            TlsConfig::builder()
-                .root_certs(RootCerts::PlatformVerifier)
-                .build(),
-        )
+        .tls_config(TlsConfig::builder().root_certs(trust::roots()).build())
         .build()
         .into()
 });
