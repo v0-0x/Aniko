@@ -61,6 +61,7 @@ fn section(route: &Route) -> &Route {
         Route::Genre(..) | Route::SearchManga => &Route::Search,
         Route::Playlist(_) => &Route::Playlists,
         Route::Year(_) => &Route::Stats,
+        Route::Cleanup => &Route::Library,
         route => route,
     }
 }

@@ -20,6 +20,8 @@ pub enum Route {
     Genre(MediaKind, String),
     Discover,
     Library,
+    /// What could go from the library.
+    Cleanup,
     Lists,
     Schedule,
     Settings,

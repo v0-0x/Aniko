@@ -1,6 +1,7 @@
 //! The app's pages.
 
 mod auto_downloader;
+mod cleanup;
 mod discover;
 mod downloads;
 mod entry;
@@ -31,6 +32,7 @@ pub fn open(route: &Route) -> Box<dyn Page> {
         Route::Genre(kind, genre) => Box::new(search::SearchPage::with_genre(*kind, genre)),
         Route::Discover => Box::<discover::DiscoverPage>::default(),
         Route::Library => Box::<library::LibraryPage>::default(),
+        Route::Cleanup => Box::<cleanup::CleanupPage>::default(),
         Route::Lists => Box::<lists::ListsPage>::default(),
         Route::Schedule => Box::<schedule::SchedulePage>::default(),
         Route::Settings => Box::<settings::SettingsPage>::default(),

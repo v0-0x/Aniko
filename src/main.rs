@@ -4,6 +4,7 @@ mod anicli;
 mod anilist;
 mod aniskip;
 mod backend;
+mod cleanup;
 mod db;
 mod downloads;
 mod episodes;

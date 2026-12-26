@@ -109,6 +109,13 @@ impl Store {
         )
     }
 
+    /// Forgets a file that isn't in the library any more.
+    pub fn forget(&self, path: &Path) -> Result<()> {
+        let sql = "DELETE FROM local_files WHERE path = ?1";
+        self.db.conn().execute(sql, [path_text(path)])?;
+        Ok(())
+    }
+
     /// Leaves files out of the library, on the disk as they are.
     pub fn ignore(&self, paths: &[PathBuf]) -> Result<()> {
         self.for_each(

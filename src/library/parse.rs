@@ -17,10 +17,21 @@ const VIDEO_EXTENSIONS: &[&str] = &[
     "hevc", "h264", "h265", "264", "265", "av1", "ivf", "nsv",
 ];
 
+/// The subtitles that can be next to a video.
+pub const SUBTITLE_EXTENSIONS: &[&str] = &["ass", "srt", "ssa", "sub", "sup", "vtt"];
+
 pub fn is_video(path: &Path) -> bool {
+    has_extension(path, VIDEO_EXTENSIONS)
+}
+
+pub fn is_subtitles(path: &Path) -> bool {
+    has_extension(path, SUBTITLE_EXTENSIONS)
+}
+
+fn has_extension(path: &Path, any_of: &[&str]) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
-        .is_some_and(|e| VIDEO_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
+        .is_some_and(|e| any_of.contains(&e.to_ascii_lowercase().as_str()))
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

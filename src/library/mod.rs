@@ -4,6 +4,7 @@ mod matcher;
 mod parse;
 mod scanner;
 mod store;
+pub mod trash;
 mod watcher;
 
 use std::collections::HashMap;
@@ -14,7 +15,9 @@ use serde::{Deserialize, Serialize};
 use crate::anilist::MediaId;
 
 pub use matcher::Catalogue;
-pub use parse::{Parsed, Release, parse, parse_release};
+pub use parse::{
+    Parsed, Release, SUBTITLE_EXTENSIONS, is_subtitles, is_video, parse, parse_release,
+};
 pub use scanner::{ScanProgress, ScanResult, scan};
 pub use store::Store;
 pub use watcher::Watcher;
@@ -50,7 +53,8 @@ impl Kind {
 }
 
 /// A video in one of the library folders.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
 pub struct LocalFile {
     pub path: PathBuf,
     pub size: i64,

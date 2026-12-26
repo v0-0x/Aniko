@@ -24,10 +24,13 @@ pub fn countdown(seconds: i64) -> String {
 }
 
 pub fn file_size(bytes: i64) -> String {
+    const TB: f64 = 1_099_511_627_776.0;
     const GB: f64 = 1_073_741_824.0;
     const MB: f64 = 1_048_576.0;
     let bytes = bytes as f64;
-    if bytes >= GB {
+    if bytes >= TB {
+        format!("{:.1} TB", bytes / TB)
+    } else if bytes >= GB {
         format!("{:.1} GB", bytes / GB)
     } else if bytes >= MB {
         format!("{:.0} MB", bytes / MB)
@@ -84,6 +87,25 @@ pub fn thousands(n: i64) -> String {
         text.push(digit);
     }
     if n < 0 { format!("-{text}") } else { text }
+}
+
+/// Numbers in order, those in a row together: "1–4, 7".
+pub fn ranges(numbers: &[i32]) -> String {
+    let mut parts: Vec<(i32, i32)> = Vec::new();
+    for number in numbers {
+        match parts.last_mut() {
+            Some((_, last)) if *number == *last || *number == *last + 1 => *last = *number,
+            _ => parts.push((*number, *number)),
+        }
+    }
+    let parts = parts.into_iter().map(|(first, last)| {
+        if first == last {
+            first.to_string()
+        } else {
+            format!("{first}–{last}")
+        }
+    });
+    parts.collect::<Vec<_>>().join(", ")
 }
 
 /// `1 file`, `2 files`.

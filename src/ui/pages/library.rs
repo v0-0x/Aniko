@@ -54,6 +54,9 @@ impl Page for LibraryPage {
                 {
                     cx.backend.scan(true);
                 }
+                if button(ui, Look::Word, Some(Icon::BrushCleaning), "Clean up").clicked() {
+                    cx.open(Route::Cleanup);
+                }
             });
             ui.add_space(16.0);
             self.unmatched(ui, cx);

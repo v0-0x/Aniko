@@ -1,7 +1,7 @@
 //! Where videos are watched: over the whole window, or small in its corner
 //! while the user looks around.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -20,14 +20,15 @@ use super::widgets::{
 use crate::aniskip::SkipKind;
 use crate::backend::{Backend, NoticeKind};
 use crate::jobs::Task;
+use crate::library::{SUBTITLE_EXTENSIONS, is_subtitles};
 use crate::player::{
     Graphics, Next, Outcome, Play, Player, Previews, Request, State, TrackKind, prepare,
 };
 use crate::settings::{PlaybackSettings, SubtitleStyle};
 use crate::torrents::stream::Status;
 use crate::util::Result;
-use crate::util::format::clock;
-use crate::util::format::{count, speed};
+
+use crate::util::format::{clock, count, speed};
 
 /// How long the controls stay once the pointer rests, in seconds.
 const RESTS_AFTER: f64 = 2.5;
@@ -35,7 +36,6 @@ const RESTS_AFTER: f64 = 2.5;
 const NEXT_SHOWS_BEFORE: f64 = 15.0;
 /// How often what's shown of how a video plays is brought up to date.
 const STATS_EVERY: f64 = 1.0;
-const SUBTITLE_FILES: [&str; 6] = ["ass", "srt", "ssa", "sub", "sup", "vtt"];
 const SPEEDS: [f64; 7] = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -666,7 +666,7 @@ impl Theater {
     fn take_dropped_subtitles(&mut self, ui: &Ui) {
         let dropped = ui.input(|i| i.raw.dropped_files.clone());
         for file in dropped {
-            if is_subtitle_file(file.path())
+            if is_subtitles(file.path())
                 && let Some(player) = &self.player
             {
                 player.add_subtitles(file.path());
@@ -778,7 +778,7 @@ impl Theater {
         }
         if wants_file && self.choosing.is_none() {
             let choose = |_: &_| {
-                let files = rfd::FileDialog::new().add_filter("Subtitles", &SUBTITLE_FILES);
+                let files = rfd::FileDialog::new().add_filter("Subtitles", SUBTITLE_EXTENSIONS);
                 files.pick_file()
             };
             self.choosing = Some(cx.backend.run(choose));
@@ -990,11 +990,6 @@ fn paint_seek_bar(ui: &Ui, rect: Rect, state: &State, shown: f64, is_active: boo
             theme.accent_on_art(),
         );
     }
-}
-
-fn is_subtitle_file(path: &Path) -> bool {
-    let extension = path.extension().and_then(|e| e.to_str());
-    extension.is_some_and(|e| SUBTITLE_FILES.contains(&e.to_lowercase().as_str()))
 }
 
 /// A scene over the seek bar, its bottom's middle at `at`.

@@ -12,13 +12,14 @@ use crate::downloads::{self, Downloads};
 use crate::extensions::{self, Extensions};
 use crate::history::History;
 use crate::jobs::{Pool, Task};
+use crate::library::trash::{Item, Outcome, Trash};
 use crate::library::{self, Catalogue, Index, LocalFile, ScanProgress, ScanResult, Watcher};
 use crate::manga::{self, MangaDownloads};
 use crate::notifications::{self, News, Notifications};
 use crate::player::TrackStore;
 use crate::settings::Settings;
 use crate::torrents::{self, Torrents};
-use crate::util::format::count;
+use crate::util::format::{count, file_size};
 use crate::util::{Error, Result};
 use crate::{import, paths};
 
@@ -42,6 +43,7 @@ pub struct Backend {
     pub db: Arc<Db>,
     pub anilist: AniList,
     pub library: library::Store,
+    pub trash: Trash,
     pub history: History,
     pub tracks: TrackStore,
     pub anicli: AniCli,
@@ -103,6 +105,7 @@ impl Backend {
         let library = library::Store::new(Arc::clone(&db));
         let files = Index::new(library.all()?);
         Ok(Arc::new(Self {
+            trash: Trash::new(Arc::clone(&db)),
             anilist: AniList::new(Arc::clone(&db)),
             history: History::new(Arc::clone(&db)),
             tracks: TrackStore::new(Arc::clone(&db)),
@@ -141,6 +144,7 @@ impl Backend {
         }
         self.run(|b| {
             b.db.prune_cache();
+            b.report(b.trash.purge());
             b.sync_list();
             if b.settings().manga.enabled && manga::look_for_new_chapters(b) {
                 b.changed();
@@ -343,6 +347,51 @@ impl Backend {
             b.report(b.library.ignore(&paths));
             b.reload_files();
         });
+    }
+
+    /// Moves files of the library to its trash.
+    pub fn put_in_trash(self: &Arc<Self>, paths: Vec<PathBuf>) -> Task<bool> {
+        self.attempt(move |b| {
+            let folders = &b.settings().library.folders;
+            let outcome = b.trash.put(&b.library, folders, &paths)?;
+            b.tell(outcome, |done| {
+                format!("{} moved to the trash", count(done.done, "file"))
+            })
+        })
+    }
+
+    pub fn restore_from_trash(self: &Arc<Self>, items: Vec<Item>) -> Task<bool> {
+        self.attempt(move |b| {
+            let outcome = b.trash.restore(&b.library, &items)?;
+            b.tell(outcome, |done| {
+                format!("{} back in the library", count(done.done, "file"))
+            })
+        })
+    }
+
+    pub fn empty_trash(self: &Arc<Self>) -> Task<bool> {
+        self.attempt(|b| {
+            let outcome = b.trash.empty()?;
+            b.tell(outcome, |done| {
+                format!("Deleted: {} freed", file_size(done.bytes))
+            })
+        })
+    }
+
+    /// Says what became of files, `describe` for those it went well for.
+    fn tell(&self, outcome: Outcome, describe: impl Fn(&Outcome) -> String) -> Result<()> {
+        self.reload_files();
+        if outcome.done > 0 {
+            self.notify(NoticeKind::Success, describe(&outcome));
+        }
+        match outcome.error {
+            Some(e) if outcome.failed > 1 => {
+                let others = count(outcome.failed - 1, "other");
+                Err(Error(format!("{e} And {others}.")))
+            }
+            Some(e) => Err(e),
+            None => Ok(()),
+        }
     }
 
     // --- the list ---------------------------------------------------------------
