@@ -53,7 +53,8 @@ jobs:
       publish: ${{ steps.version.outputs.publish }}
       stable: ${{ steps.version.outputs.stable }}
     steps:
-      # makepkg doesn't run as root.
+      # makepkg doesn't run as root. What Sabiko needs to run is only there when
+      # it's tried.
       - name: Set up the tools
         run: |
           pacman -Syu --noconfirm --needed $TOOLS > pacman.txt 2>&1 || { tail -20 pacman.txt; exit 1; }
@@ -112,7 +113,7 @@ jobs:
         run: |
           chown -R builder: . /home/builder
           cd packaging/arch
-          if ! runuser -u builder -- env HOME=/home/builder makepkg -f --noconfirm --nocheck > build.txt 2>&1; then
+          if ! runuser -u builder -- env HOME=/home/builder makepkg -f --noconfirm --nocheck --nodeps > build.txt 2>&1; then
             tail -60 build.txt
             grep -E "^error|^==> ERROR|undefined symbol" -A6 build.txt | head -24 | cut -c1-300 | sed 's/^/::error::/'
             exit 1

@@ -89,6 +89,21 @@ impl Server {
         let mut line = String::new();
         request.read_line(&mut line)?;
         let is_known = line.split(' ').nth(1) == Some(&self.path);
+        // All of it is read before any answer: closing a connection with
+        // something left in it takes the answer away.
+        let mut asked = None;
+        loop {
+            line.clear();
+            // An empty line is the end.
+            if request.read_line(&mut line)? <= 2 {
+                break;
+            }
+            if let Some((name, value)) = line.split_once(':')
+                && name.eq_ignore_ascii_case("range")
+            {
+                asked = Some(value.to_owned());
+            }
+        }
         let reader = is_known.then(|| (self.open)()).flatten();
         let Some(reader) = reader else {
             return connection.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n");
@@ -99,19 +114,7 @@ impl Server {
             readers.push(Arc::downgrade(&reader));
         }
         let size = reader.size();
-        let mut part = None;
-        loop {
-            line.clear();
-            // An empty line is the end.
-            if request.read_line(&mut line)? <= 2 {
-                break;
-            }
-            if let Some((name, value)) = line.split_once(':')
-                && name.eq_ignore_ascii_case("range")
-            {
-                part = asked_part(value, size);
-            }
-        }
+        let part = asked.and_then(|range| asked_part(&range, size));
         let status = match &part {
             Some(part) => {
                 let last = part.end - 1;
