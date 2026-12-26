@@ -16,8 +16,11 @@ use rquickjs::{CatchResultExt, CaughtError, Context, Ctx, Function, Object, Valu
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+use super::browser;
 use super::fetch::Answer;
 use super::host::{Bytes, Ended, Host, Timers};
+use super::plugins;
+use super::reach::Reach;
 use super::storage::Storage;
 use crate::db::to_json;
 use crate::util::{Error, Result, unix_now};
@@ -31,6 +34,28 @@ const RUN_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_MEMORY: usize = 512 << 20;
 const MAX_STACK: usize = 2 << 20;
 
+/// Until when what runs now may go on.
+#[derive(Clone)]
+pub struct Deadline(Rc<Cell<Instant>>);
+
+impl Deadline {
+    fn new() -> Self {
+        Self(Rc::new(Cell::new(Instant::now() + RUN_TIMEOUT)))
+    }
+
+    fn renew(&self) {
+        self.0.set(Instant::now() + RUN_TIMEOUT);
+    }
+
+    /// Does something of Sabiko's meanwhile, which doesn't count.
+    pub fn outside<T>(&self, work: impl FnOnce() -> T) -> T {
+        let started = Instant::now();
+        let done = work();
+        self.0.set(self.0.get() + started.elapsed());
+        done
+    }
+}
+
 pub enum Event {
     Call {
         method: &'static str,
@@ -40,6 +65,14 @@ pub enum Event {
     },
     /// How a request ended, by its number.
     Answered(u32, Result<Box<(Answer, Vec<u8>)>>),
+    /// The same for what a browser was to do.
+    Browsed(u32, Result<browser::Answer>),
+    /// Something happened in a browser's page, by its number, as JSON.
+    InBrowser(u32, String),
+    /// Something happened in what a plugin shows, as JSON.
+    Shown(String),
+    /// Something happened in the app, and what that was about.
+    Hook(&'static str, String),
     Stop,
 }
 
@@ -76,6 +109,22 @@ impl Log {
     }
 }
 
+/// What runs, and what it gets.
+pub struct Program {
+    pub id: String,
+    /// JavaScript.
+    pub code: String,
+    pub preferences: BTreeMap<String, String>,
+    /// Where it may keep something.
+    pub storage: Option<Storage>,
+    pub reach: Reach,
+    pub log: Arc<Log>,
+    /// Set to have it stop, also while it starts.
+    pub is_stopped: Arc<AtomicBool>,
+    /// What a plugin gets besides.
+    pub plugin: Option<plugins::Host>,
+}
+
 /// Stops the extension when it's dropped.
 pub struct Runtime {
     events: Sender<Event>,
@@ -84,41 +133,39 @@ pub struct Runtime {
 
 impl Drop for Runtime {
     fn drop(&mut self) {
-        self.is_stopped.store(true, Ordering::Release);
-        let _ = self.events.send(Event::Stop);
+        self.stop();
     }
 }
 
 impl Runtime {
-    /// Starts an extension from its JavaScript, and waits until it's ready.
-    pub fn start(
-        id: &str,
-        code: String,
-        preferences: BTreeMap<String, String>,
-        storage: Storage,
-        log: Arc<Log>,
-    ) -> Result<Self> {
+    /// Starts an extension, and waits until it's ready.
+    pub fn start(program: Program) -> Result<Self> {
         let (events, received) = mpsc::channel();
         let (ready, is_ready) = mpsc::channel();
-        let runtime = Self {
-            events: events.clone(),
-            is_stopped: Arc::default(),
-        };
-        let is_stopped = Arc::clone(&runtime.is_stopped);
-        let host = Host {
-            log,
-            storage,
-            preferences,
-            events,
-        };
+        let sender = events.clone();
+        let is_stopped = Arc::clone(&program.is_stopped);
         std::thread::Builder::new()
-            .name(format!("extension {id}"))
+            .name(format!("extension {}", program.id))
             .stack_size(2 * MAX_STACK)
-            .spawn(move || run(&code, host, &received, &is_stopped, &ready))?;
+            .spawn(move || run(program, sender, &received, &ready))?;
         // The thread ends without a word only if it panics.
         let ended = Err("it stopped".to_owned());
         is_ready.recv().unwrap_or(ended).map_err(Error)?;
-        Ok(runtime)
+        Ok(Self { events, is_stopped })
+    }
+
+    pub fn stop(&self) {
+        self.is_stopped.store(true, Ordering::Release);
+        let _ = self.events.send(Event::Stop);
+    }
+
+    /// Tells a plugin of something in what it shows.
+    pub fn event(&self, json: String) {
+        let _ = self.events.send(Event::Shown(json));
+    }
+
+    pub fn hook(&self, name: &'static str, about: String) {
+        let _ = self.events.send(Event::Hook(name, about));
     }
 
     /// Calls a method of the extension's provider with the list of `args`.
@@ -153,7 +200,7 @@ impl Runtime {
 }
 
 /// Extensions write null for what they don't know, whatever it is.
-fn drop_nulls(value: &mut serde_json::Value) {
+pub fn drop_nulls(value: &mut serde_json::Value) {
     match value {
         serde_json::Value::Object(fields) => {
             fields.retain(|_, value| !value.is_null());
@@ -169,19 +216,18 @@ fn drop_nulls(value: &mut serde_json::Value) {
 
 /// The extension's thread.
 fn run(
-    code: &str,
-    host: Host,
+    program: Program,
+    sender: Sender<Event>,
     events: &Receiver<Event>,
-    is_stopped: &Arc<AtomicBool>,
     ready: &Sender<Result<(), String>>,
 ) {
-    let deadline = Rc::new(Cell::new(Instant::now() + RUN_TIMEOUT));
-    let context = match engine(Rc::clone(&deadline), Arc::clone(is_stopped)) {
+    let deadline = Deadline::new();
+    let context = match engine(deadline.clone(), Arc::clone(&program.is_stopped)) {
         Ok(context) => context,
         Err(e) => return drop(ready.send(Err(e.to_string()))),
     };
     context.with(|ctx| {
-        let started = Loop::start(&ctx, code, host, deadline);
+        let started = Loop::start(&ctx, program, sender, deadline);
         match started.catch(&ctx) {
             Ok(it) => {
                 let _ = ready.send(Ok(()));
@@ -192,12 +238,12 @@ fn run(
     });
 }
 
-fn engine(deadline: Rc<Cell<Instant>>, is_stopped: Arc<AtomicBool>) -> rquickjs::Result<Context> {
+fn engine(deadline: Deadline, is_stopped: Arc<AtomicBool>) -> rquickjs::Result<Context> {
     let engine = rquickjs::Runtime::new()?;
     engine.set_memory_limit(MAX_MEMORY);
     engine.set_max_stack_size(MAX_STACK);
     engine.set_interrupt_handler(Some(Box::new(move || {
-        is_stopped.load(Ordering::Acquire) || Instant::now() > deadline.get()
+        is_stopped.load(Ordering::Acquire) || Instant::now() > deadline.0.get()
     })));
     Context::full(&engine)
 }
@@ -229,38 +275,60 @@ struct Loop<'js> {
     /// The functions of the prelude.
     prelude: Object<'js>,
     provider: Value<'js>,
+    /// The same for a plugin's.
+    plugin: Option<Object<'js>>,
     log: Arc<Log>,
     timers: Timers,
     ended: Ended,
     /// By the calls' numbers.
     waiting: HashMap<u32, Waiting>,
     last_call: u32,
-    /// Until when what runs now may go on.
-    deadline: Rc<Cell<Instant>>,
+    deadline: Deadline,
 }
 
 impl<'js> Loop<'js> {
-    /// Runs the extension's code, which only defines things.
+    /// Runs the extension's code, which only defines things, and starts it if
+    /// it's a plugin.
     fn start(
         ctx: &Ctx<'js>,
-        code: &str,
-        host: Host,
-        deadline: Rc<Cell<Instant>>,
+        program: Program,
+        events: Sender<Event>,
+        deadline: Deadline,
     ) -> rquickjs::Result<Self> {
-        let log = Arc::clone(&host.log);
+        let log = Arc::clone(&program.log);
         let (timers, ended) = (Timers::default(), Ended::default());
+        let host = Host {
+            log: Arc::clone(&log),
+            storage: program.storage,
+            reach: program.reach,
+            has_browser: program.plugin.is_none(),
+            preferences: program.preferences,
+            events,
+        };
         let host = host.object(ctx, Rc::clone(&timers), Rc::clone(&ended))?;
         let prelude: Function<'js> = ctx.eval(PRELUDE)?;
         let prelude = prelude.call((host,))?;
+        let plugin = program.plugin.map(|plugin| {
+            let host = Object::new(ctx.clone())?;
+            plugin.add_to(&host, Arc::clone(&log), deadline.clone())?;
+            let prelude: Function<'js> = ctx.eval(plugins::PRELUDE)?;
+            prelude.call::<_, Object<'js>>((host,))
+        });
+        let plugin = plugin.transpose()?;
         let mut options = EvalOptions::default();
         options.strict = false;
-        ctx.eval_with_options::<(), _>(code, options)?;
+        ctx.eval_with_options::<(), _>(program.code, options)?;
+        if let Some(plugin) = &plugin {
+            deadline.renew();
+            plugin.get::<_, Function<'js>>("start")?.call::<_, ()>(())?;
+        }
         // A class isn't a property of the global object.
         let provider = "typeof Provider === 'undefined' ? undefined : Provider";
         Ok(Self {
             provider: ctx.eval(provider)?,
             ctx: ctx.clone(),
             prelude,
+            plugin,
             log,
             timers,
             ended,
@@ -306,6 +374,20 @@ impl<'js> Loop<'js> {
                     self.log.add("warn", e.0.clone());
                     self.enter("failed", (id, e.0));
                 }
+                Some(Event::Browsed(id, Ok(answer))) => {
+                    let (json, bytes) = match answer {
+                        browser::Answer::Json(json) => (Some(json.to_string()), None),
+                        browser::Answer::Bytes(bytes) => (None, Some(Bytes(bytes))),
+                    };
+                    self.enter("browsed", (id, json, bytes));
+                }
+                Some(Event::Browsed(id, Err(e))) => {
+                    self.log.add("warn", e.0.clone());
+                    self.enter("failed", (id, e.0));
+                }
+                Some(Event::InBrowser(tab, event)) => self.enter("inBrowser", (tab, event)),
+                Some(Event::Shown(event)) => self.enter_plugin("event", (event,)),
+                Some(Event::Hook(name, about)) => self.enter_plugin("hook", (name, about)),
                 Some(Event::Stop) | None => return,
             }
         }
@@ -313,8 +395,18 @@ impl<'js> Loop<'js> {
 
     /// Calls one of the prelude's functions.
     fn enter(&mut self, function: &str, args: impl IntoArgs<'js>) {
-        self.deadline.set(Instant::now() + RUN_TIMEOUT);
-        let function = self.prelude.get::<_, Function<'js>>(function);
+        self.call(self.prelude.clone(), function, args);
+    }
+
+    fn enter_plugin(&mut self, function: &str, args: impl IntoArgs<'js>) {
+        if let Some(plugin) = self.plugin.clone() {
+            self.call(plugin, function, args);
+        }
+    }
+
+    fn call(&mut self, of: Object<'js>, function: &str, args: impl IntoArgs<'js>) {
+        self.deadline.renew();
+        let function = of.get::<_, Function<'js>>(function);
         let result = function.and_then(|f| f.call::<_, ()>(args));
         if let Err(e) = result.catch(&self.ctx) {
             self.log.add("error", message(&e));

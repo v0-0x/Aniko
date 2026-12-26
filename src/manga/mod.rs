@@ -14,6 +14,7 @@ use std::time::Duration;
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
 
+pub use self::archive::picture_type;
 pub use self::downloads::{Job, MangaDownloads, State, download};
 pub use self::library::{Library, Series, Shelf, Volume, series_of};
 pub use self::pairs::{PageLook, pair_up};

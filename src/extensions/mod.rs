@@ -1,127 +1,65 @@
-//! Extensions: sources of torrents, streams and manga written in JavaScript,
-//! from the marketplace of Seanime, whose API they're made for.
+//! Extensions: sources of torrents, streams and manga, and plugins, written in
+//! JavaScript. They're from the marketplace of Seanime, whose API they're made
+//! for.
 
+mod agent;
+pub mod browser;
 mod cipher;
 mod compile;
 mod document;
+mod extension;
 mod fetch;
 mod host;
 mod manifest;
 mod marketplace;
+pub mod permissions;
+pub mod plugins;
 mod providers;
+mod reach;
 mod runtime;
 mod storage;
 
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 
-use rusqlite::params;
+use serde_json::Value;
 
+pub use self::agent::agent as public_agent;
+pub use self::extension::Extension;
+use self::extension::State;
 pub use self::fetch::picture;
 use self::manifest::SavedConfig;
 pub use self::manifest::{ConfigField, Kind, Manifest};
-pub use self::marketplace::{Entry, marketplace, update_all, updates};
+pub use self::marketplace::{Entry, marketplace, missing_scopes, update_all, updates};
+use self::permissions::Permissions;
+use self::plugins::Plugin;
 use self::providers::Provider;
 pub use self::runtime::LogLine;
-use self::runtime::{Log, Runtime};
 use self::storage::Storage;
-use crate::db::{Db, to_json};
+use crate::anilist::MediaKind;
+use crate::backend::Backend;
+use crate::db::Db;
 use crate::providers::{MangaProvider, OnlineProvider, TorrentProvider};
 use crate::util::http;
 use crate::util::{Error, Result, unix_now};
 
 pub struct Extensions {
     db: Arc<Db>,
-    /// By id. A change replaces the whole extension, which stops it.
+    /// By id. A change replaces the whole extension, and stops the old one.
     installed: Mutex<BTreeMap<String, Arc<Extension>>>,
+    /// The plugins that run.
+    plugins: Mutex<Arc<Vec<Arc<Plugin>>>>,
+    /// What plugins act on, once that's there.
+    backend: OnceLock<Weak<Backend>>,
 }
 
-/// One that's installed.
-pub struct Extension {
-    pub manifest: Manifest,
-    pub is_on: bool,
-    pub config: SavedConfig,
-    code: String,
-    installed_at: i64,
-    db: Arc<Db>,
-    log: Arc<Log>,
-    /// Once it was needed.
-    runtime: Mutex<Option<Arc<Runtime>>>,
-}
-
-impl Extension {
-    /// Starts it if it isn't running yet.
-    fn runtime(&self) -> Result<Arc<Runtime>> {
-        // Held while it starts: others that need it wait for that.
-        let mut runtime = lock(&self.runtime);
-        if let Some(runtime) = &*runtime {
-            return Ok(Arc::clone(runtime));
+/// Starts the plugins that are on.
+pub fn start(backend: &Arc<Backend>) {
+    let extensions = &backend.extensions;
+    if extensions.backend.set(Arc::downgrade(backend)).is_ok() {
+        for extension in extensions.installed() {
+            extensions.start_plugin(extension);
         }
-        let named = |text: String| Error(format!("{}: {text}", self.manifest.name));
-        if let Some(problem) = self.config_error() {
-            return Err(named(problem.to_owned()));
-        }
-        let values = self.manifest.values(&self.config);
-        let mut code = manifest::fill_in(&self.code, &values);
-        let id = &self.manifest.id;
-        let storage = Storage::new(Arc::clone(&self.db), id);
-        let start = || {
-            if self.manifest.is_typescript() {
-                code = compile::to_javascript(&code)?;
-            }
-            Runtime::start(id, code, values, storage, Arc::clone(&self.log))
-        };
-        let started = start().map_err(|e| {
-            self.log.add("error", e.0.clone());
-            named(e.0)
-        })?;
-        Ok(Arc::clone(runtime.insert(Arc::new(started))))
-    }
-
-    pub fn config_error(&self) -> Option<&'static str> {
-        self.manifest.config_error(&self.config)
-    }
-
-    pub fn log_lines(&self) -> Vec<LogLine> {
-        self.log.lines()
-    }
-
-    /// What it's set to, or would be by default.
-    pub fn values(&self) -> BTreeMap<String, String> {
-        self.manifest.values(&self.config)
-    }
-
-    /// The same one, to be started anew.
-    fn changed(&self, is_on: bool, config: SavedConfig) -> Self {
-        Self {
-            manifest: self.manifest.clone(),
-            is_on,
-            config,
-            code: self.code.clone(),
-            installed_at: self.installed_at,
-            db: Arc::clone(&self.db),
-            log: Arc::clone(&self.log),
-            runtime: Mutex::default(),
-        }
-    }
-
-    fn save(&self) -> Result<()> {
-        self.db.conn().execute(
-            "INSERT INTO extensions(id, manifest, payload, enabled, user_config, installed_at, updated_at)
-             VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7)
-             ON CONFLICT(id) DO UPDATE SET manifest = excluded.manifest, payload = excluded.payload,
-                enabled = excluded.enabled, user_config = excluded.user_config, updated_at = excluded.updated_at",
-            params![
-                self.manifest.id,
-                to_json(&self.manifest),
-                self.code,
-                self.is_on,
-                to_json(&self.config),
-                self.installed_at,
-                unix_now(),
-            ],
-        )?;
-        Ok(())
     }
 }
 
@@ -138,6 +76,8 @@ impl Extensions {
         Self {
             db,
             installed: Mutex::new(installed),
+            plugins: Mutex::default(),
+            backend: OnceLock::new(),
         }
     }
 
@@ -157,14 +97,84 @@ impl Extensions {
     fn put(&self, extension: Extension) -> Result<()> {
         extension.save()?;
         let id = extension.manifest.id.clone();
-        // The old one is only let go, and stops, after the lock is.
-        let _old = lock(&self.installed).insert(id, Arc::new(extension));
+        let extension = Arc::new(extension);
+        let old = lock(&self.installed).insert(id, Arc::clone(&extension));
+        if let Some(old) = old {
+            self.stop(&old);
+        }
+        self.start_plugin(extension);
         Ok(())
     }
 
+    fn stop(&self, extension: &Extension) {
+        extension.stop();
+        self.change_plugins(|plugins| plugins.retain(|p| p.id != extension.manifest.id));
+    }
+
+    fn change_plugins(&self, change: impl FnOnce(&mut Vec<Arc<Plugin>>)) {
+        let mut plugins = lock(&self.plugins);
+        let mut changed = Vec::clone(&plugins);
+        change(&mut changed);
+        *plugins = Arc::new(changed);
+    }
+
+    /// The plugins that run now.
+    pub fn plugins(&self) -> Arc<Vec<Arc<Plugin>>> {
+        Arc::clone(&lock(&self.plugins))
+    }
+
+    /// Starts a plugin, on a thread of its own: it may take long. Others only
+    /// start when they're needed.
+    fn start_plugin(&self, extension: Arc<Extension>) {
+        let is_wanted = extension.is_plugin() && extension.is_on && extension.is_granted();
+        let Some(backend) = self.backend.get().filter(|_| is_wanted).cloned() else {
+            return;
+        };
+        std::thread::spawn(move || {
+            let started = extension.plugin(backend.clone());
+            let Some(backend) = backend.upgrade() else {
+                return;
+            };
+            match started {
+                Ok(plugin) => backend.extensions.add_plugin(&backend, &extension, plugin),
+                Err(e) => crate::log!("{e}"),
+            }
+            backend.changed();
+        });
+    }
+
+    fn add_plugin(&self, backend: &Backend, extension: &Arc<Extension>, plugin: Plugin) {
+        let plugin = Arc::new(plugin);
+        {
+            // Held, so that it isn't replaced meanwhile.
+            let installed = lock(&self.installed);
+            let id = &extension.manifest.id;
+            if !installed
+                .get(id)
+                .is_some_and(|now| Arc::ptr_eq(now, extension))
+            {
+                return plugin.runtime.stop();
+            }
+            self.change_plugins(|plugins| {
+                plugins.push(Arc::clone(&plugin));
+                plugins.sort_by_key(|plugin| plugin.name.to_lowercase());
+            });
+        }
+        if plugin.reads_lists {
+            plugin.tell_lists(&plugins::collection(backend, MediaKind::Anime));
+        }
+    }
+
+    /// Runs what plugins have for when something happened in the app.
+    pub fn hook(&self, name: &'static str, about: &Value) {
+        for plugin in self.plugins().iter() {
+            plugin.hook(name, about);
+        }
+    }
+
     /// Installs an extension from the address of its manifest, or its latest
-    /// version over the one that's there. Gives its name.
-    pub fn install(&self, manifest_uri: &str) -> Result<String> {
+    /// version over the one that's there.
+    pub fn install(&self, manifest_uri: &str) -> Result<Arc<Extension>> {
         let (manifest, code) = download(manifest_uri.trim())?;
         // So that a mistake shows before the old one is gone.
         if manifest.is_typescript() {
@@ -182,9 +192,12 @@ impl Extensions {
                 old.manifest.name, old.manifest.manifest_uri
             )));
         }
-        let name = manifest.name.clone();
+        let id = manifest.id.clone();
         self.put(Extension {
-            is_on: old.as_ref().is_none_or(|old| old.is_on),
+            // A plugin first has to be allowed what it asks for.
+            is_on: old
+                .as_ref()
+                .map_or(manifest.kind != Kind::Plugin, |old| old.is_on),
             config: old
                 .as_ref()
                 .map(|old| old.config.clone())
@@ -194,9 +207,9 @@ impl Extensions {
             manifest,
             code,
             db: Arc::clone(&self.db),
-            runtime: Mutex::default(),
+            state: State::default(),
         })?;
-        Ok(name)
+        self.get(&id)
     }
 
     /// Removes an extension and what it kept.
@@ -204,8 +217,18 @@ impl Extensions {
         self.db
             .conn()
             .execute("DELETE FROM extensions WHERE id = ?1", [id])?;
-        let _old = lock(&self.installed).remove(id);
+        let old = lock(&self.installed).remove(id);
+        if let Some(old) = old {
+            self.stop(&old);
+        }
+        permissions::revoke(&self.db, id)?;
         Storage::new(Arc::clone(&self.db), id).clear()
+    }
+
+    /// Allows a plugin what the user saw it asks for, and turns it on.
+    pub fn grant(&self, id: &str, seen: &Permissions) -> Result<()> {
+        permissions::grant(&self.db, id, seen)?;
+        self.turn(id, true)
     }
 
     pub fn turn(&self, id: &str, is_on: bool) -> Result<()> {
@@ -262,7 +285,7 @@ fn load(db: &Arc<Db>) -> Result<BTreeMap<String, Arc<Extension>>> {
                 installed_at: row.get(4).unwrap_or_default(),
                 db: Arc::clone(db),
                 log: Arc::default(),
-                runtime: Mutex::default(),
+                state: State::default(),
             }))
     })?;
     let mut installed = BTreeMap::new();
@@ -283,7 +306,8 @@ fn download(manifest_uri: &str) -> Result<(Manifest, String)> {
         return Err(Error::new("The address has to start with https://."));
     }
     // By way of a value: some manifests have a field twice.
-    let manifest: serde_json::Value = http::get_json(manifest_uri)?;
+    let mut manifest: Value = http::get_json(manifest_uri)?;
+    runtime::drop_nulls(&mut manifest);
     let mut manifest: Manifest = serde_json::from_value(manifest)
         .map_err(|e| Error(format!("That isn't an extension's manifest: {e}.")))?;
     manifest.check()?;

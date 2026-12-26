@@ -5,7 +5,7 @@ mod probe;
 use std::sync::Arc;
 
 use rusqlite::params;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::anilist::MediaId;
 use crate::db::Db;
@@ -14,7 +14,7 @@ use crate::util::{Result, unix_now};
 
 pub use probe::dual_audio;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum TrackKind {
     Audio,

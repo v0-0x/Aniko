@@ -1,7 +1,7 @@
 //! Pictures from the internet: fetched once, kept on the disk, and held as
 //! textures only while they're being looked at.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -10,8 +10,9 @@ use egui::{ColorImage, TextureHandle, TextureOptions};
 use image::imageops::FilterType;
 
 use crate::desktop::Window;
+use crate::extensions;
 use crate::jobs::{Pool, Task};
-use crate::util::{Result, http};
+use crate::util::{Result, http, picture};
 
 /// Downloading and decoding mostly wait: more at once than workers.
 const WORKERS: usize = 6;
@@ -161,22 +162,41 @@ pub fn file_url(path: &Path) -> String {
 
 const FILE: &str = "file://";
 
+/// The address of a picture that an extension gave, which only leads to the
+/// internet.
+pub fn extension_url(url: &str) -> String {
+    format!("{EXTENSION}{url}")
+}
+
+const EXTENSION: &str = "extension:";
+
 fn load(path: &PathBuf, url: &str, width: Width) -> Result<ColorImage> {
     if let Some(path) = url.strip_prefix(FILE) {
         return decode(&fs::read(path)?, width);
     }
-    let bytes = match fs::read(path) {
-        Ok(bytes) => bytes,
-        Err(_) => {
-            let bytes = http::get_bytes(url)?;
-            store(path, &bytes);
-            bytes
-        }
+    let fetch = || match url.strip_prefix(EXTENSION) {
+        Some(url) => extensions::picture(url, &BTreeMap::new()),
+        None => http::get_bytes(url),
     };
+    let bytes = kept_at(path, fetch)?;
     decode(&bytes, width).inspect_err(|_| {
         // Not a picture: rather fetch it again than keep it.
         let _ = fs::remove_file(path);
     })
+}
+
+/// A picture that's kept in `dir`, fetched the first time.
+pub fn kept(dir: &Path, url: &str, fetch: impl FnOnce() -> Result<Vec<u8>>) -> Result<Vec<u8>> {
+    kept_at(&dir.join(file_name(url)), fetch)
+}
+
+fn kept_at(path: &PathBuf, fetch: impl FnOnce() -> Result<Vec<u8>>) -> Result<Vec<u8>> {
+    if let Ok(bytes) = fs::read(path) {
+        return Ok(bytes);
+    }
+    let bytes = fetch()?;
+    store(path, &bytes);
+    Ok(bytes)
 }
 
 /// Keeps a download. Moved in place when complete, for other threads (and the
@@ -191,8 +211,7 @@ fn store(path: &PathBuf, bytes: &[u8]) {
 }
 
 fn decode(bytes: &[u8], Width(width): Width) -> Result<ColorImage> {
-    let picture =
-        image::load_from_memory(bytes).map_err(|e| crate::util::Error::new(e.to_string()))?;
+    let picture = picture::decode(bytes)?;
     let picture = if picture.width() > width {
         picture.resize(width, u32::MAX, FilterType::Triangle)
     } else {

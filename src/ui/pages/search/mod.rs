@@ -72,6 +72,14 @@ impl SearchPage {
         page
     }
 
+    /// A search as it's kept.
+    pub fn at(address: &str) -> Self {
+        Self {
+            query: Query::from_address(address),
+            ..Self::default()
+        }
+    }
+
     fn start(&mut self, cx: &Cx<'_>, page: u32) {
         self.page = page;
         let params = self.query.params(cx.settings.ui.hide_adult, page);

@@ -14,8 +14,9 @@ use crate::util::format::{ago, count};
 pub fn banner(ui: &mut Ui, cx: &mut Cx<'_>) {
     let status = cx.backend.updates.status();
     let Some(latest) = &status.latest else { return };
-    let is_wanted = status.is_available && !updates::is_put_off(cx.backend, latest);
-    if is_wanted || !matches!(status.stage, Stage::Idle) {
+    let is_news = status.is_available || status.stage != Stage::Idle;
+    let is_put_off = || updates::is_put_off(cx.backend, latest);
+    if status.is_installing() || (is_news && !is_put_off()) {
         panel(ui, cx, &status, latest, true);
         ui.add_space(14.0);
     }
@@ -60,7 +61,7 @@ fn panel(ui: &mut Ui, cx: &Cx<'_>, status: &Status, latest: &Version, is_on_home
                     ui.spacing_mut().item_spacing.x = 4.0;
                     main_button(ui, cx, status, how.is_ok());
                     if is_on_home
-                        && status.stage == Stage::Idle
+                        && !status.is_installing()
                         && button(ui, Look::Word, None, "Later").clicked()
                     {
                         updates::put_off(cx.backend, latest);

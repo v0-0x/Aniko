@@ -8,7 +8,7 @@ arch=('x86_64' 'aarch64')
 url="https://github.com/v0-0x/anikorust"
 license=('GPL-3.0-or-later')
 depends=('mpv' 'libglvnd' 'hicolor-icon-theme' 'xdg-utils')
-makedepends=('cargo')
+makedepends=('cargo' 'clang' 'cmake' 'nasm')
 optdepends=(
     'ani-cli: watching online'
     'yt-dlp: downloading episodes'

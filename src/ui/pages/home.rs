@@ -3,9 +3,11 @@
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
-use egui::{Align2, Color32, Rect, RichText, Sense, UiBuilder, Vec2, pos2, vec2};
+use egui::{Align2, Color32, Popup, Rect, RichText, Sense, UiBuilder, Vec2, pos2, vec2};
 use lucide_icons::Icon;
+use serde::{Deserialize, Serialize};
 
+use super::hero;
 use crate::anilist::Status;
 use crate::backend::NoticeKind;
 use crate::jobs::Task;
@@ -15,14 +17,35 @@ use crate::ui::cards::{self, CONTINUE_WIDTH};
 use crate::ui::cx::{Action, Cx, Page, Route};
 use crate::ui::devices::{self, Around};
 use crate::ui::folder_choice::choose_library;
+use crate::ui::plugins;
 use crate::ui::programs_notice::ProgramsNotice;
 use crate::ui::theme::{self, Theme};
 use crate::ui::updates;
 use crate::ui::widgets::{
-    self, Look, PAGE_MARGIN, backdrop, button, fit_text, grid, heading, icon_button, loading,
-    muted, progress_line, round_arrow, row,
+    self, Look, PAGE_MARGIN, backdrop, button, empty, fit_text, grid, heading, icon_button,
+    loading, menu_choice, menu_item, menu_label, muted, progress_line, row,
 };
-use crate::views::{Card, ContinueItem, Home};
+use crate::util::process::open_folder;
+use crate::views::{Card, ContinueItem, Home, Order};
+
+const ORDERS: [(Order, &str); 5] = [
+    (Order::Activity, "Recent activity"),
+    (Order::Title, "Title"),
+    (Order::Score, "Score"),
+    (Order::Progress, "Progress"),
+    (Order::Airing, "Next airing"),
+];
+
+const CHOSEN: &str = "home:shown";
+
+/// How the lists are shown, which is kept.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct Chosen {
+    /// Only anime with files here.
+    only_here: bool,
+    order: Order,
+}
 
 /// How far the rows reach up over the art.
 const OVERLAP: f32 = 80.0;
@@ -35,6 +58,8 @@ pub struct HomePage {
     syncing: Option<Task<bool>>,
     /// Only this genre's anime are in the lists.
     genre: Option<String>,
+    /// `None` until it's read.
+    chosen: Option<Chosen>,
     programs: ProgramsNotice,
 }
 
@@ -44,8 +69,19 @@ impl Page for HomePage {
             ui.add_space(200.0);
             return loading(ui);
         };
-        self.shown = self.shown.min(mine.to_continue.len().saturating_sub(1));
-        self.banner(ui, cx, &mine.to_continue);
+        let settings = &cx.settings.ui;
+        let rows = settings.home_rows().into_iter();
+        let rows: Vec<HomeRow> = rows.filter(|r| settings.shows_on_home(*r)).collect();
+        let to_continue: &[ContinueItem] = if rows.contains(&HomeRow::ToContinue) {
+            &mine.to_continue
+        } else {
+            &[]
+        };
+        if self.chosen.is_none() {
+            self.chosen = Some(cx.backend.db.get_kv(CHOSEN).unwrap_or_default());
+        }
+        self.shown = self.shown.min(to_continue.len().saturating_sub(1));
+        self.banner(ui, cx, to_continue);
 
         let margin = egui::Margin {
             left: PAGE_MARGIN as i8,
@@ -57,32 +93,50 @@ impl Page for HomePage {
             ui.spacing_mut().item_spacing.y = 12.0;
             updates::banner(ui, cx);
             devices::notes(ui, cx, &mut self.around);
+            plugins::slot(ui, cx, "after-home-screen-toolbar");
             if mine.lists.is_empty() && mine.library.is_empty() && mine.manga.is_empty() {
                 welcome(ui, cx);
             }
+            if mine.unknown > 0 {
+                let what = match mine.unknown {
+                    1 => "1 anime in your library is".to_owned(),
+                    n => format!("{n} anime in your library are"),
+                };
+                muted(ui, format!("{what} still being looked up on AniList."));
+            }
             self.programs.show(ui, cx);
-            let settings = &cx.settings.ui;
-            let rows = settings.home_rows().into_iter();
-            let rows: Vec<HomeRow> = rows.filter(|r| settings.shows_on_home(*r)).collect();
             if !rows.contains(&HomeRow::Genres) {
                 self.genre = None;
             }
             // Only what's to go on with has pictures that stand on the art.
-            if rows.first() != Some(&HomeRow::ToContinue) || mine.to_continue.is_empty() {
+            if rows.first() != Some(&HomeRow::ToContinue) || to_continue.is_empty() {
                 ui.add_space(OVERLAP);
             }
+            let chosen = self.chosen.unwrap_or_default();
+            let mut shown = 0;
             for row in rows {
                 match row {
-                    HomeRow::ToContinue => self.continue_row(ui, cx, &mine.to_continue),
-                    HomeRow::Reading => reading_row(ui, cx, &mine.reading()),
+                    HomeRow::ToContinue => self.continue_row(ui, cx, to_continue),
+                    // That's about files of anime.
+                    HomeRow::Reading if chosen.only_here => {}
+                    HomeRow::Reading => {
+                        let mut reading = mine.reading();
+                        reading.retain(|card| self.is_wanted(card));
+                        reading_row(ui, cx, &reading);
+                    }
                     HomeRow::Genres => self.genres(ui, mine),
-                    HomeRow::List(status) => self.list(ui, cx, row, &listed(mine, status)),
+                    HomeRow::List(status) => {
+                        shown += self.list(ui, cx, row, listed(mine, status));
+                    }
                     HomeRow::Library => {
-                        let not_listed = mine.library.iter().filter(|c| c.entry.is_none());
-                        self.list(ui, cx, row, &not_listed.collect::<Vec<_>>());
+                        shown += self.list(ui, cx, row, mine.library.iter().collect());
                     }
                 }
             }
+            if shown == 0 && (self.genre.is_some() || chosen.only_here) {
+                self.nothing(ui, cx);
+            }
+            plugins::slot(ui, cx, "home-screen-bottom");
         });
     }
 }
@@ -97,22 +151,106 @@ fn listed(mine: &Home, status: Status) -> Vec<&Card> {
 }
 
 impl HomePage {
-    fn list(&self, ui: &mut egui::Ui, cx: &mut Cx<'_>, row: HomeRow, cards: &[&Card]) {
-        let is_wanted = |card: &&Card| {
-            let genre = self.genre.as_ref();
-            genre.is_none_or(|genre| card.media.genres.contains(genre))
-        };
-        let cards: Vec<&Card> = cards.iter().copied().filter(is_wanted).collect();
+    /// Whether it's of the chosen genre.
+    fn is_wanted(&self, card: &Card) -> bool {
+        let genre = self.genre.as_ref();
+        genre.is_none_or(|genre| card.media.genres.contains(genre))
+    }
+
+    /// Says how many there are in it.
+    fn list(
+        &self,
+        ui: &mut egui::Ui,
+        cx: &mut Cx<'_>,
+        row: HomeRow,
+        mut cards: Vec<&Card>,
+    ) -> usize {
+        let chosen = self.chosen.unwrap_or_default();
+        cards.retain(|card| self.is_wanted(card) && (card.episodes_here > 0 || !chosen.only_here));
         if cards.is_empty() {
-            return;
+            return 0;
         }
+        chosen.order.sort(&mut cards, cx.settings.ui.title_language);
         ui.add_space(26.0);
         heading(ui, row.name(), Some(cards.len()));
         let height = cards::poster_height;
         let width = cards::poster_width(&cx.settings.ui);
-        grid(ui, cards.len(), width, height, |ui, i, rect| {
-            cards::my_poster(ui, cx, cards[i], rect);
+        // One can be on a list and in the library: each has its own menu.
+        ui.push_id(row.name(), |ui| {
+            grid(ui, cards.len(), width, height, |ui, i, rect| {
+                cards::my_poster(ui, cx, cards[i], rect);
+            });
         });
+        cards.len()
+    }
+
+    fn choose(&mut self, cx: &Cx<'_>, chosen: Chosen) {
+        self.chosen = Some(chosen);
+        cx.backend.report(cx.backend.db.set_kv(CHOSEN, &chosen));
+    }
+
+    /// What there is when the genre, or having files, leaves nothing.
+    fn nothing(&mut self, ui: &mut egui::Ui, cx: &Cx<'_>) {
+        let chosen = self.chosen.unwrap_or_default();
+        let why = match (&self.genre, chosen.only_here) {
+            (Some(genre), true) => format!("None of your downloaded anime is tagged {genre}."),
+            (Some(genre), false) => format!("Nothing in your lists is tagged {genre}."),
+            (None, _) => "None of the anime in your lists are downloaded yet.".to_owned(),
+        };
+        empty(ui, Icon::ListFilter, "Nothing matches these filters", &why);
+        ui.vertical_centered(|ui| {
+            if button(ui, Look::Word, Some(Icon::X), "Clear filters").clicked() {
+                self.genre = None;
+                let chosen = Chosen {
+                    only_here: false,
+                    ..chosen
+                };
+                self.choose(cx, chosen);
+            }
+        });
+    }
+
+    /// What's shown, in which order, and what's to do for all of it.
+    fn menu(&mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>) {
+        let before = self.chosen.unwrap_or_default();
+        let mut chosen = before;
+        menu_label(ui, "Show");
+        if menu_choice(ui, chosen.only_here, "Only downloaded anime") {
+            chosen.only_here = !chosen.only_here;
+        }
+        if menu_choice(ui, !chosen.only_here, "Everything in my lists") {
+            chosen.only_here = false;
+        }
+        ui.separator();
+        menu_label(ui, "Sort by");
+        for (order, name) in ORDERS {
+            if menu_choice(ui, chosen.order == order, name) {
+                chosen.order = order;
+            }
+        }
+        if chosen != before {
+            self.choose(cx, chosen);
+        }
+        ui.separator();
+        if menu_item(ui, Icon::RefreshCw, "Full rescan (match everything again)") {
+            cx.backend.scan(true);
+        }
+        if menu_item(ui, Icon::CloudSync, "Sync with AniList") {
+            if cx.backend.anilist.viewer().is_some() {
+                cx.backend.sync_now();
+            } else {
+                cx.actions.push(Action::LogIn);
+            }
+        }
+        for folder in &cx.settings.library.folders {
+            let label = match cx.settings.library.folders.as_slice() {
+                [_] => "Open library folder".to_owned(),
+                _ => format!("Open {}", folder.display()),
+            };
+            if menu_item(ui, Icon::FolderOpen, &label) {
+                cx.backend.report(open_folder(folder));
+            }
+        }
     }
 
     /// The genres of the user's anime, the most common first.
@@ -132,10 +270,13 @@ impl HomePage {
         ui.add_space(20.0);
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+            let look = |is_on| if is_on { Look::Chosen } else { Look::Word };
+            if button(ui, look(self.genre.is_none()), None, "All").clicked() {
+                self.genre = None;
+            }
             for (genre, _) in genres {
                 let is_on = self.genre.as_deref() == Some(genre);
-                let look = if is_on { Look::Chosen } else { Look::Word };
-                if button(ui, look, None, genre).clicked() {
+                if button(ui, look(is_on), None, genre).clicked() {
                     self.genre = (!is_on).then(|| genre.to_owned());
                 }
             }
@@ -153,10 +294,10 @@ impl HomePage {
         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
         // The rows below go up over it.
         ui.add_space(-OVERLAP - ui.spacing().item_spacing.y);
-        let Some(item) = items.get(self.shown) else {
-            return;
-        };
-        backdrop(ui, cx.images, item.media.banner(), rect, 1.0);
+        let item = items.get(self.shown);
+        if let Some(item) = item {
+            backdrop(ui, cx.images, item.media.banner(), rect, 1.0);
+        }
 
         let right = rect.right() - PAGE_MARGIN;
         let tools = Rect::from_min_max(
@@ -165,6 +306,8 @@ impl HomePage {
         );
         widgets::inside(ui, "tools", tools, |ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+                let more = icon_button(ui, Icon::EllipsisVertical, "Show, sort and more");
+                Popup::menu(&more).show(|ui| self.menu(ui, cx));
                 if icon_button(ui, Icon::FolderSync, "Refresh the library").clicked() {
                     cx.backend.scan(false);
                 }
@@ -175,6 +318,9 @@ impl HomePage {
             });
         });
 
+        let Some(item) = item else {
+            return;
+        };
         let bottom = rect.bottom() - OVERLAP - 32.0;
         let words = Rect::from_min_max(
             pos2(rect.left() + PAGE_MARGIN, rect.top()),
@@ -190,7 +336,7 @@ impl HomePage {
         // Not a part of this layout, or the rows would go right below it.
         banner_words(&mut ui.new_child(builder), cx, item);
         if items.len() > 1 {
-            self.banner_arrows(ui, items.len(), pos2(right, bottom - 18.0));
+            hero::arrows(ui, &mut self.shown, items.len(), pos2(right, bottom - 18.0));
         }
     }
 
@@ -210,34 +356,6 @@ impl HomePage {
                 b.notify(NoticeKind::Info, synced.describe());
                 Ok(())
             }));
-        }
-    }
-
-    fn banner_arrows(&mut self, ui: &mut egui::Ui, count: usize, right: egui::Pos2) {
-        let theme = Theme::of(ui.ctx());
-        if round_arrow(ui, right - vec2(19.0, 0.0), Icon::ChevronRight, "Next") {
-            self.shown = (self.shown + 1) % count;
-        }
-        if round_arrow(ui, right - vec2(63.0, 0.0), Icon::ChevronLeft, "Previous") {
-            self.shown = (self.shown + count - 1) % count;
-        }
-        let mut x = right.x - 96.0;
-        for index in (0..count.min(8)).rev() {
-            let is_shown = index == self.shown;
-            let width = if is_shown { 20.0 } else { 10.0 };
-            let mark = Rect::from_min_size(pos2(x - width, right.y - 2.0), vec2(width, 4.0));
-            let id = ui.scope_id().with(("mark", index));
-            let response = ui.interact(mark.expand2(vec2(3.0, 9.0)), id, Sense::click());
-            let strength = if is_shown || response.hovered() {
-                1.0
-            } else {
-                0.3
-            };
-            ui.painter().rect_filled(mark, 2.0, theme.ink(strength));
-            if response.clicked() {
-                self.shown = index;
-            }
-            x -= width + 6.0;
         }
     }
 
@@ -317,6 +435,8 @@ fn banner_words(ui: &mut egui::Ui, cx: &mut Cx<'_>, item: &ContinueItem) {
     }
     if is_started {
         episode += &format!(" · {} min left", (item.left / 60.0).ceil());
+    } else if let Some(minutes) = item.media.duration.filter(|n| *n > 0) {
+        episode += &format!(" · {minutes} min");
     }
     paint(ui, &episode, theme::sans(15.0), theme.ink(0.8), 1);
     ui.add_space(8.0);
@@ -335,7 +455,7 @@ fn banner_words(ui: &mut egui::Ui, cx: &mut Cx<'_>, item: &ContinueItem) {
 fn welcome(ui: &mut egui::Ui, cx: &mut Cx<'_>) {
     ui.add_space(OVERLAP);
     ui.label(RichText::new("Welcome to Sabiko").font(theme::bold(42.0)));
-    muted(ui, "Two quick steps, in any order.");
+    muted(ui, "Three quick steps, in any order.");
     ui.add_space(18.0);
     let is_logged_in = cx.backend.anilist.viewer().is_some();
     let has_folder = !cx.settings.library.folders.is_empty();
@@ -362,6 +482,18 @@ fn welcome(ui: &mut egui::Ui, cx: &mut Cx<'_>) {
             has_folder,
         ) {
             choose_library(cx);
+        }
+        let text = "For anime online, more torrents and manga. Optional.";
+        let has_extensions = !cx.backend.extensions.installed().is_empty();
+        if step(
+            ui,
+            Icon::Puzzle,
+            "Add extensions",
+            text,
+            "Browse",
+            has_extensions,
+        ) {
+            cx.open(Route::Extensions);
         }
     });
 }

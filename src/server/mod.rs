@@ -1,15 +1,29 @@
 //! What Sabiko serves to browsers and to other computers, while the settings
 //! ask for it.
 
+mod api;
+mod body;
 mod guard;
+pub mod home;
+mod login;
+mod page;
+mod proxy;
+mod reply;
+pub mod transcode;
+mod videos;
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use axum::Router;
 use tokio::net::TcpListener;
 use tokio::runtime::Runtime;
+use tokio::task::JoinHandle;
 
+use self::login::Tries;
+use self::transcode::{Hls, Thumbs};
+use self::videos::Videos;
 use crate::backend::{Backend, NoticeKind};
 use crate::settings::Settings;
 use crate::share;
@@ -23,6 +37,8 @@ const THREADS: usize = 2;
 fn router(backend: &Arc<Backend>) -> Router {
     Router::new()
         .merge(share::routes(backend))
+        .merge(api::routes())
+        .merge(page::routes())
         .layer(axum::middleware::from_fn_with_state(
             Arc::clone(backend),
             guard::check,
@@ -46,7 +62,8 @@ fn wanted(settings: &Settings) -> Option<SocketAddr> {
 /// Serves until it's dropped.
 struct Listening {
     address: SocketAddr,
-    runtime: Option<Runtime>,
+    /// Both until it's dropped.
+    serving: Option<(Runtime, JoinHandle<()>)>,
 }
 
 impl Listening {
@@ -58,58 +75,133 @@ impl Listening {
             .build()?;
         let listener = runtime.block_on(TcpListener::bind(address))?;
         let service = router(backend).into_make_service_with_connect_info::<SocketAddr>();
-        runtime.spawn(async move {
+        let task = runtime.spawn(async move {
             if let Err(e) = axum::serve(listener, service).await {
                 crate::log!("the server stopped: {e}");
             }
         });
         Ok(Self {
             address,
-            runtime: Some(runtime),
+            serving: Some((runtime, task)),
         })
     }
 }
 
 impl Drop for Listening {
     fn drop(&mut self) {
-        // Doesn't wait for a video that's being sent.
-        if let Some(runtime) = self.runtime.take() {
+        if let Some((runtime, task)) = self.serving.take() {
+            // Only once that's over can something else use the port.
+            task.abort();
+            let _ = runtime.block_on(task);
+            // Doesn't wait for a video that's being sent.
             runtime.shutdown_background();
         }
     }
 }
 
-#[derive(Default)]
 pub struct Server {
     listening: Mutex<Option<Listening>>,
+    /// Why it isn't, although it should.
+    trouble: Mutex<Option<String>>,
+    /// What programs show that Sabiko started.
+    own_key: String,
+    /// A password, with what devices that gave it have.
+    session: Mutex<Option<(String, String)>>,
+    tries: Tries,
+    videos: Videos,
+    hls: Hls,
+    thumbs: Thumbs,
+    dir: PathBuf,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl Server {
+    /// `dir` is for what's only needed while something plays.
+    pub fn new(dir: PathBuf) -> Self {
+        // What's there is from an earlier run.
+        let _ = std::fs::remove_dir_all(&dir);
+        Self {
+            listening: Mutex::default(),
+            trouble: Mutex::default(),
+            own_key: login::random_key().unwrap_or_default(),
+            session: Mutex::default(),
+            tries: Tries::default(),
+            videos: Videos::default(),
+            hls: Hls::new(dir.join("parts")),
+            thumbs: Thumbs::default(),
+            dir,
+        }
+    }
+
     /// Listens where the settings say now, or nowhere.
     pub fn follow(&self, backend: &Arc<Backend>) {
-        let mut listening = self
-            .listening
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let mut listening = lock(&self.listening);
         let wanted = wanted(&backend.settings());
-        if listening.as_ref().map(|l| l.address) == wanted {
+        let before = listening.as_ref().map(|l| l.address);
+        if before == wanted {
             return;
         }
+        *lock(&self.trouble) = None;
+        // It may be the same port.
         *listening = None;
         let Some(address) = wanted else { return };
         match Listening::start(backend, address) {
             Ok(new) => *listening = Some(new),
             Err(e) => {
                 let text = format!("Port {} can't be used: {e}", address.port());
+                *lock(&self.trouble) = Some(text.clone());
                 backend.notify(NoticeKind::Error, text);
+                // Better where it was than nowhere.
+                *listening = before.and_then(|before| Listening::start(backend, before).ok());
             }
         }
     }
 
     pub fn stop(&self) {
-        *self
-            .listening
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = None;
+        *lock(&self.listening) = None;
+    }
+
+    /// Where it listens, if it does.
+    pub fn address(&self) -> Option<SocketAddr> {
+        lock(&self.listening).as_ref().map(|l| l.address)
+    }
+
+    /// Why it doesn't listen where the settings say.
+    pub fn trouble(&self) -> Option<String> {
+        lock(&self.trouble).clone()
+    }
+
+    fn own_key(&self) -> &str {
+        &self.own_key
+    }
+
+    fn is_own_key(&self, shown: &str) -> bool {
+        !self.own_key.is_empty() && !shown.is_empty() && login::is_same(shown, &self.own_key)
+    }
+
+    /// What devices that gave the password have. `None` only if there can't
+    /// be one: nobody gets in then.
+    fn session(&self, backend: &Backend) -> Option<String> {
+        let settings = backend.settings();
+        let password = &settings.server.password;
+        let mut known = lock(&self.session);
+        if let Some((of, session)) = &*known
+            && of == password
+        {
+            return Some(session.clone());
+        }
+        let session = login::session(&backend.db, password)
+            .inspect_err(|e| crate::log!("server: {e}"))
+            .ok()?;
+        *known = Some((password.clone(), session.clone()));
+        Some(session)
+    }
+
+    /// Where fonts from videos are kept.
+    fn fonts_dir(&self) -> PathBuf {
+        self.dir.join("fonts")
     }
 }

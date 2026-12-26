@@ -343,45 +343,46 @@ pub fn tabs<T: PartialEq + Copy>(ui: &mut Ui, open: &mut T, options: &[(T, &str,
     let row = ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 24.0;
         for (option, label, count) in options {
-            let is_open = open == option;
-            let text = ui.painter().layout_no_wrap(
-                (*label).to_owned(),
-                theme::medium(14.0),
-                Color32::PLACEHOLDER,
-            );
-            let count = count.map(|n| {
-                let font = theme::sans(11.0);
-                ui.painter()
-                    .layout_no_wrap(n.to_string(), font, theme.faint)
-            });
-            let count_width = count.as_ref().map_or(0.0, |c| c.size().x + 8.0);
-            let size = vec2(text.size().x + count_width, 40.0);
-            let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-            response.widget_info(|| WidgetInfo::selected(Role::Tab, true, is_open, *label));
-            let color = if is_open || response.hovered() {
-                theme.text
-            } else {
-                theme.muted
-            };
-            let left_center = rect.left_center();
-            let count_at = left_center + vec2(text.size().x + 8.0, 0.0);
-            let painter = ui.painter();
-            painter.galley(left_center - vec2(0.0, text.size().y / 2.0), text, color);
-            if let Some(count) = count {
-                painter.galley(
-                    count_at - vec2(0.0, count.size().y / 2.0),
-                    count,
-                    theme.faint,
-                );
-            }
-            open_mark(ui, &response, is_open, rect.bottom());
-            if response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+            if tab(ui, open == option, label, *count) {
                 *open = *option;
             }
         }
     });
     let y = row.response.rect.bottom();
     ui.painter().hline(ui.max_rect().x_range(), y, theme.line());
+}
+
+/// One of them, and whether it was clicked.
+pub fn tab(ui: &mut Ui, is_open: bool, label: &str, count: Option<usize>) -> bool {
+    let theme = Theme::of(ui.ctx());
+    let font = theme::medium(14.0);
+    let text = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), font, Color32::PLACEHOLDER);
+    let count = count.map(|n| {
+        let font = theme::sans(11.0);
+        ui.painter()
+            .layout_no_wrap(n.to_string(), font, theme.faint)
+    });
+    let count_width = count.as_ref().map_or(0.0, |c| c.size().x + 8.0);
+    let size = vec2(text.size().x + count_width, 40.0);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    response.widget_info(|| WidgetInfo::selected(Role::Tab, true, is_open, label));
+    let color = if is_open || response.hovered() {
+        theme.text
+    } else {
+        theme.muted
+    };
+    let left_center = rect.left_center();
+    let count_at = left_center + vec2(text.size().x + 8.0, 0.0);
+    let painter = ui.painter();
+    painter.galley(left_center - vec2(0.0, text.size().y / 2.0), text, color);
+    if let Some(count) = count {
+        let up = vec2(0.0, count.size().y / 2.0);
+        painter.galley(count_at - up, count, theme.faint);
+    }
+    open_mark(ui, &response, is_open, rect.bottom());
+    response.on_hover_cursor(CursorIcon::PointingHand).clicked()
 }
 
 /// The line under the open one of some words, drawn out from its middle.
@@ -397,6 +398,12 @@ pub fn open_mark(ui: &Ui, response: &Response, is_open: bool, bottom: f32) {
 /// A line to write on.
 pub fn text_field(ui: &mut Ui, text: &mut String, hint: &str, width: f32) -> Response {
     show_text_field(ui, TextEdit::singleline(text), hint, width)
+}
+
+/// The same for more than one line.
+pub fn text_area(ui: &mut Ui, text: &mut String, hint: &str, width: f32) -> Response {
+    let field = TextEdit::multiline(text).desired_rows(3);
+    show_text_field(ui, field, hint, width)
 }
 
 /// The same for a password.
@@ -525,22 +532,53 @@ pub fn page_title_with(ui: &mut Ui, text: &str, add_buttons: impl FnOnce(&mut Ui
 
 /// A section's title, with a hairline to the end of its row.
 pub fn heading(ui: &mut Ui, text: &str, count: Option<usize>) {
+    heading_note(ui, text, &count.map_or(String::new(), |n| n.to_string()));
+}
+
+/// The same with a few words at its end, about what it counts.
+pub fn heading_note(ui: &mut Ui, text: &str, note: &str) {
     let theme = Theme::of(ui.ctx());
     let painter = ui.painter();
     let title = painter.layout_no_wrap(text.to_owned(), theme::bold(20.0), theme.text);
-    let count_room = if count.is_some() { 12.0 } else { 0.0 };
-    let count = count.map_or(String::new(), |n| n.to_string());
-    let count = painter.layout_no_wrap(count, theme::sans(13.0), theme.faint);
+    let note_room = if note.is_empty() { 0.0 } else { 12.0 };
+    let note = painter.layout_no_wrap(note.to_owned(), theme::sans(13.0), theme.faint);
     let size = vec2(ui.available_width(), title.size().y);
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     let from = rect.left() + title.size().x + 12.0;
-    let to = rect.right() - count.size().x - count_room;
+    let to = rect.right() - note.size().x - note_room;
     let painter = ui.painter();
     painter.hline(from..=to.max(from), rect.bottom() - 7.0, theme.line());
-    let count_at = rect.right_bottom() - count.size() - vec2(0.0, 1.0);
-    painter.galley(count_at, count, theme.faint);
+    let note_at = rect.right_bottom() - note.size() - vec2(0.0, 1.0);
+    painter.galley(note_at, note, theme.faint);
     painter.galley(rect.min, title, theme.text);
     ui.add_space(6.0);
+}
+
+/// A section's title with something to do about it at its other end. Says
+/// whether to do it.
+pub fn heading_with(ui: &mut Ui, text: &str, action: &str) -> bool {
+    let theme = Theme::of(ui.ctx());
+    let painter = ui.painter();
+    let font = theme::medium(13.0);
+    let word = painter.layout_no_wrap(action.to_owned(), font, Color32::PLACEHOLDER);
+    let room = ui.available_width() - word.size().x - 24.0;
+    let title = fit_text(painter, text, theme::bold(20.0), theme.text, room, 1);
+    let size = vec2(ui.available_width(), title.size().y);
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let at = rect.right_bottom() - word.size() - vec2(0.0, 1.0);
+    let id = ui.scope_id().with((text, action));
+    let space = Rect::from_min_size(at, word.size()).expand(6.0);
+    let response = ui.interact(space, id, Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(Role::Link, true, action));
+    let from = rect.left() + title.size().x + 12.0;
+    let painter = ui.painter();
+    let to = (at.x - 12.0).max(from);
+    painter.hline(from..=to, rect.bottom() - 7.0, theme.line());
+    painter.galley(rect.min, title, theme.text);
+    let is_lit = response.hovered() || response.has_focus();
+    painter.galley(at, word, if is_lit { theme.text } else { theme.muted });
+    ui.add_space(6.0);
+    response.on_hover_cursor(CursorIcon::PointingHand).clicked()
 }
 
 pub fn muted(ui: &mut Ui, text: impl Into<String>) -> Response {
@@ -578,6 +616,30 @@ pub fn empty(ui: &mut Ui, symbol: Icon, title: &str, text: &str) {
         muted(ui, text);
         ui.add_space(8.0);
     });
+}
+
+/// What couldn't be loaded, and why. Says whether to try again.
+pub fn failed(ui: &mut Ui, title: &str, why: &str, is_trying: bool) -> bool {
+    empty(ui, Icon::CloudOff, title, why);
+    let again = |ui: &mut Ui| {
+        let label = if is_trying { "Trying" } else { "Try again" };
+        ui.add_enabled_ui(!is_trying, |ui| {
+            button(ui, Look::Word, Some(Icon::RotateCcw), label).clicked()
+        })
+    };
+    ui.vertical_centered(again).inner.inner
+}
+
+/// A word or a few to click on, in a line of others.
+pub fn link(ui: &mut Ui, text: RichText) -> bool {
+    let label = egui::Label::new(text).sense(Sense::click());
+    let response = ui.add(label.truncate());
+    if response.hovered() {
+        let line = Stroke::new(1.0, Theme::of(ui.ctx()).muted);
+        let rect = response.rect;
+        ui.painter().hline(rect.x_range(), rect.bottom(), line);
+    }
+    response.on_hover_cursor(CursorIcon::PointingHand).clicked()
 }
 
 pub fn loading(ui: &mut Ui) {

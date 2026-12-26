@@ -1,11 +1,12 @@
 //! The window: a bar over the pages, and the player over both.
 
+mod account;
 mod add_to_playlist;
 mod bar;
 mod bell;
 mod cards;
 mod charts;
-mod cx;
+pub mod cx;
 mod devices;
 mod dialogs;
 mod download_missing;
@@ -20,10 +21,12 @@ mod now_playing;
 mod pages;
 mod parental;
 mod place;
+mod plugins;
 mod programs_notice;
 mod quick_search;
 mod theater;
 pub mod theme;
+mod themes;
 mod toasts;
 mod updates;
 mod upload;
@@ -43,10 +46,12 @@ use egui::{
 use crate::anilist::{MediaId, MediaKind};
 use crate::backend::Backend;
 use crate::desktop::{Awake, Request};
+use crate::extensions::browser;
 use crate::images::Images;
 use crate::jobs::Task;
 use crate::paths;
 use crate::player::Graphics;
+use crate::settings::Holiday;
 use crate::util::Result;
 use crate::views::{self, Home};
 
@@ -59,6 +64,7 @@ use login::Login;
 use match_files::MatchFiles;
 use parental::ParentalDialog;
 use place::Place;
+use plugins::Plugins;
 use quick_search::QuickSearch;
 use theater::Theater;
 use theme::Theme;
@@ -121,6 +127,9 @@ pub struct App {
     watch_picker: Option<WatchPicker>,
     news: Option<WhatsNew>,
     place: Place,
+    plugins: Plugins,
+    /// The holiday theme that's on.
+    holiday: Holiday,
 }
 
 impl App {
@@ -155,8 +164,13 @@ impl App {
             watch_picker: None,
             news: WhatsNew::unseen(&backend.db, backend.was_used()),
             place: Place::load(&backend.db),
+            plugins: Plugins::default(),
+            holiday: Holiday::Off,
             backend,
         };
+        if app.backend.settings().ui.holiday == Holiday::Off {
+            holiday::tell_once(&app.backend, Holiday::Off);
+        }
         app.open(Route::Home);
         app.open_media(media);
         Ok(app)
@@ -304,6 +318,9 @@ impl eframe::App for App {
         let notices = self.backend.take_notices();
         self.toasts.add(ui, notices, settings.ui.mute_notices);
         let holiday = settings.ui.holiday.now();
+        if std::mem::replace(&mut self.holiday, holiday) != holiday {
+            holiday::tell_once(&self.backend, settings.ui.holiday);
+        }
         let theme = holiday.dress(Theme::find(&settings.ui.theme).with_accent(&settings.ui.accent));
         let moves = !settings.ui.reduced_motion;
         if Theme::applied(ui) != Some(theme) || self.moves != moves {
@@ -328,19 +345,32 @@ impl eframe::App for App {
             };
         }
         let can_go_back = self.visits.len() > 1;
+        let route = self.visits.last().map(|visit| &visit.route);
+        self.plugins
+            .update(ui.ctx(), &self.backend, route, &mut actions);
         let mut cx = Cx {
             backend: &self.backend,
             images: &mut self.images,
             settings: &settings,
             mine: self.mine.home.as_ref(),
             actions: &mut actions,
+            plugins: &mut self.plugins,
         };
+        let is_page_full = self.visits.last().is_some_and(|v| v.page.is_full());
+        // Nothing moves over a video or a manga, nor for no one.
+        let holiday_moves = settings.ui.holiday_effects
+            && !settings.ui.reduced_motion
+            && ui.input(|i| i.focused)
+            && !self.theater.is_open()
+            && !is_page_full;
         if !self.theater.is_full()
             && let Some(visit) = self.visits.last_mut()
         {
             if visit.page.is_full() {
                 ui.push_id(visit.number, |ui| visit.page.show(ui, &mut cx));
             } else {
+                let window = ui.max_rect();
+                holiday::paint_backdrop(ui.painter(), window, self.holiday);
                 let scrolled = ScrollArea::vertical()
                     .id_salt(visit.number)
                     .auto_shrink(false)
@@ -350,20 +380,21 @@ impl eframe::App for App {
                     route: &visit.route,
                     can_go_back,
                     is_scrolled: scrolled.state.clamped_offset().y > 8.0,
+                    holiday: self.holiday,
                 };
+                let below = window.with_min_y(window.top() + widgets::BAR_HEIGHT);
+                holiday::paint_garland(ui.painter(), below, self.holiday, holiday_moves);
                 goes_back = bar.show(ui, &mut cx);
             }
         }
-        let is_page_full = self.visits.last().is_some_and(|v| v.page.is_full());
-        // Not over a video or a manga, nor for no one.
-        let is_seen = ui.input(|i| i.focused) && !self.theater.is_full() && !is_page_full;
-        if settings.ui.holiday_effects && !settings.ui.reduced_motion && is_seen {
-            holiday::paint_effect(ui.ctx(), settings.ui.holiday.now());
+        if holiday_moves {
+            holiday::paint_effect(ui.ctx(), self.holiday);
         }
         self.theater.show(ui, frame, &mut cx);
         if !self.theater.is_open() {
             now_playing::show(ui.ctx(), &mut cx);
         }
+        plugins::dialogs(ui, &mut cx);
         self.login.show(ui.ctx(), &cx);
         // Each says whether it stays.
         self.add_to_playlist
@@ -375,8 +406,7 @@ impl eframe::App for App {
         self.quick_search
             .take_if(|search| !search.show(ui.ctx(), &mut cx));
         if !self.theater.is_full() {
-            let db = &self.backend.db;
-            self.news.take_if(|news| !news.show(ui.ctx(), db));
+            self.news.take_if(|news| !news.show(ui.ctx(), &mut cx));
         }
         // Above the player's buttons.
         let bottom = if self.theater.is_full() { 90.0 } else { 20.0 };
@@ -389,12 +419,14 @@ impl eframe::App for App {
             self.act(ui.ctx(), action);
         }
         self.images.end_frame();
+        self.plugins.end_frame();
     }
 
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
         self.backend.window().set(None);
         self.backend.notifications.set_in_front(false);
         self.backend.torrents.streamer.stop();
+        browser::close();
         self.backend.discord.show(None);
         Awake::keep(&self.backend, false);
         self.place.save(&self.backend.db);

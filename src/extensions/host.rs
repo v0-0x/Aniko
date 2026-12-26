@@ -17,13 +17,16 @@ use rquickjs::{
 };
 use serde_json::json;
 use sha2::{Digest, Sha256};
-use ureq::Agent;
+use tokio::task::JoinSet;
 use url::{Url, form_urlencoded, quirks};
 
+use super::browser::Remote;
+use super::cipher;
 use super::document::Page;
+use super::fetch::{self, Fetcher};
+use super::reach::Reach;
 use super::runtime::{Event, Log};
 use super::storage::Storage;
-use super::{cipher, fetch};
 use crate::library;
 use crate::util::text::{normalize_title, similarity};
 
@@ -37,7 +40,11 @@ pub type Ended = Rc<RefCell<Vec<(u32, Result<String, String>)>>>;
 
 pub struct Host {
     pub log: Arc<Log>,
-    pub storage: Storage,
+    /// Only when it may keep something.
+    pub storage: Option<Storage>,
+    pub reach: Reach,
+    /// Whether it may have a browser do things.
+    pub has_browser: bool,
     pub preferences: BTreeMap<String, String>,
     pub events: Sender<Event>,
 }
@@ -53,8 +60,13 @@ impl Host {
         add_texts(&host)?;
         add_addresses(&host)?;
         add_crypto(&host)?;
-        add_storage(&host, self.storage)?;
-        add_requests(&host, self.events)?;
+        if let Some(storage) = self.storage {
+            add_storage(&host, storage)?;
+        }
+        if self.has_browser {
+            add_browser(&host, self.events.clone())?;
+        }
+        add_requests(&host, self.reach, self.events)?;
         let (log, preferences) = (self.log, self.preferences);
         host.set(
             "log",
@@ -268,20 +280,48 @@ fn thrown(ctx: &Ctx<'_>, message: &str) -> JsError {
     Exception::throw_message(ctx, message)
 }
 
-fn add_requests(host: &Object<'_>, events: Sender<Event>) -> JsResult<()> {
-    let agent: Agent = fetch::agent();
+fn add_requests(host: &Object<'_>, reach: Reach, events: Sender<Event>) -> JsResult<()> {
+    let fetcher = Fetcher::new(reach);
+    // Dropped with the extension, which ends them.
+    let running = RefCell::new(JoinSet::new());
     let start = move |ctx: Ctx<'_>, id: u32, ask: String, body: Option<Bytes>| {
         let ask = serde_json::from_str(&ask).map_err(|e| thrown(&ctx, &e.to_string()))?;
-        let (agent, events) = (agent.clone(), events.clone());
+        let (fetcher, events) = (fetcher.clone(), events.clone());
         let body = body.map(|b| b.0).unwrap_or_default();
-        std::thread::spawn(move || {
-            let answer = fetch::fetch(&agent, ask, body);
+        let runtime = fetch::runtime().map_err(|e| thrown(&ctx, &e.0))?;
+        let mut running = running.borrow_mut();
+        while running.try_join_next().is_some() {}
+        let request = async move {
+            let answer = fetcher.fetch(ask, body).await;
             // Nobody listens anymore once the extension was stopped.
             let _ = events.send(Event::Answered(id, answer.map(Box::new)));
-        });
+        };
+        running.spawn_on(request, runtime.handle());
         Ok::<_, JsError>(())
     };
     host.set("fetch", Func::from(start))
+}
+
+fn add_browser(host: &Object<'_>, events: Sender<Event>) -> JsResult<()> {
+    // Its pages close with the extension.
+    let remote = Arc::<Remote>::default();
+    let browse = move |ctx: Ctx<'_>, id: u32, order: String| {
+        let order = serde_json::from_str(&order).map_err(|e| thrown(&ctx, &e.to_string()))?;
+        let (remote, events) = (Arc::clone(&remote), events.clone());
+        let work = move || {
+            let listener = events.clone();
+            let answer = remote.carry_out(order, move |tab, method, params| {
+                let event = json!({ "method": method, "params": params });
+                let _ = listener.send(Event::InBrowser(tab, event.to_string()));
+            });
+            // Nobody listens anymore once the extension was stopped.
+            let _ = events.send(Event::Browsed(id, answer));
+        };
+        let thread = std::thread::Builder::new().name("browse".to_owned());
+        let started = thread.spawn(work);
+        started.map(drop).map_err(|e| thrown(&ctx, &e.to_string()))
+    };
+    host.set("browse", Func::from(browse))
 }
 
 fn add_storage(host: &Object<'_>, storage: Storage) -> JsResult<()> {

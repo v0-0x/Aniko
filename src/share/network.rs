@@ -4,6 +4,7 @@ use std::net::{IpAddr, Ipv4Addr, UdpSocket};
 
 use network_interface::{Addr, NetworkInterface, NetworkInterfaceConfig};
 
+use crate::server::home;
 use crate::util::{Error, Result};
 
 /// A cable or Wi-Fi that others at home reach this computer through.
@@ -15,36 +16,6 @@ pub struct Interface {
     pub mac: Option<Mac>,
 }
 
-/// Networks of containers, virtual machines and VPNs: no other device at home
-/// is there.
-const VIRTUAL: &[&str] = &[
-    "docker",
-    "br-",
-    "veth",
-    "virbr",
-    "vboxnet",
-    "vmnet",
-    "podman",
-    "cni",
-    "flannel",
-    "lxcbr",
-    "lxdbr",
-    "tailscale",
-    "zt",
-    "tun",
-    "tap",
-    "wg",
-    "ppp",
-];
-
-fn is_virtual(name: &str) -> bool {
-    let name = name.to_lowercase();
-    VIRTUAL.iter().any(|start| name.starts_with(start))
-        || ["vethernet", "virtualbox", "vmware"]
-            .iter()
-            .any(|part| name.contains(part))
-}
-
 pub fn interfaces() -> Vec<Interface> {
     let all = NetworkInterface::show().unwrap_or_else(|e| {
         crate::log!("network: {e}");
@@ -52,7 +23,7 @@ pub fn interfaces() -> Vec<Interface> {
     });
     let outside = all
         .into_iter()
-        .filter(|i| !i.internal && !is_virtual(&i.name));
+        .filter(|i| !i.internal && !home::is_virtual(&i.name));
     outside
         .filter_map(|interface| {
             let (ip, mask) = interface.addr.iter().find_map(|address| match address {
@@ -66,29 +37,14 @@ pub fn interfaces() -> Vec<Interface> {
                 mac: interface.mac_addr.as_deref().and_then(Mac::parse),
             })
         })
-        .filter(|i| is_private(i.ip) || i.mask.to_bits().leading_ones() >= 8)
+        .filter(|i| i.mask.to_bits().leading_ones() >= 8)
         .collect()
-}
-
-fn is_private(ip: Ipv4Addr) -> bool {
-    let [a, b, ..] = ip.octets();
-    // The last is what private networks over the internet use.
-    ip.is_private() || ip.is_loopback() || ip.is_link_local() || (a == 100 && b & 0xc0 == 64)
 }
 
 /// Whether it's the address of a device at home, or of this computer: the only
 /// ones anything is shared with.
 pub fn is_at_home(ip: IpAddr) -> bool {
-    match ip.to_canonical() {
-        IpAddr::V4(ip) => {
-            is_private(ip)
-                || interfaces().iter().any(|i| {
-                    let mask = i.mask.to_bits();
-                    mask.leading_ones() >= 8 && i.ip.to_bits() & mask == ip.to_bits() & mask
-                })
-        }
-        IpAddr::V6(ip) => ip.is_loopback() || ip.is_unique_local() || ip.is_unicast_link_local(),
-    }
+    ip.to_canonical().is_loopback() || home::is_at_home(ip)
 }
 
 /// Where others reach this computer.
@@ -183,8 +139,6 @@ mod tests {
         for ip in ["8.8.8.8", "100.128.0.1", "2001:db8::1"] {
             assert!(!is_at_home(ip.parse().unwrap()), "{ip}");
         }
-        assert!(is_virtual("Docker0") && is_virtual("vEthernet (WSL)"));
-        assert!(!is_virtual("wlan0") && !is_virtual("enp3s0"));
     }
 
     #[test]

@@ -611,7 +611,8 @@ impl Player {
     }
 }
 
-fn delay_key(id: MediaId) -> String {
+/// Where an anime's subtitle delay is kept.
+pub fn delay_key(id: MediaId) -> String {
     format!("sub-delay:{id}")
 }
 

@@ -6,8 +6,10 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
 use std::thread;
 
+use serde_json::json;
+
 use crate::anicli::AniCli;
-use crate::anilist::{AniList, EntryUpdate, Media, MediaId, SearchParams};
+use crate::anilist::{AniList, EntryUpdate, Media, MediaId, SearchParams, Status};
 use crate::db::Db;
 use crate::desktop::{Awake, Request, Requests, Tray, Window};
 use crate::discord::Discord;
@@ -21,7 +23,7 @@ use crate::library::{
     self, Catalogue, Index, LocalFile, Numbering, ScanProgress, ScanResult, Watcher,
 };
 use crate::manga::{self, MangaDownloads};
-use crate::notifications::{self, News, Notifications};
+use crate::notifications::{self, News, Notifications, Topic};
 use crate::player::TrackStore;
 use crate::player::outside::Outside;
 use crate::server::Server;
@@ -170,7 +172,7 @@ impl Backend {
             outside: Outside::default(),
             awake: Awake::default(),
             updates: Updates::default(),
-            server: Server::default(),
+            server: Server::new(dir.join("converted")),
             sharing: Sharing::load(&db)?,
             restarts: AtomicBool::new(false),
             is_quitting: AtomicBool::new(false),
@@ -215,6 +217,7 @@ impl Backend {
         torrents::start(self);
         notifications::start(self);
         updates::start(self);
+        extensions::start(self);
         if self.settings().extensions.auto_update {
             self.run(|b| extensions::update_all(b));
         }
@@ -321,8 +324,20 @@ impl Backend {
         self.window.redraw();
     }
 
+    /// Says something in the window's corner. What went wrong is also kept
+    /// with the news.
     pub fn notify(&self, kind: NoticeKind, text: impl Into<String>) {
-        self.tell_of(Notice::new(kind, text));
+        let notice = Notice::new(kind, text);
+        if kind == NoticeKind::Error {
+            let news = News {
+                title: "Error".to_owned(),
+                text: notice.text.clone(),
+                topic: Topic::Error,
+                ..News::default()
+            };
+            notifications::record(self, news, false);
+        }
+        self.tell_of(notice);
     }
 
     /// Says that something was done, with a button that does more about it.
@@ -346,6 +361,7 @@ impl Backend {
         self.window.redraw();
     }
 
+    /// Tells what went wrong, if something did.
     pub fn report<T>(&self, result: Result<T>) -> Option<T> {
         result
             .inspect_err(|e| self.notify(NoticeKind::Error, e.0.clone()))
@@ -480,6 +496,7 @@ impl Backend {
                     let news = News {
                         title: "Library".to_owned(),
                         text: text.clone(),
+                        topic: Topic::Scan,
                         ..News::default()
                     };
                     let is_said = result.added > 0 && settings.notify.downloads;
@@ -491,7 +508,16 @@ impl Backend {
                     self.notify(NoticeKind::Error, text);
                 }
             }
-            Err(e) => self.notify(NoticeKind::Error, e.0),
+            Err(e) => {
+                let news = News {
+                    title: "The library couldn't be scanned".to_owned(),
+                    text: e.0.clone(),
+                    topic: Topic::ScanFailed,
+                    ..News::default()
+                };
+                notifications::record(self, news, false);
+                self.tell_of(Notice::new(NoticeKind::Error, e.0));
+            }
         }
         self.reload_files();
     }
@@ -678,12 +704,24 @@ impl Backend {
 
     /// Sends what's waiting to AniList, and fetches the account's lists.
     pub fn sync_list(&self) {
-        self.report(self.anilist.send_queued());
+        self.send_changes();
         // Offline, the list as it was is shown: nothing to say about that.
         if let Err(e) = self.anilist.refresh_lists() {
             crate::log!("anilist: {e}");
         }
         self.changed();
+    }
+
+    /// The same because the user asked for it, who's told how it went.
+    pub fn sync_now(self: &Arc<Self>) {
+        self.run(|b| {
+            b.send_changes();
+            let synced = b.anilist.refresh_lists();
+            if b.report(synced).is_some() {
+                b.notify(NoticeKind::Success, "Synced with AniList");
+            }
+            b.changed();
+        });
     }
 
     pub fn update_entry(self: &Arc<Self>, update: EntryUpdate) {
@@ -694,12 +732,48 @@ impl Backend {
         self.change_list(move |b| b.anilist.remove(id));
     }
 
+    /// Puts an anime or manga on one of the lists, or takes it off them all.
+    /// Says so, with a way back.
+    pub fn move_entry(self: &Arc<Self>, media: &Arc<Media>, status: Option<Status>) {
+        let media = Arc::clone(media);
+        self.change_list(move |b| {
+            let title = media.title(b.settings().ui.title_language);
+            let before = b.anilist.entry(media.id);
+            let said = match status {
+                Some(status) => {
+                    b.anilist.update(EntryUpdate {
+                        media_id: media.id,
+                        status: Some(status),
+                        progress: media.length().filter(|_| status == Status::Completed),
+                        ..EntryUpdate::default()
+                    })?;
+                    format!("{title} is on your {} list", status.label(media.kind()))
+                }
+                None => {
+                    b.anilist.remove(media.id)?;
+                    format!("Removed {title} from your list")
+                }
+            };
+            let id = media.id;
+            b.offer(said, "Undo", move |b| match before {
+                Some(entry) => b.update_entry(EntryUpdate::from(&entry)),
+                None => b.remove_entry(id),
+            });
+            Ok(())
+        });
+    }
+
     fn change_list(self: &Arc<Self>, change: impl FnOnce(&Self) -> Result<()> + Send + 'static) {
         self.run(move |b| {
             b.report(change(b));
             b.changed();
-            b.report(b.anilist.send_queued());
+            b.send_changes();
         });
+    }
+
+    fn send_changes(&self) {
+        self.report(self.anilist.send_queued());
+        notifications::note_waiting(self);
     }
 
     /// An episode got going: the anime is being watched now.
@@ -709,6 +783,10 @@ impl Backend {
         }
         self.track_progress(move |b| {
             let changed = b.anilist.started_watching(id)?;
+            if changed {
+                let about = json!({ "mediaId": id });
+                b.extensions.hook("onPostUpdateEntry", &about);
+            }
             Ok(changed.then(|| "Added to your watching list".to_owned()))
         });
     }
@@ -723,6 +801,10 @@ impl Backend {
     pub fn mark_watched(self: &Arc<Self>, id: MediaId, episode: i32) {
         self.track_progress(move |b| {
             let changed = b.anilist.finished_episode(id, episode)?;
+            if changed {
+                let about = json!({ "mediaId": id, "progress": episode });
+                b.extensions.hook("onPostUpdateEntryProgress", &about);
+            }
             Ok(changed.then(|| format!("Episode {episode} marked as watched")))
         });
     }
@@ -753,7 +835,7 @@ impl Backend {
             if let Some(text) = b.report(change(b)).flatten() {
                 b.notify(NoticeKind::Success, text);
                 b.changed();
-                b.report(b.anilist.send_queued());
+                b.send_changes();
             }
         });
     }
@@ -764,7 +846,7 @@ impl Backend {
             let viewer = b.anilist.login(&pasted)?;
             b.sharing.account_changed(&b.db, true);
             b.changed();
-            b.notify(NoticeKind::Success, format!("Logged in as {}", viewer.name));
+            b.notify(NoticeKind::Success, format!("Welcome, {}", viewer.name));
             b.sync_list();
             Ok(())
         })

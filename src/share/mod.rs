@@ -56,7 +56,6 @@ use peers::{Peer, Peers, clean_name};
 pub use devices::{Device, Grant, Question};
 pub use hub::{Hub, Status};
 pub use manga::SharedPage;
-pub use network::is_at_home;
 pub use parental::{Controls, Pin, Watched, watched_by};
 pub use playing::Playable;
 pub use reception::Folders;
