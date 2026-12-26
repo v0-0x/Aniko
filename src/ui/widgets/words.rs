@@ -1,21 +1,21 @@
 //! Titles, notes, and what's there instead of nothing.
 
 use egui::{
-    Align, Color32, CursorIcon, Layout, Rect, Response, RichText, Role, Sense, Stroke, Ui,
-    WidgetInfo, vec2,
+    Align, Color32, CursorIcon, FontId, Label, Layout, Rect, Response, RichText, Role, Sense,
+    Stroke, Ui, WidgetInfo, vec2,
 };
 use lucide_icons::Icon;
 
 use super::buttons::Button;
-use super::paint::{fit_text, icon, spinner};
+use super::paint::{fit_text, icon, line_shift, spinner};
 use crate::ui::theme::{self, Theme};
 
-/// How tall buttons and fields in a row are.
+/// How tall buttons and fields in a row are, and a page's title.
 const LINE_HEIGHT: f32 = 36.0;
+const TITLE_HEIGHT: f32 = 42.0;
 
 pub fn page_title(ui: &mut Ui, text: &str) {
-    ui.label(RichText::new(text).font(theme::bold(28.0)));
-    ui.add_space(6.0);
+    page_title_with(ui, text, |_| {});
 }
 
 /// Words, fields and buttons in a row, centered on each other.
@@ -27,7 +27,8 @@ pub fn line<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
 
 /// A page's title with its buttons at the other end, from the right.
 pub fn page_title_with(ui: &mut Ui, text: &str, add_buttons: impl FnOnce(&mut Ui)) {
-    ui.horizontal(|ui| {
+    let size = vec2(ui.available_width(), TITLE_HEIGHT);
+    ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui| {
         ui.label(RichText::new(text).font(theme::bold(28.0)));
         ui.with_layout(Layout::right_to_left(Align::Center), add_buttons);
     });
@@ -49,18 +50,64 @@ pub fn heading_note(ui: &mut Ui, text: &str, note: &str) {
     let painter = ui.painter();
     let title = painter.layout_no_wrap(text.to_owned(), theme::bold(20.0), theme.text);
     let note_room = if note.is_empty() { 0.0 } else { 16.0 };
-    let note = painter.layout_no_wrap(note.to_owned(), theme::sans(13.0), theme.faint);
+    let note = painter.layout_no_wrap(note.to_owned(), theme::medium(12.0), theme.faint);
     let size = vec2(ui.available_width(), HEADING);
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     let from = rect.left() + title.size().x + 16.0;
     let to = rect.right() - note.size().x - note_room;
     let painter = ui.painter();
     painter.hline(from..=to.max(from), rect.bottom() - RULE_UP, theme.line());
-    let note_at = rect.right_bottom() - note.size() - vec2(0.0, 3.0);
+    let note_at = rect.right_bottom() - note.size() - vec2(0.0, 4.0);
     painter.galley(note_at, note, theme.faint);
     let title_at = rect.left_center() - vec2(0.0, title.size().y / 2.0);
     painter.galley(title_at, title, theme.text);
     ui.add_space(8.0);
+}
+
+/// A section's title without the hairline, and a few words about it right
+/// after it.
+pub fn noted_heading(ui: &mut Ui, text: &str, note: &str) {
+    const HEIGHT: f32 = 28.0;
+    let theme = Theme::of(ui.ctx());
+    let size = vec2(ui.available_width(), HEIGHT);
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let painter = ui.painter();
+    let title = painter.layout_no_wrap(text.to_owned(), theme::bold(20.0), theme.text);
+    let note = painter.layout_no_wrap(note.to_owned(), theme::sans(14.0), theme.faint);
+    let title_at = rect.min + vec2(0.0, ((HEIGHT - title.size().y) / 2.0).floor());
+    // On the same line to stand on.
+    let down = ((title.size().y - note.size().y) * 0.8).floor();
+    painter.galley(
+        title_at + vec2(title.size().x + 8.0, down),
+        note,
+        theme.faint,
+    );
+    painter.galley(title_at, title, theme.text);
+}
+
+/// Text in lines as high as `height`, in the middle of each.
+pub fn words(
+    ui: &mut Ui,
+    text: impl Into<String>,
+    font: FontId,
+    color: Color32,
+    height: f32,
+) -> Response {
+    let text = text.into();
+    let label = RichText::new(&text).font(font).line_height(Some(height));
+    let (at, galley, response) = Label::new(label).layout_in_ui(ui);
+    response.widget_info(|| WidgetInfo::labeled(Role::Label, ui.is_enabled(), &text));
+    if ui.is_rect_visible(response.rect) {
+        let color = if ui.is_enabled() {
+            color
+        } else {
+            ui.style().visuals.disable(color)
+        };
+        let at = at + vec2(0.0, line_shift(&galley, height));
+        ui.painter()
+            .galley_with_override_text_color(at, galley, color);
+    }
+    response
 }
 
 /// A section's title with something to do about it at its other end. Says
@@ -109,12 +156,15 @@ pub fn badge_word(ui: &mut Ui, is_found: bool) {
 }
 
 /// What there is instead of nothing.
-pub fn empty(ui: &mut Ui, symbol: Icon, title: &str, text: &str) {
+pub fn empty(ui: &mut Ui, symbol: impl Into<Option<Icon>>, title: &str, text: &str) {
     let theme = Theme::of(ui.ctx());
     ui.vertical_centered(|ui| {
+        ui.spacing_mut().item_spacing.y = 8.0;
         ui.add_space(56.0);
-        ui.label(icon(symbol, 28.0).color(theme.faint));
-        ui.add_space(4.0);
+        if let Some(symbol) = symbol.into() {
+            ui.label(icon(symbol, 28.0).color(theme.faint));
+            ui.add_space(4.0);
+        }
         ui.label(RichText::new(title).font(theme::bold(15.0)));
         if !text.is_empty() {
             ui.scope(|ui| {

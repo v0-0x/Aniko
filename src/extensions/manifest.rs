@@ -31,20 +31,20 @@ pub enum Kind {
 impl Kind {
     /// Those there are, in the order they're shown in.
     pub const ALL: [Self; 5] = [
+        Self::Plugin,
         Self::Online,
         Self::Torrents,
         Self::Manga,
-        Self::Plugin,
         Self::CustomSource,
     ];
 
     pub fn name(self) -> &'static str {
         match self {
-            Self::Online => "Watch online",
-            Self::Torrents => "Torrents",
+            Self::Online => "Online streaming",
+            Self::Torrents => "Torrent",
             Self::Manga => "Manga",
-            Self::Plugin => "Plugins",
-            Self::CustomSource => "Custom sources",
+            Self::Plugin => "Plugin",
+            Self::CustomSource => "Custom source",
             Self::Unknown => "Something else",
         }
     }

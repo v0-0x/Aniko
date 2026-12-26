@@ -6,7 +6,7 @@ use egui::{
 };
 use lucide_icons::Icon;
 
-use super::paint::{ease, paint_icon, paint_line};
+use super::paint::{ease, paint_icon, paint_in_line, paint_line};
 use crate::ui::theme::{self, Theme};
 
 /// How long something takes to arrive, and how much later the next one does.
@@ -254,10 +254,44 @@ pub fn name_and_facts(ui: &Ui, rect: Rect, name: &str, facts: &str, color: Color
     paint_line(painter, at, facts, theme::sans(12.5), color, width);
 }
 
+/// The same, larger: a title and facts as the lists of a page have them.
+pub fn title_and_facts(ui: &Ui, rect: Rect, title: &str, facts: &str) {
+    let theme = Theme::of(ui.ctx());
+    let (painter, width) = (ui.painter(), rect.width());
+    let at = pos2(rect.left(), rect.center().y - 23.0);
+    let font = theme::medium(16.0);
+    paint_in_line(painter, at, 24.0, title, font, theme.text, width);
+    let at = at + vec2(0.0, 26.0);
+    let font = theme::sans(14.0);
+    paint_in_line(painter, at, 20.0, facts, font, theme.muted, width);
+}
+
+/// Rows with a hairline above the first and below each.
+pub fn lined_rows(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+    let y = ui.cursor().top();
+    let line = Theme::of(ui.ctx()).line();
+    ui.painter().hline(ui.max_rect().x_range(), y, line);
+    ui.add_space(1.0);
+    ui.scope(|ui| {
+        // Below each is its hairline.
+        ui.spacing_mut().item_spacing.y = 1.0;
+        add(ui);
+    });
+}
+
 /// Rows of [`list_row`]s, one right below the other.
 pub fn rows(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     ui.scope(|ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         add(ui);
     });
+}
+
+/// Things in a row that's no higher than they are, or `height`.
+pub fn low_row<R>(ui: &mut Ui, height: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
+    ui.scope(|ui| {
+        ui.spacing_mut().interact_size.y = height;
+        ui.horizontal(add).inner
+    })
+    .inner
 }

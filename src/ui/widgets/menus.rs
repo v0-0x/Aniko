@@ -3,8 +3,9 @@
 use std::sync::Arc;
 
 use egui::{
-    Color32, CornerRadius, Frame, Galley, Margin, Popup, Rect, RectAlign, Response, RichText, Role,
-    Sense, Separator, Stroke, Style, Tooltip, Ui, Vec2, WidgetInfo, pos2, vec2,
+    Color32, CornerRadius, Frame, Galley, Id, Margin, Order, Popup, PopupCloseBehavior, Rect,
+    RectAlign, Response, RichText, Role, Sense, Separator, Stroke, Style, Tooltip, Ui, Vec2,
+    WidgetInfo, pos2, vec2,
 };
 use lucide_icons::Icon;
 
@@ -18,6 +19,43 @@ pub fn menu(button: &Response) -> Popup<'_> {
         .align(RectAlign::BOTTOM_END)
         .gap(6.0)
         .style(menu_style)
+}
+
+/// What's opened below a button and stays while something is done in it, menus
+/// of its own included. Says whether it was left: by a click beside it or a
+/// key.
+pub fn popover(button: &Response, id: Id, width: f32, add: impl FnOnce(&mut Ui)) -> bool {
+    let ui = &button.ctx;
+    let theme = Theme::of(ui);
+    let frame = Frame::new()
+        .fill(theme.panel)
+        .stroke(Stroke::new(1.0, theme.strong))
+        .corner_radius(10)
+        .inner_margin(16);
+    let popup = Popup::from_response(button)
+        .id(id)
+        .open(true)
+        .align(RectAlign::BOTTOM_END)
+        .gap(12.0)
+        .frame(frame)
+        // Those inside of it close by themselves.
+        .close_behavior(PopupCloseBehavior::IgnoreClicks);
+    let shown = popup.show(|ui| {
+        ui.set_width(width);
+        add(ui);
+    });
+    let is_under_dialog = ui.memory(|m| m.top_modal_layer().is_some());
+    let pressed_at = ui.input(|i| {
+        let is_pressed = i.pointer.primary_pressed();
+        is_pressed.then(|| i.pointer.interact_pos()).flatten()
+    });
+    // On the page below it, or in the bar.
+    let is_left = pressed_at.is_some_and(|at| {
+        let layer = ui.layer_id_at(at);
+        layer.is_none_or(|layer| layer.order == Order::Background) && !button.rect.contains(at)
+    });
+    let is_closed = shown.is_some_and(|shown| shown.response.should_close());
+    !is_under_dialog && (is_left || is_closed)
 }
 
 /// What a right click on something opens.

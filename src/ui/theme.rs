@@ -108,7 +108,7 @@ impl Theme {
         visuals.extreme_bg_color = self.ink(0.12);
         visuals.text_edit_bg_color = Some(Color32::TRANSPARENT);
         visuals.hyperlink_color = self.accent;
-        visuals.weak_text_color = Some(self.muted);
+        visuals.weak_text_color = Some(self.faint);
         visuals.selection.bg_fill = self.accent.gamma_multiply(0.45);
         visuals.selection.stroke = Stroke::new(1.0, self.text);
         visuals.slider_trailing_fill = true;

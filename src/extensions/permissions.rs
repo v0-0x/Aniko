@@ -186,7 +186,7 @@ impl Permissions {
 }
 
 /// What a scope lets a plugin do.
-fn describe(scope: &str) -> &str {
+pub fn describe(scope: &str) -> &str {
     match scope {
         ANILIST => "Read and change your AniList lists",
         ANILIST_TOKEN => "Use your AniList login itself",

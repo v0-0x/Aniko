@@ -60,7 +60,7 @@ use peers::{Peer, Peers, clean_name};
 
 pub use awake::{Awake, Sending};
 pub use devices::{Device, Grant, Question};
-pub use hub::Hub;
+pub use hub::{Hub, Status};
 pub use manga::SharedPage;
 pub use notes::Note;
 pub use parental::{Controls, Known, Pin, Watched};
@@ -69,7 +69,7 @@ pub use reception::Folders;
 pub use remote::{EpisodesWish, OthersAniCli, OthersClient, TorrentsWish};
 pub use routes::routes;
 pub use rules::{GENRES, Reason, Rules, Subject};
-pub use tiles::Tile;
+pub use tiles::{Tile, size};
 pub use upload::{Item, MANGA, Progress, Sent, find_items, find_manga};
 
 /// The version others are told. Another program's than Aniko's, whose

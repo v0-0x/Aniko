@@ -26,9 +26,15 @@ pub fn chips<T: PartialEq + Clone>(
 fn chips_of<'a, T: PartialEq + Clone + 'a>(
     ui: &mut Ui,
     chosen: &mut T,
-    options: impl Iterator<Item = (&'a T, &'a str, Option<usize>)>,
+    options: impl DoubleEndedIterator<Item = (&'a T, &'a str, Option<usize>)>,
 ) -> bool {
     let mut changed = false;
+    // In the same order in a row that starts from the right.
+    let options: Vec<_> = if ui.layout().prefer_right_to_left() {
+        options.rev().collect()
+    } else {
+        options.collect()
+    };
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
         for (option, name, count) in options {

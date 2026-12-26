@@ -275,7 +275,7 @@ pub fn completed_on(entry: &ListEntry, year: i32) -> String {
         return String::new();
     };
     let format = match (date.month, date.day) {
-        (Some(_), Some(_)) => "Completed %-d %b",
+        (Some(_), Some(_)) => "Completed %b %-d",
         (Some(_), None) => "Completed %B",
         (None, _) => "Completed",
     };

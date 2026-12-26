@@ -1,13 +1,10 @@
 //! The few charts there are: numbers in tiles, bars by month, bars by name,
 //! and a bar in parts.
 
-use egui::{Align2, Color32, FontId, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+use egui::{Align2, Color32, Rect, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
 
 use super::theme::{self, Theme};
-use super::widgets::{Hint, fit_text, grid};
-
-/// Between the parts of a bar.
-const GAP: f32 = 2.0;
+use super::widgets::{Hint, fit_text, paint_in_line};
 
 /// A number, what it counts, and more about it.
 pub struct Tile {
@@ -16,30 +13,58 @@ pub struct Tile {
     pub detail: String,
 }
 
+/// Four beside each other, or two where there isn't room for them.
 pub fn tiles(ui: &mut Ui, tiles: &[Tile]) {
+    const HEIGHT: f32 = 116.0;
+    const SIDE: f32 = 21.0;
     let theme = Theme::of(ui.ctx());
-    // As many as there are fill the row, unless it's too narrow for them.
-    let share = ui.available_width() / tiles.len().max(1) as f32 - 18.0;
-    let height = |_| 118.0;
-    grid(
-        ui,
-        tiles.len(),
-        share.max(200.0),
-        height,
-        |ui, index, rect| {
-            let tile = &tiles[index];
-            let painter = ui.painter();
-            painter.rect_stroke(rect, theme::RADIUS, theme.line(), StrokeKind::Inside);
-            let width = rect.width() - 36.0;
-            let line = |y, text: &str, font: FontId, color| {
-                let galley = fit_text(painter, text, font, color, width, 1);
-                painter.galley(rect.min + vec2(18.0, y), galley, color);
-            };
-            line(16.0, &tile.value, theme::bold(34.0), theme.text);
-            line(64.0, tile.label, theme::medium(13.0), theme.muted);
-            line(85.0, &tile.detail, theme::sans(12.0), theme.faint);
-        },
-    );
+    in_columns(ui, tiles.len(), HEIGHT, |ui, index, rect| {
+        let tile = &tiles[index];
+        let painter = ui.painter();
+        card(ui, rect);
+        let width = rect.width() - 2.0 * SIDE;
+        let line = |y, height, text: &str, font, color| {
+            let at = rect.min + vec2(SIDE, y);
+            paint_in_line(painter, at, height, text, font, color, width);
+        };
+        line(17.0, 40.0, &tile.value, theme::bold(36.0), theme.text);
+        line(65.0, 18.0, tile.label, theme::medium(12.0), theme.muted);
+        line(83.0, 16.0, &tile.detail, theme::sans(12.0), theme.faint);
+    });
+}
+
+/// The outline of something on its own.
+pub fn card(ui: &Ui, rect: Rect) {
+    let line = Theme::of(ui.ctx()).line();
+    ui.painter()
+        .rect_stroke(rect, 12.0, line, StrokeKind::Inside);
+}
+
+/// Lays tiles out four beside each other, or two where the window is narrow.
+pub fn in_columns(
+    ui: &mut Ui,
+    count: usize,
+    height: f32,
+    mut show: impl FnMut(&mut Ui, usize, Rect),
+) {
+    const GAP: f32 = 12.0;
+    let columns = if is_wide(ui) { 4 } else { 2 };
+    let available = ui.available_width();
+    let width = (available - GAP * (columns - 1) as f32) / columns as f32;
+    let step = vec2(width + GAP, height + GAP);
+    let rows = count.div_ceil(columns) as f32;
+    let size = vec2(available, (rows * step.y - GAP).max(0.0));
+    let (area, _) = ui.allocate_exact_size(size, Sense::hover());
+    for index in 0..count {
+        let cell = vec2((index % columns) as f32, (index / columns) as f32);
+        let rect = Rect::from_min_size(area.min + cell * step, vec2(width, height));
+        show(ui, index, rect);
+    }
+}
+
+/// Whether there's room for two parts of a page beside each other.
+pub fn is_wide(ui: &Ui) -> bool {
+    ui.available_width() >= 944.0
 }
 
 /// A bar of a chart by month.
@@ -47,82 +72,131 @@ pub struct Bar {
     /// Below it.
     pub label: String,
     pub height: f64,
+    /// Its value above it, if it's the highest.
+    pub peak: String,
     /// Its value and more, while it's pointed at.
     pub value: String,
     pub detail: String,
 }
 
-/// Upright bars from one line, with a scale beside them or with the highest
-/// saying its value. Each says its own while it's pointed at.
-pub fn bars(ui: &mut Ui, bars: &[Bar], has_scale: bool) {
-    const SCALE: f32 = 38.0;
-    const READOUT: f32 = 56.0;
-    const PLOT: f32 = 150.0;
-    const LABELS: f32 = 26.0;
+/// How a chart by month is drawn.
+struct Shape {
+    /// Before the bars, for the scale.
+    scale: f32,
+    /// Above the highest bar, for what's said about it.
+    room: f32,
+    height: f32,
+    /// The widest a bar is, and how much of its month otherwise.
+    bar: f32,
+    share: f32,
+    /// How much of a bar is left while another one is pointed at.
+    faded: f32,
+    label: egui::FontId,
+}
+
+/// Upright bars from one line, with a scale beside them. Each says what it
+/// stands for while it's pointed at.
+pub fn scaled_bars(ui: &mut Ui, bars: &[Bar]) {
+    let most = bars.iter().map(|bar| bar.height).fold(0.0, f64::max);
+    let ticks = ticks(most);
+    let shape = Shape {
+        scale: 44.0,
+        room: 56.0,
+        height: 192.0,
+        bar: 24.0,
+        share: 1.0,
+        faded: 0.6,
+        label: theme::sans(11.0),
+    };
+    months(ui, bars, &shape, &ticks);
+}
+
+/// The same without the scale: the highest says its value.
+pub fn bars(ui: &mut Ui, bars: &[Bar]) {
+    let shape = Shape {
+        scale: 0.0,
+        room: 56.0,
+        height: 135.0,
+        bar: 20.0,
+        share: 0.5,
+        faded: 0.5,
+        label: theme::medium(12.0),
+    };
+    months(ui, bars, &shape, &[]);
+}
+
+fn months(ui: &mut Ui, bars: &[Bar], shape: &Shape, ticks: &[f64]) {
+    const LABEL: f32 = 16.5;
+    const ABOVE_LABEL: f32 = 8.0;
     let theme = Theme::of(ui.ctx());
-    let size = vec2(ui.available_width(), READOUT + PLOT + LABELS);
-    let (mut rect, response) = ui.allocate_exact_size(size, Sense::hover());
-    let mut most = bars.iter().map(|bar| bar.height).fold(0.0, f64::max);
-    let highest = bars.iter().position(|bar| most > 0.0 && bar.height == most);
-    let ground = rect.bottom() - LABELS;
+    let height = shape.room + shape.height + ABOVE_LABEL + LABEL;
+    let size = vec2(ui.available_width(), height);
+    let (area, response) = ui.allocate_exact_size(size, Sense::hover());
+    let ground = area.top() + shape.room + shape.height;
+    let rect = area.with_min_x(area.left() + shape.scale);
+    let highest = bars.iter().map(|bar| bar.height).fold(0.0, f64::max);
+    let most = ticks.last().copied().unwrap_or(highest).max(1e-9);
     let painter = ui.painter();
-    if has_scale {
-        let left = rect.left();
-        rect.min.x += SCALE;
-        let ticks = ticks(most);
-        most = ticks.last().copied().unwrap_or(1.0);
-        for tick in ticks {
-            let y = ground - (tick / most) as f32 * PLOT;
-            painter.hline(rect.x_range(), y, Stroke::new(1.0, theme.ink(0.06)));
-            let (at, font) = (pos2(left + SCALE - 12.0, y), theme::sans(11.5));
-            painter.text(at, Align2::RIGHT_CENTER, tick, font, theme.faint);
-        }
+    for tick in ticks {
+        let y = ground - (tick / most) as f32 * shape.height;
+        let strength = if *tick == 0.0 { 0.2 } else { 0.06 };
+        let line = Rect::from_min_size(pos2(rect.left(), y - 1.0), vec2(rect.width(), 1.0));
+        painter.rect_filled(line, 0.0, theme.ink(strength));
+        let at = pos2(rect.left() - 12.0, y);
+        let font = theme::mono(11.0);
+        painter.text(at, Align2::RIGHT_CENTER, tick, font, theme.faint);
     }
+    if ticks.is_empty() {
+        let line = Rect::from_min_size(pos2(rect.left(), ground), vec2(rect.width(), 1.0));
+        painter.rect_filled(line, 0.0, theme.strong);
+    }
+
     let step = rect.width() / bars.len().max(1) as f32;
     let pointed = response
         .hover_pos()
-        .filter(|at| at.x >= rect.left())
-        .map(|at| (((at.x - rect.left()) / step) as usize).min(bars.len().saturating_sub(1)));
-
-    painter.hline(rect.x_range(), ground, Stroke::new(1.0, theme.ink(0.2)));
+        .filter(|at| at.x >= rect.left() && at.y <= ground)
+        .map(|at| ((at.x - rect.left()) / step) as usize)
+        .filter(|index| *index < bars.len());
+    let peak = bars.iter().position(|bar| bar.height == highest);
     for (index, bar) in bars.iter().enumerate() {
         let center = rect.left() + step * (index as f32 + 0.5);
-        let share = if most > 0.0 { bar.height / most } else { 0.0 };
-        let mut height = share as f32 * PLOT;
+        let mut height = (bar.height / most) as f32 * shape.height;
         if bar.height > 0.0 {
             height = height.max(2.0);
         }
-        let width = (step * 0.5).min(26.0);
-        let shape = Rect::from_min_max(
-            pos2(center - width / 2.0, ground - height),
-            pos2(center + width / 2.0, ground),
-        );
         let is_pointed = pointed == Some(index);
         let strength = if pointed.is_none() || is_pointed {
             1.0
         } else {
-            0.5
+            shape.faded
         };
-        let corners = egui::CornerRadius {
-            nw: 3,
-            ne: 3,
-            sw: 0,
-            se: 0,
-        };
-        painter.rect_filled(shape, corners, theme.accent.gamma_multiply(strength));
-        let color = if is_pointed { theme.text } else { theme.faint };
-        let below = pos2(center, ground + 8.0);
-        let font = theme::sans(12.0);
-        painter.text(below, Align2::CENTER_TOP, &bar.label, font, color);
-        if !has_scale && pointed.is_none() && highest == Some(index) {
-            let above = shape.center_top() - vec2(0.0, 6.0);
-            let font = theme::sans(12.0);
-            painter.text(above, Align2::CENTER_BOTTOM, &bar.value, font, theme.text);
+        let width = (step * shape.share).min(shape.bar);
+        let foot = pos2(center - width / 2.0, ground - height);
+        let block = Rect::from_min_size(foot, vec2(width, height));
+        painter.rect_filled(block, 0.0, theme.accent.gamma_multiply(strength));
+        let is_lit = is_pointed && ticks.is_empty();
+        let color = if is_lit { theme.text } else { theme.faint };
+        let below = pos2(center, ground + ABOVE_LABEL + LABEL / 2.0);
+        let font = shape.label.clone();
+        painter.text(below, Align2::CENTER_CENTER, &bar.label, font, color);
+        if pointed.is_none() && peak == Some(index) && !bar.peak.is_empty() {
+            let above = pos2(center, block.top() - 14.0);
+            let font = theme::sans(11.0);
+            painter.text(above, Align2::CENTER_CENTER, &bar.peak, font, theme.text);
         }
     }
-    if let Some(bar) = pointed.and_then(|index| bars.get(index)) {
-        let index = pointed.unwrap_or(0) as f32;
-        readout(ui, rect, rect.left() + step * (index + 0.5), bar);
+    if let Some((index, bar)) = pointed.and_then(|index| Some((index, bars.get(index)?))) {
+        let left = rect.left() + step * index as f32;
+        let top = ground - (bar.height / most) as f32 * shape.height;
+        // Those at the ends stay inside the chart.
+        let (side, x) = if index < 2 {
+            (Align2::LEFT_BOTTOM, left)
+        } else if index + 2 >= bars.len() {
+            (Align2::RIGHT_BOTTOM, left + step)
+        } else {
+            (Align2::CENTER_BOTTOM, left + step / 2.0)
+        };
+        readout(ui, side, pos2(x, top - 8.0), bar);
     }
 }
 
@@ -140,83 +214,92 @@ fn ticks(most: f64) -> Vec<f64> {
     (0..=count).map(|n| f64::from(n) * step).collect()
 }
 
-/// What a chart shows, as rows of words: the first of each at the left, and
-/// the others at the right.
-pub fn table<const N: usize>(ui: &mut Ui, head: Option<[&str; N]>, rows: &[[String; N]]) {
-    const COLUMN: f32 = 130.0;
-    const ROW: f32 = 32.0;
-    let theme = Theme::of(ui.ctx());
-    let mut row = |cells: [&str; N], size: f32, colors: [Color32; 2]| {
-        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::hover());
-        let painter = ui.painter();
-        painter.hline(rect.x_range(), rect.bottom(), theme.line());
-        for (index, cell) in cells.into_iter().enumerate() {
-            let after = (N - 1 - index) as f32 * COLUMN;
-            let (at, side, color) = match index {
-                0 => (rect.left_center(), Align2::LEFT_CENTER, colors[0]),
-                _ => {
-                    let at = rect.right_center() - vec2(after, 0.0);
-                    (at, Align2::RIGHT_CENTER, colors[1])
-                }
-            };
-            painter.text(at, side, cell, theme::sans(size), color);
-        }
-    };
-    if let Some(head) = head {
-        row(head, 12.0, [theme.faint; 2]);
-    }
-    for cells in rows {
-        let cells = std::array::from_fn(|index| cells[index].as_str());
-        row(cells, 13.5, [theme.text, theme.muted]);
-    }
-}
-
-/// What a bar stands for, over the chart.
-fn readout(ui: &Ui, chart: Rect, center: f32, bar: &Bar) {
+/// What a bar stands for, one of its corners or sides at `at`.
+fn readout(ui: &Ui, side: Align2, at: egui::Pos2, bar: &Bar) {
     let theme = Theme::of(ui.ctx());
     let painter = ui.painter();
     let value = painter.layout_no_wrap(bar.value.clone(), theme::bold(14.0), theme.text);
     let detail = painter.layout_no_wrap(bar.detail.clone(), theme::sans(12.0), theme.muted);
-    let size = vec2(value.size().x.max(detail.size().x) + 24.0, 48.0);
-    let left =
-        (center - size.x / 2.0).clamp(chart.left(), (chart.right() - size.x).max(chart.left()));
-    let rect = Rect::from_min_size(pos2(left, chart.top()), size);
-    painter.rect_filled(rect, theme::RADIUS, theme.surface);
-    let stroke = Stroke::new(1.0, theme.ink(0.2));
-    painter.rect_stroke(rect, theme::RADIUS, stroke, StrokeKind::Inside);
-    painter.galley(rect.min + vec2(12.0, 6.0), value, theme.text);
-    painter.galley(rect.min + vec2(12.0, 26.0), detail, theme.muted);
+    let size = vec2(value.size().x.max(detail.size().x) + 26.0, 54.0);
+    let rect = side.anchor_size(at, size);
+    painter.rect_filled(rect, 0.0, theme.background);
+    let stroke = Stroke::new(1.0, theme.strong);
+    painter.rect_stroke(rect, 0.0, stroke, StrokeKind::Inside);
+    let line = |y: f32, galley: std::sync::Arc<egui::Galley>, color| {
+        let at = rect.min + vec2(13.0, y - galley.size().y / 2.0);
+        painter.galley(at, galley, color);
+    };
+    line(19.0, value, theme.text);
+    line(37.0, detail, theme.muted);
 }
 
-/// Bars that lie, one for each name, with how many.
-pub fn named_bars(ui: &mut Ui, bars: &[(String, usize)]) {
-    const NAME: f32 = 120.0;
+/// What a chart shows, as rows of words: the first of each at the left, and
+/// the others at the right of as much room each.
+pub fn table<const N: usize>(ui: &mut Ui, head: Option<[&str; N]>, rows: &[[String; N]]) {
+    const HEAD: f32 = 24.0;
+    const ROW: f32 = 32.0;
+    let theme = Theme::of(ui.ctx());
+    let row = |ui: &mut Ui, cells: [&str; N], height: f32, line: f32, is_head: bool| {
+        let size = vec2(ui.available_width(), height);
+        let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+        let painter = ui.painter();
+        for (index, cell) in cells.into_iter().enumerate() {
+            let (font, color) = match (is_head, index) {
+                (true, _) => (theme::medium(12.0), theme.faint),
+                (false, 2) => (theme::sans(14.0), theme.muted),
+                (false, _) => (theme::sans(14.0), theme.text),
+            };
+            let y = rect.top() + line;
+            let (x, side) = if index == 0 {
+                (rect.left(), Align2::LEFT_CENTER)
+            } else {
+                let share = (index + 1) as f32 / N as f32;
+                let x = rect.left() + rect.width() * share;
+                (x, Align2::RIGHT_CENTER)
+            };
+            painter.text(pos2(x, y), side, cell, font, color);
+        }
+        rect
+    };
+    if let Some(head) = head {
+        row(ui, head, HEAD, 8.0, true);
+    }
+    for (index, cells) in rows.iter().enumerate() {
+        let cells = std::array::from_fn(|index| cells[index].as_str());
+        let rect = row(ui, cells, ROW, ROW / 2.0, false);
+        if index > 0 {
+            ui.painter().hline(rect.x_range(), rect.top(), theme.line());
+        }
+    }
+}
+
+/// Bars that lie, one for each name, with how many: each `height` high, and
+/// `gap` between their rows.
+pub fn named_bars(ui: &mut Ui, bars: &[(String, usize)], height: f32, gap: f32) {
+    const NAME: f32 = 104.0;
+    const BEFORE: f32 = 12.0;
+    const LONGEST: f32 = 0.85;
     let theme = Theme::of(ui.ctx());
     let most = bars.iter().map(|(_, n)| *n).max().unwrap_or(1).max(1);
-    for (name, count) in bars {
-        let size = vec2(ui.available_width(), 22.0);
+    for (index, (name, count)) in bars.iter().enumerate() {
+        if index > 0 {
+            ui.add_space(gap);
+        }
+        let size = vec2(ui.available_width(), 20.0);
         let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
         response.hint(format!("{name}: {count} anime"));
         let painter = ui.painter();
-        let font = theme::sans(13.5);
-        let name = fit_text(painter, name, font, theme.muted, NAME - 12.0, 1);
-        let at = pos2(rect.left(), rect.center().y - name.size().y / 2.0);
-        painter.galley(at, name, theme.muted);
-        let room = (rect.width() - NAME - 50.0).max(0.0);
+        let font = theme::sans(14.0);
+        paint_in_line(painter, rect.min, 20.0, name, font, theme.muted, NAME);
+        let room = (rect.width() - NAME - BEFORE) * LONGEST;
         let width = (room * *count as f32 / most as f32).max(2.0);
-        let left = rect.left() + NAME;
-        let bar =
-            Rect::from_center_size(pos2(left + width / 2.0, rect.center().y), vec2(width, 8.0));
-        painter.rect_filled(bar, 2.0, theme.accent);
+        let left = rect.left() + NAME + BEFORE;
+        let center = pos2(left + width / 2.0, rect.center().y);
+        let bar = Rect::from_center_size(center, vec2(width, height));
+        painter.rect_filled(bar, 0.0, theme.accent);
         let at = pos2(bar.right() + 8.0, rect.center().y);
         let font = theme::sans(12.0);
-        painter.text(
-            at,
-            Align2::LEFT_CENTER,
-            count.to_string(),
-            font,
-            theme.muted,
-        );
+        painter.text(at, Align2::LEFT_CENTER, count, font, theme.muted);
     }
 }
 
@@ -229,7 +312,8 @@ pub struct Part {
 /// One bar cut into what it's made of, and what each part is below it. The
 /// others fade while one is pointed at.
 pub fn parts_bar(ui: &mut Ui, parts: &[Part]) {
-    let theme = Theme::of(ui.ctx());
+    const GAP: f32 = 2.0;
+    const LEAST: f32 = 3.0;
     let id = ui.scope_id().with("pointed part");
     let pointed: Option<usize> = ui.data(|d| d.get_temp(id)).flatten();
     let mut now = None;
@@ -244,39 +328,69 @@ pub fn parts_bar(ui: &mut Ui, parts: &[Part]) {
     let total: usize = parts.iter().map(|part| part.count).sum();
     let size = vec2(ui.available_width(), 24.0);
     let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
-    let room = rect.width() - GAP * parts.len().saturating_sub(1) as f32;
+    let room = rect.width() - GAP * (parts.len() as f32 - 1.0);
+    let is_small = |part: &Part| room * (part.count as f32) < LEAST * total as f32;
+    // What's left by those that are wider than they'd be.
+    let small = parts.iter().filter(|part| is_small(part)).count();
+    let large = parts.iter().filter(|part| !is_small(part));
+    let large: usize = large.map(|part| part.count).sum();
+    let room = room - LEAST * small as f32;
     let mut left = rect.left();
     for (index, part) in parts.iter().enumerate() {
-        let width = room * part.count as f32 / total.max(1) as f32;
+        let width = if is_small(part) {
+            LEAST
+        } else {
+            room * part.count as f32 / large as f32
+        };
         let piece = Rect::from_min_size(pos2(left, rect.top()), vec2(width, rect.height()));
         let color = part.color.gamma_multiply(strength(index));
-        ui.painter().rect_filled(piece, 2.0, color);
+        ui.painter().rect_filled(piece, 0.0, color);
         if response.hover_pos().is_some_and(|at| piece.contains(at)) {
             now = Some(index);
         }
         left += width + GAP;
     }
-    ui.add_space(8.0);
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing.x = 22.0;
-        for (index, part) in parts.iter().enumerate() {
-            let text = format!("{} {}", part.name, part.count);
-            let painter = ui.painter();
-            let color = theme.muted.gamma_multiply(strength(index));
-            let text = painter.layout_no_wrap(text, theme::sans(13.0), color);
-            let size = vec2(text.size().x + 16.0, 20.0);
-            let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-            let center = rect.left_center() + vec2(5.0, 0.0);
-            let dot = Rect::from_center_size(center, egui::Vec2::splat(10.0));
-            let fill = part.color.gamma_multiply(strength(index));
-            ui.painter().rect_filled(dot, 2.0, fill);
-            let at = pos2(rect.left() + 16.0, rect.center().y - text.size().y / 2.0);
-            ui.painter().galley(at, text, color);
-        }
-    });
+    ui.add_space(20.0);
+    legend(ui, parts, strength);
     if now != pointed {
         ui.data_mut(|d| d.insert_temp(id, now));
-        ui.ctx().request_repaint();
+        ui.request_repaint();
+    }
+}
+
+/// What each part is and how many, three beside each other.
+fn legend(ui: &mut Ui, parts: &[Part], strength: impl Fn(usize) -> f32) {
+    const COLUMNS: usize = 3;
+    const ROW: f32 = 20.0;
+    const GAP: Vec2 = vec2(24.0, 8.0);
+    let theme = Theme::of(ui.ctx());
+    let rows = parts.len().div_ceil(COLUMNS) as f32;
+    let size = vec2(ui.available_width(), rows * (ROW + GAP.y) - GAP.y);
+    let (area, _) = ui.allocate_exact_size(size, Sense::hover());
+    let width = (area.width() - GAP.x * (COLUMNS - 1) as f32) / COLUMNS as f32;
+    for (index, part) in parts.iter().enumerate() {
+        let cell = vec2((index % COLUMNS) as f32, (index / COLUMNS) as f32);
+        let at = area.min + cell * vec2(width + GAP.x, ROW + GAP.y);
+        let rect = Rect::from_min_size(at, vec2(width, ROW));
+        let strength = strength(index);
+        let painter = ui.painter();
+        let dot = Rect::from_min_size(at + vec2(0.0, 5.0), Vec2::splat(10.0));
+        painter.rect_filled(dot, 2.0, part.color.gamma_multiply(strength));
+        let color = theme.text.gamma_multiply(strength);
+        let count = part.count.to_string();
+        let font = theme::medium(14.0);
+        let count = painter.text(
+            rect.right_center(),
+            Align2::RIGHT_CENTER,
+            count,
+            font,
+            color,
+        );
+        let color = theme.muted.gamma_multiply(strength);
+        let room = count.left() - rect.left() - 26.0;
+        let name = fit_text(painter, part.name, theme::sans(14.0), color, room, 1);
+        let at = rect.left_center() + vec2(18.0, -name.size().y / 2.0);
+        painter.galley(at, name, color);
     }
 }
 
