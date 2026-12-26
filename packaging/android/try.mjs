@@ -169,7 +169,7 @@ async function main() {
   say("starting it");
   shell(`am start -W -n ${APP}/.MainActivity`);
   picture("phone-start");
-  const page = await Page.open();
+  let page = await Page.open();
   await until("The page stayed empty", 60, () => page.isThere("main *"));
   await wait(3);
   picture("phone-first");
@@ -185,7 +185,11 @@ async function main() {
   await play(page, file, "phone");
 
   // A TV of the same Android: wide, and with a remote.
-  shell("wm size 1920x1080 && wm density 320");
+  shell(`am force-stop ${APP} && wm size 1920x1080 && wm density 320`);
+  await wait(3);
+  shell(`am start -W -n ${APP}/.MainActivity`);
+  page = await Page.open();
+  await until("The page stayed empty on a TV", 60, () => page.isThere("main *"));
   await page.ask("Page.enable");
   await page.ask("Page.addScriptToEvaluateOnNewDocument", {
     source: `{
