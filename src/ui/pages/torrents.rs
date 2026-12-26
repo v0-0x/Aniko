@@ -93,7 +93,10 @@ fn ask(backend: &Arc<Backend>) -> Answer {
 
 impl Page for TorrentsPage {
     fn show(&mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>) {
+        let host = cx.backend.sharing.download_host_name(cx.backend);
+        let host = host.map(|host| format!("The torrent client on {host}"));
         let client = match cx.settings.torrent.default_client {
+            _ if host.is_some() => host.as_deref().unwrap_or_default(),
             TorrentClientKind::Qbittorrent => "qBittorrent",
             TorrentClientKind::Transmission => "Transmission",
             TorrentClientKind::None => {
@@ -218,7 +221,8 @@ impl TorrentsPage {
     }
 
     fn menu(&mut self, ui: &mut egui::Ui, cx: &Cx<'_>, torrent: &Torrent) {
-        if menu_item(ui, Icon::FolderOpen, "Open its folder") {
+        let is_here = cx.settings.sharing.download_to.is_empty();
+        if is_here && menu_item(ui, Icon::FolderOpen, "Open its folder") {
             let path = torrent.path.clone();
             cx.backend.attempt(move |_| torrents::open_folder(&path));
         }

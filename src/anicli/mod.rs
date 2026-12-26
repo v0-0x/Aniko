@@ -6,7 +6,7 @@ mod matching;
 #[cfg_attr(windows, path = "shell/windows.rs")]
 mod shell;
 
-pub use driver::{AniCli, Found, is_same_query};
+pub use driver::{AniCli, Elsewhere, Found, Stream, is_same_query};
 pub use matching::{Mapping, save_mapping};
 #[cfg(windows)]
 pub use shell::find_shell;

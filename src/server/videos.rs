@@ -11,10 +11,11 @@ use serde_json::{Value, json};
 
 use super::login::random_key;
 use super::proxy;
-use super::transcode::{self, Caps, Input, Method, Plan, Probe};
+use super::transcode::{self, Caps, How, Input, Method, Plan, Probe};
 use super::{Server, guard};
 use crate::aniskip::{self, Skip};
 use crate::backend::Backend;
+use crate::history::Source;
 use crate::online::Via;
 use crate::player::tracker::Tracker;
 use crate::player::tracks::{self, SubChoice, Track};
@@ -86,10 +87,10 @@ impl Wanted {
             }
             Self::File { path } => {
                 // Only the library's files can be asked for.
-                let files = backend.library.all()?;
-                let file = files.into_iter().find(|f| f.path == Path::new(&path));
+                let files = backend.files();
+                let file = files.find(Path::new(&path));
                 let file = file.ok_or_else(|| Error::new("That file isn't in the library."))?;
-                Play::File(file.path)
+                Play::File(file.path.clone())
             }
             Self::Listed { playlist, index } => {
                 let list = playlists::all(&backend.db);
@@ -134,6 +135,8 @@ impl Wanted {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum From {
     File,
+    /// A file on another computer at home.
+    Shared,
     Torrent,
     /// `true` for a list of parts.
     Web(bool),
@@ -150,20 +153,6 @@ pub struct Video {
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-/// How a video is to be sent, as the player asks for it.
-#[derive(Debug, Default, Deserialize)]
-#[serde(default)]
-pub struct How {
-    pub caps: String,
-    /// Which of the audio tracks, from 0.
-    pub audio: usize,
-    pub method: Option<Method>,
-    /// Subtitles to draw on the picture, from 0.
-    pub burn: Option<usize>,
-    /// Without the computer's own encoder.
-    pub software: bool,
 }
 
 /// What a player did.
@@ -197,6 +186,8 @@ impl Videos {
         let url = &request.stream.url;
         let from = if url.starts_with(crate::torrents::stream::PROTOCOL) {
             From::Torrent
+        } else if url.starts_with("http") && request.source == Source::Local {
+            From::Shared
         } else if url.starts_with("http") {
             From::Web(proxy::is_list(&request.stream)?)
         } else {
@@ -258,29 +249,18 @@ impl Video {
 
     /// How ffmpeg makes what the player asks for.
     pub fn plan(&self, backend: &Backend, how: &How, in_parts: bool) -> Result<Plan> {
-        let settings = &backend.settings().transcode;
-        let probe = self.probe(backend)?;
-        let caps = Caps::parse(&how.caps);
-        let plan = Plan::new(probe, settings, how.method, how.audio, &caps, in_parts);
-        let plan = match how.burn {
-            Some(track) => plan.with_burnt(probe, track)?,
-            None => plan,
-        };
-        Ok(if how.software {
-            plan.in_software()
-        } else {
-            plan
-        })
+        how.plan(
+            &backend.settings().transcode,
+            self.probe(backend)?,
+            in_parts,
+        )
     }
 
     /// Where the player starts when it asks for `at`, and how.
     pub fn start(&self, backend: &Backend, plan: Plan, at: f64) -> (f64, Plan) {
         let settings = &backend.settings().transcode;
         let clock = self.probe(backend).map_or(0.0, |probe| probe.clock);
-        match transcode::start_of(settings, &plan, &self.input(backend), clock, at) {
-            Some(start) => (start, plan),
-            None => (at, plan.converted()),
-        }
+        transcode::start(settings, plan, &self.input(backend), clock, at)
     }
 
     /// Its tracks with mpv's numbers: from 1, each kind on its own. Files
@@ -323,6 +303,13 @@ impl Video {
             let files = transcode::external_subtitles(Path::new(self.path()));
             return files.into_iter().map(|f| (f.name, f.lang)).collect();
         }
+        if self.from == From::Shared {
+            let copies = self.request.subtitles.iter();
+            let names = copies.filter_map(|path| path.file_name());
+            return names
+                .map(|name| (name.to_string_lossy().into_owned(), String::new()))
+                .collect();
+        }
         let url = &self.request.stream.subtitles;
         if url.is_empty() {
             return Vec::new();
@@ -360,6 +347,10 @@ impl Video {
         let (name, _) = others.get(index - own).ok_or_else(no_subtitles)?;
         let text = match self.from {
             From::File => transcode::external_file(Path::new(self.path()), name)?,
+            From::Shared => {
+                let copy = self.request.subtitles.get(index - own);
+                transcode::read_subtitles(copy.ok_or_else(no_subtitles)?)?
+            }
             _ => proxy::text(&self.request.stream, &self.request.stream.subtitles)?,
         };
         Ok(if is_styled {
@@ -497,6 +488,7 @@ impl Video {
             "start": request.start,
             "from": match self.from {
                 From::File => "file",
+                From::Shared => "shared",
                 From::Torrent => "torrent",
                 From::Web(true) => "list",
                 From::Web(false) => "web",

@@ -30,7 +30,8 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Cx<'_>, anime: &Shelved, opened: &mut Ha
         let (row, rect) = list_row(ui, HEIGHT, 210.0, |ui| {
             let (symbol, label) = files_word(is_open);
             toggles = icon_button(ui, symbol, label).clicked();
-            if icon_button(ui, Icon::FolderOpen, "Open folder").clicked() {
+            let is_here = !anime.dir.as_os_str().is_empty();
+            if is_here && icon_button(ui, Icon::FolderOpen, "Open folder").clicked() {
                 open(cx, &anime.dir);
             }
             if let Some(next) = &anime.next {
@@ -62,7 +63,6 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Cx<'_>, anime: &Shelved, opened: &mut Ha
             }
             let (symbol, label) = files_word(is_open);
             toggles |= menu_item(ui, symbol, label);
-            ui.separator();
             files_menu(ui, cx, id);
         });
         if row.clicked() {
@@ -77,6 +77,10 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Cx<'_>, anime: &Shelved, opened: &mut Ha
         if is_open {
             for file in &anime.files {
                 file_row(ui, cx, anime, file);
+            }
+            if anime.dir.as_os_str().is_empty() {
+                ui.add_space(14.0);
+                return;
             }
             let dir = RichText::new(anime.dir.to_string_lossy()).size(12.0);
             ui.add_space(6.0);
@@ -196,7 +200,12 @@ fn file_row(ui: &mut egui::Ui, cx: &mut Cx<'_>, anime: &Shelved, file: &LocalFil
     };
     let at = middle.left_top() + vec2(70.0, 8.0);
     paint_line(painter, at, &number, theme::medium(13.0), color, 70.0);
-    let facts = [file.parsed.resolution.clone(), file_size(file.size)];
+    let host = file.host.as_ref().map(|host| format!("on {}", host.name));
+    let facts = [
+        host.unwrap_or_default(),
+        file.parsed.resolution.clone(),
+        file_size(file.size),
+    ];
     let facts = facts.into_iter().filter(|f| !f.is_empty());
     let facts = facts.collect::<Vec<_>>().join(" · ");
     let facts = painter.layout_no_wrap(facts, theme::sans(12.5), theme.faint);

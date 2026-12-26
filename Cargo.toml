@@ -43,6 +43,12 @@ futures-core = "0.3"
 getrandom = "0.4.4"
 gethostname = "1"
 network-interface = "2"
+socket2 = "0.6"
+x25519-dalek = { version = "3", default-features = false, features = ["static_secrets"] }
+hmac = "0.13"
+aes-gcm = "0.11"
+data-encoding = "2"
+flate2 = "1"
 qrcodegen = "1"
 zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
 wreq = { version = "0.16", default-features = false, features = ["brotli", "cookies", "deflate", "gzip", "stream", "tokio-rt", "zstd"] }

@@ -6,13 +6,13 @@ pub mod client;
 mod nyaa;
 pub mod release;
 pub mod search;
-mod serve;
+pub mod serve;
 pub mod stream;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -25,6 +25,7 @@ use crate::backend::{Backend, NoticeKind};
 use crate::downloads;
 use crate::providers::{TorrentProvider, TorrentQuery, TorrentResult};
 use crate::settings::{Settings, TorrentClientConfig, TorrentClientKind};
+use crate::share::TorrentsWish;
 use crate::util::format::count;
 use crate::util::process::{detach, find_program};
 use crate::util::{Error, Result};
@@ -41,6 +42,8 @@ const COUNT_EVERY: Duration = Duration::from_secs(10);
 pub struct Torrents {
     /// The client in use, and the settings it was made with.
     client: Mutex<Option<Connected>>,
+    /// The one of the computer that downloads go to, when that's another.
+    elsewhere: OnceLock<Arc<dyn TorrentClient>>,
     active: AtomicUsize,
     pub auto: auto::AutoDownloader,
     pub streamer: Arc<Streamer>,
@@ -57,13 +60,29 @@ impl Torrents {
     pub fn new(dir: PathBuf) -> Self {
         Self {
             client: Mutex::default(),
+            elsewhere: OnceLock::new(),
             active: AtomicUsize::default(),
             auto: auto::AutoDownloader::default(),
             streamer: Arc::new(Streamer::new(dir)),
         }
     }
 
+    /// Asks this one while downloads go to another computer.
+    pub fn use_elsewhere(&self, client: impl TorrentClient + 'static) {
+        // Set once, at the start.
+        let _ = self.elsewhere.set(Arc::new(client));
+    }
+
+    /// The client that torrents go to.
     pub fn client(&self, settings: &Settings) -> Result<Arc<dyn TorrentClient>> {
+        match self.elsewhere.get() {
+            Some(client) if !settings.sharing.download_to.is_empty() => Ok(Arc::clone(client)),
+            _ => self.own_client(settings),
+        }
+    }
+
+    /// This computer's own.
+    pub fn own_client(&self, settings: &Settings) -> Result<Arc<dyn TorrentClient>> {
         let (kind, config) = client::chosen(settings).ok_or_else(|| {
             Error::new("There's no torrent client yet. Choose one in Settings › Torrents.")
         })?;
@@ -202,13 +221,38 @@ pub fn magnet(backend: &Backend, result: &TorrentResult) -> Result<String> {
 pub fn download(backend: &Backend, media: &Media, results: &[TorrentResult]) -> Result<()> {
     let links = results.iter().map(|r| magnet(backend, r));
     let links: Vec<String> = links.collect::<Result<_>>()?;
-    add(backend, &links, &folder_for(backend, media.id, media))?;
-    let text = format!(
-        "Sent {} to the torrent client",
-        count(links.len(), "torrent")
-    );
+    let to = send(backend, media.id, links)?;
+    let text = format!("Sent {} to {to}", count(results.len(), "torrent"));
     backend.notify(NoticeKind::Success, text);
     Ok(())
+}
+
+/// Gives links to the torrent client: this computer's, or that of the one
+/// that downloads go to. Says whose.
+fn send(backend: &Backend, id: MediaId, links: Vec<String>) -> Result<String> {
+    if let Some(host) = backend.sharing.download_host(backend)? {
+        let wish = TorrentsWish {
+            media_id: id,
+            uris: links,
+        };
+        backend.sharing.send_torrents(backend, &host, &wish)?;
+        return Ok(host.name);
+    }
+    add_here(backend, id, &links)?;
+    Ok("the torrent client".to_owned())
+}
+
+/// Has this computer's client download links of an anime, or of none in
+/// particular with 0. Returns the folder they go to.
+pub fn add_here(backend: &Backend, id: MediaId, links: &[String]) -> Result<String> {
+    let folder = if id > 0 {
+        folder_for(backend, id, &*backend.media(id)?)
+    } else {
+        let folder = downloads::download_dir(&backend.settings().library);
+        folder.map_or(String::new(), |f| f.to_string_lossy().into_owned())
+    };
+    add(backend, links, &folder)?;
+    Ok(folder)
 }
 
 /// Where an anime's torrents go; empty for where the client puts them.
@@ -225,30 +269,33 @@ fn folder_for(backend: &Backend, id: MediaId, media: &Media) -> String {
 
 /// Adds links that aren't of any anime in particular.
 pub fn add_link(backend: &Backend, link: &str) -> Result<()> {
-    let folder = downloads::download_dir(&backend.settings().library).unwrap_or_default();
-    add(
-        backend,
-        &[link.trim().to_owned()],
-        &folder.to_string_lossy(),
-    )
+    send(backend, 0, vec![link.trim().to_owned()])?;
+    Ok(())
 }
 
 /// Adds links to the client, started first if it isn't running.
 fn add(backend: &Backend, links: &[String], folder: &str) -> Result<()> {
-    let client = backend.torrents.client(&backend.settings())?;
+    let client = backend.torrents.own_client(&backend.settings())?;
     match client.add(links, folder) {
         Err(ClientError::Unreachable(_)) => {
-            start_client(backend)?;
+            start_own_client(backend)?;
             Ok(client.add(links, folder)?)
         }
         result => Ok(result?),
     }
 }
 
-/// Starts the client, and waits until it answers.
+/// Starts the client that torrents go to, and waits until it answers.
 pub fn start_client(backend: &Backend) -> Result<()> {
+    match backend.sharing.download_host(backend)? {
+        Some(host) => backend.sharing.start_client_on(backend, &host),
+        None => start_own_client(backend),
+    }
+}
+
+pub fn start_own_client(backend: &Backend) -> Result<()> {
     let settings = backend.settings();
-    let client = backend.torrents.client(&settings)?;
+    let client = backend.torrents.own_client(&settings)?;
     let (_, config) = client::chosen(&settings).ok_or_else(|| Error::new("No torrent client"))?;
     match client.version() {
         Ok(_) => return Ok(()),

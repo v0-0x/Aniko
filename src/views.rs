@@ -277,7 +277,9 @@ fn to_continue(
         if !seen.insert(watched.media_id) || candidates.len() > 2 * MAX_CONTINUE {
             continue;
         }
-        if let Some(media) = backend.anilist.known_media(watched.media_id) {
+        if let Some(media) = backend.anilist.known_media(watched.media_id)
+            && backend.anilist.is_allowed(media.id)
+        {
             candidates.push((media, after_watching(watched), watched.updated_at));
         }
     }

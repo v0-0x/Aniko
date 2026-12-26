@@ -42,12 +42,13 @@ pub fn show(ui: &mut egui::Ui, cx: &Cx<'_>, settings: &mut Settings) {
             d.get_temp_mut_or_insert_with(id, || AniCli::version(ani_cli))
                 .clone()
         });
-        match version {
-            Some(version) => _ = muted(ui, version),
-            None => badge_word(ui, is_installed),
+        match (version, cx.backend.sharing.ani_cli_from(cx.backend)) {
+            (Some(version), _) => _ = muted(ui, version),
+            (None, Some(host)) if !is_installed => _ = muted(ui, format!("Uses {host}'s")),
+            (None, _) => badge_word(ui, is_installed),
         }
     });
-    if !is_installed && looking::shows(ui, "ani-cli install") {
+    if cx.backend.sharing.lacks_ani_cli(cx.backend) && looking::shows(ui, "ani-cli install") {
         how_to_get(ui, cx, &programs::ANI_CLI);
     }
 }

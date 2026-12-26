@@ -349,7 +349,7 @@ struct Sheet {
 }
 
 impl Sheet {
-    fn all(&self, backend: &Backend, id: MediaId) -> Result<Vec<manga::Page>> {
+    fn all(&self, backend: &Arc<Backend>, id: MediaId) -> Result<Vec<manga::Page>> {
         let ids = std::slice::from_ref(&self.chapter);
         let chapters = chapters_of(backend, id, &self.provider, ids)?;
         manga::pages(backend, &self.provider, id, &chapters[0])
