@@ -1,0 +1,658 @@
+/* What only some pages have: profiles, the library's tools, the settings'
+   less common parts, and the numbers. */
+
+.title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.title .tabs {
+  margin: 0;
+  border: 0;
+}
+
+h2 em {
+  margin-left: 0.8rem;
+  color: var(--faint);
+  font-size: 0.87rem;
+  font-weight: 400;
+}
+
+.halves {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));
+  grid-gap: 0 3rem;
+}
+
+.halves > * {
+  min-width: 0;
+}
+
+.path {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.wide-only {
+  white-space: nowrap;
+}
+
+/* --- profiles --------------------------------------------------------------------- */
+
+.on-art.high {
+  padding-top: 8rem;
+}
+
+.who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.who > .picture {
+  width: 7rem;
+  height: 7rem;
+  margin-right: 1.5rem;
+  border-radius: 50%;
+}
+
+.who > div {
+  flex: 1;
+  min-width: 14rem;
+}
+
+.who p {
+  color: var(--muted);
+}
+
+.facts button:hover,
+.facts button:focus {
+  color: var(--accent);
+}
+
+.profile {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 22rem;
+  grid-gap: 3rem;
+}
+
+.activity {
+  display: flex;
+  align-items: flex-start;
+  padding: 0.9rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.activity > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.activity .picture {
+  flex: none;
+  width: 2.7rem;
+  height: 3.8rem;
+  margin-right: 0.9rem;
+  border-radius: 6px;
+}
+
+.activity .picture.round {
+  height: 2.7rem;
+  border-radius: 50%;
+}
+
+.activity .picture.sign {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+}
+
+.activity .picture.tiny {
+  display: inline-block;
+  width: 1.2rem;
+  height: 1.2rem;
+  margin-right: 0.4rem;
+  border-radius: 50%;
+  vertical-align: middle;
+}
+
+.activity em {
+  color: var(--muted);
+}
+
+.about-it {
+  margin-top: 0.3rem;
+  color: var(--faint);
+  font-size: 0.87rem;
+}
+
+.post {
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.post.cut {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+}
+
+.heart {
+  display: flex;
+  align-items: center;
+  min-height: 2.4rem;
+  margin-left: 0.8rem;
+  color: var(--faint);
+}
+
+.heart:hover,
+.heart.on {
+  color: var(--accent);
+}
+
+.heart .icon {
+  margin-right: 0.3rem;
+}
+
+.end {
+  padding: 1rem 0;
+}
+
+.people {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr));
+  grid-gap: 1.4rem 1rem;
+  margin: 1rem 0;
+}
+
+.person strong {
+  display: block;
+  overflow: hidden;
+  font-weight: 500;
+  text-align: center;
+  text-overflow: ellipsis;
+}
+
+/* As high as it's wide, also where a style for that isn't known. */
+.square {
+  display: block;
+  position: relative;
+  margin-bottom: 0.5rem;
+  padding-top: 100%;
+}
+
+.square .picture {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 6px;
+}
+
+.person.round .picture {
+  border-radius: 50%;
+}
+
+.line > .word {
+  flex: none;
+  margin-left: 1.2rem;
+}
+
+.dialog .scroll h2 {
+  margin: 0.4rem 0 0.8rem;
+}
+
+.toast.offer {
+  pointer-events: auto;
+}
+
+/* --- the library's tools -------------------------------------------------------------- */
+
+.rows > div > .line {
+  border-bottom: 1px solid var(--line);
+}
+
+.inside {
+  padding-left: 1.6rem;
+}
+
+.inside:empty {
+  display: none;
+}
+
+.unmatched em,
+p.unmatched > .icon {
+  color: var(--accent);
+}
+
+p.unmatched {
+  margin: 0.6rem 0;
+}
+
+p.unmatched > .word {
+  margin-left: 0.8rem;
+}
+
+.line .file-edit {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+
+.file-edit > * {
+  margin-right: 1rem;
+}
+
+.numbers em {
+  overflow-wrap: anywhere;
+}
+
+.space {
+  max-width: 40rem;
+  margin: 1rem 0;
+}
+
+.toast.offer {
+  display: flex;
+  align-items: center;
+}
+
+.offer .word {
+  margin-left: 1rem;
+  color: var(--accent);
+}
+
+/* --- the settings ------------------------------------------------------------------------ */
+
+.line.folder {
+  min-height: 2.8rem;
+}
+
+.line.folder > .icon {
+  flex: none;
+  margin-right: 0.8rem;
+  color: var(--muted);
+}
+
+.place {
+  flex-wrap: nowrap;
+}
+
+.settings > div:nth-child(2) {
+  max-width: none;
+}
+
+.settings .tabs {
+  flex-wrap: wrap;
+}
+
+.setting > textarea.field,
+.dialog textarea {
+  width: 100%;
+  max-width: 26rem;
+  font: 0.9rem/1.5 ui-monospace, monospace;
+  text-align: left;
+  resize: vertical;
+}
+
+.setting em {
+  color: var(--muted);
+}
+
+.setting > .buttons {
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+.setting > .buttons > :last-child {
+  margin-right: 0;
+}
+
+.setting > .buttons > em {
+  overflow-wrap: anywhere;
+}
+
+.found-program {
+  white-space: nowrap;
+}
+
+.setting .face-picture {
+  width: 2.6rem;
+  height: 2.6rem;
+  margin-right: 1.3rem;
+  border-radius: 50%;
+}
+
+.setting > .badge {
+  margin-left: auto;
+}
+
+.badge {
+  margin-right: 1rem;
+  font-size: 0.87rem;
+  white-space: nowrap;
+}
+
+.range {
+  display: flex;
+  align-items: center;
+}
+
+.share {
+  width: 3.2rem;
+  font-weight: 500;
+  text-align: right;
+}
+
+.accents {
+  justify-content: flex-end;
+}
+
+.accents > * {
+  margin-right: 0.6rem;
+}
+
+.accent-dot {
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 50%;
+}
+
+.accent-dot.on {
+  box-shadow: 0 0 0 2px var(--background), 0 0 0 4px var(--text);
+}
+
+input[type="color"] {
+  width: 2rem;
+  height: 2rem;
+  border: 0;
+  padding: 0;
+  background: none;
+}
+
+.subtitle-sample {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  height: 9rem;
+  margin: 1rem 0;
+  padding-bottom: 0.6rem;
+  border-radius: 6px;
+  background: rgba(var(--ink), 0.16);
+  color: #fff;
+}
+
+.subtitle-sample.raised {
+  padding-bottom: 2.4rem;
+}
+
+.subtitle-sample span {
+  padding: 0.1rem 0.5rem;
+  font-weight: 600;
+  text-shadow: 0 0 3px #000, 0 1px 3px #000;
+}
+
+.subtitle-sample .on-box {
+  background: rgba(0, 0, 0, 0.6);
+}
+
+.subtitle-sample .on-solid {
+  background: #000;
+}
+
+.size-s {
+  font-size: 0.95rem;
+}
+
+.size-m {
+  font-size: 1.2rem;
+}
+
+.size-l {
+  font-size: 1.5rem;
+}
+
+.size-xl {
+  font-size: 1.9rem;
+}
+
+.addresses {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 1rem 0;
+}
+
+.addresses > div:last-child {
+  flex: 1;
+  min-width: 16rem;
+}
+
+.dots {
+  flex: none;
+  width: 9rem;
+  height: 9rem;
+  margin-right: 1.5rem;
+  border-radius: 6px;
+  background: #fff;
+  fill: #000;
+}
+
+.command {
+  display: flex;
+  align-items: center;
+}
+
+code,
+.log {
+  font: 0.87rem/1.6 ui-monospace, monospace;
+}
+
+.command code {
+  overflow-x: auto;
+  padding: 0.3rem 0.6rem;
+  border-radius: 6px;
+  background: rgba(var(--ink), 0.07);
+  white-space: nowrap;
+}
+
+.log {
+  max-height: 26rem;
+  margin-top: 0.6rem;
+  overflow: auto;
+  color: var(--muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.update {
+  margin: 0.5rem 0 1.5rem;
+}
+
+.update summary {
+  margin-top: 0.6rem;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.change {
+  margin-bottom: 1.1rem;
+}
+
+.change p,
+.dialog ul {
+  color: var(--muted);
+}
+
+.change a {
+  font-weight: 500;
+}
+
+/* --- the numbers ---------------------------------------------------------------------------- */
+
+.bars > a {
+  display: grid;
+  grid-template-columns: 8rem 1fr;
+  align-items: center;
+  position: relative;
+  min-height: 2rem;
+  padding-right: 3.5rem;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  padding: 0.4rem 0;
+  border-bottom: 1px solid var(--line);
+  font-weight: 400;
+  text-align: right;
+}
+
+th {
+  color: var(--faint);
+  font-size: 0.87rem;
+}
+
+th:first-child,
+td:first-child {
+  text-align: left;
+}
+
+.line .rank {
+  width: 1.6rem;
+  color: var(--faint);
+}
+
+.score {
+  font-size: 1.5rem;
+}
+
+.year-end {
+  display: flex;
+  align-items: center;
+}
+
+.year-end .picture {
+  flex: none;
+  width: 7rem;
+  height: 10.5rem;
+  margin-right: 1.3rem;
+  border-radius: 6px;
+}
+
+.year-end span > * {
+  display: block;
+}
+
+.year-end small,
+.year-end em {
+  color: var(--faint);
+}
+
+.year-end strong {
+  font-size: 1.15rem;
+}
+
+/* --- something to watch ------------------------------------------------------------------------- */
+
+.pick {
+  display: flex;
+  min-height: 16rem;
+}
+
+.pick > .picture {
+  flex: none;
+  width: 9.6rem;
+  height: 14.4rem;
+  margin-right: 1.3rem;
+  border-radius: 6px;
+}
+
+.pick strong {
+  font-size: 1.2rem;
+}
+
+.pick .about {
+  -webkit-line-clamp: 4;
+}
+
+.line .when {
+  flex: none;
+  margin-left: 1rem;
+  text-align: right;
+}
+
+.kinds .word {
+  margin-left: 1.2rem;
+}
+
+h2 .holiday-icon {
+  margin-right: 0.5rem;
+}
+
+/* The dot that says something waits for AniList. */
+.face {
+  position: relative;
+}
+
+.face .dot {
+  position: absolute;
+  top: -0.05rem;
+  right: -0.05rem;
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+@media (max-width: 900px) {
+  .profile {
+    display: block;
+  }
+
+  .wide-only {
+    display: none;
+  }
+
+  .halves {
+    display: block;
+  }
+
+  .halves > * + * {
+    margin-top: 1.5rem;
+  }
+}
+
+@media (max-width: 640px) {
+  .on-art.high {
+    padding-top: 5rem;
+  }
+
+  .who > .picture {
+    width: 4.5rem;
+    height: 4.5rem;
+    margin-right: 1rem;
+  }
+
+  .pick > .picture {
+    width: 6rem;
+    height: 9rem;
+  }
+
+  .addresses {
+    display: block;
+  }
+
+  .dots {
+    margin-bottom: 1rem;
+  }
+}

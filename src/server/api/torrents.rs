@@ -25,6 +25,7 @@ pub fn routes() -> Router<Arc<Backend>> {
         .route("/api/torrents", get(list))
         .route("/api/torrents/add", post(add))
         .route("/api/torrents/start", post(start))
+        .route("/api/torrents/try", post(try_client))
         .route("/api/torrents/{hash}/{act}", post(act))
         .route("/api/anime/{id}/torrents", get(search).post(download))
 }
@@ -146,6 +147,18 @@ async fn add(State(backend): Of, Json(ask): Json<Link>) -> Answer<Json<()>> {
 async fn start(State(backend): Of, Extension(caller): Extension<Caller>) -> Answer<Json<()>> {
     only_here(caller)?;
     json(backend, |b| torrents::start_client(b)).await
+}
+
+/// Whether the client answers, with its version.
+async fn try_client(
+    State(backend): Of,
+    Extension(caller): Extension<Caller>,
+) -> Answer<Json<String>> {
+    only_here(caller)?;
+    json(backend, |b| {
+        Ok(b.torrents.client(&b.settings())?.version()?)
+    })
+    .await
 }
 
 #[derive(Deserialize)]

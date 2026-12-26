@@ -259,7 +259,7 @@ impl Item {
         ui.spacing_mut().item_spacing.y = 4.0;
         if let Some(media) = &self.activity.media {
             let mut job = LayoutJob::default();
-            let what = format!("{} ", sentence(&self.activity));
+            let what = format!("{} ", self.activity.sentence());
             let format = TextFormat::simple(theme::sans(14.0), theme.muted);
             job.append(&what, 0.0, format);
             let format = TextFormat::simple(theme::medium(14.0), theme.text);
@@ -384,35 +384,5 @@ impl Item {
         if menu_item(ui, Icon::ExternalLink, "View on AniList") {
             open_address(ui, activity_address(self.activity.id));
         }
-    }
-}
-
-/// "Watched episode 5 of", "Completed", "Plans to watch": as AniList says it.
-fn sentence(activity: &Activity) -> String {
-    let status = activity.status.trim();
-    let mut letters = status.chars();
-    let first = letters.next().map(|c| c.to_uppercase().to_string());
-    let status = first.unwrap_or_default() + letters.as_str();
-    if activity.progress.is_empty() {
-        status
-    } else {
-        format!("{status} {} of", activity.progress)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn says_what_was_done() {
-        let mut activity = Activity {
-            status: "watched episode".into(),
-            progress: "3 - 5".into(),
-            ..Activity::default()
-        };
-        assert_eq!(sentence(&activity), "Watched episode 3 - 5 of");
-        (activity.status, activity.progress) = ("completed".into(), String::new());
-        assert_eq!(sentence(&activity), "Completed");
     }
 }

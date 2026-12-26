@@ -14,10 +14,7 @@ use crate::anilist::{MediaId, MediaKind};
 use crate::backend::Backend;
 use crate::history::Watched;
 use crate::server::reply::{Answer, json};
-use crate::stats::{self, Tally};
-
-/// How many of a year's anime are shown.
-const TOP: usize = 10;
+use crate::stats::{self, Review, TOP_ANIME, Tally, completed_on};
 
 pub fn routes() -> Router<Arc<Backend>> {
     Router::new()
@@ -58,7 +55,14 @@ async fn year(State(backend): Of, Path(year): Path<i32>) -> Answer<Json<Value>> 
     json(backend, move |b| {
         let finished = b.settings().playback.completion_threshold;
         let review = stats::year(&b.history.all(), year, finished);
-        let mut ids: Vec<MediaId> = review.anime.iter().take(TOP).map(|(id, _)| *id).collect();
+        let shown = Review::new(review, b.anilist.list(), year);
+        let review = &shown.review;
+        let mut ids: Vec<MediaId> = review
+            .anime
+            .iter()
+            .take(TOP_ANIME)
+            .map(|(id, _)| *id)
+            .collect();
         ids.extend(
             [&review.first, &review.last]
                 .into_iter()
@@ -74,9 +78,21 @@ async fn year(State(backend): Of, Path(year): Path<i32>) -> Answer<Json<Value>> 
                 |w| json!({"media": card(w.media_id), "episode": w.episode, "at": w.updated_at}),
             )
         };
-        let anime = review.anime.iter().take(TOP);
+        let anime = review.anime.iter().take(TOP_ANIME);
+        let scored = shown.scored.iter().map(|entry| {
+            json!({
+                "media": cards.of(&entry.media),
+                "score": entry.score,
+                "completed": completed_on(entry, year),
+            })
+        });
         Ok(json!({
-            "years": review.years,
+            "years": shown.years,
+            "other": shown.other,
+            "isEmpty": shown.is_empty(),
+            "completed": shown.has_dates.then_some(shown.completed),
+            "genres": shown.genres,
+            "scored": scored.collect::<Vec<_>>(),
             "total": tally(&review.total),
             "days": review.days,
             "months": review.months.iter().map(tally).collect::<Vec<_>>(),

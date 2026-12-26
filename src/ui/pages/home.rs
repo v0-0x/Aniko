@@ -8,7 +8,7 @@ use lucide_icons::Icon;
 use serde::{Deserialize, Serialize};
 
 use super::hero;
-use crate::anilist::Status;
+
 use crate::player::Play;
 use crate::settings::HomeRow;
 use crate::ui::cards::{self, CONTINUE_WIDTH};
@@ -120,7 +120,7 @@ impl Page for HomePage {
                     }
                     HomeRow::Genres => self.genres(ui, mine),
                     HomeRow::List(status) => {
-                        shown += self.list(ui, cx, row, listed(mine, status));
+                        shown += self.list(ui, cx, row, mine.listed(status));
                     }
                     HomeRow::Library => {
                         shown += self.list(ui, cx, row, mine.library.iter().collect());
@@ -133,15 +133,6 @@ impl Page for HomePage {
             plugins::slot(ui, cx, "home-screen-bottom");
         });
     }
-}
-
-/// Those on one of the lists; the one being watched has the rewatched too.
-fn listed(mine: &Home, status: Status) -> Vec<&Card> {
-    let list = |status| mine.lists.get(&status).into_iter().flatten();
-    let again = (status == Status::Current).then_some(Status::Repeating);
-    list(status)
-        .chain(again.into_iter().flat_map(list))
-        .collect()
 }
 
 impl HomePage {

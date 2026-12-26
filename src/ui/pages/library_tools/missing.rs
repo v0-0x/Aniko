@@ -1,6 +1,5 @@
 //! Anime with episodes missing from the library.
 
-use std::cmp::Reverse;
 use std::sync::Arc;
 
 use egui::{Popup, Rect, pos2, vec2};
@@ -38,14 +37,7 @@ impl MissingEpisodes {
             return;
         }
         self.shelf = Some(Arc::clone(shelf));
-        let missing = shelf.anime.iter().map(|anime| {
-            let missing = Missing::of(&anime.media, &anime.episodes);
-            let missing = missing.wanted(anime.entry.as_ref());
-            (Arc::clone(&anime.media), missing)
-        });
-        self.anime = missing.filter(|(_, m)| !m.is_empty()).collect();
-        self.anime
-            .sort_by_key(|(_, missing)| Reverse(missing.gaps.len()));
+        self.anime = shelf.missing();
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>) {

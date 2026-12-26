@@ -184,12 +184,28 @@ export function go(path) {
 
 // --- over the page ---------------------------------------------------------------
 
-export function toast(text, isBad) {
+/** Muted, only what went wrong shows, and what `isAlwaysShown`. */
+export function toast(text, isBad, isAlwaysShown) {
+  const isMuted = state.app && state.app.mutesNotices;
+  if (isMuted && !isBad && !isAlwaysShown) return;
+  show(el("div.toast", { class: isBad ? "bad" : "" }, text), isBad ? 7000 : 3500);
+}
+
+/** Says something, with a button for a while: to undo it, most often. */
+export function offer(text, label, act) {
+  const accept = () => {
+    one.remove();
+    act();
+  };
+  const one = el("div.toast.offer", null, text, word(null, label, accept));
+  show(one, 12000);
+}
+
+function show(one, lasts) {
   let all = document.querySelector(".toasts");
   if (!all) document.body.append((all = el("div.toasts", { role: "status" })));
-  const one = el("div.toast", { class: isBad ? "bad" : "" }, text);
   all.append(one);
-  setTimeout(() => one.remove(), isBad ? 7000 : 3500);
+  setTimeout(() => one.remove(), lasts);
 }
 
 const open = [];
@@ -431,6 +447,17 @@ export function later(act, wait) {
 
 export function plural(n, noun) {
   return n + " " + noun + (n === 1 ? "" : "s");
+}
+
+/** Numbers as `1-3, 5`. */
+export function ranges(numbers) {
+  const parts = [];
+  numbers.slice().sort((a, b) => a - b).forEach((n) => {
+    const last = parts[parts.length - 1];
+    if (last && last[1] === n - 1) last[1] = n;
+    else parts.push([n, n]);
+  });
+  return parts.map(([from, to]) => (from === to ? from : `${from}-${to}`)).join(", ");
 }
 
 /** Seconds until something, like `2d 4h`. */

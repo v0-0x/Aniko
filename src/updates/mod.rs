@@ -13,6 +13,7 @@ use std::thread;
 use std::time::Duration;
 
 use github::{Failure, GitHub};
+use serde::Serialize;
 
 use crate::backend::Backend;
 use crate::notifications;
@@ -71,7 +72,8 @@ pub fn short(commit: &str) -> &str {
 }
 
 /// How far installing an update is.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Stage {
     #[default]
     Idle,

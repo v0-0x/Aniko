@@ -5,13 +5,19 @@ mod app;
 mod auto;
 mod browse;
 mod cards;
+mod computer;
+mod data;
 mod manga;
 mod online;
 mod pictures;
 mod playlists;
+mod profile;
 mod settings;
 mod stats;
+mod themes;
+mod tools;
 mod torrents;
+mod updates;
 mod video;
 
 use std::sync::Arc;
@@ -29,12 +35,18 @@ pub fn routes() -> Router<Arc<Backend>> {
         .merge(browse::routes())
         .merge(anime::routes())
         .merge(online::routes())
+        .merge(tools::routes())
         .merge(torrents::routes())
         .merge(auto::routes())
         .merge(manga::routes())
         .merge(playlists::routes())
         .merge(stats::routes())
+        .merge(profile::routes())
+        .merge(themes::routes())
         .merge(settings::routes())
+        .merge(computer::routes())
+        .merge(data::routes())
+        .merge(updates::routes())
         .merge(pictures::routes())
         .merge(video::routes())
 }

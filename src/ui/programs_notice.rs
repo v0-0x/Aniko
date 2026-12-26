@@ -1,16 +1,16 @@
 //! Says that programs Sabiko uses aren't installed, and how to get them.
 
+use std::sync::Arc;
+
 use egui::RichText;
 use lucide_icons::Icon;
 
 use super::cx::Cx;
 use super::theme::{self, Theme};
 use super::widgets::{Look, button, empty, icon, icon_button, line, muted};
+use crate::backend::Backend;
 use crate::jobs::Fetch;
 use crate::programs::{self, Program};
-
-/// The names of those the user doesn't want to hear of.
-const HIDDEN: &str = "programs-notice-hidden";
 
 /// On Home, when something can't be watched or downloaded without them.
 #[derive(Default)]
@@ -49,7 +49,7 @@ impl ProgramsNotice {
             how_to_get(ui, program);
         }
         if hides {
-            let is_saved = cx.backend.db.set_kv(HIDDEN, &names.join(","));
+            let is_saved = programs::hide(&cx.backend.db, missing);
             cx.backend.report(is_saved);
         }
         if hides || looks {
@@ -58,18 +58,8 @@ impl ProgramsNotice {
     }
 
     fn look(&mut self, cx: &Cx<'_>) {
-        self.missing.start(cx.backend.run(|b| {
-            let settings = b.settings();
-            let needed = [programs::ANI_CLI, programs::FFMPEG].into_iter();
-            let missing: Vec<_> = needed.filter(|p| !p.is_installed(&settings)).collect();
-            let names: Vec<_> = missing.iter().map(|p| p.name).collect();
-            let hidden: String = b.db.get_kv(HIDDEN).unwrap_or_default();
-            Ok(if hidden == names.join(",") {
-                Vec::new()
-            } else {
-                missing
-            })
-        }));
+        let look = |b: &Arc<Backend>| Ok(programs::missing(&b.db, &b.settings()));
+        self.missing.start(cx.backend.run(look));
     }
 }
 

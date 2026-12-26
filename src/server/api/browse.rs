@@ -1,7 +1,6 @@
 //! Rows and grids of anime: home, the lists, the library, and what's on
 //! AniList.
 
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use axum::extract::{Query as Ask, RawQuery, State};
@@ -12,15 +11,16 @@ use serde_json::{Value, json};
 
 use super::Of;
 use super::cards::Cards;
-use crate::anilist::{AiringEpisode, MediaId, MediaKind, Status, Tag};
+use crate::anilist::{AiringEpisode, Media, MediaKind, Status, Tag};
 use crate::backend::Backend;
-use crate::library::{LocalFile, Numbering};
+use crate::discover::{MANGA, anime_rows, for_row, manga_row, manga_search, picks_address};
+use crate::recommended;
 use crate::searches::{Kept, Query};
 use crate::server::reply::{Answer, json};
 use crate::settings::HomeRow;
 use crate::shelf::ShelfLook;
 use crate::util::format::ranges;
-use crate::util::{Result, unix_now};
+use crate::util::unix_now;
 use crate::views::{self, Card, Order};
 
 /// The most of the schedule that's asked for at once, in seconds.
@@ -32,9 +32,8 @@ pub fn routes() -> Router<Arc<Backend>> {
         .route("/api/lists", get(lists))
         .route("/api/library", get(library))
         .route("/api/library/scan", post(scan))
-        .route("/api/library/match", post(match_files))
-        .route("/api/library/ignore", post(ignore_files))
         .route("/api/discover", get(discover))
+        .route("/api/discover/picks", get(picks))
         .route("/api/schedule", get(schedule))
         .route("/api/search", get(search))
         .route("/api/tags", get(tags))
@@ -45,17 +44,22 @@ pub fn routes() -> Router<Arc<Backend>> {
         )
 }
 
-async fn home(State(backend): Of) -> Answer<Json<Value>> {
-    json(backend, |b| {
+#[derive(Deserialize)]
+struct Sorted {
+    #[serde(default)]
+    order: Order,
+}
+
+async fn home(State(backend): Of, Ask(ask): Ask<Sorted>) -> Answer<Json<Value>> {
+    json(backend, move |b| {
         let home = views::home(b);
         let cards = Cards::new(b);
         let ui = &b.settings().ui;
         let rows = ui.home_rows().into_iter();
         let rows = rows.filter(|row| ui.shows_on_home(*row)).map(|row| {
-            let list = |status| home.lists.get(&status).into_iter().flatten();
-            let of_list = |status| match status {
-                Status::Current => cards.mine(list(status).chain(list(Status::Repeating))),
-                _ => cards.mine(list(status)),
+            let sorted = |mut items: Vec<&Card>| {
+                ask.order.sort(&mut items, ui.title_language);
+                cards.mine(items)
             };
             let (kind, items) = match row {
                 HomeRow::ToContinue => {
@@ -64,15 +68,12 @@ async fn home(State(backend): Of) -> Answer<Json<Value>> {
                 }
                 HomeRow::Reading => ("reading", cards.mine(home.reading())),
                 HomeRow::Genres => ("genres", Vec::new()),
-                HomeRow::List(status) => ("list", of_list(status)),
-                HomeRow::Library => {
-                    let others = home.library.iter().filter(|card| card.entry.is_none());
-                    ("list", cards.mine(others))
-                }
+                HomeRow::List(status) => ("list", sorted(home.listed(status))),
+                HomeRow::Library => ("list", sorted(home.library.iter().collect())),
             };
             json!({"kind": kind, "name": row.name(), "items": items})
         });
-        Ok(rows.collect())
+        Ok(json!({"rows": rows.collect::<Vec<_>>(), "unknown": home.unknown}))
     })
     .await
 }
@@ -109,17 +110,17 @@ async fn lists(State(backend): Of, Ask(ask): Ask<Which>) -> Answer<Json<Value>> 
 }
 
 #[derive(Deserialize)]
-struct Shown {
+struct Look {
     /// A `ShelfLook`.
     #[serde(default)]
     look: String,
 }
 
-async fn library(State(backend): Of, Ask(ask): Ask<Shown>) -> Answer<Json<Value>> {
+async fn library(State(backend): Of, Ask(ask): Ask<Look>) -> Answer<Json<Value>> {
     json(backend, move |b| {
         let look: ShelfLook = serde_json::from_str(&ask.look).unwrap_or_default();
         let home = views::home(b);
-        let (shelf, cards, files) = (&home.shelf, Cards::new(b), b.files());
+        let (shelf, cards) = (&home.shelf, Cards::new(b));
         let shown = shelf.shown(&look, "", b.settings().ui.title_language);
         let items = shown.into_iter().map(|i| {
             let anime = &shelf.anime[i];
@@ -142,16 +143,6 @@ async fn library(State(backend): Of, Ask(ask): Ask<Shown>) -> Answer<Json<Value>
                 "isWatched": batch.is_watched,
             })
         });
-        let unmatched = files.unmatched.iter().map(|file| {
-            let folder = file.dir();
-            let name = folder.file_name().unwrap_or(folder.as_os_str());
-            json!({
-                "path": file.path,
-                "name": file.name(),
-                "folder": name.to_string_lossy(),
-                "title": file.parsed.title,
-            })
-        });
         Ok(json!({
             "items": items.collect::<Vec<_>>(),
             "new": new.collect::<Vec<_>>(),
@@ -162,7 +153,7 @@ async fn library(State(backend): Of, Ask(ask): Ask<Shown>) -> Answer<Json<Value>
             "anime": shelf.anime.len(),
             "episodes": shelf.episodes(),
             "size": shelf.size(),
-            "unmatched": unmatched.collect::<Vec<_>>(),
+            "unmatched": b.files().unmatched.len(),
             "hasFolders": !b.settings().library.folders.is_empty(),
         }))
     })
@@ -181,54 +172,75 @@ async fn scan(State(backend): Of, Json(scan): Json<Scan>) -> Json<()> {
     Json(())
 }
 
-#[derive(Deserialize)]
-struct Files {
-    paths: Vec<PathBuf>,
-    /// The anime they're of.
-    #[serde(default)]
-    id: MediaId,
-}
-
-impl Files {
-    /// Those of them that are in the library.
-    fn known(&self, backend: &Backend) -> Result<Vec<LocalFile>> {
-        let all = backend.library.all()?.into_iter();
-        Ok(all.filter(|f| self.paths.contains(&f.path)).collect())
-    }
-}
-
-async fn match_files(State(backend): Of, Json(asked): Json<Files>) -> Answer<Json<()>> {
+/// What AniList has of a kind.
+async fn discover(State(backend): Of, Ask(ask): Ask<Which>) -> Answer<Json<Value>> {
     json(backend, move |b| {
-        let (files, media) = (asked.known(b)?, b.anilist.details(asked.id, false)?);
-        let numbering = Numbering::suggest(&files, &media);
-        b.match_files(files, media, numbering);
-        Ok(())
+        let rows = match ask.kind {
+            MediaKind::Anime => anime_rows(&b.anilist.discover()?),
+            MediaKind::Manga => {
+                let mut rows = Vec::new();
+                for row in MANGA {
+                    let found = b.anilist.search(&manga_search(row));
+                    // Those that did come are still worth showing.
+                    match found {
+                        Ok(found) => rows.push(manga_row(row, found.media)),
+                        Err(e) if rows.is_empty() => return Err(e.into()),
+                        Err(e) => crate::log!("discover: {e}"),
+                    }
+                }
+                rows
+            }
+        };
+        let cards = Shown::new(b);
+        let rows = rows.iter().map(|row| {
+            json!({"name": row.title, "address": row.address, "items": cards.all(&row.media)})
+        });
+        Ok(rows.collect())
     })
     .await
 }
 
-async fn ignore_files(State(backend): Of, Json(asked): Json<Files>) -> Answer<Json<()>> {
-    json(backend, move |b| {
-        b.ignore_files(asked.known(b)?);
-        Ok(())
-    })
-    .await
-}
-
-async fn discover(State(backend): Of) -> Answer<Json<Value>> {
+/// What's recommended for something the user watched, and what's for today's
+/// holiday.
+async fn picks(State(backend): Of) -> Answer<Json<Value>> {
     json(backend, |b| {
-        let found = b.anilist.discover()?;
-        let cards = Cards::new(b);
-        let row = |name: &str, media| json!({"name": name, "items": cards.all(media)});
-        Ok(json!([
-            row("Trending now", &found.trending),
-            row("Popular this season", &found.this_season),
-            row("Next season", &found.next_season),
-            row("Most popular", &found.popular),
-            row("Highest rated", &found.top_rated),
-        ]))
+        let cards = Shown::new(b);
+        let because = recommended::row(b).map(|row| {
+            let items = cards.all(&row.media);
+            let media = cards.cards.of(&row.because);
+            b.run(move |b| recommended::prepare(b, &row));
+            json!({"media": media, "items": items})
+        });
+        let holiday = b.settings().ui.holiday.now();
+        let holiday = holiday.picks().and_then(|(title, params)| {
+            let address = picks_address(&params);
+            let found = b.anilist.search(&for_row(params)).ok()?;
+            Some(json!({"name": title, "address": address, "items": cards.all(&found.media)}))
+        });
+        Ok(json!({"because": because, "holiday": holiday}))
     })
     .await
+}
+
+/// Cards of what the user doesn't mind seeing.
+struct Shown {
+    cards: Cards,
+    hides_adult: bool,
+}
+
+impl Shown {
+    fn new(backend: &Backend) -> Self {
+        Self {
+            cards: Cards::new(backend),
+            hides_adult: backend.settings().ui.hide_adult,
+        }
+    }
+
+    fn all(&self, media: &[Arc<Media>]) -> Vec<Value> {
+        let media = media.iter();
+        self.cards
+            .all(media.filter(|media| !(media.is_adult && self.hides_adult)))
+    }
 }
 
 #[derive(Deserialize)]

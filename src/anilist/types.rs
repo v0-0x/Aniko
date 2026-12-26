@@ -1,5 +1,6 @@
 //! AniList's data, named as in its GraphQL schema.
 
+use std::cmp::Reverse;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -520,6 +521,22 @@ impl Collection {
 
     pub fn find(&self, id: MediaId) -> Option<&ListEntry> {
         self.by_media.get(&id).map(|i| &self.entries[*i])
+    }
+
+    /// What's being watched, the last changed first.
+    pub fn watching(&self) -> Vec<&ListEntry> {
+        let mut entries: Vec<_> = self.entries.iter().collect();
+        entries.retain(|e| e.status.is_watching());
+        entries.sort_by_key(|e| Reverse(e.updated_at));
+        entries
+    }
+
+    /// What was finished, the latest first.
+    pub fn completed(&self) -> Vec<&ListEntry> {
+        let mut entries: Vec<_> = self.entries.iter().collect();
+        entries.retain(|e| e.status == Status::Completed);
+        entries.sort_by_key(|e| Reverse(e.finished_at()));
+        entries
     }
 
     /// A copy in which `entry` takes the place of its anime's.

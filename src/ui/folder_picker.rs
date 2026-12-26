@@ -11,12 +11,10 @@ use super::theme::Theme;
 use super::widgets::{
     Look, button, check_box, line, list_row, loading, muted, name_and_facts, text_field,
 };
-use crate::anilist::{Media, MediaId};
-use crate::backend::Backend;
+use crate::anilist::Media;
+use crate::folders::{self, Listed};
 use crate::jobs::Fetch;
 use crate::library::LocalFile;
-use crate::library::folders::Folder;
-use crate::util::Result;
 use crate::util::format::count;
 
 #[derive(Default)]
@@ -42,7 +40,7 @@ impl FolderPicker {
             self.is_started = true;
             let media = Arc::clone(media);
             self.folders
-                .start(cx.backend.run(move |b| likely_folders(b, &media)));
+                .start(cx.backend.run(move |b| folders::likely(b, &media)));
         }
         self.folders.poll();
         if self.files.poll()
@@ -98,23 +96,6 @@ impl FolderPicker {
     }
 }
 
-/// The folders whose files aren't all of the anime yet, those it's likely in
-/// first and those with nothing to match last.
-fn likely_folders(backend: &Backend, media: &Media) -> Result<Vec<Listed>> {
-    let is_done = |f: &Folder| {
-        let is_its = f.files.iter().all(|f| f.media_id == media.id);
-        f.is_usable() && f.new == 0 && is_its
-    };
-    let mut folders = backend.folders()?;
-    folders.retain(|f| !is_done(f));
-    folders.sort_by_cached_key(|f| {
-        let likeness = (f.likeness(media) * 1000.0) as i32;
-        (!f.is_usable(), -likeness)
-    });
-    let listed = folders.into_iter().map(|f| Listed::new(backend, f));
-    Ok(listed.collect())
-}
-
 /// Says whether it was clicked.
 fn folder_line(ui: &mut egui::Ui, listed: &Listed, is_on: bool) -> bool {
     let theme = Theme::of(ui.ctx());
@@ -132,39 +113,4 @@ fn folder_line(ui: &mut egui::Ui, listed: &Listed, is_on: bool) -> bool {
     name_and_facts(ui, text, &folder.label, &facts, theme.muted);
     let row = row.on_hover_text(folder.dir.to_string_lossy());
     ticked || is_usable && row.clicked()
-}
-
-/// A folder with the names of the anime its files are matched to.
-pub struct Listed {
-    pub folder: Folder,
-    /// With how many of its files, the most first.
-    pub matches: Vec<(MediaId, String, usize)>,
-}
-
-impl Listed {
-    /// Looks the names up: not for the window's thread.
-    pub fn new(backend: &Backend, folder: Folder) -> Self {
-        let language = backend.settings().ui.title_language;
-        let title = |id| match backend.anilist.known_media(id) {
-            Some(media) => media.title(language).to_owned(),
-            None => format!("AniList {id}"),
-        };
-        let matches = folder.matches().into_iter();
-        Self {
-            matches: matches.map(|(id, n)| (id, title(id), n)).collect(),
-            folder,
-        }
-    }
-
-    /// What it's matched to, in words.
-    pub fn matched_to(&self) -> String {
-        match self.matches.as_slice() {
-            [] => "Not matched".to_owned(),
-            [(_, title, _)] => title.clone(),
-            many => {
-                let titles = many.iter().map(|(_, title, n)| format!("{title} ({n})"));
-                titles.collect::<Vec<_>>().join(", ")
-            }
-        }
-    }
 }

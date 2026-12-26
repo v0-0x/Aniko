@@ -68,6 +68,19 @@ pub const THEMES: [Theme; 9] = [
 
 const RUST: Theme = THEMES[0];
 
+/// Accents to choose from, each with its name.
+pub const ACCENTS: [(u32, &str); 9] = [
+    (0xe8622c, "Rust"),
+    (0xff6fae, "Pink"),
+    (0x8b7cf6, "Violet"),
+    (0x5b8cff, "Blue"),
+    (0x22c3a6, "Teal"),
+    (0xf2557a, "Rose"),
+    (0xf59e0b, "Amber"),
+    (0x38bdf8, "Sky"),
+    (0xa3e635, "Lime"),
+];
+
 pub const BAD: Color32 = rgb(0xef_6a_62);
 
 impl Theme {

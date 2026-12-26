@@ -100,6 +100,14 @@ pub struct Home {
 }
 
 impl Home {
+    /// Those on one of the lists; the one being watched has the rewatched too.
+    pub fn listed(&self, status: Status) -> Vec<&Card> {
+        let list = |status| self.lists.get(&status).into_iter().flatten();
+        let again = (status == Status::Current).then_some(Status::Repeating);
+        let again = again.into_iter().flat_map(list);
+        list(status).chain(again).collect()
+    }
+
     /// The manga being read, the last read first.
     pub fn reading(&self) -> Vec<&Card> {
         let list = |status| self.manga.get(&status).into_iter().flatten();

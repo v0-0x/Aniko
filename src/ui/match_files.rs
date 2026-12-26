@@ -12,7 +12,7 @@ use super::media_picker::{MediaPicker, Picked, paint_media};
 use super::theme::{self, Theme};
 use super::widgets::{Look, button, choices, dialog, line, muted, paint_line};
 use crate::anilist::Media;
-use crate::library::{Kind, LocalFile, Numbering, natural_order};
+use crate::library::{LocalFile, Numbering, natural_order};
 use crate::util::format::count;
 
 pub struct MatchFiles {
@@ -192,22 +192,11 @@ impl Confirm {
                         theme.text
                     };
                     let at = pos2(rect.right() - 100.0, at.y);
-                    let number = number_name(file, *episode);
+                    let number = file.number_name(*episode);
                     paint_line(painter, at, &number, theme::medium(13.0), color, 100.0);
                     row.on_hover_text(file.path.to_string_lossy());
                 }
             });
         });
-    }
-}
-
-/// What a file is of its anime, in a word or two.
-pub fn number_name(file: &LocalFile, episode: i32) -> String {
-    match (file.kind, episode) {
-        (Kind::Extra, _) => "Extra".to_owned(),
-        (Kind::Special, 0) => "Special".to_owned(),
-        (Kind::Special, n) => format!("Special {n}"),
-        (Kind::Main, 0) => "No number".to_owned(),
-        (Kind::Main, n) => format!("Episode {n}"),
     }
 }

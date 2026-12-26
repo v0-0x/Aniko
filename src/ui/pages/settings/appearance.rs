@@ -5,23 +5,10 @@ use lucide_icons::Icon;
 
 use super::{looking, setting, toggle};
 use crate::settings::{CardSize, Holiday, HomeRow, Settings, TitleLanguage, UiSettings};
-use crate::ui::theme::{self, THEMES, Theme};
+use crate::ui::theme::{self, ACCENTS, THEMES, Theme};
 use crate::ui::widgets::{
     Look, button, choices, dropdown, icon_button, list_row, muted, rows, switch,
 };
-
-/// Colours to choose from, each with its name.
-const ACCENTS: [(u32, &str); 9] = [
-    (0xe8622c, "Rust"),
-    (0xff6fae, "Pink"),
-    (0x8b7cf6, "Violet"),
-    (0x5b8cff, "Blue"),
-    (0x22c3a6, "Teal"),
-    (0xf2557a, "Rose"),
-    (0xf59e0b, "Amber"),
-    (0x38bdf8, "Sky"),
-    (0xa3e635, "Lime"),
-];
 
 pub fn show(ui: &mut egui::Ui, settings: &mut Settings) {
     if looking::shows(ui, "theme colors dark light black white") {

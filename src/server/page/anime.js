@@ -2,8 +2,8 @@
 // has the same head.
 
 import {
-  api, attempt, choices, countdown, dialog, el, empty, field, fill, filled, go, grid, heading, icon,
-  iconButton, loading, menu, picture, plural, sentence, state, tabs, toast, word,
+  api, attempt, choices, confirm, countdown, dialog, el, empty, fill, filled, go, grid, heading, icon,
+  iconButton, loading, menu, picture, plural, ranges, sentence, state, tabs, word,
 } from "./ui.js";
 import {
   addToPlaylist, episodeCard, finished, formatName, isManga, poster, row, statusItems, statusName,
@@ -11,6 +11,7 @@ import {
 } from "./cards.js";
 import { online } from "./online.js";
 import { torrents } from "./torrents.js";
+import { addFiles, filesOf, ignore, match, unmatch } from "./match.js";
 
 /** The art behind a page's top, and what's on it. */
 export function overArt(root, media, ...parts) {
@@ -281,14 +282,20 @@ export async function anime(root, [id], asked) {
     overArt(root, media, top);
 
     if (shown === "library") {
-      fill(panel, libraryTab(media, found, here, (chosen) => {
-        showsAll = chosen;
-        show({ media, found });
-      }, (episode) => {
-        wanted = episode;
-        kept.torrents = null;
-        choose("torrents");
-      }, () => choose("online"), showsAll));
+      kept.audio = kept.audio || audioChoice(media);
+      const act = {
+        showAll: () => {
+          showsAll = !showsAll;
+          show({ media, found });
+        },
+        torrents: (episode) => {
+          wanted = episode;
+          kept.torrents = null;
+          choose("torrents");
+        },
+        online: () => choose("online"),
+      };
+      fill(panel, libraryTab(media, found, kept.audio, showsAll, act));
     } else if (shown === "details") {
       fill(panel, details(media));
     } else {
@@ -318,33 +325,83 @@ export async function anime(root, [id], asked) {
   };
 }
 
-function libraryTab(media, found, here, onall, ontorrent, ononline, showsAll) {
-  if (!here) {
+/** The menu for all of an anime's files. */
+function filesMenu(media) {
+  const withFiles = (act) => async () => {
+    const files = await filesOf(media);
+    if (files) act(files);
+  };
+  const unmatchAll = (files) =>
+    confirm(
+      `Unmatch ${plural(files.length, "file")} of ${media.title}?`,
+      "They stay on the disk, and are under Library tools › Unmatched.",
+      "Unmatch",
+      () => unmatch(files),
+    );
+  return (e) =>
+    menu(e.currentTarget, [
+      { icon: "folder", label: "Add files from the library…", act: () => addFiles(media) },
+      { icon: "link", label: "Match to another anime…", act: withFiles(match) },
+      { icon: "unlink", label: "Unmatch all files…", act: withFiles(unmatchAll) },
+      { icon: "eyeOff", label: "Ignore its files", act: withFiles(ignore) },
+      state.app.isHere && { icon: "folder", label: "Open folder", act: () => attempt(() => api("computer/open", { id: media.id })) },
+      { icon: "wrench", label: "Library tools", act: () => go("/tools") },
+    ]);
+}
+
+/** The original audio or the dub, for files that have both. */
+function audioChoice(media) {
+  const box = el("span.buttons");
+  const show = async () => {
+    const found = await api(`anime/${media.id}/audio`);
+    if (!found) return;
+    const [original, dub] = found.names;
+    const one = (mode, name, title) =>
+      word(null, name, () => attempt(() => api(`anime/${media.id}/audio`, { mode })).then(show), { title, class: mode === found.chosen ? "on" : "" });
+    fill(box, one("sub", "Sub", `${original}, with subtitles`), one("dub", "Dub", `${dub}, with only signs and songs translated`));
+  };
+  show().catch(() => {});
+  return box;
+}
+
+function libraryTab(media, found, audio, showsAll, act) {
+  const { episodes, others, gaps } = found;
+  const here = episodes.filter((episode) => episode.isHere);
+  if (!here.length && !others.length) {
     return empty(
       "folder",
       "No files yet",
       "None of your files are of this anime.",
-      state.app.hasOnline && filled("globe", "Watch online", ononline),
+      el(
+        "div.buttons",
+        null,
+        state.app.hasOnline && filled("globe", "Watch online", act.online),
+        word("magnet", "Find torrents", () => act.torrents(null)),
+        state.app.hasFolders && word("folder", "Add from library", () => addFiles(media)),
+      ),
     );
   }
-  const shown = found.episodes.filter((e) => e.isHere || showsAll);
   const card = (episode) => {
     const more = [
       { icon: "playlist", label: "Add to a playlist", act: () => addToPlaylist([{ id: media.id, episode: episode.number }]) },
-      { icon: "magnet", label: "Find a torrent", act: () => ontorrent(episode.number) },
+      { icon: "magnet", label: "Find a torrent", act: () => act.torrents(episode.number) },
     ];
     return episodeCard(media, episode, episode.isHere && `#/play/episode/${media.id}/${episode.number}`, more);
   };
   return [
-    el("div.controls", null, choices([[false, "Files here"], [true, "All episodes"]], showsAll, onall)),
-    grid("episodes", shown, card),
-    found.others.length > 0 && [
-      heading("Specials and extras", found.others.length),
-      el(
-        "div.lines",
-        null,
-        found.others.map((file) => word("play", file.name, () => go("/play/file/" + encodeURIComponent(file.path)))),
-      ),
+    el(
+      "div.controls",
+      null,
+      el("em", null, `${here.length} of ${episodes.length} here`),
+      gaps.length > 0 && word("magnet", `Missing ${ranges(gaps)}`, () => act.torrents(gaps[0]), { title: "Find torrents" }),
+      audio,
+      episodes.length > here.length && word(null, showsAll ? "Only those here" : "All episodes", act.showAll),
+      word("folder", "Files", filesMenu(media)),
+    ),
+    grid("episodes", showsAll ? episodes : here, card),
+    others.length > 0 && [
+      heading("Specials and extras", others.length),
+      el("div.lines", null, others.map((file) => word("play", file.name, () => go("/play/file/" + encodeURIComponent(file.path))))),
     ],
   ];
 }
