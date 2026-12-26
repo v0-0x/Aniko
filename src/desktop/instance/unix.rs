@@ -32,7 +32,11 @@ impl Calls {
     /// Waits for a call, and returns what it says.
     pub fn next(&self) -> Result<OsString> {
         let (call, _) = self.0.accept()?;
-        call.set_read_timeout(Some(PATIENCE))?;
+        match call.set_read_timeout(Some(PATIENCE)) {
+            // What macOS says when all was said already.
+            Err(e) if e.kind() != ErrorKind::InvalidInput => return Err(e),
+            _ => {}
+        }
         let mut said = Vec::new();
         call.take(LONGEST).read_to_end(&mut said)?;
         Ok(OsString::from_vec(said))

@@ -136,8 +136,12 @@ mod tests {
             if !program.exists() {
                 install(&backend, name).unwrap();
             }
-            let ran = command(&program).arg(argument).output().unwrap();
-            assert!(ran.status.success(), "{program:?}");
+            let mut run = command(&program);
+            // ani-cli wants to know of a player before anything else.
+            let ran = run.arg(argument).env("ANI_CLI_PLAYER", "debug").output();
+            let ran = ran.unwrap();
+            let said = String::from_utf8_lossy(&ran.stderr);
+            assert!(ran.status.success(), "{program:?}: {said}");
         }
     }
 }
