@@ -600,10 +600,10 @@ pub fn list_row(
     let builder = UiBuilder::new()
         .max_rect(buttons)
         .layout(egui::Layout::right_to_left(egui::Align::Center));
-    ui.scope_builder(builder, |ui| {
-        ui.spacing_mut().item_spacing.x = 2.0;
-        add_buttons(ui);
-    });
+    // Not a scope: that would move where the next row goes.
+    let mut ui = ui.new_child(builder);
+    ui.spacing_mut().item_spacing.x = 2.0;
+    add_buttons(&mut ui);
     (response, rect.with_max_x(buttons.left() - 12.0))
 }
 

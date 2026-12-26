@@ -66,6 +66,37 @@ impl MatchFiles {
             numbering,
         });
     }
+
+    fn show_confirm(&mut self, ui: &Context, cx: &mut Cx<'_>) -> bool {
+        let Step::Confirm(confirm) = &mut self.step else {
+            return false;
+        };
+        let mut is_done = false;
+        let mut looks_again = false;
+        let shown = dialog(ui, "confirm match", "Check the episodes", 620.0, |ui| {
+            ui.spacing_mut().item_spacing.y = 10.0;
+            let size = vec2(ui.available_width(), 72.0);
+            let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+            paint_media(ui, cx, &confirm.media, rect);
+            confirm.numbering(ui, &self.files);
+            confirm.preview(ui, &self.files);
+            line(ui, |ui| {
+                let label = format!("Match {}", count(self.files.len(), "file"));
+                is_done = button(ui, Look::Filled, Some(Icon::Link2), &label).clicked();
+                looks_again = self.of.is_none()
+                    && button(ui, Look::Word, None, "Choose another anime").clicked();
+            });
+        });
+        if is_done {
+            let files = std::mem::take(&mut self.files);
+            let media = Arc::clone(&confirm.media);
+            cx.backend.match_files(files, media, confirm.numbering);
+        } else if looks_again {
+            *self = Self::new(std::mem::take(&mut self.files));
+            return true;
+        }
+        !is_done && !shown.should_close()
+    }
 }
 
 impl Dialog for MatchFiles {
@@ -96,39 +127,6 @@ impl Dialog for MatchFiles {
             }
             (Step::Confirm(_), _) => self.show_confirm(ui, cx),
         }
-    }
-}
-
-impl MatchFiles {
-    fn show_confirm(&mut self, ui: &Context, cx: &mut Cx<'_>) -> bool {
-        let Step::Confirm(confirm) = &mut self.step else {
-            return false;
-        };
-        let mut is_done = false;
-        let mut looks_again = false;
-        let shown = dialog(ui, "confirm match", "Check the episodes", 620.0, |ui| {
-            ui.spacing_mut().item_spacing.y = 10.0;
-            let size = vec2(ui.available_width(), 72.0);
-            let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-            paint_media(ui, cx, &confirm.media, rect);
-            confirm.numbering(ui, &self.files);
-            confirm.preview(ui, &self.files);
-            line(ui, |ui| {
-                let label = format!("Match {}", count(self.files.len(), "file"));
-                is_done = button(ui, Look::Filled, Some(Icon::Link2), &label).clicked();
-                looks_again = self.of.is_none()
-                    && button(ui, Look::Word, None, "Choose another anime").clicked();
-            });
-        });
-        if is_done {
-            let files = std::mem::take(&mut self.files);
-            let media = Arc::clone(&confirm.media);
-            cx.backend.match_files(files, media, confirm.numbering);
-        } else if looks_again {
-            *self = Self::new(std::mem::take(&mut self.files));
-            return true;
-        }
-        !is_done && !shown.should_close()
     }
 }
 

@@ -213,9 +213,7 @@ impl OrderTab {
             self.edit = Some(edit);
         }
     }
-}
 
-impl OrderTab {
     /// Asks what's wrong, and keeps that with both orders in a file.
     fn report_dialog(&mut self, ui: &egui::Ui, cx: &Cx<'_>, id: MediaId, edit: &Edit) {
         let Some(note) = &mut self.report else {
@@ -229,7 +227,10 @@ impl OrderTab {
                 "Saves a file with the order Sabiko found and yours, to attach to a bug report.",
             );
             ui.add_space(6.0);
-            text_field(ui, note, "What's wrong with it? (optional)", f32::INFINITY);
+            let field = text_field(ui, note, "What's wrong with it? (optional)", f32::INFINITY);
+            if ui.memory(|m| m.focused().is_none()) {
+                field.request_focus();
+            }
             ui.add_space(12.0);
             line(ui, |ui| {
                 if button(ui, Look::Filled, Some(Icon::Check), "Save the file").clicked() {

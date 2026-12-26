@@ -2,7 +2,9 @@
 
 use std::sync::Arc;
 
-use egui::{Color32, CursorIcon, Rect, RichText, Role, Sense, WidgetInfo, pos2, vec2};
+use chrono::NaiveDate;
+use egui::text::{LayoutJob, TextFormat};
+use egui::{Color32, CursorIcon, FontId, Label, Rect, Role, Sense, WidgetInfo, pos2, vec2};
 use lucide_icons::Icon;
 
 use crate::anilist::{CharacterEdge, FuzzyDate, Media, Person, RelationEdge};
@@ -51,26 +53,36 @@ fn facts(ui: &mut egui::Ui, media: &Media) {
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(48.0, 14.0);
         for (name, value) in facts.iter().filter(|(_, value)| !value.is_empty()) {
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = 2.0;
-                ui.label(RichText::new(*name).size(12.0).color(theme.faint));
-                ui.label(RichText::new(value).font(theme::medium(14.0)));
-            });
+            let name = (format!("{name}\n"), theme::sans(12.0), theme.faint);
+            together(ui, [name, (value.clone(), theme::medium(14.0), theme.text)]);
         }
     });
 }
 
+/// Two texts that stay together where a line of them wraps.
+fn together(ui: &mut egui::Ui, texts: [(String, FontId, Color32); 2]) {
+    let mut job = LayoutJob::default();
+    for (text, font, color) in texts {
+        job.append(&text, 0.0, TextFormat::simple(font, color));
+    }
+    ui.add(Label::new(job).extend());
+}
+
 /// From when to when, as far as that's known.
 fn aired(start: FuzzyDate, end: FuzzyDate) -> String {
-    let day = |date: FuzzyDate| match (date.year, date.month, date.day) {
-        (Some(y), Some(m), Some(d)) => format!("{y}-{m:02}-{d:02}"),
-        (Some(y), Some(m), None) => format!("{y}-{m:02}"),
-        (Some(y), ..) => y.to_string(),
-        _ => String::new(),
+    let day = |date: FuzzyDate| {
+        let (month, day) = (date.month.unwrap_or(1), date.day.unwrap_or(1));
+        let first = NaiveDate::from_ymd_opt(date.year?, month, day)?;
+        let format = match (date.month, date.day) {
+            (Some(_), Some(_)) => "%b %-d, %Y",
+            (Some(_), None) => "%b %Y",
+            _ => "%Y",
+        };
+        Some(first.format(format).to_string())
     };
     match (day(start), day(end)) {
-        (start, end) if end.is_empty() || start == end => start,
-        (start, end) => format!("{start} to {end}"),
+        (Some(start), Some(end)) if start != end => format!("{start} to {end}"),
+        (start, _) => start.unwrap_or_default(),
     }
 }
 
@@ -86,14 +98,10 @@ fn rankings(ui: &mut egui::Ui, media: &Media) {
         for ranking in media.rankings.iter().take(MOST) {
             let year = ranking.year.map_or(String::new(), |y| y.to_string());
             let when = format!("{} {year}", sentence(&ranking.season));
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
-                let place = format!("#{}", ranking.rank);
-                let place = RichText::new(place).font(theme::bold(15.0));
-                ui.label(place.color(theme.accent));
-                let text = format!("{} {}", ranking.context, when.trim());
-                ui.label(RichText::new(text.trim()).size(13.5).color(theme.muted));
-            });
+            let place = format!("#{}  ", ranking.rank);
+            let text = format!("{} {}", ranking.context, when.trim());
+            let place = (place, theme::bold(15.0), theme.accent);
+            together(ui, [place, (text, theme::sans(13.5), theme.muted)]);
         }
     });
     ui.add_space(26.0);
@@ -112,14 +120,9 @@ fn tags(ui: &mut egui::Ui, media: &Media) {
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(22.0, 10.0);
         for tag in tags {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 6.0;
-                ui.label(RichText::new(&tag.name).size(14.0));
-                if let Some(rank) = tag.rank {
-                    let rank = RichText::new(format!("{rank}%")).size(12.5);
-                    ui.label(rank.color(theme.faint));
-                }
-            });
+            let rank = tag.rank.map_or(String::new(), |rank| format!("  {rank}%"));
+            let name = (tag.name.clone(), theme::sans(14.0), theme.text);
+            together(ui, [name, (rank, theme::sans(12.5), theme.faint)]);
         }
     });
     ui.add_space(26.0);
@@ -262,9 +265,9 @@ mod tests {
         let date = |year, month, day| FuzzyDate { year, month, day };
         let start = date(Some(2024), Some(1), Some(7));
         let end = date(Some(2024), Some(3), None);
-        assert_eq!(aired(start, end), "2024-01-07 to 2024-03");
-        assert_eq!(aired(start, start), "2024-01-07");
-        assert_eq!(aired(start, FuzzyDate::default()), "2024-01-07");
+        assert_eq!(aired(start, end), "Jan 7, 2024 to Mar 2024");
+        assert_eq!(aired(start, start), "Jan 7, 2024");
+        assert_eq!(aired(start, FuzzyDate::default()), "Jan 7, 2024");
         assert_eq!(aired(FuzzyDate::default(), FuzzyDate::default()), "");
     }
 }
