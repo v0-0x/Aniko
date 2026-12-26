@@ -14,6 +14,7 @@ mod files;
 mod helping;
 mod hub;
 mod identity;
+mod json;
 mod lists;
 mod manga;
 mod network;

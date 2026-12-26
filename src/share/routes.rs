@@ -23,7 +23,7 @@ use super::caller::{Allowed, Answer, Caller, Paired, Refused, SharedFile, prove,
 use super::parental::{Watched, keep_watched};
 use super::subtitles::{self, Subtitles};
 use super::sync::BATCH;
-use super::{Sharing, VERSION, helping, manga, network, sending};
+use super::{Sharing, VERSION, helping, json, manga, network, sending};
 use crate::anicli::AniCli;
 use crate::backend::Backend;
 use crate::history::Entry;
@@ -65,7 +65,7 @@ pub fn read<T: DeserializeOwned>(body: &Bytes, most: usize) -> Answer<T> {
         let why = "that's too much at once".to_owned();
         return Err(Refused(StatusCode::PAYLOAD_TOO_LARGE, why));
     }
-    serde_json::from_slice(body).map_err(|e| Refused::bad(format!("that can't be read: {e}")))
+    json::read(body).map_err(|e| Refused::bad(format!("that can't be read: {e}")))
 }
 
 // --- who this is ---------------------------------------------------------------

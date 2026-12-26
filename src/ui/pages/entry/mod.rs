@@ -145,7 +145,7 @@ impl EntryPage {
 impl Page for EntryPage {
     fn show(&mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>) {
         self.update(cx);
-        let Some((_, view)) = self.view.take() else {
+        let Some((made_from, view)) = self.view.take() else {
             ui.add_space(200.0);
             return match self.media.error() {
                 Some(e) => empty(
@@ -158,7 +158,7 @@ impl Page for EntryPage {
             };
         };
         self.show_view(ui, cx, &view);
-        self.view = Some((cx.backend.revision(), view));
+        self.view = Some((made_from, view));
     }
 }
 

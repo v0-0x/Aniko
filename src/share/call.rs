@@ -12,6 +12,7 @@ use ureq::http::{Request, Response, StatusCode};
 use ureq::{Agent, Body};
 
 use super::identity::{CLOCK_SKEW, PeerKey, REPLY};
+use super::json;
 use super::peers::Peer;
 use crate::backend::Backend;
 use crate::db::to_json;
@@ -227,7 +228,7 @@ impl Answer {
     }
 
     pub fn json<T: DeserializeOwned>(mut self) -> Result<T> {
-        serde_json::from_slice(&self.bytes()?)
+        json::read(&self.bytes()?)
             .map_err(|e| Error(format!("{} answered something else: {e}", self.from)))
     }
 }
@@ -251,8 +252,8 @@ pub fn whoami<T: DeserializeOwned>(address: &str) -> Result<T> {
         return Err(nobody(&response.status()));
     }
     let body = response.body_mut().with_config().limit(MAX_MESSAGE);
-    body.read_json()
-        .map_err(|_| Error(format!("{address} doesn't run Sabiko or Aniko.")))
+    let told = body.read_to_vec().map_err(|e| nobody(&e))?;
+    json::read(&told).map_err(|_| Error(format!("{address} doesn't run Sabiko or Aniko.")))
 }
 
 /// Why there's no answer, in words.
