@@ -75,7 +75,7 @@ pub async fn work<T: Send + 'static>(
         .await
         .unwrap_or_else(|e| {
             let status = StatusCode::INTERNAL_SERVER_ERROR;
-            Err(Refused(status, format!("Sabiko couldn't do that: {e}")))
+            Err(Refused(status, format!("Aniko couldn't do that: {e}")))
         })
 }
 

@@ -11,18 +11,11 @@ use sha2::{Digest, Sha256};
 use super::remote::{from_word, word};
 use crate::db::{Db, to_json};
 use crate::settings::Settings;
-use crate::theme::{THEMES, Theme};
+use crate::theme::Theme;
 use crate::util::Result;
 
 const CHANGED: &str = "share:prefs-at";
 const TAKEN: &str = "share:prefs";
-
-/// Aniko's name for the theme that goes by another one here.
-const ANIKO: &str = "aniko";
-const RUST: &str = "rust";
-
-/// What Aniko has as the accent of who never chose one.
-const NO_ACCENT: &str = "#ff7eb6";
 
 /// The settings as a hub has them.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -51,10 +44,6 @@ struct Taken {
     here: Value,
 }
 
-fn known_theme(id: &str) -> Option<&'static Theme> {
-    THEMES.iter().find(|theme| theme.id == id)
-}
-
 fn hex(color: Color32) -> String {
     let [r, g, b, _] = color.to_array();
     format!("#{r:02x}{g:02x}{b:02x}")
@@ -63,18 +52,16 @@ fn hex(color: Color32) -> String {
 /// Those there are here, in Aniko's words.
 fn own(settings: &Settings) -> Value {
     let (ui, playback) = (&settings.ui, &settings.playback);
-    let theme = known_theme(&ui.theme);
-    let accent = if !ui.accent.is_empty() {
-        ui.accent.clone()
-    } else if ui.theme == RUST {
-        NO_ACCENT.to_owned()
+    let theme = Theme::find(&ui.theme);
+    let accent = if ui.accent.is_empty() {
+        hex(theme.accent)
     } else {
-        theme.map_or(NO_ACCENT.to_owned(), |theme| hex(theme.accent))
+        ui.accent.clone()
     };
     json!({
         "ui": {
             "accentColor": accent,
-            "colorTheme": if ui.theme == RUST { ANIKO } else { &ui.theme },
+            "colorTheme": theme.id,
             "seasonal": word(&ui.holiday),
             "seasonalEffects": ui.holiday_effects,
             "titleLanguage": word(&ui.title_language),
@@ -97,19 +84,15 @@ fn with(settings: &Settings, data: &Value) -> Settings {
     let mut settings = settings.clone();
     let (look, play) = (&data["ui"], &data["playback"]);
     let ui = &mut settings.ui;
-    let theme = match look["colorTheme"].as_str() {
-        Some(ANIKO) => known_theme(RUST),
-        Some(id) => known_theme(id),
-        None => None,
-    };
-    if let Some(theme) = theme {
+    if let Some(id) = look["colorTheme"].as_str() {
+        let theme = Theme::find(id);
         theme.id.clone_into(&mut ui.theme);
         let accent = look["accentColor"].as_str().unwrap_or_default();
-        let is_own = ![NO_ACCENT, "#7c6cf2", &hex(theme.accent)].contains(&accent);
-        ui.accent = if is_own && Color32::from_hex(accent).is_ok() {
-            accent.to_owned()
-        } else {
+        // Its own isn't a choice.
+        ui.accent = if theme.with_accent(accent) == theme {
             String::new()
+        } else {
+            accent.to_owned()
         };
     }
     if let Some(holiday) = look["seasonal"].as_str() {
@@ -219,7 +202,7 @@ mod tests {
         let settings = Settings::default();
         assert!(!note_change(&db, &settings, 5).unwrap());
         assert_eq!(told(&db, &settings).updated_at, 0);
-        assert_eq!(told(&db, &settings).data["ui"]["colorTheme"], "aniko");
+        assert_eq!(told(&db, &settings).data["ui"]["colorTheme"], "black");
 
         let prefs = Prefs {
             data: json!({
@@ -249,7 +232,7 @@ mod tests {
     }
 
     #[test]
-    fn keeps_a_theme_that_isnt_here_for_the_others() {
+    fn keeps_a_theme_by_its_old_name_for_the_others() {
         let db = Db::in_memory();
         let settings = Settings::default();
         let prefs = Prefs {
@@ -257,7 +240,7 @@ mod tests {
             updated_at: 10,
         };
         let mut taken = take(&db, &settings, &prefs).unwrap().unwrap();
-        assert_eq!(taken.ui.theme, settings.ui.theme);
+        assert_eq!(taken.ui.theme, "phosphor");
         taken.ui.blur_unwatched = true;
         assert_eq!(told(&db, &taken).data["ui"]["colorTheme"], "forest");
         taken.ui.theme = "black".into();

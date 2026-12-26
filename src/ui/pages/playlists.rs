@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use egui::{Popup, Rect, vec2};
+use egui::{Rect, vec2};
 use lucide_icons::Icon;
 
 use super::content;
@@ -12,8 +12,8 @@ use crate::playlists::{self, Item, Playlist};
 use crate::ui::cx::{Action, Cx, Page, Route};
 use crate::ui::theme::{self, Theme};
 use crate::ui::widgets::{
-    Look, button, dialog, empty, icon_button, line, list_row, menu_item, muted, name_and_facts,
-    page_title, page_title_with, paint_picture, rows, text_field,
+    Look, button, context_menu, dialog, empty, icon_button, line, list_row, menu_item, muted,
+    name_and_facts, page_title, page_title_with, paint_picture, rows, text_field,
 };
 use crate::util::Result;
 use crate::util::format::count;
@@ -62,7 +62,7 @@ fn list_line(ui: &mut egui::Ui, cx: &mut Cx<'_>, list: &Playlist) {
     name_and_facts(ui, text, &list.name, &size, theme.muted);
 
     let mut opens = row.clicked();
-    Popup::context_menu(&row).show(|ui| {
+    context_menu(&row).show(|ui| {
         plays |= !list.items.is_empty() && menu_item(ui, Icon::Play, "Play all");
         opens |= menu_item(ui, Icon::ListVideo, "Open");
     });
@@ -253,7 +253,7 @@ fn item_row(
     if row.clicked() {
         act = Some(Act::Play);
     }
-    Popup::context_menu(&row).show(|ui| {
+    context_menu(&row).show(|ui| {
         for (is_enabled, symbol, label, option) in options.into_iter().rev() {
             if is_enabled && menu_item(ui, symbol, label) {
                 act = Some(option);

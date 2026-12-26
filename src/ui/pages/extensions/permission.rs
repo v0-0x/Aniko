@@ -4,7 +4,7 @@ use egui::RichText;
 use lucide_icons::Icon;
 
 use crate::extensions::permissions::{Permissions, Point, Topic};
-use crate::ui::theme::{BAD, Theme};
+use crate::ui::theme::Theme;
 use crate::ui::widgets::{icon, muted};
 
 pub fn show(ui: &mut egui::Ui, permissions: &Permissions) {
@@ -20,7 +20,11 @@ pub fn show(ui: &mut egui::Ui, permissions: &Permissions) {
 
 fn show_point(ui: &mut egui::Ui, point: &Point) {
     let theme = Theme::of(ui.ctx());
-    let color = if point.is_risky { BAD } else { theme.text };
+    let color = if point.is_risky {
+        theme.bad()
+    } else {
+        theme.text
+    };
     let symbol = match point.topic {
         Topic::Usual => Icon::Check,
         Topic::Login => Icon::KeyRound,

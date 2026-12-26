@@ -118,7 +118,7 @@ export async function stats(root) {
             [many(all.episodes), "Episodes", "With rewatches"],
             [days >= 1 ? `${days.toFixed(days < 10 ? 1 : 0)} days` : time(all.minutes), "Time watched", days >= 1 ? `${many(all.minutes / 60)} hours` : ""],
           ]),
-          noted("Watched in Sabiko", "Episodes, last 12 months"),
+          noted("Watched in Aniko", "Episodes, last 12 months"),
           lastMonths(all.months, asTables),
           el(
             "div.halves",
@@ -203,15 +203,15 @@ function review(all, year) {
   return [
     tiles(
       [
-        hasWatched && [hours < 10 ? String(Math.round(hours * 10) / 10) : many(hours), "Hours watched", "In Sabiko"],
-        hasWatched && [many(total.episodes), "Episodes", "Finished in Sabiko"],
+        hasWatched && [hours < 10 ? String(Math.round(hours * 10) / 10) : many(hours), "Hours watched", "In Aniko"],
+        hasWatched && [many(total.episodes), "Episodes", "Finished in Aniko"],
         // Only a list that keeps the dates can say.
         all.completed != null && [many(all.completed), "Anime completed", "On your list"],
-        hasWatched && [many(all.days), "Days watched", "In Sabiko"],
+        hasWatched && [many(all.days), "Days watched", "In Aniko"],
       ].filter(Boolean),
     ),
-    !hasWatched && el("p", null, `Nothing watched in Sabiko in ${year}.`),
-    total.minutes > 0 && [noted("Months", "Hours in Sabiko"), columns(months)],
+    !hasWatched && el("p", null, `Nothing watched in Aniko in ${year}.`),
+    total.minutes > 0 && [noted("Months", "Hours in Aniko"), columns(months)],
     el(
       "div.halves",
       null,
@@ -219,7 +219,7 @@ function review(all, year) {
       busiest && binge(busiest),
     ),
     first && [
-      noted(isOne ? "First and last" : "First and last show", "In Sabiko"),
+      noted(isOne ? "First and last" : "First and last show", "In Aniko"),
       el("div.halves", null, isOne ? end("First and last", first) : [end("First", first), end("Last", last)]),
     ],
     el(
@@ -229,7 +229,7 @@ function review(all, year) {
         el(
           "section",
           null,
-          noted("Most watched", "In Sabiko"),
+          noted("Most watched", "In Aniko"),
           ranked(anime.map((one) => ({ media: one.media, facts: one.total.episodes > 0 ? episodes(one.total) : "", value: time(one.total.minutes) }))),
         ),
       scored.length > 0 &&
@@ -255,7 +255,7 @@ export async function year(root, [asked]) {
     const none = empty(
       "calendar",
       `Nothing in ${shown}${shown === thisYear ? " yet" : ""}`,
-      all.other ? "" : "What you watch in Sabiko and complete on your list shows here.",
+      all.other ? "" : "What you watch in Aniko and complete on your list shows here.",
       all.other && filled(null, `See ${all.other}`, () => choose(all.other)),
     );
     fill(

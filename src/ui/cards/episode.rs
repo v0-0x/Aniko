@@ -1,6 +1,6 @@
 //! An anime's episodes, and other videos of it.
 
-use egui::{Align2, Color32, Popup, Rect, Ui, vec2};
+use egui::{Align2, Color32, Rect, Ui, vec2};
 use lucide_icons::Icon;
 
 use super::{Frame, INSET};
@@ -11,9 +11,14 @@ use crate::settings::{PlaybackSettings, Screen};
 use crate::shelf::Batch;
 use crate::ui::cx::{Cx, Route};
 use crate::ui::theme::{self, Theme};
-use crate::ui::widgets::{colored_badge, menu_item, menu_label, paint_icon, paint_line};
+use crate::ui::widgets::{
+    Hint, colored_badge, context_menu, menu_item, menu_label, paint_icon, paint_line,
+};
 use crate::util::format::{ago, clock, file_size, ranges};
 use crate::views::{EpisodeView, Tag};
+
+/// How high their pictures are for their width.
+const SHAPE: f32 = 9.0 / 16.0;
 
 /// What was done with an episode's card.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,7 +63,7 @@ impl Offer {
         };
         match screen {
             Screen::Here => "Play in mpv's own window",
-            Screen::Mpv => "Play in Sabiko",
+            Screen::Mpv => "Play in Aniko",
         }
     }
 
@@ -90,25 +95,25 @@ pub fn episode_card(
         _ => &episode.title,
     };
     let label = format!("Episode {} {title}", episode.number);
-    let frame = Frame::new(ui, rect, ("episode", episode.number), &label);
+    let frame = Frame::new(ui, rect, SHAPE, ("episode", episode.number), &label);
     let image = if is_hidden { "" } else { &episode.image };
     let strength = match (can_play, episode.is_watched) {
         (false, _) => 0.4,
-        (true, true) => 0.7 + 0.3 * frame.lift,
+        (true, true) => 0.75 + 0.25 * frame.lift,
         (true, false) => 1.0,
     };
     frame.paint_picture(ui, cx, image, strength);
     if image.is_empty() {
         let center = frame.picture.center();
         let number = episode.number.to_string();
-        let (font, color) = (theme::bold(28.0), Theme::of(ui.ctx()).ink(0.15));
+        let (font, color) = (theme::bold(30.0), Theme::of(ui.ctx()).ink(0.15));
         ui.painter()
             .text(center, Align2::CENTER_CENTER, number, font, color);
     }
     paint_tag(ui, &frame, episode.tag);
     frame.paint_progress(ui, episode.progress);
     if can_play {
-        frame.paint_play_mark(ui);
+        frame.paint_play_mark(ui, 14.0);
     }
     let number = (!is_movie).then_some(episode.number);
     words(ui, &frame, number, title, episode, can_play);
@@ -167,7 +172,7 @@ pub fn episode_card(
         }
     });
     if !is_hidden && !episode.summary.is_empty() {
-        frame.response.on_hover_text(&episode.summary);
+        frame.response.hint(&episode.summary);
     }
     action
 }
@@ -200,15 +205,23 @@ fn play_items(
 /// That an episode can be skipped, on its picture.
 fn paint_tag(ui: &Ui, frame: &Frame, tag: Option<Tag>) {
     const AMBER: Color32 = Color32::from_rgb(0xfb, 0xbf, 0x24);
-    const SKY: Color32 = Color32::from_rgb(0x7d, 0xd3, 0xfc);
+    const SKY: Color32 = Color32::from_rgb(0x38, 0xbd, 0xf8);
     let (text, ground) = match tag {
-        Some(Tag::Filler) => ("Filler", AMBER),
-        Some(Tag::Recap) => ("Recap", SKY),
+        Some(Tag::Filler) => ("FILLER", AMBER),
+        Some(Tag::Recap) => ("RECAP", SKY),
         None => return,
     };
     let at = frame.picture.left_top() + vec2(INSET, INSET);
     let (painter, corner) = (ui.painter(), Align2::LEFT_TOP);
-    colored_badge(painter, corner, at, None, text, ground, Color32::BLACK);
+    colored_badge(
+        painter,
+        corner,
+        at,
+        None,
+        text,
+        ground,
+        Color32::from_gray(10),
+    );
 }
 
 /// The number, title and facts below an episode's picture.
@@ -222,8 +235,8 @@ fn words(
 ) {
     let theme = Theme::of(ui.ctx());
     let painter = ui.painter();
-    let rect = frame.response.rect;
-    let mut at = frame.below();
+    let right = frame.still.right() - 2.0;
+    let mut at = frame.below() + vec2(0.0, 2.0);
     if episode.is_watched {
         let center = at + vec2(7.0, 8.0);
         paint_icon(painter, center, Icon::Check, 14.0, theme.good());
@@ -236,9 +249,9 @@ fn words(
         at.x = shown.right() + 6.0;
     }
     let color = if can_play { theme.text } else { theme.muted };
-    paint_line(painter, at, title, font, color, rect.right() - at.x);
-    let at = frame.below() + vec2(0.0, 20.0);
-    let (font, width) = (theme::sans(12.0), rect.width());
+    paint_line(painter, at, title, font, color, right - at.x);
+    let at = frame.below() + vec2(0.0, 23.0);
+    let (font, width) = (theme::sans(12.0), right - at.x);
     paint_line(painter, at, &facts(episode), font, theme.muted, width);
 }
 
@@ -267,9 +280,9 @@ fn facts(episode: &EpisodeView) -> String {
 /// A special, or an opening or the like, next to an anime's episodes.
 pub fn extra_card(ui: &mut Ui, cx: &mut Cx<'_>, media: &Media, file: &LocalFile, rect: Rect) {
     let name = file.name();
-    let frame = Frame::new(ui, rect, &file.path, &name);
+    let frame = Frame::new(ui, rect, SHAPE, &file.path, &name);
     frame.paint_picture(ui, cx, media.banner(), 0.8 + 0.2 * frame.lift);
-    frame.paint_play_mark(ui);
+    frame.paint_play_mark(ui, 14.0);
     let title = match file.parsed.episode_title.as_str() {
         "" => &name,
         title => title,
@@ -283,7 +296,7 @@ pub fn extra_card(ui: &mut Ui, cx: &mut Cx<'_>, media: &Media, file: &LocalFile,
     let facts = [kind, &size, &file.parsed.resolution];
     let facts = facts.into_iter().filter(|fact| !fact.is_empty());
     let facts = facts.collect::<Vec<_>>().join(" · ");
-    two_lines(ui, &frame, title, &facts);
+    frame.paint_words(ui, title, &facts);
 
     let mut action = frame
         .response
@@ -303,22 +316,22 @@ pub fn extra_card(ui: &mut Ui, cx: &mut Cx<'_>, media: &Media, file: &LocalFile,
 pub fn batch_card(ui: &mut Ui, cx: &mut Cx<'_>, batch: &Batch, rect: Rect) {
     let media = &batch.media;
     let title = cx.title(media).to_owned();
-    let frame = Frame::new(ui, rect, (media.id, batch.added), &title);
+    let frame = Frame::new(ui, rect, SHAPE, (media.id, batch.added), &title);
     let strength = if batch.is_watched { 0.7 } else { 1.0 };
     frame.paint_picture(ui, cx, media.banner(), strength);
-    frame.paint_play_mark(ui);
+    frame.paint_play_mark(ui, 14.0);
     let episodes = match batch.episodes.as_slice() {
         _ if media.is_movie() => "Movie".to_owned(),
         [episode] => format!("Episode {episode}"),
         many => format!("Episodes {}", ranges(many)),
     };
     let facts = format!("{episodes} · added {}", ago(batch.added));
-    two_lines(ui, &frame, &title, &facts);
+    frame.paint_words(ui, &title, &facts);
 
     let info = frame.corner_button(ui, 0, Icon::Info, "Anime page");
     let mut plays = frame.response.clicked();
     let mut opens = info.is_some_and(|button| button.clicked());
-    Popup::context_menu(&frame.response).show(|ui| {
+    context_menu(&frame.response).show(|ui| {
         plays |= menu_item(ui, Icon::Play, "Play");
         opens |= menu_item(ui, Icon::Info, "Anime page");
     });
@@ -327,13 +340,4 @@ pub fn batch_card(ui: &mut Ui, cx: &mut Cx<'_>, batch: &Batch, rect: Rect) {
     } else if plays {
         cx.play(Play::File(batch.play.path.clone()));
     }
-}
-
-fn two_lines(ui: &Ui, frame: &Frame, title: &str, facts: &str) {
-    let theme = Theme::of(ui.ctx());
-    let (painter, width) = (ui.painter(), frame.response.rect.width());
-    let at = frame.below();
-    paint_line(painter, at, title, theme::medium(13.5), theme.text, width);
-    let at = at + vec2(0.0, 20.0);
-    paint_line(painter, at, facts, theme::sans(12.0), theme.muted, width);
 }

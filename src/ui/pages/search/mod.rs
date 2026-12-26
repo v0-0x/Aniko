@@ -15,7 +15,7 @@ use crate::searches::{Kept, Query};
 use crate::ui::cards;
 use crate::ui::cx::{Cx, Page};
 use crate::ui::widgets::{
-    Look, button, choices, empty, grid, icon_button, line, loading, muted, text_field,
+    Look, button, choices, context_menu, empty, grid, icon_button, line, loading, muted, text_field,
 };
 use crate::util::unix_now;
 
@@ -243,7 +243,7 @@ fn kept_search(ui: &mut egui::Ui, name: &str, address: &str, wanted: &mut Option
         *wanted = Some(address.to_owned());
     }
     let mut stays = true;
-    egui::Popup::context_menu(&button).show(|ui| {
+    context_menu(&button).show(|ui| {
         stays = !crate::ui::widgets::menu_item(ui, Icon::X, "Forget this search");
     });
     stays && !button.middle_clicked()

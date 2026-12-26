@@ -7,7 +7,7 @@ use super::content;
 use crate::jobs::Fetch;
 use crate::share::{Hub, Tile};
 use crate::ui::cx::{Cx, Page, Route};
-use crate::ui::theme::{self, BAD, Theme};
+use crate::ui::theme::{self, Theme};
 use crate::ui::widgets::{
     Look, button, empty, heading, line, loading, muted, page_title, paint_line, progress_line,
 };
@@ -112,7 +112,11 @@ fn show_tile(ui: &mut Ui, tile: &Tile) {
     let font = theme::bold(20.0);
     paint_line(painter, at, &tile.value, font, theme.text, width);
     let at = rect.min + vec2(0.0, 47.0);
-    let color = if tile.is_bad { BAD } else { theme.muted };
+    let color = if tile.is_bad {
+        theme.bad()
+    } else {
+        theme.muted
+    };
     paint_line(painter, at, &tile.facts, theme::sans(12.5), color, width);
     if let Some(share) = tile.share {
         let at = rect.left_bottom() - vec2(0.0, 4.0);

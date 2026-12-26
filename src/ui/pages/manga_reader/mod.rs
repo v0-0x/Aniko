@@ -8,8 +8,8 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use egui::{
-    Align, Color32, CursorIcon, Direction, Key, Layout, Modifiers, Popup, Rect, Sense, Shape,
-    UiBuilder, Vec2, ViewportCommand, pos2, vec2,
+    Align, Color32, CursorIcon, Direction, Key, Layout, Modifiers, Rect, Sense, Shape, UiBuilder,
+    Vec2, ViewportCommand, pos2, vec2,
 };
 use lucide_icons::Icon;
 
@@ -23,7 +23,8 @@ use crate::settings::{MangaSettings, ReadingDirection, ReadingMode};
 use crate::ui::cx::{Action, Cx, Page, Route};
 use crate::ui::theme;
 use crate::ui::widgets::{
-    Look, button, menu_choice, menu_label, paint_icon, paint_line, video_button,
+    Hint, Look, button, menu, menu_choice, menu_label, menu_line, paint_icon, paint_line,
+    video_button,
 };
 
 /// How long the buttons stay after the mouse was moved.
@@ -507,7 +508,7 @@ fn page_arrow(
         Color32::WHITE.gamma_multiply(shown),
     );
     let response = response.on_hover_cursor(CursorIcon::PointingHand);
-    response.on_hover_text(label).clicked()
+    response.hint(label).clicked()
 }
 
 /// How far the chapter is, along the window's bottom. Right to left, it
@@ -672,8 +673,8 @@ impl MangaReaderPage {
         let mode = cx.settings.manga.reading_mode;
         let symbol = MODES.iter().find(|(m, ..)| *m == mode);
         let symbol = symbol.map_or(Icon::BookOpen, |(.., symbol)| *symbol);
-        let menu = button(ui, true, symbol, "Reading mode");
-        let menu = Popup::menu(&menu).show(|ui| self.mode_menu(ui, cx, window));
+        let opener = button(ui, true, symbol, "Reading mode");
+        let menu = menu(&opener).show(|ui| self.mode_menu(ui, cx, window));
         self.has_menu = menu.is_some();
         ui.add_space(6.0);
         if button(ui, self.zoom < 1.0, Icon::ZoomIn, "Zoom in (+)").clicked() {
@@ -683,7 +684,7 @@ impl MangaReaderPage {
         let color = Color32::from_white_alpha(160);
         let percent = egui::RichText::new(percent).size(13.0).color(color);
         let percent = ui.add(egui::Label::new(percent).sense(Sense::click()));
-        if percent.on_hover_text("Fit (0)").clicked() {
+        if percent.hint("Fit (0)").clicked() {
             self.zoom_to(cx, 1.0);
         }
         if button(ui, self.zoom > 0.5, Icon::ZoomOut, "Zoom out (−)").clicked() {
@@ -707,7 +708,7 @@ impl MangaReaderPage {
         if self.is_in_strips() || manga.reading_mode == ReadingMode::LongStrip {
             return;
         }
-        ui.separator();
+        menu_line(ui);
         menu_label(ui, "Reading direction");
         for (direction, label) in [
             (ReadingDirection::Rtl, "Right to left (manga)"),
@@ -720,7 +721,7 @@ impl MangaReaderPage {
         if manga.reading_mode != ReadingMode::Double {
             return;
         }
-        ui.separator();
+        menu_line(ui);
         if is_tall(window) {
             menu_label(ui, "One page at a time in a tall window");
         } else if let Some(id) = self.chapter().map(|c| c.id.clone()) {

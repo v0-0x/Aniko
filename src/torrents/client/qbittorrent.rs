@@ -99,7 +99,7 @@ impl Qbittorrent {
         let form = [("username", name.as_str()), ("password", password)];
         let mut answer = self.send("auth/login", Some(&form))?;
         if answer.status() == StatusCode::FORBIDDEN {
-            let text = "qBittorrent has blocked Sabiko for a while after too many failed logins. Fix the password in Settings › Torrents, then restart qBittorrent to lift that.";
+            let text = "qBittorrent has blocked Aniko for a while after too many failed logins. Fix the password in Settings › Torrents, then restart qBittorrent to lift that.";
             return refuse(text.into(), Duration::from_secs(300));
         }
         let cookie = answer.headers().get("set-cookie");
@@ -130,7 +130,7 @@ impl Qbittorrent {
         let text = answer.body_mut().read_to_string();
         match status {
             StatusCode::FORBIDDEN => {
-                let text = format!("qBittorrent refused Sabiko. {LOGIN_HELP}");
+                let text = format!("qBittorrent refused Aniko. {LOGIN_HELP}");
                 Err(ClientError::Refused(text).into())
             }
             status if status.is_success() => {

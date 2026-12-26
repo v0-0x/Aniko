@@ -585,7 +585,7 @@
     // Plugins expect the version of Seanime's API that they're made for.
     const app = {
         getVersion: "3.10.3",
-        getVersionName: "Sabiko",
+        getVersionName: "Aniko",
         invalidateClientQuery() {},
         getClientIds: () => [],
         getClientPlatform: () => "denshi",

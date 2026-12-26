@@ -6,9 +6,10 @@ pub use episode::{EpisodeAction, Offer, batch_card, episode_card, extra_card};
 
 use std::sync::Arc;
 
+use egui::text::{LayoutJob, TextFormat, TextWrapping};
 use egui::{
     Align2, Color32, CursorIcon, Popup, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui,
-    WidgetInfo, pos2, vec2,
+    UiBuilder, Vec2, WidgetInfo, pos2, vec2,
 };
 use lucide_icons::Icon;
 
@@ -17,15 +18,16 @@ use super::library_menu::files_menu;
 use super::plugins;
 use super::theme::{self, RADIUS, Theme};
 use super::widgets::{
-    badge, colored_badge, fit_text, menu_choice, menu_item, menu_label, paint_icon, paint_line,
-    paint_picture,
+    Button, Hint, Size, badge, colored_badge, context_menu, ease, fit_text, focus_line, menu,
+    menu_choice, menu_item, menu_label, menu_line, paint_icon, paint_line, paint_picture,
+    paint_solid,
 };
 use crate::anilist::{ListEntry, Media, MediaKind, Status};
 use crate::manga::Start;
 use crate::player::{Once, Play};
 use crate::settings::{CardSize, UiSettings};
 use crate::shelf::Shelved;
-use crate::util::format::{countdown, sentence};
+use crate::util::format::{clock, countdown, sentence};
 use crate::views::{self, Card, ContinueItem};
 
 /// How narrow a poster gets, and how wide it is in a row.
@@ -33,47 +35,55 @@ pub fn poster_width(ui: &UiSettings) -> f32 {
     match ui.card_size {
         CardSize::Small => 130.0,
         CardSize::Medium => 160.0,
-        CardSize::Large => 205.0,
+        CardSize::Large => 200.0,
     }
 }
 pub const EPISODE_WIDTH: f32 = 240.0;
-pub const CONTINUE_WIDTH: f32 = 380.0;
+pub const CONTINUE_WIDTH: f32 = 400.0;
 
-/// The words under a card's picture.
-const WORDS_HEIGHT: f32 = 50.0;
 /// How far a card's labels are from its picture's corner.
-const INSET: f32 = 10.0;
+const INSET: f32 = 14.0;
+/// The space between a picture and the words below it.
+const BELOW: f32 = 10.0;
 
 pub fn poster_height(width: f32) -> f32 {
-    width * 1.5 + WORDS_HEIGHT
+    width * 1.5 + BELOW + 38.0
 }
 
 pub fn episode_height(width: f32) -> f32 {
-    width * 9.0 / 16.0 + WORDS_HEIGHT
+    width * 9.0 / 16.0 + BELOW + 38.0
+}
+
+pub fn continue_height(width: f32) -> f32 {
+    width * 9.0 / 16.0 + BELOW + 45.0
 }
 
 /// A card that was clicked, or is pointed at.
 struct Frame {
     response: Response,
-    /// Where its picture is now: it rises a little under the pointer.
+    /// Where its picture is, and where that is now: it rises a little under
+    /// the pointer.
+    still: Rect,
     picture: Rect,
     /// How much of that it did, 0 to 1.
     lift: f32,
 }
 
 impl Frame {
-    fn new(ui: &mut Ui, rect: Rect, id: impl egui::AsIdSalt, label: &str) -> Self {
+    /// `shape` is how high the picture is for its width.
+    fn new(ui: &mut Ui, rect: Rect, shape: f32, id: impl egui::AsIdSalt, label: &str) -> Self {
         let id = ui.scope_id().with(id);
         let response = ui.interact(rect, id, Sense::click());
         response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
         // Also over the buttons on it.
         let is_up = ui.rect_contains_pointer(rect) || response.has_focus();
-        let lift = ui
-            .ctx()
-            .animate_bool_with_time(id.with("lift"), is_up, 0.18);
-        let still = rect.with_max_y(rect.bottom() - WORDS_HEIGHT);
+        let lift = ui.ctx().animate_bool_with_time(id.with("lift"), is_up, 0.2);
+        let lift = ease(lift);
+        let still = rect.with_max_y(rect.top() + rect.width() * shape);
+        focus_line(ui.painter(), &response);
         Self {
             response: response.on_hover_cursor(CursorIcon::PointingHand),
+            still,
             picture: still.translate(vec2(0.0, -4.0 * lift)),
             lift,
         }
@@ -84,7 +94,7 @@ impl Frame {
         ui.painter()
             .rect_filled(self.picture, RADIUS, theme.surface);
         paint_picture(ui, cx.images, url, self.picture, RADIUS, strength);
-        let line = theme.ink(0.07 + 0.2 * self.lift);
+        let line = theme.ink(0.07 + 0.15 * self.lift);
         let line = Stroke::new(1.0, line);
         ui.painter()
             .rect_stroke(self.picture, RADIUS, line, StrokeKind::Inside);
@@ -107,19 +117,20 @@ impl Frame {
             se: RADIUS,
             ..egui::CornerRadius::ZERO
         };
-        painter.rect_filled(bottom, radius, Color32::from_black_alpha(130));
+        painter.rect_filled(bottom, radius, Color32::from_black_alpha(128));
         let done = bottom.with_max_x(bottom.left() + bottom.width() * share.min(1.0));
         painter.rect_filled(done, radius, theme.accent_on_art());
     }
 
     /// A small play mark in the corner, off the picture's middle.
-    fn paint_play_mark(&self, ui: &Ui) {
+    fn paint_play_mark(&self, ui: &Ui, radius: f32) {
         if self.lift > 0.0 {
-            let center = self.picture.left_bottom() + vec2(INSET + 15.0, -INSET - 15.0);
+            let inset = INSET + radius;
+            let center = self.picture.left_bottom() + vec2(inset, -inset);
             let painter = ui.painter();
-            painter.circle_filled(center, 15.0, Color32::WHITE.gamma_multiply(self.lift));
+            painter.circle_filled(center, radius, Color32::WHITE.gamma_multiply(self.lift));
             let black = Color32::BLACK.gamma_multiply(self.lift);
-            paint_icon(painter, center + vec2(1.0, 0.0), Icon::Play, 14.0, black);
+            paint_solid(painter, center, Icon::Play, 14.0, black);
         }
     }
 
@@ -136,20 +147,20 @@ impl Frame {
         if self.lift == 0.0 && !is_open {
             return None;
         }
-        let corner = self.picture.right_top() + vec2(-INSET - nth as f32 * 32.0, INSET);
+        let corner = self.picture.right_top() + vec2(2.0 - INSET - nth as f32 * 32.0, INSET - 2.0);
         let rect = Align2::RIGHT_TOP.anchor_size(corner, vec2(28.0, 28.0));
         let id = self.response.id.with(label);
         let response = ui.interact(rect, id, Sense::click());
         response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
         let strength = if is_open { 1.0 } else { self.lift };
-        let ground = Color32::from_black_alpha(if response.hovered() { 225 } else { 185 });
+        let ground = Color32::from_black_alpha(if response.hovered() { 217 } else { 191 });
         let painter = ui.painter();
-        painter.rect_filled(rect, 4.0, ground.gamma_multiply(strength));
+        painter.rect_filled(rect, RADIUS, ground.gamma_multiply(strength));
         let white = Color32::WHITE.gamma_multiply(strength);
-        paint_icon(painter, rect.center(), symbol, 15.0, white);
+        paint_icon(painter, rect.center(), symbol, 16.0, white);
         Some(
             response
-                .on_hover_text(label)
+                .hint(label)
                 .on_hover_cursor(CursorIcon::PointingHand),
         )
     }
@@ -162,15 +173,31 @@ impl Frame {
     fn menu(&self, ui: &mut Ui, mut add: impl FnMut(&mut Ui)) {
         const LABEL: &str = "More options";
         if let Some(button) = self.corner_button(ui, 0, Icon::Ellipsis, LABEL) {
-            Popup::menu(&button).id(self.menu_id(LABEL)).show(&mut add);
+            menu(&button).id(self.menu_id(LABEL)).show(&mut add);
         }
-        Popup::context_menu(&self.response).show(&mut add);
+        context_menu(&self.response).show(&mut add);
     }
 
     /// Where the words start.
     fn below(&self) -> egui::Pos2 {
-        let top = self.response.rect.bottom() - WORDS_HEIGHT;
-        pos2(self.response.rect.left() + 1.0, top + 9.0)
+        self.still.left_bottom() + vec2(2.0, BELOW)
+    }
+
+    /// Two lines of words there, and how far down the second is.
+    fn paint_words(&self, ui: &Ui, title: &str, facts: &str) {
+        let theme = Theme::of(ui.ctx());
+        let (painter, at) = (ui.painter(), self.below());
+        let width = self.still.width() - 4.0;
+        paint_line(
+            painter,
+            at + vec2(0.0, 2.0),
+            title,
+            theme::medium(13.5),
+            theme.text,
+            width,
+        );
+        let at = at + vec2(0.0, 23.0);
+        paint_line(painter, at, facts, theme::sans(12.0), theme.muted, width);
     }
 }
 
@@ -245,7 +272,7 @@ fn poster(
     rect: Rect,
 ) -> bool {
     let title = cx.title(media).to_owned();
-    let frame = Frame::new(ui, rect, media.id, &title);
+    let frame = Frame::new(ui, rect, 1.5, media.id, &title);
     frame.paint_picture(ui, cx, media.cover(), 1.0);
     poster_labels(ui, &frame, media, mine);
     poster_words(ui, &frame, &title, media, mine.entry);
@@ -254,11 +281,11 @@ fn poster(
             if menu_item(ui, *symbol, label) {
                 cx.open(route.clone());
             }
-            ui.separator();
+            menu_line(ui);
         }
         status_menu(ui, cx, media, mine.entry);
         if media.kind() == MediaKind::Anime && !cx.backend.files().files(media.id).is_empty() {
-            ui.separator();
+            menu_line(ui);
             files_menu(ui, cx, media.id);
         }
         plugins::card_items(ui, cx, media);
@@ -287,7 +314,7 @@ fn poster_labels(ui: &Ui, frame: &Frame, media: &Media, mine: Mine<'_>) {
         let text = format!("{new} new");
         let (ground, color) = (theme.accent, theme.on_accent);
         colored_badge(painter, Align2::LEFT_TOP, at, None, &text, ground, color);
-        at.y += 24.0;
+        at.y += 25.0;
     }
     if episodes_here > 0 {
         let text = episodes_here.to_string();
@@ -302,7 +329,7 @@ fn poster_labels(ui: &Ui, frame: &Frame, media: &Media, mine: Mine<'_>) {
     if let Some(score) = media.average_score
         && frame.lift > 0.5
     {
-        let at = frame.picture.right_top() + vec2(-INSET - 34.0, INSET + 4.0);
+        let at = frame.picture.right_top() + vec2(-44.0, INSET);
         badge(
             painter,
             Align2::RIGHT_TOP,
@@ -321,17 +348,18 @@ fn poster_words(ui: &Ui, frame: &Frame, title: &str, media: &Media, entry: Optio
     let theme = Theme::of(ui.ctx());
     let painter = ui.painter();
     let at = frame.below();
-    let right = frame.response.rect.right();
+    let right = frame.still.right() - 2.0;
+    let (font, color) = (theme::medium(13.0), theme.ink(0.9 + 0.1 * frame.lift));
     paint_line(
         painter,
-        at,
+        at + vec2(0.0, 1.0),
         title,
-        theme::medium(13.0),
-        theme.text,
+        font,
+        color,
         right - at.x,
     );
 
-    let mut at = at + vec2(0.0, 19.0);
+    let mut at = at + vec2(0.0, 22.0);
     let mut end = right;
     if let Some(entry) = entry {
         painter.circle_filled(at + vec2(3.0, 7.5), 3.0, status_color(entry.status));
@@ -396,7 +424,7 @@ pub fn status_menu(ui: &mut Ui, cx: &Cx<'_>, media: &Arc<Media>, entry: Option<&
             cx.backend.move_entry(media, Some(status));
         }
     }
-    ui.separator();
+    menu_line(ui);
     if entry.is_some() && menu_item(ui, Icon::Trash2, "Remove from my list") {
         cx.backend.move_entry(media, None);
     }
@@ -414,13 +442,13 @@ pub fn continue_card(ui: &mut Ui, cx: &mut Cx<'_>, item: &ContinueItem, rect: Re
     let anime = cx.title(&item.media).to_owned();
     let id = item.media.id;
     let label = format!("Play {anime}, episode {}", item.episode);
-    let frame = Frame::new(ui, rect, ("continue", id), &label);
+    let frame = Frame::new(ui, rect, 9.0 / 16.0, ("continue", id), &label);
     frame.paint_picture(ui, cx, &item.image, 1.0);
     frame.paint_progress(ui, item.watched);
-    frame.paint_play_mark(ui);
+    frame.paint_play_mark(ui, 16.0);
     let painter = ui.painter();
-    if item.left > 0.0 {
-        let text = format!("{} min left", (item.left / 60.0).ceil());
+    if item.resume_at > 0.0 {
+        let text = clock(item.resume_at);
         let at = frame.picture.right_bottom() - vec2(INSET, INSET);
         badge(painter, Align2::RIGHT_BOTTOM, at, Some(Icon::Clock), &text);
     }
@@ -429,21 +457,46 @@ pub fn continue_card(ui: &mut Ui, cx: &mut Cx<'_>, item: &ContinueItem, rect: Re
         "" => format!("Episode {}", item.episode),
         title => title.to_owned(),
     };
-    let width = rect.width() - 24.0;
     let at = frame.below();
-    paint_line(painter, at, &title, theme::medium(15.0), theme.text, width);
-    let at = at + vec2(0.0, 21.0);
-    let total = item.media.total_episodes();
-    let number = match total {
-        0 => format!("Episode {}", item.episode),
-        _ => format!("Episode {} of {total}", item.episode),
-    };
-    let detail = format!("{number} · {anime}");
-    paint_line(painter, at, &detail, theme::sans(13.0), theme.muted, width);
-    if item.is_here {
-        let at = pos2(rect.right() - 8.0, at.y + 8.0);
-        paint_icon(painter, at, Icon::HardDrive, 12.0, theme.faint);
+    let right = frame.still.right() - 2.0;
+    // Its menu's button is at the end.
+    let end = right - 32.0;
+    let font = theme::medium(15.0);
+    paint_line(
+        painter,
+        at + vec2(0.0, 2.0),
+        &title,
+        font,
+        theme.text,
+        end - at.x,
+    );
+
+    let at = at + vec2(0.0, 27.0);
+    let small = theme::sans(12.0);
+    let mut end = end;
+    if let Some(minutes) = item.media.duration.filter(|minutes| *minutes > 0) {
+        let length = format!("{minutes}m");
+        let length = fit_text(painter, &length, small, theme.faint, 60.0, 1);
+        end -= length.size().x;
+        painter.galley(pos2(end, at.y + 0.5), length, theme.faint);
+        end -= 8.0;
     }
+    if item.is_here {
+        let center = pos2(end - 6.0, at.y + 8.0);
+        paint_icon(painter, center, Icon::HardDrive, 12.0, theme.faint);
+        end -= 20.0;
+    }
+    let mut detail = LayoutJob::default();
+    let mut add = |text: &str, color| {
+        detail.append(text, 0.0, TextFormat::simple(theme::sans(13.5), color));
+    };
+    add(&format!("Episode {}", item.episode), theme.ink(0.8));
+    if item.media.total_episodes() > 0 {
+        add(&format!(" of {}", item.media.total_episodes()), theme.faint);
+    }
+    add(&format!(" · {anime}"), theme.faint);
+    detail.wrap = TextWrapping::truncate_at_width(end - at.x);
+    painter.galley(at, painter.layout_job(detail), theme.faint);
 
     let hide = |cx: &Cx<'_>| {
         let episode = item.episode;
@@ -467,7 +520,11 @@ pub fn continue_card(ui: &mut Ui, cx: &mut Cx<'_>, item: &ContinueItem, rect: Re
     } else if frame.response.clicked() {
         cx.play(Play::Episode(id, item.episode));
     }
-    Popup::context_menu(&frame.response).show(|ui| {
+    let more = Rect::from_min_size(pos2(right - 26.0, at.y - 31.0), Vec2::splat(32.0));
+    let builder = UiBuilder::new().max_rect(more);
+    let more = Button::icon(Icon::Ellipsis, "More").size(Size::Small);
+    let more = ui.scope_builder(builder, |ui| more.show(ui)).inner;
+    let mut items = |ui: &mut Ui| {
         let is_started = item.left > 0.0;
         let label = if is_started { "Resume" } else { "Play" };
         if menu_item(ui, Icon::Play, label) {
@@ -479,10 +536,12 @@ pub fn continue_card(ui: &mut Ui, cx: &mut Cx<'_>, item: &ContinueItem, rect: Re
         if menu_item(ui, Icon::Info, "Anime page") {
             cx.open(Route::Anime(id));
         }
-        ui.separator();
+        menu_line(ui);
         if menu_item(ui, Icon::Minus, "Remove from Continue watching") {
             hide(cx);
         }
-    });
+    };
+    menu(&more).show(&mut items);
+    context_menu(&frame.response).show(&mut items);
     frame.lift > 0.5
 }

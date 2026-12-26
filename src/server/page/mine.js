@@ -123,7 +123,7 @@ export async function torrentList(root) {
     const seen = torrents.filter((t) => filter === "all" || (filter === "active" ? t.isActive : t.progress >= 1));
     const start = () => attempt(() => api("torrents/start", null), `${client} is running`).then(update);
     const body = !client
-      ? empty("magnet", "Connect a torrent client", "Sabiko works with qBittorrent and Transmission.", filled("settings", "Set it up", () => go("/settings?tab=torrents")))
+      ? empty("magnet", "Connect a torrent client", "Aniko works with qBittorrent and Transmission.", filled("settings", "Set it up", () => go("/settings?tab=torrents")))
       : error
         ? empty("magnet", `${client} doesn't answer`, error, state.app.isHere && filled("play", "Start it", start))
         : [
@@ -277,7 +277,7 @@ export async function news(root) {
         el("h1", null, "News"),
         !all.shows.length && !all.system.length && empty("bell", "No news", "New episodes and chapters of what you're following show up here."),
         part("Episodes and chapters", all.shows, all.newShows),
-        part("From Sabiko", all.system, all.newSystem, clear),
+        part("From Aniko", all.system, all.newSystem, clear),
       ),
     );
     if (all.newShows + all.newSystem > 0) {

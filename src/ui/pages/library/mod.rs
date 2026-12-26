@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Arc;
 
-use egui::{Popup, Sense, vec2};
+use egui::{Sense, vec2};
 use lucide_icons::Icon;
 
 use super::content;
@@ -19,8 +19,9 @@ use crate::ui::cx::{Action, Cx, Page, Route, ToolsTab};
 use crate::ui::folder_choice::choose_library;
 use crate::ui::theme;
 use crate::ui::widgets::{
-    Look, button, choices, empty, grid, heading, icon_button, line, loading, menu_choice,
-    menu_label, muted, page_title_with, progress_line, row, rows as in_rows, tabs, text_field,
+    Hint, Look, button, choices, empty, grid, heading, icon_button, line, loading, menu,
+    menu_choice, menu_label, muted, page_title_with, progress_line, row, rows as in_rows, tabs,
+    text_field,
 };
 use crate::util::format::{count, file_size};
 use crate::util::process;
@@ -132,7 +133,7 @@ impl LibraryPage {
                 let is_scanning = cx.backend.scan_progress().is_some();
                 let label = if is_scanning { "Scanning…" } else { "Scan" };
                 let scan = button(ui, Look::Word, Some(Icon::FolderSync), label);
-                if scan.on_hover_text("Look for new files").clicked() && !is_scanning {
+                if scan.hint("Look for new files").clicked() && !is_scanning {
                     cx.backend.scan(false);
                 }
                 if button(ui, Look::Word, Some(Icon::Wrench), "Library tools").clicked() {
@@ -311,8 +312,7 @@ fn newest(ui: &mut egui::Ui, cx: &mut Cx<'_>, shelf: &Shelf) {
     }
     heading(ui, "Recently added", None);
     let size = vec2(300.0, cards::episode_height(300.0));
-    let picture = size.x * 9.0 / 16.0;
-    row(ui, "new", shelf.new.len(), size, picture, |ui, i, rect| {
+    row(ui, "new", shelf.new.len(), size, |ui, i, rect| {
         cards::batch_card(ui, cx, &shelf.new[i], rect);
     });
     ui.add_space(30.0);
@@ -331,8 +331,8 @@ fn look_menu(ui: &mut egui::Ui, shelf: &Shelf, look: &mut ShelfLook) {
     let format = shelf.format(look);
     if formats.len() > 1 || format.is_some() {
         let name = format.map_or("All kinds", format_name);
-        let menu = button(ui, Look::Word, Some(Icon::ChevronDown), name);
-        Popup::menu(&menu).show(|ui| {
+        let opener = button(ui, Look::Word, Some(Icon::ChevronDown), name);
+        menu(&opener).show(|ui| {
             let all: usize = formats.iter().map(|(_, count)| count).sum();
             if menu_choice(ui, format.is_none(), &format!("All kinds  {all}")) {
                 look.format = None;
@@ -347,8 +347,8 @@ fn look_menu(ui: &mut egui::Ui, shelf: &Shelf, look: &mut ShelfLook) {
     }
     let chosen = SORTS.iter().find(|(sort, _)| *sort == look.sort);
     let name = chosen.map_or("Sort", |(_, name)| name);
-    let menu = button(ui, Look::Word, Some(Icon::ArrowUpDown), name);
-    Popup::menu(&menu).show(|ui| {
+    let opener = button(ui, Look::Word, Some(Icon::ArrowUpDown), name);
+    menu(&opener).show(|ui| {
         menu_label(ui, "Sort by");
         for (sort, name) in SORTS {
             if menu_choice(ui, look.sort == sort, name) {

@@ -138,7 +138,7 @@ impl Manifest {
         }
         if !self.kind.is_supported() {
             return Err(Error(format!(
-                "Sabiko can't use this kind of extension yet ({}).",
+                "Aniko can't use this kind of extension yet ({}).",
                 self.kind.name()
             )));
         }
@@ -155,7 +155,7 @@ impl Manifest {
         }
         match self.language.to_lowercase().as_str() {
             "typescript" | "javascript" | "" => Ok(()),
-            other => Err(Error(format!("Sabiko can't run {other}."))),
+            other => Err(Error(format!("Aniko can't run {other}."))),
         }
     }
 

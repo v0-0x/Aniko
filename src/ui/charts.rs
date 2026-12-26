@@ -4,7 +4,7 @@
 use egui::{Align2, Color32, FontId, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 
 use super::theme::{self, Theme};
-use super::widgets::{fit_text, grid};
+use super::widgets::{Hint, fit_text, grid};
 
 /// Between the parts of a bar.
 const GAP: f32 = 2.0;
@@ -196,7 +196,7 @@ pub fn named_bars(ui: &mut Ui, bars: &[(String, usize)]) {
     for (name, count) in bars {
         let size = vec2(ui.available_width(), 22.0);
         let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
-        response.on_hover_text(format!("{name}: {count} anime"));
+        response.hint(format!("{name}: {count} anime"));
         let painter = ui.painter();
         let font = theme::sans(13.5);
         let name = fit_text(painter, name, font, theme.muted, NAME - 12.0, 1);

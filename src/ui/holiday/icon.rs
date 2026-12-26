@@ -5,8 +5,8 @@ use std::f64::consts::TAU;
 use egui::{Color32, Context, Painter, Pos2, Rect, TextureHandle, Vec2, vec2};
 use vello_cpu::kurbo::{Affine, BezPath};
 
-use super::art::{self, Canvas, Stamp, circle, color, ellipse, path, round_box, stamp};
 use crate::settings::Holiday;
+use crate::ui::art::{self, Canvas, Stamp, circle, color, ellipse, path, round_box, stamp};
 
 /// The drawings are this large, in their own units.
 const UNITS: f32 = 32.0;

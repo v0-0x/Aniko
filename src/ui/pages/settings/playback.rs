@@ -24,7 +24,7 @@ const LANGUAGES: [(&str, &str); 10] = [
     ("", "As the file has it"),
 ];
 
-const SCREENS: [(Screen, &str); 2] = [(Screen::Mpv, "mpv"), (Screen::Here, "Sabiko")];
+const SCREENS: [(Screen, &str); 2] = [(Screen::Mpv, "mpv"), (Screen::Here, "Aniko")];
 
 pub fn show(ui: &mut egui::Ui, settings: &mut Settings) {
     let playback = &mut settings.playback;
@@ -48,7 +48,7 @@ pub fn show(ui: &mut egui::Ui, settings: &mut Settings) {
         language(ui, "subtitles", subtitle);
     });
     subtitles(ui, &mut playback.subtitles);
-    looking::part(ui, "Sabiko's player");
+    looking::part(ui, "Aniko's player");
     let help = "For quiet videos. It can sound bad.";
     toggle(ui, "Volume up to 300 %", help, &mut playback.volume_boost);
     let help = "Your graphics card decodes the video. Turn it off if the picture is broken.";

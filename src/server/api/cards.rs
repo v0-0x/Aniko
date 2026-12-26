@@ -84,6 +84,7 @@ impl Cards {
             "title": item.title,
             "image": item.image,
             "watched": item.watched,
+            "resumeAt": item.resume_at,
             "left": item.left,
             "isHere": item.is_here,
         })

@@ -4,8 +4,8 @@
 mod fields;
 
 use egui::{
-    Align, Color32, CursorIcon, Frame, Id, Label, Layout, Popup, PopupCloseBehavior, Rect,
-    Response, RichText, ScrollArea, Sense, Shape as Drawing, Stroke, Ui, Vec2, vec2,
+    Align, Color32, CursorIcon, Frame, Id, Label, Layout, PopupCloseBehavior, Rect, Response,
+    RichText, ScrollArea, Sense, Shape as Drawing, Stroke, Ui, Vec2, vec2,
 };
 use lucide_icons::Icon;
 use serde_json::{Value, json};
@@ -14,8 +14,10 @@ use super::web::Shape;
 use crate::extensions::plugins::{Event, Intent, Length, Node, Part, Place, Plugin, Style};
 use crate::images::extension_url;
 use crate::ui::cx::Cx;
-use crate::ui::theme::{self, BAD, Theme, rgb};
-use crate::ui::widgets::{Look, button, dialog, menu_item, menu_label, muted, paint_picture, tab};
+use crate::ui::theme::{self, Theme, rgb};
+use crate::ui::widgets::{
+    Hint, Look, button, dialog, menu, menu_item, menu_label, muted, paint_picture, tab,
+};
 
 /// What takes the rest of a row has at least this width.
 const LEAST_WIDTH: f32 = 40.0;
@@ -131,7 +133,7 @@ impl Tree<'_> {
             }
             Part::Link { items, url, click } => {
                 let link = self.trigger(ui, cx, items, id);
-                if link.on_hover_text(url).clicked() {
+                if link.hint(url).clicked() {
                     self.tell(click, json!({}));
                     super::open_url(ui.ctx(), url);
                 }
@@ -150,7 +152,7 @@ impl Tree<'_> {
             } => show_alert(ui, title, text, *intent),
             Part::Tooltip(item, text) => {
                 let shown = ui.scope(|ui| self.node(ui, cx, item, id.with("item")));
-                shown.response.on_hover_text(text);
+                shown.response.hint(text);
             }
             Part::Field(field) => self.field(ui, field, style, id),
             Part::Modal { .. } => self.modal(ui, cx, &node.part, id),
@@ -168,7 +170,7 @@ impl Tree<'_> {
                     PopupCloseBehavior::CloseOnClickOutside
                 };
                 let trigger = self.trigger(ui, cx, trigger, id);
-                Popup::menu(&trigger).close_behavior(behavior).show(|ui| {
+                menu(&trigger).close_behavior(behavior).show(|ui| {
                     ui.set_max_width(360.0);
                     self.column(ui, cx, items, 4.0, id.with("popover"));
                 });
@@ -432,7 +434,7 @@ fn intent_color(theme: Theme, intent: Intent) -> Color32 {
         Intent::Primary => theme.accent,
         Intent::Good => theme.good(),
         Intent::Warning => rgb(0xd9_96_1a),
-        Intent::Bad => BAD,
+        Intent::Bad => theme.bad(),
         Intent::Info => rgb(0x5b_9f_e8),
     }
 }
@@ -554,7 +556,7 @@ fn show_picture(
     let radius = style.radius.unwrap_or(8.0) as u8;
     paint_picture(ui, cx.images, &address, rect, radius, 1.0);
     if !text.is_empty() {
-        response.on_hover_text(text);
+        response.hint(text);
     }
 }
 

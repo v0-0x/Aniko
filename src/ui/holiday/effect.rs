@@ -6,12 +6,12 @@ use std::f32::consts::{PI, TAU};
 use egui::{Color32, Context, Mesh, Painter, Pos2, Rect, TextureHandle, Vec2, pos2, vec2};
 use vello_cpu::kurbo::Affine;
 
-use super::art::{
-    self, Canvas, Stamp, adding, circle, color, drawing, ellipse, gradient, path, stamp,
-};
 use super::backdrop::blossom;
 use super::{fireworks, icon};
 use crate::settings::Holiday;
+use crate::ui::art::{
+    self, Canvas, Stamp, adding, circle, color, drawing, ellipse, gradient, path, stamp,
+};
 use crate::ui::theme::rgb;
 
 pub fn paint(painter: &Painter, window: Rect, holiday: Holiday, time: f32) {

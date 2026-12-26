@@ -10,7 +10,7 @@ use super::dialogs::Dialog;
 use super::folder_picker::FolderPicker;
 use super::media_picker::{MediaPicker, Picked, paint_media};
 use super::theme::{self, Theme};
-use super::widgets::{Look, button, choices, dialog, line, muted, paint_line, scrolled_at};
+use super::widgets::{Hint, Look, button, choices, dialog, line, muted, paint_line, scrolled_at};
 use crate::anilist::Media;
 use crate::library::{LocalFile, Numbering, natural_order};
 use crate::util::format::count;
@@ -187,14 +187,14 @@ impl Confirm {
                     let font = theme::sans(13.0);
                     paint_line(painter, at, &file.name(), font, theme.muted, width);
                     let color = if total > 0 && *episode > total {
-                        theme::BAD
+                        theme.bad()
                     } else {
                         theme.text
                     };
                     let at = pos2(rect.right() - 100.0, at.y);
                     let number = file.number_name(*episode);
                     paint_line(painter, at, &number, theme::medium(13.0), color, 100.0);
-                    row.on_hover_text(file.path.to_string_lossy());
+                    row.hint(file.path.to_string_lossy());
                 }
             });
         });

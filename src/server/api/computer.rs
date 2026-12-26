@@ -192,7 +192,7 @@ impl Named {
     fn find(&self) -> Result<Program> {
         let mut all = programs::ALL.into_iter();
         let found = all.find(|program| program.name == self.name);
-        found.ok_or_else(|| Error::new("Sabiko doesn't use such a program."))
+        found.ok_or_else(|| Error::new("Aniko doesn't use such a program."))
     }
 }
 
@@ -218,7 +218,7 @@ async fn install(
     only_here(caller)?;
     let program = which.find()?;
     if !program.can_install() {
-        let text = format!("Sabiko can't install {} on this computer.", program.name);
+        let text = format!("Aniko can't install {} on this computer.", program.name);
         return Err(Error(text).into());
     }
     programs::install(&backend, [program.name]);

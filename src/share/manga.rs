@@ -279,7 +279,7 @@ impl PartialEq for SharedPage {
 impl SharedPage {
     pub fn load(&self) -> Result<Vec<u8>> {
         let b = self.backend.upgrade();
-        let b = b.ok_or_else(|| Error::new("Sabiko is closing."))?;
+        let b = b.ok_or_else(|| Error::new("Aniko is closing."))?;
         let (target, file) = b.sharing.manga_file(&self.file)?;
         let index = self.index.to_string();
         let path = with_query(

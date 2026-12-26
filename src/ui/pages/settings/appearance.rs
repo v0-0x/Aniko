@@ -7,7 +7,7 @@ use super::{looking, setting, toggle};
 use crate::settings::{CardSize, Holiday, HomeRow, Settings, TitleLanguage, UiSettings};
 use crate::ui::theme::{self, ACCENTS, THEMES, Theme};
 use crate::ui::widgets::{
-    Look, button, choices, dropdown, icon_button, list_row, muted, rows, switch,
+    Hint, Look, button, choices, dropdown, icon_button, list_row, muted, rows, switch,
 };
 
 pub fn show(ui: &mut egui::Ui, settings: &mut Settings) {
@@ -150,13 +150,13 @@ fn accent(ui: &mut egui::Ui, settings: &mut UiSettings) {
             let line = egui::Stroke::new(1.5, theme.ink(ring));
             ui.painter().circle_stroke(rect.center(), 13.0, line);
             let pointing = response.on_hover_cursor(egui::CursorIcon::PointingHand);
-            if pointing.on_hover_text(name).clicked() {
+            if pointing.hint(name).clicked() {
                 settings.accent = color.to_hex();
             }
         }
         let mut any = chosen.unwrap_or(Theme::find(&settings.theme).accent);
         let picker = ui.color_edit_button_srgba(&mut any);
-        if picker.on_hover_text("Any other").changed() {
+        if picker.hint("Any other").changed() {
             settings.accent = any.to_opaque().to_hex();
         }
     });

@@ -78,7 +78,9 @@ pub struct ContinueItem {
     pub image: String,
     /// How much of the episode was watched, 0 to 1.
     pub watched: f32,
-    /// Seconds left of it; 0 when it wasn't started.
+    /// Where it was left, in seconds, and how many come after that; 0 when it
+    /// wasn't started.
+    pub resume_at: f64,
     pub left: f64,
     pub is_here: bool,
 }
@@ -315,6 +317,7 @@ fn to_continue(
                 image: first_non_empty([info.map_or("", |i| i.image.as_str()), media.banner()])
                     .to_owned(),
                 watched: watched.map_or(0.0, |w| w.share() as f32),
+                resume_at: watched.map_or(0.0, |w| w.position),
                 left: watched.map_or(0.0, |w| w.duration - w.position),
                 is_here: files.episode(media.id, episode).is_some(),
                 media,

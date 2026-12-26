@@ -3,7 +3,9 @@
 use std::fmt::Debug;
 use std::hash::Hash;
 
-use egui::{Color32, ColorImage, Context, Id, Mesh, Pos2, TextureHandle, TextureOptions, Vec2};
+use egui::{
+    Color32, ColorImage, Context, Id, Mesh, Painter, Pos2, TextureHandle, TextureOptions, Vec2,
+};
 use vello_cpu::color::{AlphaColor, Srgb};
 use vello_cpu::kurbo::{Affine, BezPath, Ellipse, Rect, Shape, Stroke};
 use vello_cpu::peniko::Gradient;
@@ -128,6 +130,25 @@ pub fn drawing(
     };
     ui.data_mut(|d| d.insert_temp(id, drawn));
     texture
+}
+
+/// Paints a drawing that's `size` large in its own units into a square: it's
+/// white, and gets this color.
+pub fn paint(
+    painter: &Painter,
+    name: impl Hash + Debug,
+    units: f64,
+    to: egui::Rect,
+    tint: Color32,
+    draw: impl FnOnce(&mut Canvas),
+) {
+    let width = to.width();
+    let name = (name, width.to_bits());
+    let texture = drawing(painter.ctx(), name, to.size(), |canvas| {
+        canvas.at(Affine::scale(f64::from(width) / units), draw);
+    });
+    let all = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+    painter.image(texture.id(), to, all, tint);
 }
 
 /// Where one of many copies of a drawing goes.

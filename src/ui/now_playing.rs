@@ -5,7 +5,7 @@ use lucide_icons::Icon;
 
 use super::cx::Cx;
 use super::theme::{self, Theme};
-use super::widgets::{icon_button, paint_line, paint_picture, progress_line};
+use super::widgets::{Hint, icon_button, paint_line, paint_picture, progress_line};
 use crate::util::format::clock;
 
 const WIDTH: f32 = 380.0;
@@ -55,7 +55,7 @@ pub fn show(ui: &Context, cx: &mut Cx<'_>) {
                 at.y += 22.0;
             }
             if let Some(media) = &request.media
-                && response.on_hover_text("Open its page").clicked()
+                && response.hint("Open its page").clicked()
             {
                 cx.open_media(media);
             }

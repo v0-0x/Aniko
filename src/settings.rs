@@ -792,7 +792,7 @@ impl Holiday {
 #[serde(default, rename_all = "camelCase")]
 pub struct UiSettings {
     pub theme: String,
-    /// Like `#e8622c`; empty for the theme's own.
+    /// Like `#ff6fae`; empty for the theme's own.
     pub accent: String,
     #[serde(deserialize_with = "known")]
     pub title_language: TitleLanguage,
@@ -836,7 +836,7 @@ fn ids<'de, D: Deserializer<'de>>(json: D) -> std::result::Result<Vec<String>, D
 impl Default for UiSettings {
     fn default() -> Self {
         Self {
-            theme: "rust".into(),
+            theme: "black".into(),
             accent: String::new(),
             title_language: TitleLanguage::English,
             blur_unwatched: false,

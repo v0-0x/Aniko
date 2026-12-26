@@ -146,24 +146,16 @@ fn related(ui: &mut egui::Ui, cx: &mut Cx<'_>, media: &Media) {
     let theme = Theme::of(ui.ctx());
     let width = cards::poster_width(&cx.settings.ui);
     let size = vec2(width, cards::poster_height(width) + LABEL);
-    let middle = LABEL + width * 0.75;
-    scrolling_row(
-        ui,
-        "related",
-        edges.len(),
-        size,
-        middle * 2.0,
-        |ui, i, rect| {
-            let edge = edges[i];
-            let relation = sentence(&edge.relation_type);
-            let (font, color) = (theme::sans(12.5), theme.faint);
-            paint_line(ui.painter(), rect.min, &relation, font, color, width);
-            if let Some(media) = &edge.node {
-                let rect = rect.with_min_y(rect.top() + LABEL);
-                cards::found_poster(ui, cx, media, rect);
-            }
-        },
-    );
+    scrolling_row(ui, "related", edges.len(), size, |ui, i, rect| {
+        let edge = edges[i];
+        let relation = sentence(&edge.relation_type);
+        let (font, color) = (theme::sans(12.5), theme.faint);
+        paint_line(ui.painter(), rect.min, &relation, font, color, width);
+        if let Some(media) = &edge.node {
+            let rect = rect.with_min_y(rect.top() + LABEL);
+            cards::found_poster(ui, cx, media, rect);
+        }
+    });
     ui.add_space(26.0);
 }
 

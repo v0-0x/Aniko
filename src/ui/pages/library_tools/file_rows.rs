@@ -3,13 +3,13 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 
-use egui::{CursorIcon, Popup, Rect, Sense, pos2, vec2};
+use egui::{CursorIcon, Rect, Sense, pos2, vec2};
 use lucide_icons::Icon;
 
 use crate::library::LocalFile;
 use crate::ui::cx::{Action, Cx};
 use crate::ui::theme::{self, Theme};
-use crate::ui::widgets::{Look, button, check_box, line, menu_item, paint_line};
+use crate::ui::widgets::{Look, button, check_box, context_menu, line, menu_item, paint_line};
 
 /// The files chosen for what's done next.
 #[derive(Default)]
@@ -79,7 +79,7 @@ impl Chosen {
         paint_line(painter, at, &name, font, theme.text, width);
 
         let row = row.on_hover_cursor(CursorIcon::PointingHand);
-        Popup::context_menu(&row).show(|ui| {
+        context_menu(&row).show(|ui| {
             if menu_item(ui, Icon::Link2, "Match…") {
                 cx.actions.push(Action::MatchFiles(vec![file.clone()]));
             }

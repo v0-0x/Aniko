@@ -23,16 +23,16 @@ pub const RELEASES: &[Release] = &[
         changes: &[
             Change {
                 title: "Windows, macOS, phones and TVs",
-                text: "Sabiko has an installer for Windows, an app for Macs and one for Android phones, tablets and TVs, which plays what your computers share. Its player comes with each.",
+                text: "Aniko has an installer for Windows, an app for Macs and one for Android phones, tablets and TVs, which plays what your computers share. Its player comes with each.",
                 page: None,
             },
             Change {
                 title: "Your other computers and your TV",
-                text: "Share your library with other Sabikos and Anikos at home, and watch, download and upload across them. Your history, lists and playlists stay in step. Each device gets only what you turn on, with parental controls if you like.",
+                text: "Share your library with other Anikos and Anikos at home, and watch, download and upload across them. Your history, lists and playlists stay in step. Each device gets only what you turn on, with parental controls if you like.",
                 page: Some(Route::SettingsAt(Section::Devices)),
             },
             Change {
-                title: "Sabiko in a browser",
+                title: "Aniko in a browser",
                 text: "Turn on its web page and open it on any phone, tablet or TV at home, with a password if you like. What a browser can't play is converted while it plays, which needs ffmpeg.",
                 page: Some(Route::SettingsAt(Section::Network)),
             },
@@ -43,7 +43,7 @@ pub const RELEASES: &[Release] = &[
             },
             Change {
                 title: "Watch while you do something else",
-                text: "The video goes on in the corner while you browse, or in a small window on top of the others. Media keys work, videos open with Sabiko from your files, and mpv can have a window of its own.",
+                text: "The video goes on in the corner while you browse, or in a small window on top of the others. Media keys work, videos open with Aniko from your files, and mpv can have a window of its own.",
                 page: Some(Route::SettingsAt(Section::Playback)),
             },
             Change {
@@ -83,7 +83,7 @@ pub const RELEASES: &[Release] = &[
             },
             Change {
                 title: "In the tray",
-                text: "Sabiko can keep running when its window is closed, and start when you log in.",
+                text: "Aniko can keep running when its window is closed, and start when you log in.",
                 page: Some(Route::SettingsAt(Section::Desktop)),
             },
             Change {
@@ -93,7 +93,7 @@ pub const RELEASES: &[Release] = &[
             },
             Change {
                 title: "Every setting, and a search for them",
-                text: "Any accent color, more languages, what's kept on the disk, the log, and the programs Sabiko uses.",
+                text: "Any accent color, more languages, what's kept on the disk, the log, and the programs Aniko uses.",
                 page: Some(Route::Settings),
             },
             Change {

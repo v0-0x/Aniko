@@ -197,7 +197,7 @@ impl OrderTab {
                 save(Some(&edit));
             }
             if order.is_edited
-                && button(ui, Look::Word, Some(Icon::Undo2), "Back to Sabiko's order").clicked()
+                && button(ui, Look::Word, Some(Icon::Undo2), "Back to Aniko's order").clicked()
             {
                 save(None);
             }
@@ -224,7 +224,7 @@ impl OrderTab {
         let shown = dialog(ui.ctx(), "report order", title, 460.0, |ui| {
             muted(
                 ui,
-                "Saves a file with the order Sabiko found and yours, to attach to a bug report.",
+                "Saves a file with the order Aniko found and yours, to attach to a bug report.",
             );
             ui.add_space(6.0);
             let field = text_field(ui, note, "What's wrong with it? (optional)", f32::INFINITY);

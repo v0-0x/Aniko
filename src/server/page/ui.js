@@ -144,14 +144,14 @@ export async function api(path, body, method) {
   try {
     answer = await fetch("/api/" + path, options);
   } catch (e) {
-    throw new Refused("Sabiko can't be reached. Is it still running?", 0);
+    throw new Refused("Aniko can't be reached. Is it still running?", 0);
   }
   const text = await answer.text();
   let said = null;
   try {
     said = JSON.parse(text);
   } catch (e) {
-    if (answer.ok) throw new Refused("Sabiko answered something odd.", answer.status);
+    if (answer.ok) throw new Refused("Aniko answered something odd.", answer.status);
   }
   if (answer.ok) return said;
   if (said && said.needsPassword) dispatchEvent(new Event("locked"));

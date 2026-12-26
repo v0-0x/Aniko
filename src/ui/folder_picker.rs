@@ -9,7 +9,7 @@ use egui::{Rect, vec2};
 use super::cx::Cx;
 use super::theme::Theme;
 use super::widgets::{
-    Look, button, check_box, line, list_row, loading, muted, name_and_facts, scrolled_at,
+    Hint, Look, button, check_box, line, list_row, loading, muted, name_and_facts, scrolled_at,
     text_field,
 };
 use crate::anilist::Media;
@@ -110,6 +110,6 @@ fn folder_line(ui: &mut egui::Ui, listed: &Listed, is_on: bool) -> bool {
     };
     let text = rect.with_min_x(square.right() + 10.0);
     name_and_facts(ui, text, &folder.label, &facts, theme.muted);
-    let row = row.on_hover_text(folder.dir.to_string_lossy());
+    let row = row.hint(folder.dir.to_string_lossy());
     ticked || is_usable && row.clicked()
 }

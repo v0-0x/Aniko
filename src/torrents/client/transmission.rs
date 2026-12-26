@@ -83,7 +83,7 @@ impl Transmission {
                 Err(Failed::Result(answer.result))
             };
         }
-        Err(other("Transmission gives Sabiko no session.".into()))
+        Err(other("Transmission gives Aniko no session.".into()))
     }
 
     fn act(&self, method: &str, arguments: &Value) -> Result<()> {

@@ -167,7 +167,7 @@ fn comic_info(series: &Series, chapter: &Chapter, provider: &str, pages: usize) 
     };
     let number = |n: i32| if n > 0 { n.to_string() } else { String::new() };
     let notes = format!(
-        "AniList {}; downloaded by Sabiko from {provider}",
+        "AniList {}; downloaded by Aniko from {provider}",
         series.anilist_id
     );
     let is_special = chapter.chapter.is_empty();

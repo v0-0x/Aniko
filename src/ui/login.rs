@@ -4,7 +4,7 @@ use egui::{Context, RichText};
 use lucide_icons::Icon;
 
 use super::cx::Cx;
-use super::theme::{self, BAD};
+use super::theme::{self, Theme};
 use super::widgets::{Look, button, dialog, muted, text_field};
 use crate::jobs::Fetch;
 
@@ -37,7 +37,7 @@ impl Login {
                 "Sync your lists, progress and scores with your AniList account.",
             );
             ui.add_space(14.0);
-            muted(ui, "Allow Sabiko on AniList, then paste the token below.");
+            muted(ui, "Allow Aniko on AniList, then paste the token below.");
             let label = "Open AniList";
             if button(ui, Look::Word, Some(Icon::ExternalLink), label).clicked() {
                 let url = egui::OpenUrl::new_tab(authorize_url(client));
@@ -52,7 +52,11 @@ impl Login {
                 field.request_focus();
             }
             if let Some(error) = self.login.error() {
-                ui.label(RichText::new(error.to_string()).size(13.0).color(BAD));
+                ui.label(
+                    RichText::new(error.to_string())
+                        .size(13.0)
+                        .color(Theme::of(ui.ctx()).bad()),
+                );
             }
             ui.add_space(14.0);
             let entered = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));

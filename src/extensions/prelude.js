@@ -400,7 +400,7 @@
 
     const browse = order =>
         new Promise((resolve, reject) => {
-            if (!host.browse) throw new Error("Plugins can't use ChromeDP in Sabiko")
+            if (!host.browse) throw new Error("Plugins can't use ChromeDP in Aniko")
             host.browse(wait({ resolve, reject }), JSON.stringify(order))
         })
 
@@ -719,7 +719,7 @@
 
     g.$torrentUtils = {
         getMagnetLinkFromTorrentData() {
-            throw new Error("Reading .torrent files isn't supported in Sabiko")
+            throw new Error("Reading .torrent files isn't supported in Aniko")
         },
     }
 

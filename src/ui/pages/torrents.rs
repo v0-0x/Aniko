@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use egui::{Popup, Rect, vec2};
+use egui::{Rect, vec2};
 use lucide_icons::Icon;
 
 use super::content;
@@ -13,10 +13,10 @@ use crate::settings::TorrentClientKind;
 use crate::torrents::client::{ClientError, State, Torrent, TorrentClient};
 use crate::torrents::{self};
 use crate::ui::cx::{Cx, Page, Route};
-use crate::ui::theme::{BAD, Theme};
+use crate::ui::theme::Theme;
 use crate::ui::widgets::{
-    Look, button, dialog, empty, icon_button, line, list_row, loading, menu_item, muted,
-    name_and_facts, page_title, progress_line, rows, tabs, text_field,
+    Look, button, context_menu, dialog, empty, icon_button, line, list_row, loading, menu,
+    menu_item, muted, name_and_facts, page_title, progress_line, rows, tabs, text_field,
 };
 use crate::util::Result;
 use crate::util::format::{countdown, file_size, speed};
@@ -102,7 +102,7 @@ impl Page for TorrentsPage {
             TorrentClientKind::None => {
                 return content(ui, |ui| {
                     page_title(ui, "Torrents");
-                    let text = "Sabiko works with qBittorrent and Transmission.";
+                    let text = "Aniko works with qBittorrent and Transmission.";
                     empty(ui, Icon::Magnet, "Connect a torrent client", text);
                     settings_button(ui, cx);
                 });
@@ -195,7 +195,7 @@ impl TorrentsPage {
         let mut toggles = false;
         let (row, rect) = list_row(ui, 84.0, 88.0, |ui| {
             let more = icon_button(ui, Icon::Ellipsis, "More");
-            Popup::menu(&more).show(|ui| self.menu(ui, cx, torrent));
+            menu(&more).show(|ui| self.menu(ui, cx, torrent));
             let (symbol, label) = if is_paused {
                 (Icon::Play, "Go on")
             } else {
@@ -209,7 +209,7 @@ impl TorrentsPage {
             self.act(cx, move |client| client.pause(&hash));
         }
         let color = match torrent.state {
-            State::Error => BAD,
+            State::Error => theme.bad(),
             _ => theme.muted,
         };
         let text = rect.translate(vec2(0.0, -8.0));
@@ -217,7 +217,7 @@ impl TorrentsPage {
         let at = rect.left_bottom() - vec2(0.0, 18.0);
         let line = Rect::from_min_size(at, vec2(rect.width(), 3.0));
         progress_line(ui.painter(), line, torrent.progress);
-        Popup::context_menu(&row).show(|ui| self.menu(ui, cx, torrent));
+        context_menu(&row).show(|ui| self.menu(ui, cx, torrent));
     }
 
     fn menu(&mut self, ui: &mut egui::Ui, cx: &Cx<'_>, torrent: &Torrent) {

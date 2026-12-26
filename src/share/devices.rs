@@ -178,7 +178,7 @@ impl Device {
         let here = here();
         match self.age? {
             Ordering::Less => Some(format!(
-                "Older than this one ({here}). Update Sabiko on {}.",
+                "Older than this one ({here}). Update Aniko on {}.",
                 self.name
             )),
             Ordering::Greater => Some(format!(

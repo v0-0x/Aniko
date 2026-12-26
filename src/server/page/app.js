@@ -134,7 +134,7 @@ function account(anchor) {
     items.push({
       label: "Offline mode",
       isOn: isOffline,
-      act: () => choose({ offline: !isOffline }, isOffline ? "Back online" : "Offline mode: Sabiko uses what it has here, and list changes wait."),
+      act: () => choose({ offline: !isOffline }, isOffline ? "Back online" : "Offline mode: Aniko uses what it has here, and list changes wait."),
     });
   }
   if (viewer && isHere) {
@@ -180,7 +180,7 @@ function bars(open) {
   const top = el(
     "header.bar",
     null,
-    el("a.brand", { href: "#/" }, el("b", null, el("img", { src: "logo.png", alt: "" }), holiday && holidayIcon(holiday)), el("span", null, "Sabiko")),
+    el("a.brand", { href: "#/" }, el("b", null, el("img", { src: "logo.png", alt: "" }), holiday && holidayIcon(holiday)), el("span", null, "Aniko")),
     el("span.back-button", null, isBack && iconButton("back", "Back", () => history.back())),
     el("nav", null, all.map((p) => link(p, open))),
     el(
@@ -405,8 +405,8 @@ function lock() {
     "form",
     null,
     el("img", { src: "logo.png", alt: "" }),
-    el("h1", null, "Sabiko"),
-    el("p", null, "The password is under Settings › Network on the computer Sabiko runs on."),
+    el("h1", null, "Aniko"),
+    el("p", null, "The password is under Settings › Network on the computer Aniko runs on."),
     password,
     said,
     el("button.filled", { type: "submit" }, "Open"),
@@ -435,7 +435,7 @@ async function start() {
     state.app = await api("app");
   } catch (e) {
     if (e.status === 401) return;
-    fill(app, empty("info", "Sabiko can't be reached", e.message, filled("refresh", "Try again", () => location.reload())));
+    fill(app, empty("info", "Aniko can't be reached", e.message, filled("refresh", "Try again", () => location.reload())));
     return;
   }
   look();

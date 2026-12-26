@@ -2,8 +2,10 @@
 
 mod account;
 mod add_to_playlist;
+mod art;
 mod bar;
 mod bell;
+mod brand;
 mod cards;
 mod charts;
 pub mod cx;
@@ -44,8 +46,8 @@ use std::thread;
 use std::time::Duration;
 
 use egui::{
-    ColorImage, Event, Key, KeyboardShortcut, Modifiers, PointerButton, ScrollArea, TextureHandle,
-    TextureOptions, UiBuilder, ViewportCommand,
+    Event, Key, KeyboardShortcut, Modifiers, PointerButton, ScrollArea, UiBuilder, ViewportCommand,
+    vec2,
 };
 
 use crate::anilist::MediaKind;
@@ -88,6 +90,23 @@ struct Visit {
     number: u64,
     route: Route,
     page: Box<dyn Page>,
+    /// Since when it's shown.
+    shown_at: Option<f64>,
+}
+
+impl Visit {
+    /// How much of it has arrived, 0 to 1.
+    fn arrived(&mut self, ui: &egui::Context) -> f32 {
+        const TIME: f64 = 0.24;
+        let now = ui.input(|i| i.time);
+        let since = now - *self.shown_at.get_or_insert(now);
+        if since < TIME && ui.global_style().animation_time > 0.0 {
+            ui.request_repaint();
+            widgets::ease((since / TIME) as f32)
+        } else {
+            1.0
+        }
+    }
 }
 
 /// The user's own anime, made anew when they change.
@@ -115,7 +134,6 @@ impl Mine {
 pub struct App {
     backend: Arc<Backend>,
     images: Images,
-    logo: TextureHandle,
     /// Whether the theme in use was applied with things moving.
     moves: bool,
     /// The last is the one that's open; never empty.
@@ -139,11 +157,7 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(
-        cc: &eframe::CreationContext<'_>,
-        backend: Arc<Backend>,
-        logo: ColorImage,
-    ) -> Result<Self> {
+    pub fn new(cc: &eframe::CreationContext<'_>, backend: Arc<Backend>) -> Result<Self> {
         let ui = &cc.egui_ctx;
         backend.window().set(Some(Arc::new(ui.clone())));
         theme::install_fonts(ui);
@@ -154,7 +168,6 @@ impl App {
         let mut app = Self {
             images: Images::new(cache, backend.window().clone()),
             moves: true,
-            logo: ui.load_texture("logo", logo, TextureOptions::LINEAR),
             visits: Vec::new(),
             next_visit: 0,
             left: Vec::new(),
@@ -189,6 +202,7 @@ impl App {
             number: self.next_visit,
             page: pages::open(&route),
             route,
+            shown_at: None,
         });
     }
 
@@ -205,7 +219,7 @@ impl App {
                 self.theater.play(ui, &self.backend, Play::File(path));
             }
             Wanted::File(path) => {
-                let text = format!("{} isn't a video Sabiko can play.", path.display());
+                let text = format!("{} isn't a video Aniko can play.", path.display());
                 self.backend.notify(NoticeKind::Error, text);
             }
         }
@@ -242,6 +256,9 @@ impl App {
             ui.send_viewport_cmd(ViewportCommand::Fullscreen(false));
         }
         self.left.push(left);
+        if let Some(visit) = self.visits.last_mut() {
+            visit.shown_at = None;
+        }
     }
 
     fn act(&mut self, ui: &egui::Context, action: Action) {
@@ -434,12 +451,19 @@ impl eframe::App for App {
             } else {
                 let window = ui.max_rect();
                 holiday::paint_backdrop(ui.painter(), window, self.holiday);
-                let scrolled = ScrollArea::vertical()
-                    .id_salt(visit.number)
-                    .auto_shrink(false)
-                    .show(ui, |ui| visit.page.show(ui, &mut cx));
+                // It comes up a little as it appears.
+                let arrived = visit.arrived(ui.ctx());
+                let below = vec2(0.0, 8.0 * (1.0 - arrived));
+                let builder = UiBuilder::new().max_rect(window.translate(below));
+                let scrolled = ui.scope_builder(builder, |ui| {
+                    ui.multiply_opacity(arrived);
+                    ScrollArea::vertical()
+                        .id_salt(visit.number)
+                        .auto_shrink(false)
+                        .show(ui, |ui| visit.page.show(ui, &mut cx))
+                });
+                let scrolled = scrolled.inner;
                 let bar = Bar {
-                    logo: &self.logo,
                     route: &visit.route,
                     can_go_back,
                     is_scrolled: scrolled.state.clamped_offset().y > 8.0,
@@ -474,9 +498,12 @@ impl eframe::App for App {
         if !self.theater.is_full() {
             self.news.take_if(|news| !news.show(ui.ctx(), &mut cx));
         }
-        // Above the player's buttons.
-        let bottom = if self.theater.is_full() { 90.0 } else { 20.0 };
-        self.toasts.show(ui.ctx(), &self.backend, bottom);
+        let bar = if self.theater.is_full() {
+            0.0
+        } else {
+            widgets::BAR_HEIGHT
+        };
+        self.toasts.show(ui.ctx(), &self.backend, bar + 12.0);
 
         if goes_back {
             self.back(ui.ctx());

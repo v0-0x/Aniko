@@ -1,11 +1,13 @@
-//! The bar's account menu: who's logged in, and what goes for all of Sabiko.
+//! The bar's account menu: who's logged in, and what goes for all of it.
 
-use egui::{CursorIcon, Popup, Role, Sense, Stroke, Ui, Vec2, WidgetInfo, vec2};
+use egui::{CursorIcon, Role, Sense, Stroke, Ui, Vec2, WidgetInfo, vec2};
 use lucide_icons::Icon;
 
 use super::cx::{Action, Cx, Route};
-use super::theme::{Theme, rgb};
-use super::widgets::{menu_choice, menu_item, menu_label, paint_icon, paint_picture};
+use super::theme::Theme;
+use super::widgets::{
+    Hint, Item, menu, menu_item, menu_label, menu_line, paint_icon, paint_picture,
+};
 use crate::anilist::user_address;
 use crate::backend::{Notice, NoticeKind};
 use crate::settings::Settings;
@@ -25,24 +27,31 @@ pub fn show(ui: &mut Ui, cx: &mut Cx<'_>) {
         (waiting > 0).then(|| format!("{} to sync", count(waiting, "change")))
     };
 
-    let (rect, button) = ui.allocate_exact_size(Vec2::splat(34.0), Sense::click());
+    let (rect, button) = ui.allocate_exact_size(Vec2::splat(36.0), Sense::click());
     button.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Account"));
-    let line = Stroke::new(1.0, theme.ink(0.2));
-    ui.painter().circle_stroke(rect.center(), 16.0, line);
-    paint_icon(ui.painter(), rect.center(), Icon::User, 16.0, theme.muted);
+    let line = Stroke::new(1.0, theme.strong);
+    ui.painter().circle_stroke(rect.center(), 15.5, line);
+    paint_icon(
+        ui.painter(),
+        rect.center(),
+        Icon::UserRound,
+        16.0,
+        theme.muted,
+    );
     if let Some(viewer) = &viewer {
-        let picture = rect.shrink(1.0);
+        let picture = rect.shrink(2.0);
         paint_picture(ui, cx.images, &viewer.avatar.large, picture, 16.0, 1.0);
     }
     let mut button = button.on_hover_cursor(CursorIcon::PointingHand);
     if let Some(note) = &note {
         let at = rect.right_bottom() - vec2(5.0, 5.0);
-        ui.painter().circle_filled(at, 6.0, theme.background);
-        ui.painter().circle_filled(at, 4.0, rgb(0xfc_d3_4d));
-        button = button.on_hover_text(note);
+        ui.painter().circle_filled(at, 5.0, theme.background);
+        ui.painter().circle_filled(at, 3.0, theme.warning());
+        button = button.hint(note);
     }
 
-    Popup::menu(&button).show(|ui| {
+    menu(&button).show(|ui| {
+        ui.set_min_width(214.0);
         let name = viewer.as_ref().map_or("Not logged in", |v| v.name.as_str());
         let label = match &note {
             Some(note) => format!("{name} · {note}"),
@@ -50,7 +59,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx<'_>) {
         };
         menu_label(ui, &label);
         if let Some(viewer) = &viewer {
-            if menu_item(ui, Icon::User, "Your profile") {
+            if menu_item(ui, Icon::UserRound, "Your profile") {
                 cx.open(Route::Profile(None));
             }
             if menu_item(ui, Icon::RefreshCw, "Sync with AniList") {
@@ -63,16 +72,19 @@ pub fn show(ui: &mut Ui, cx: &mut Cx<'_>) {
         } else if menu_item(ui, Icon::LogIn, "Log in with AniList") {
             cx.actions.push(Action::LogIn);
         }
-        ui.separator();
-        if menu_choice(ui, cx.settings.ui.mute_notices, "Mute pop-ups") {
+        menu_line(ui);
+        let mute = Item::new("Mute pop-ups").with(Icon::BellOff);
+        if mute.on(cx.settings.ui.mute_notices).show(ui) {
             toggle_mute(cx);
         }
-        if menu_choice(ui, cx.settings.offline, "Offline mode") {
+        let offline = Item::new("Offline mode").with(Icon::WifiOff);
+        if offline.on(cx.settings.offline).show(ui) {
             toggle_offline(cx);
         }
         if viewer.is_some() {
-            ui.separator();
-            if menu_item(ui, Icon::LogOut, "Log out") {
+            menu_line(ui);
+            let leave = Item::new("Log out").with(Icon::LogOut);
+            if leave.danger().show(ui) {
                 cx.backend.logout();
             }
         }
@@ -102,7 +114,7 @@ fn toggle_offline(cx: &Cx<'_>) {
     let is_offline = !cx.settings.offline;
     change(cx, |settings| settings.offline = is_offline);
     let text = if is_offline {
-        "Offline mode: Sabiko uses what it has here, and list changes wait."
+        "Offline mode: Aniko uses what it has here, and list changes wait"
     } else {
         "Back online"
     };

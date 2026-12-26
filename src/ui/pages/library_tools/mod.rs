@@ -19,7 +19,7 @@ use unmatched::Unmatched;
 
 use super::content;
 use crate::ui::cx::{Cx, Page, ToolsTab};
-use crate::ui::widgets::{Look, button, page_title_with, tabs};
+use crate::ui::widgets::{Hint, Look, button, page_title_with, tabs};
 
 pub struct LibraryToolsPage {
     tab: ToolsTab,
@@ -87,10 +87,7 @@ fn scan_buttons(ui: &mut egui::Ui, cx: &Cx<'_>) {
     ui.add_enabled_ui(can_scan, |ui| {
         let label = "Match everything again";
         let again = button(ui, Look::Word, Some(Icon::RefreshCw), label);
-        if again
-            .on_hover_text("What you matched by hand stays")
-            .clicked()
-        {
+        if again.hint("What you matched by hand stays").clicked() {
             cx.backend.scan(true);
         }
         let label = if progress.is_some() {
@@ -99,7 +96,7 @@ fn scan_buttons(ui: &mut egui::Ui, cx: &Cx<'_>) {
             "Scan"
         };
         let scan = button(ui, Look::Word, Some(Icon::FolderSync), label);
-        if scan.on_hover_text("Look for new files").clicked() {
+        if scan.hint("Look for new files").clicked() {
             cx.backend.scan(false);
         }
     });

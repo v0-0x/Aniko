@@ -52,7 +52,7 @@ pub fn app_of(program: &Path) -> Option<&Path> {
 
 /// Whether Sabiko's app is somewhere it can stay, or what to do.
 pub fn check_place(program: &Path) -> Result<(), String> {
-    let move_it = "Move Sabiko to your Applications folder first, and open it from there.";
+    let move_it = "Move Aniko to your Applications folder first, and open it from there.";
     // One that was downloaded and not moved yet runs from a folder of macOS'
     // own, another one each time.
     let is_elsewhere = program

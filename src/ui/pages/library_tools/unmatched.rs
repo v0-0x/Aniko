@@ -3,14 +3,15 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use egui::Popup;
 use lucide_icons::Icon;
 
 use super::file_rows::Chosen;
 use crate::library::{Index, LocalFile};
 use crate::ui::cx::{Action, Cx};
 use crate::ui::theme::Theme;
-use crate::ui::widgets::{Look, button, empty, list_row, menu_item, name_and_facts, rows};
+use crate::ui::widgets::{
+    Look, button, context_menu, empty, list_row, menu_item, name_and_facts, rows,
+};
 use crate::util::format::count;
 
 #[derive(Default)]
@@ -66,7 +67,7 @@ impl Unmatched {
         });
         let facts = format!("{} · {}", count(files.len(), "file"), dir.display());
         name_and_facts(ui, rect, title, &facts, theme.muted);
-        Popup::context_menu(&row).show(|ui| {
+        context_menu(&row).show(|ui| {
             matches |= menu_item(ui, Icon::Link2, "Match all…");
             ignores |= menu_item(ui, Icon::EyeOff, "Ignore all");
         });

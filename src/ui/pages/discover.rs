@@ -383,8 +383,7 @@ fn posters(ui: &mut Ui, cx: &mut Cx<'_>, name: &str, media: &[Arc<Media>]) {
     let shown: Vec<_> = media.iter().filter(|media| is_shown(media, cx)).collect();
     let width = cards::poster_width(&cx.settings.ui);
     let size = vec2(width, cards::poster_height(width));
-    let picture = width * 1.5;
-    row(ui, name, shown.len(), size, picture, |ui, index, rect| {
+    row(ui, name, shown.len(), size, |ui, index, rect| {
         cards::found_poster(ui, cx, shown[index], rect);
     });
     ui.add_space(26.0);

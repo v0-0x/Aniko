@@ -173,11 +173,11 @@ impl Permissions {
         if !missing.is_empty() {
             let missing = missing.join(", ");
             remarks.push(format!(
-                "Sabiko has nothing for {missing}: what needs that doesn't work."
+                "Aniko has nothing for {missing}: what needs that doesn't work."
             ));
         }
         if !self.allow.unsafe_flags.is_empty() {
-            let text = "It also wants to change Seanime's pages, which Sabiko doesn't have.";
+            let text = "It also wants to change Seanime's pages, which Aniko doesn't have.";
             remarks.push(text.to_owned());
         }
         remarks.push("Plugins can't reach your files, programs or home network.".to_owned());

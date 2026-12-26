@@ -460,7 +460,7 @@ pub struct OthersClient(pub Weak<Backend>);
 impl OthersClient {
     fn call(&self, call: &Call<'_>) -> Result<super::call::Answer, ClientError> {
         let b = self.0.upgrade();
-        let b = b.ok_or_else(|| Error::new("Sabiko is closing."))?;
+        let b = b.ok_or_else(|| Error::new("Aniko is closing."))?;
         let host = b.sharing.download_host(&b)?;
         let host = host.ok_or_else(|| Error::new("Downloads stay on this computer."))?;
         Ok(call.ask(&b, &host)?)

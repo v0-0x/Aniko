@@ -68,7 +68,7 @@ impl Page for StatsPage {
 }
 
 fn show_months(ui: &mut egui::Ui, months: &[Month], as_table: bool) {
-    heading_note(ui, "Watched in Sabiko", "Episodes, last 12 months");
+    heading_note(ui, "Watched in Aniko", "Episodes, last 12 months");
     if as_table {
         let row = |(month, tally): &Month| {
             [

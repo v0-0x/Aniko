@@ -94,7 +94,7 @@ function around(make, found, list, update) {
   const { controls } = found;
   const here = controls && controlsHere(controls, update);
   if (!make.isHere) {
-    return [here, found.isOn ? list : el("p.note", null, "Library sharing is turned on at the computer Sabiko runs on.")];
+    return [here, found.isOn ? list : el("p.note", null, "Library sharing is turned on at the computer Aniko runs on.")];
   }
   const { onOff, line, now, redraw: save } = make;
   const isShared = toggle(now("sharing", "enabled"), "Library sharing", (enabled) => save({ sharing: { enabled } }));
@@ -102,7 +102,7 @@ function around(make, found, list, update) {
   isShared.querySelector("input").disabled = Boolean(controls);
   return [
     here,
-    line("Library sharing", "Watch the libraries of your other computers with Sabiko or Aniko, and let them and your TV watch this one. Turn it on on each.", isShared),
+    line("Library sharing", "Watch the libraries of your other computers with Aniko, and let them and your TV watch this one. Turn it on on each.", isShared),
     found.isOn && [settings(make, found), list, goesTo(make, found), byAddress(line, update)],
     !app && heading("While other devices watch"),
     !app && onOff(
@@ -168,7 +168,7 @@ function theList(found, isHere, update) {
     heading("Devices on this network", all.length || null, refresh),
     el("p", null, addresses.length ? `This computer is at ${addresses.join(", ")}.` : "This computer isn't on a network."),
     all.length ? all.map((one) => device(one, found, isHere, update)) : el("p", null, none),
-    !isHere && all.length > 0 && el("p.note", null, "What each of them gets is decided at the computer Sabiko runs on."),
+    !isHere && all.length > 0 && el("p.note", null, "What each of them gets is decided at the computer Aniko runs on."),
   ];
 }
 
@@ -258,7 +258,7 @@ function hub(one, { isLoggedIn }, act) {
 /** Everyone's files, or only those of one computer. */
 export function whose(hosts, chosen, onchange) {
   if (!hosts.length) return null;
-  const own = state.app.hasLibrary ? [["here", state.app.isHere ? "This computer" : "Sabiko's computer"]] : [];
+  const own = state.app.hasLibrary ? [["here", state.app.isHere ? "This computer" : "Aniko's computer"]] : [];
   const options = [["", "Every library"]].concat(own, hosts.map((host) => [host.id, host.name]));
   const known = options.some(([id]) => id === chosen) ? chosen : "";
   return options.length > 4 ? el("div.controls", null, select(options, known, onchange)) : choices(options, known, onchange);

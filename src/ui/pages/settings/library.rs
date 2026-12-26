@@ -47,7 +47,7 @@ pub fn show(ui: &mut egui::Ui, cx: &Cx<'_>, settings: &mut Settings) {
     let help = "New and removed files show up by themselves.";
     toggle(ui, "Watch the folders", help, &mut library.auto_refresh);
     let refreshes = &mut library.refresh_on_startup;
-    toggle(ui, "Refresh when Sabiko starts", "", refreshes);
+    toggle(ui, "Refresh when Aniko starts", "", refreshes);
     looking::part(ui, "Matching");
     let help = "How alike a file's name and an anime's have to be. Lower finds more, and more that's wrong.";
     setting(ui, "Match from", help, |ui| {

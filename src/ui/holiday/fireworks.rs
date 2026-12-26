@@ -4,8 +4,8 @@ use std::f32::consts::TAU;
 
 use egui::{Color32, Mesh, Painter, Pos2, Rect, Stroke, Vec2, vec2};
 
-use super::art::{self, Stamp, adding, stamp};
 use super::effect::Thing;
+use crate::ui::art::{self, Stamp, adding, stamp};
 use crate::ui::theme::rgb;
 
 const COLORS: [u32; 7] = [

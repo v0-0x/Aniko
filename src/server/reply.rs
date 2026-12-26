@@ -53,7 +53,7 @@ pub async fn work<T: Send + 'static>(
 ) -> Answer<T> {
     tokio::task::spawn_blocking(move || job(&backend))
         .await
-        .unwrap_or_else(|e| Err(Error(format!("Sabiko couldn't do that: {e}")).into()))
+        .unwrap_or_else(|e| Err(Error(format!("Aniko couldn't do that: {e}")).into()))
 }
 
 /// The same for what's answered as JSON.
@@ -71,6 +71,6 @@ pub fn only_here(caller: Caller) -> Answer<()> {
     }
     Err(Failure::new(
         StatusCode::FORBIDDEN,
-        "That can only be changed on the computer Sabiko runs on.",
+        "That can only be changed on the computer Aniko runs on.",
     ))
 }

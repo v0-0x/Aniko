@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use egui::{ComboBox, DragValue, Popup, Rect, vec2};
+use egui::{ComboBox, DragValue, Rect, vec2};
 use lucide_icons::Icon;
 
 use super::content;
@@ -17,8 +17,9 @@ use crate::ui::dialogs::Question;
 use crate::ui::media_picker::{MediaPicker, Picked};
 use crate::ui::theme::{self, Theme};
 use crate::ui::widgets::{
-    Look, button, choices, dialog, empty, heading, icon_button, line, list_row, menu_item, muted,
-    name_and_facts, page_title, paint_line, paint_picture, rows, scrolled_at, switch, text_field,
+    Hint, Look, button, choices, context_menu, dialog, empty, heading, icon_button, line, list_row,
+    menu, menu_item, muted, name_and_facts, page_title, paint_line, paint_picture, rows,
+    scrolled_at, switch, text_field,
 };
 use crate::util::Result;
 use crate::util::format::{ago, count, file_size};
@@ -222,7 +223,7 @@ impl AutoDownloaderPage {
             .to_owned();
         let (row, rect) = list_row(ui, 88.0, 90.0, |ui| {
             let more = icon_button(ui, Icon::Ellipsis, "More");
-            Popup::menu(&more).show(|ui| self.menu(ui, cx, rule, &name));
+            menu(&more).show(|ui| self.menu(ui, cx, rule, &name));
             let mut rule = rule.clone();
             if switch(ui, &mut rule.enabled).changed() {
                 self.save(cx, &rule);
@@ -246,7 +247,7 @@ impl AutoDownloaderPage {
         }
         let text = rect.with_min_x(cover.right() + 16.0);
         name_and_facts(ui, text, &name, &facts.join(" · "), theme.muted);
-        Popup::context_menu(&row).show(|ui| self.menu(ui, cx, rule, &name));
+        context_menu(&row).show(|ui| self.menu(ui, cx, rule, &name));
         if row.clicked() {
             self.editing = Some(Editing::new(cx, rule.clone(), name));
         }
@@ -469,5 +470,5 @@ fn candidate_row(ui: &mut egui::Ui, candidate: &Candidate) {
     }
     facts.retain(|fact| !fact.is_empty());
     name_and_facts(ui, rect, &result.name, &facts.join(" · "), theme.muted);
-    row.on_hover_text(&result.name);
+    row.hint(&result.name);
 }

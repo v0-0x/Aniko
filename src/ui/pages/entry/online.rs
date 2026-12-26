@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use egui::{DragValue, Popup};
+use egui::DragValue;
 use lucide_icons::Icon;
 
 use super::act_on;
@@ -20,8 +20,8 @@ use crate::ui::cx::Cx;
 use crate::ui::download_missing::queue;
 use crate::ui::programs_notice;
 use crate::ui::widgets::{
-    Look, button, choices, dialog, empty, grid, line, loading, menu_choice, menu_item, menu_label,
-    muted, scrolled_at, text_field,
+    Look, button, choices, dialog, empty, grid, line, loading, menu, menu_choice, menu_item,
+    menu_label, muted, scrolled_at, text_field,
 };
 use crate::util::format::count;
 use crate::views::{EntryView, EpisodeView};
@@ -81,7 +81,7 @@ impl OnlineTab {
         ui.add_space(8.0);
         self.search_dialog(ui, cx, media);
         if self.lacks_ani_cli {
-            let text = "Sabiko watches and downloads from its sites with it.";
+            let text = "Aniko watches and downloads from its sites with it.";
             if programs_notice::needed(ui, cx, &programs::ANI_CLI, text) {
                 self.find(cx, media, via, false);
             }
@@ -170,7 +170,7 @@ impl OnlineTab {
             if self.providers.len() > 1 {
                 let name = self.provider_name(via);
                 let button = button(ui, Look::Word, Some(Icon::Globe), name);
-                Popup::menu(&button).show(|ui| {
+                menu(&button).show(|ui| {
                     for (id, name) in &self.providers {
                         if menu_choice(ui, *id == via.provider, name) {
                             via.provider.clone_from(id);
@@ -208,7 +208,7 @@ impl OnlineTab {
         let mut picked = None;
         let mut refresh = false;
         let mut search = false;
-        Popup::menu(&button).show(|ui| {
+        menu(&button).show(|ui| {
             if !found.choices.is_empty() {
                 menu_label(ui, &format!("Found by {}", self.provider_name(via)));
             }

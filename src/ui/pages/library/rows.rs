@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use egui::{CursorIcon, Popup, Rect, RichText, Sense, pos2, vec2};
+use egui::{CursorIcon, Rect, RichText, Sense, pos2, vec2};
 use lucide_icons::Icon;
 
 use super::open;
@@ -16,7 +16,7 @@ use crate::ui::library_menu::files_menu;
 use crate::ui::pages::media_head::set_progress;
 use crate::ui::theme::{self, Theme};
 use crate::ui::widgets::{
-    Look, button, icon_button, list_row, menu_item, paint_line, paint_picture,
+    Look, button, context_menu, icon_button, list_row, menu_item, paint_line, paint_picture,
 };
 use crate::util::format::{ago, count, file_size, ranges};
 
@@ -48,7 +48,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Cx<'_>, anime: &Shelved, opened: &mut Ha
             words(ui, cx, anime, rect);
         }
         let row = row.on_hover_cursor(CursorIcon::PointingHand);
-        Popup::context_menu(&row).show(|ui| {
+        context_menu(&row).show(|ui| {
             if let Some(next) = &anime.next {
                 let label = match anime.media.is_movie() {
                     true => "Play".to_owned(),
@@ -229,7 +229,7 @@ fn file_row(ui: &mut egui::Ui, cx: &mut Cx<'_>, anime: &Shelved, file: &LocalFil
     if row.clicked() {
         cx.play(Play::File(file.path.clone()));
     }
-    Popup::context_menu(&row).show(|ui| {
+    context_menu(&row).show(|ui| {
         if menu_item(ui, Icon::Play, "Play") {
             cx.play(Play::File(file.path.clone()));
         }

@@ -222,7 +222,7 @@ export async function extensions(root, params, asked) {
     const get = busy(() => install(one.manifestURI));
     const does = () => {
       if (known && known.version === one.version) return el("em.when", null, "Installed");
-      if (!kind.isSupported) return el("em.when", { title: "Sabiko can't use these, as Aniko." }, "Not supported");
+      if (!kind.isSupported) return el("em.when", { title: "Aniko can't use these." }, "Not supported");
       if (!state.app.isHere) return null;
       return known ? word("raise", "Update", get) : word("download", "Install", get);
     };
@@ -316,8 +316,8 @@ export async function extensions(root, params, asked) {
         el("h1", null, "Extensions"),
         isHere && el("span.buttons", null, word("link", "Install from an address", fromAddress), installed.length > 0 && word("refresh", "Look for updates", lookForUpdates)),
       ),
-      el("p", null, "More places to find torrents, streams and manga, and plugins that add to Sabiko. Seanime's work here too."),
-      !isHere && el("p.note", null, "They're installed and set up on the computer Sabiko runs on."),
+      el("p", null, "More places to find torrents, streams and manga, and plugins that add to Aniko. Seanime's work here too."),
+      !isHere && el("p.note", null, "They're installed and set up on the computer Aniko runs on."),
       nav,
       panel,
     ),

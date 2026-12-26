@@ -3,7 +3,6 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use egui::Popup;
 use lucide_icons::Icon;
 
 use super::file_rows::Chosen;
@@ -14,8 +13,8 @@ use crate::library::LocalFile;
 use crate::ui::cx::{Action, Cx, Route};
 use crate::ui::theme::Theme;
 use crate::ui::widgets::{
-    Look, button, empty, heading, icon_button, is_unseen, list_row, loading, menu_item, muted,
-    name_and_facts, rows, text_field,
+    Hint, Look, button, context_menu, empty, heading, icon_button, is_unseen, list_row, loading,
+    menu_item, muted, name_and_facts, rows, text_field,
 };
 use crate::util::process;
 
@@ -152,8 +151,8 @@ impl Folders {
                 theme.accent
             };
             name_and_facts(ui, rect, &folder.label, &listed.facts(), color);
-            let row = row.on_hover_text(folder.dir.to_string_lossy());
-            Popup::context_menu(&row).show(|ui| {
+            let row = row.hint(folder.dir.to_string_lossy());
+            context_menu(&row).show(|ui| {
                 if menu_item(ui, Icon::Link2, match_label) {
                     wants = Some(Want::Match);
                 }
@@ -225,8 +224,8 @@ fn without_videos(ui: &mut egui::Ui, cx: &Cx<'_>, listed: &Listed) {
         });
         let theme = Theme::of(ui.ctx());
         name_and_facts(ui, rect, &folder.label, &folder.problem, theme.muted);
-        let row = row.on_hover_text(folder.dir.to_string_lossy());
-        Popup::context_menu(&row).show(|ui| {
+        let row = row.hint(folder.dir.to_string_lossy());
+        context_menu(&row).show(|ui| {
             if menu_item(ui, Icon::FolderOpen, "Open folder") {
                 open(cx, &folder.dir);
             }

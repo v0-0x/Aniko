@@ -11,7 +11,7 @@ use crate::ui::widgets::{Look, button, choices, dropdown};
 use crate::util::Result;
 
 pub fn show(ui: &mut egui::Ui, cx: &mut Cx<'_>, settings: &mut Settings) {
-    let help = "The program that downloads torrents. Sabiko talks to its web interface.";
+    let help = "The program that downloads torrents. Aniko talks to its web interface.";
     setting(ui, "Torrent client", help, |ui| {
         let clients = [
             (TorrentClientKind::None, "None"),
@@ -103,7 +103,7 @@ fn client(ui: &mut egui::Ui, cx: &Cx<'_>, config: &mut TorrentClientConfig, has_
             false,
         );
     });
-    setting(ui, "Tags", "For what Sabiko adds, with commas.", |ui| {
+    setting(ui, "Tags", "For what Aniko adds, with commas.", |ui| {
         committed_field(ui, "client-tags", &mut config.tags, "", WIDTH, false);
     });
     if has_category {

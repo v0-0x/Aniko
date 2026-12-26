@@ -562,7 +562,7 @@ input[type="checkbox"] {
 }
 
 .away::before {
-  content: "Sabiko can't be reached. Waiting for it to come back.";
+  content: "Aniko can't be reached. Waiting for it to come back.";
   position: fixed;
   z-index: 60;
   right: 0;

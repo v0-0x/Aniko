@@ -8,7 +8,7 @@ use lucide_icons::Icon;
 
 use super::cx::Cx;
 use super::dialogs::Dialog;
-use super::theme::{BAD, Theme};
+use super::theme::Theme;
 use super::widgets::{
     Look, button, dialog, dropdown, heading, icon_button, line, list_row, muted, name_and_facts,
     paint_icon, progress_line, rows,
@@ -291,7 +291,7 @@ fn list(ui: &mut Ui, sent: &[Sent]) {
                 }
                 Progress::Done => (Icon::CircleCheck, theme.good(), size),
                 Progress::WasThere => (Icon::CircleCheck, theme.good(), "Already there".to_owned()),
-                Progress::Failed(why) => (Icon::CircleAlert, BAD, why.clone()),
+                Progress::Failed(why) => (Icon::CircleAlert, theme.bad(), why.clone()),
             };
             paint_icon(
                 ui.painter(),

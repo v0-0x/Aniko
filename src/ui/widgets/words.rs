@@ -1,0 +1,156 @@
+//! Titles, notes, and what's there instead of nothing.
+
+use egui::{
+    Align, Color32, CursorIcon, Layout, Rect, Response, RichText, Role, Sense, Stroke, Ui,
+    WidgetInfo, vec2,
+};
+use lucide_icons::Icon;
+
+use super::buttons::Button;
+use super::paint::{fit_text, icon, spinner};
+use crate::ui::theme::{self, Theme};
+
+/// How tall buttons and fields in a row are.
+const LINE_HEIGHT: f32 = 36.0;
+
+pub fn page_title(ui: &mut Ui, text: &str) {
+    ui.label(RichText::new(text).font(theme::bold(28.0)));
+    ui.add_space(6.0);
+}
+
+/// Words, fields and buttons in a row, centered on each other.
+pub fn line<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let size = vec2(ui.available_width(), LINE_HEIGHT);
+    let layout = Layout::left_to_right(Align::Center);
+    ui.allocate_ui_with_layout(size, layout, add).inner
+}
+
+/// A page's title with its buttons at the other end, from the right.
+pub fn page_title_with(ui: &mut Ui, text: &str, add_buttons: impl FnOnce(&mut Ui)) {
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(text).font(theme::bold(28.0)));
+        ui.with_layout(Layout::right_to_left(Align::Center), add_buttons);
+    });
+    ui.add_space(6.0);
+}
+
+/// A section's title, with a hairline to the end of its row.
+pub fn heading(ui: &mut Ui, text: &str, count: Option<usize>) {
+    heading_note(ui, text, &count.map_or(String::new(), |n| n.to_string()));
+}
+
+/// How tall a section's title is, and how far its hairline is off the bottom.
+const HEADING: f32 = 25.0;
+const RULE_UP: f32 = 9.0;
+
+/// The same with a few words at its end, about what it counts.
+pub fn heading_note(ui: &mut Ui, text: &str, note: &str) {
+    let theme = Theme::of(ui.ctx());
+    let painter = ui.painter();
+    let title = painter.layout_no_wrap(text.to_owned(), theme::bold(20.0), theme.text);
+    let note_room = if note.is_empty() { 0.0 } else { 16.0 };
+    let note = painter.layout_no_wrap(note.to_owned(), theme::sans(13.0), theme.faint);
+    let size = vec2(ui.available_width(), HEADING);
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let from = rect.left() + title.size().x + 16.0;
+    let to = rect.right() - note.size().x - note_room;
+    let painter = ui.painter();
+    painter.hline(from..=to.max(from), rect.bottom() - RULE_UP, theme.line());
+    let note_at = rect.right_bottom() - note.size() - vec2(0.0, 3.0);
+    painter.galley(note_at, note, theme.faint);
+    let title_at = rect.left_center() - vec2(0.0, title.size().y / 2.0);
+    painter.galley(title_at, title, theme.text);
+    ui.add_space(8.0);
+}
+
+/// A section's title with something to do about it at its other end. Says
+/// whether to do it.
+pub fn heading_with(ui: &mut Ui, text: &str, action: &str) -> bool {
+    let theme = Theme::of(ui.ctx());
+    let painter = ui.painter();
+    let font = theme::medium(13.0);
+    let word = painter.layout_no_wrap(action.to_owned(), font, Color32::PLACEHOLDER);
+    let room = ui.available_width() - word.size().x - 32.0;
+    let title = fit_text(painter, text, theme::bold(20.0), theme.text, room, 1);
+    let size = vec2(ui.available_width(), HEADING);
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let at = rect.right_bottom() - word.size() - vec2(0.0, 3.0);
+    let id = ui.scope_id().with((text, action));
+    let space = Rect::from_min_size(at, word.size()).expand(6.0);
+    let response = ui.interact(space, id, Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(Role::Link, true, action));
+    let from = rect.left() + title.size().x + 16.0;
+    let painter = ui.painter();
+    let to = (at.x - 16.0).max(from);
+    painter.hline(from..=to, rect.bottom() - RULE_UP, theme.line());
+    let title_at = rect.left_center() - vec2(0.0, title.size().y / 2.0);
+    painter.galley(title_at, title, theme.text);
+    let is_lit = response.hovered() || response.has_focus();
+    painter.galley(at, word, if is_lit { theme.text } else { theme.muted });
+    ui.add_space(8.0);
+    response.on_hover_cursor(CursorIcon::PointingHand).clicked()
+}
+
+pub fn muted(ui: &mut Ui, text: impl Into<String>) -> Response {
+    let theme = Theme::of(ui.ctx());
+    ui.label(RichText::new(text).size(13.0).color(theme.muted))
+}
+
+/// Whether a program was found.
+pub fn badge_word(ui: &mut Ui, is_found: bool) {
+    let theme = Theme::of(ui.ctx());
+    let (text, color) = if is_found {
+        ("Found", theme.good())
+    } else {
+        ("Not found", theme.bad())
+    };
+    let text = RichText::new(text).font(theme::medium(12.0));
+    ui.label(text.color(color));
+}
+
+/// What there is instead of nothing.
+pub fn empty(ui: &mut Ui, symbol: Icon, title: &str, text: &str) {
+    let theme = Theme::of(ui.ctx());
+    ui.vertical_centered(|ui| {
+        ui.add_space(56.0);
+        ui.label(icon(symbol, 28.0).color(theme.faint));
+        ui.add_space(4.0);
+        ui.label(RichText::new(title).font(theme::bold(15.0)));
+        if !text.is_empty() {
+            ui.scope(|ui| {
+                ui.set_max_width(448.0);
+                ui.label(RichText::new(text).size(14.0).color(theme.muted));
+            });
+        }
+        ui.add_space(8.0);
+    });
+}
+
+/// What couldn't be loaded, and why. Says whether to try again.
+pub fn failed(ui: &mut Ui, title: &str, why: &str, is_trying: bool) -> bool {
+    empty(ui, Icon::TriangleAlert, title, why);
+    let again = |ui: &mut Ui| {
+        let button = Button::new("Try again").with(Icon::RefreshCw);
+        button.loading(is_trying).show(ui).clicked()
+    };
+    ui.vertical_centered(again).inner
+}
+
+/// A word or a few to click on, in a line of others.
+pub fn link(ui: &mut Ui, text: RichText) -> bool {
+    let label = egui::Label::new(text).sense(Sense::click());
+    let response = ui.add(label.truncate());
+    if response.hovered() {
+        let line = Stroke::new(1.0, Theme::of(ui.ctx()).muted);
+        let rect = response.rect;
+        ui.painter().hline(rect.x_range(), rect.bottom(), line);
+    }
+    response.on_hover_cursor(CursorIcon::PointingHand).clicked()
+}
+
+pub fn loading(ui: &mut Ui) {
+    ui.vertical_centered(|ui| {
+        ui.add_space(72.0);
+        spinner(ui, 20.0);
+    });
+}

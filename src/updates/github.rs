@@ -51,16 +51,16 @@ impl Failure {
     pub fn explain(&self) -> (String, String) {
         match self {
             Self::Limit => (
-                "GitHub's limit on requests was reached. Sabiko looks again later.".into(),
+                "GitHub's limit on requests was reached. Aniko looks again later.".into(),
                 "Signing in with the GitHub CLI (gh auth login) raises the limit.".into(),
             ),
             Self::Status(status @ (401 | 404), _) => (
-                format!("Sabiko can't read github.com/{NAME} (HTTP {status})."),
+                format!("Aniko can't read github.com/{NAME} (HTTP {status})."),
                 "It's private: sign in with the GitHub CLI (gh auth login) and check again.".into(),
             ),
             Self::Status(status, said) => (format!("GitHub answered HTTP {status}."), said.clone()),
             Self::Other(e) => (
-                "Sabiko couldn't look for updates just now. It tries again later.".into(),
+                "Aniko couldn't look for updates just now. It tries again later.".into(),
                 e.to_string(),
             ),
         }

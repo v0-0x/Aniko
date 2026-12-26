@@ -34,7 +34,7 @@ pub fn is_possible() -> Result<&'static str, String> {
     macos::app_of(&program).ok_or(by_hand)?;
     macos::check_place(&program)?;
     Ok(
-        "Sabiko downloads the new version and puts it in this one's place. It's there once Sabiko starts again.",
+        "Aniko downloads the new version and puts it in this one's place. It's there once Aniko starts again.",
     )
 }
 
@@ -66,7 +66,7 @@ pub fn install(backend: &Backend, version: &Version) -> Result<()> {
         .and_then(|()| fs::create_dir(&folder))
         .map_err(|e| {
             let place = folder.parent().unwrap_or(&folder);
-            Error(format!("Sabiko can't write to {}: {e}", place.display()))
+            Error(format!("Aniko can't write to {}: {e}", place.display()))
         })?;
     let result = replace(backend, version, &app, &folder);
     if result.is_err() {
@@ -83,7 +83,7 @@ fn replace(backend: &Backend, version: &Version, app: &Path, folder: &Path) -> R
     let new = folder.join(APP);
     check(&new)?;
     swap(app, &new, &folder.join(OLD))?;
-    let message = "Restart Sabiko to use it.";
+    let message = "Restart Aniko to use it.";
     step(backend, Stage::Ready, Some(1.0), message);
     Ok(())
 }
@@ -109,7 +109,7 @@ fn check(app: &Path) -> Result<()> {
 fn swap(app: &Path, new: &Path, old: &Path) -> Result<()> {
     let couldnt = |e: std::io::Error| {
         Error(if e.kind() == ErrorKind::PermissionDenied {
-            "macOS doesn't let Sabiko change apps. Allow it in System Settings › Privacy & Security › App Management, and try again.".into()
+            "macOS doesn't let Aniko change apps. Allow it in System Settings › Privacy & Security › App Management, and try again.".into()
         } else {
             format!("The new version couldn't be put in its place: {e}")
         })

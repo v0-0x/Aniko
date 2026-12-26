@@ -58,7 +58,7 @@ use std::ffi::OsString;
 use std::path::{self, PathBuf};
 use std::sync::Arc;
 
-use egui::{ColorImage, IconData, ViewportBuilder};
+use egui::{IconData, ViewportBuilder};
 use url::Url;
 
 use backend::Backend;
@@ -176,8 +176,6 @@ fn show_window(
     backend: &Arc<Backend>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let logo = desktop::logo()?;
-    let picture =
-        ColorImage::from_rgba_unmultiplied([logo.width() as usize, logo.height() as usize], &logo);
     // The Dock has a better one, from the app.
     let icon = if cfg!(target_os = "macos") {
         IconData::default()
@@ -201,7 +199,7 @@ fn show_window(
     };
     let backend = Arc::clone(backend);
     let start = move |cc: &eframe::CreationContext<'_>| {
-        let app = ui::App::new(cc, backend, picture).map_err(|e| e.to_string())?;
+        let app = ui::App::new(cc, backend).map_err(|e| e.to_string())?;
         Ok(Box::new(app) as Box<dyn eframe::App>)
     };
     main_thread.show(options, Box::new(start))?;

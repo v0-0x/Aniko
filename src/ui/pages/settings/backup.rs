@@ -55,7 +55,7 @@ impl BackupSection {
         ui.label(RichText::new("Put one back").font(theme::medium(14.0)));
         muted(
             ui,
-            "One of Sabiko's or Aniko's. It's merged with what's here: what you did later stays.",
+            "One of Aniko's. It's merged with what's here: what you did later stays.",
         );
         ui.add_space(8.0);
         ui.add_enabled_ui(is_free, |ui| {
@@ -103,10 +103,7 @@ impl BackupSection {
                 ui.label(format!("•  {content}"));
             }
             ui.add_space(4.0);
-            muted(
-                ui,
-                "Sabiko starts again after. What's here now is kept too.",
-            );
+            muted(ui, "Aniko starts again after. What's here now is kept too.");
             ui.add_space(10.0);
             if self.working.is_some() {
                 return loading(ui);

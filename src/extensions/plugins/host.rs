@@ -38,7 +38,7 @@ impl Link {
     /// Does something of the app, which may take its time.
     fn with<T>(&self, ctx: &Ctx<'_>, work: impl FnOnce(&Arc<Backend>) -> Result<T>) -> JsResult<T> {
         let backend = self.backend.upgrade();
-        let backend = backend.ok_or_else(|| Error::new("Sabiko is closing."));
+        let backend = backend.ok_or_else(|| Error::new("Aniko is closing."));
         let done = self.deadline.outside(|| work(&backend?));
         done.map_err(|e| Exception::throw_message(ctx, &e.0))
     }

@@ -370,7 +370,7 @@ impl Contents {
 
 fn why_unreadable(e: &std::io::Error) -> String {
     match e.kind() {
-        ErrorKind::PermissionDenied => "Sabiko isn't allowed to read it.".to_owned(),
+        ErrorKind::PermissionDenied => "Aniko isn't allowed to read it.".to_owned(),
         ErrorKind::NotFound => "It isn't there. Is its drive connected?".to_owned(),
         _ => format!("It can't be read: {e}"),
     }

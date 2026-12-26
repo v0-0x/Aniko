@@ -5,7 +5,9 @@ use lucide_icons::Icon;
 
 use super::cx::{Action, Cx};
 use super::theme::{self, Theme};
-use super::widgets::{Look, button, icon, icon_button, line, muted, progress_line, scrolled_at};
+use super::widgets::{
+    Look, button, icon, icon_button, line, muted, progress_line, scrolled_at, spinner,
+};
 use crate::settings::Settings;
 use crate::updates::{self, Stage, Status, Version};
 use crate::util::format::{ago, count};
@@ -27,11 +29,11 @@ fn panel(ui: &mut Ui, cx: &Cx<'_>, status: &Status, latest: &Version, is_on_home
     let name = latest.name();
     let how = updates::can_install();
     let title = match status.stage {
-        Stage::Idle => format!("Sabiko {name} is available"),
-        Stage::Ready if status.command.is_empty() => format!("Sabiko {name} is installed"),
-        Stage::Ready => format!("Sabiko {name} is ready to install"),
-        Stage::Failed => "Sabiko couldn't be updated".to_owned(),
-        _ => format!("Updating to Sabiko {name}"),
+        Stage::Idle => format!("Aniko {name} is available"),
+        Stage::Ready if status.command.is_empty() => format!("Aniko {name} is installed"),
+        Stage::Ready => format!("Aniko {name} is ready to install"),
+        Stage::Failed => "Aniko couldn't be updated".to_owned(),
+        _ => format!("Updating to Aniko {name}"),
     };
     let text = match (status.stage, &how) {
         (Stage::Idle, Err(why)) => why.clone(),
@@ -88,10 +90,9 @@ fn main_button(ui: &mut Ui, cx: &Cx<'_>, status: &Status, can_install: bool) {
     let (symbol, label) = match status.stage {
         Stage::Idle => (Icon::Download, "Update"),
         Stage::Failed => (Icon::RotateCcw, "Try again"),
-        Stage::Ready => (Icon::RefreshCw, "Restart Sabiko"),
+        Stage::Ready => (Icon::RefreshCw, "Restart Aniko"),
         _ => {
-            let color = Theme::of(ui.ctx()).accent;
-            ui.add(egui::Spinner::new().size(18.0).color(color));
+            spinner(ui, 18.0);
             return;
         }
     };
@@ -168,7 +169,7 @@ pub fn about(ui: &mut Ui, cx: &mut Cx<'_>, settings: &mut Settings) {
         "" => "Not built as a package.".to_owned(),
         commit => format!("Built from {}.", updates::short(commit)),
     };
-    setting(ui, &format!("Sabiko {}", here.name()), &build, |ui| {
+    setting(ui, &format!("Aniko {}", here.name()), &build, |ui| {
         if button(ui, Look::Word, Some(Icon::Sparkles), "What's new").clicked() {
             cx.actions.push(Action::ShowNews);
         }
@@ -179,13 +180,13 @@ pub fn about(ui: &mut Ui, cx: &mut Cx<'_>, settings: &mut Settings) {
     let help = "Each new version first, as soon as it's made. They can have rough edges.";
     setting(ui, "Beta versions", help, show_beta);
     let checked = match status.checked_at {
-        0 => "Looked for after Sabiko starts, then every 6 hours.".to_owned(),
+        0 => "Looked for after Aniko starts, then every 6 hours.".to_owned(),
         at => format!("Last looked for {}, then every 6 hours.", ago(at)),
     };
     let found = match (&status.latest, status.is_available) {
         _ if status.is_checking => "Looking for updates",
         (Some(_), true) => "There's a newer version",
-        (Some(_), false) => "Sabiko is up to date",
+        (Some(_), false) => "Aniko is up to date",
         (None, _) if status.error.is_some() => "Updates couldn't be looked for",
         (None, _) => "Updates",
     };

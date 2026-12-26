@@ -1,7 +1,7 @@
 //! Schedule: what airs in the coming week.
 
 use chrono::{Days, Local, NaiveDate, TimeZone};
-use egui::{Align2, Popup, Rect, RichText, Role, Sense, WidgetInfo, pos2, vec2};
+use egui::{Align2, Rect, RichText, Role, Sense, WidgetInfo, pos2, vec2};
 use lucide_icons::Icon;
 
 use super::content;
@@ -12,8 +12,8 @@ use crate::ui::cx::{Cx, Page, Route};
 use crate::ui::plugins;
 use crate::ui::theme::{self, Theme};
 use crate::ui::widgets::{
-    Look, button, empty, failed, grid, loading, menu_item, page_title_with, paint_line,
-    paint_picture, tabs,
+    Look, button, context_menu, empty, failed, grid, loading, menu_item, menu_line,
+    page_title_with, paint_line, paint_picture, tabs,
 };
 use crate::util::format::{countdown, time_of_day};
 use crate::util::unix_now;
@@ -214,11 +214,11 @@ fn show_episode(
     let facts = facts(episode, entry);
     paint_line(painter, at, &facts, theme::sans(13.0), muted, width);
 
-    Popup::context_menu(&response).show(|ui| {
+    context_menu(&response).show(|ui| {
         if menu_item(ui, Icon::Info, "Anime page") {
             cx.open(Route::Anime(media.id));
         }
-        ui.separator();
+        menu_line(ui);
         status_menu(ui, cx, media, entry);
     });
     let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);

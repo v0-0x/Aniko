@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use egui::{Popup, PopupCloseBehavior, Ui};
+use egui::{PopupCloseBehavior, Ui};
 use lucide_icons::Icon;
 
 use super::{Sleep, Theater};
@@ -13,7 +13,7 @@ use crate::player::{Fit, Play, Request, TrackKind};
 use crate::settings::{StreamMode, SubtitleSize};
 use crate::ui::cx::Cx;
 use crate::ui::widgets::{
-    Look, button, menu_choice, menu_item, menu_label, scrolled_at, video_button,
+    Look, button, menu, menu_choice, menu_item, menu_label, menu_line, scrolled_at, video_button,
 };
 
 const SPEEDS: [(f64, &str); 7] = [
@@ -84,7 +84,7 @@ impl Theater {
         let mut chosen = None;
         let mut delays = (subtitle_delay, audio_delay);
         let mut wants_file = false;
-        menu(&opener, ui, |ui| {
+        lasting_menu(&opener, ui, |ui| {
             let of_kind = |kind| state.tracks.iter().filter(move |t| t.kind == kind);
             menu_label(ui, "Audio");
             for track in of_kind(TrackKind::Audio) {
@@ -93,7 +93,7 @@ impl Theater {
                 }
             }
             delays.1 = timing(ui, "Audio timing", audio_delay);
-            ui.separator();
+            menu_line(ui);
             menu_label(ui, "Subtitles");
             if menu_choice(ui, !shows_subtitles, "Off (c)") {
                 chosen = Some((TrackKind::Sub, None));
@@ -142,7 +142,7 @@ impl Theater {
         let mut settings = cx.settings.clone();
         let mut choice = None;
         let mut sleep = self.sleep;
-        menu(&opener, ui, |ui| {
+        lasting_menu(&opener, ui, |ui| {
             let speed = player.state().speed;
             if let Some(speed) = chips(ui, "Speed", &SPEEDS, Some(speed)) {
                 player.set_speed(speed);
@@ -155,7 +155,7 @@ impl Theater {
             if let Some(request) = &request {
                 choice = source_choices(ui, cx, request);
             }
-            ui.separator();
+            menu_line(ui);
             if menu_item(ui, Icon::SkipBack, "Start over (0)") {
                 choice = Some(Choice::StartOver);
             }
@@ -253,7 +253,7 @@ fn source_choices(ui: &mut Ui, cx: &Cx<'_>, request: &Request) -> Option<Choice>
         }
     }
     if request.sources.len() > 1 {
-        ui.separator();
+        menu_line(ui);
         menu_label(ui, "Source");
         for (index, source) in request.sources.iter().enumerate() {
             if menu_choice(ui, *source == request.stream, &source.name) {
@@ -263,7 +263,7 @@ fn source_choices(ui: &mut Ui, cx: &Cx<'_>, request: &Request) -> Option<Choice>
     }
     let providers = online::providers(cx.backend);
     if providers.len() > 1 {
-        ui.separator();
+        menu_line(ui);
         menu_label(ui, "Watch from");
         for (id, name) in providers {
             if menu_choice(ui, id == via.provider, &name) && id != via.provider {
@@ -306,9 +306,9 @@ fn sleep_chips(ui: &mut Ui, sleep: &mut Option<Sleep>) {
 }
 
 /// A menu that stays open while things are set in it.
-fn menu(opener: &egui::Response, ui: &Ui, add: impl FnOnce(&mut Ui)) {
+fn lasting_menu(opener: &egui::Response, ui: &Ui, add: impl FnOnce(&mut Ui)) {
     let height = ui.ctx().content_rect().height() - 170.0;
-    let popup = Popup::menu(opener).close_behavior(PopupCloseBehavior::CloseOnClickOutside);
+    let popup = menu(opener).close_behavior(PopupCloseBehavior::CloseOnClickOutside);
     popup.show(|ui| {
         // So that it shows there's more.
         ui.spacing_mut().scroll.dormant_handle_opacity = 0.4;

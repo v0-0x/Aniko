@@ -4,8 +4,7 @@ use std::sync::Arc;
 
 use egui::text::{LayoutJob, TextFormat, TextWrapping};
 use egui::{
-    Align, CursorIcon, Label, Layout, Popup, RichText, Role, Sense, Ui, UiBuilder, Vec2,
-    WidgetInfo, vec2,
+    Align, CursorIcon, Label, Layout, RichText, Role, Sense, Ui, UiBuilder, Vec2, WidgetInfo, vec2,
 };
 use lucide_icons::Icon;
 
@@ -18,7 +17,8 @@ use crate::jobs::{Fetch, Task};
 use crate::ui::cx::{Cx, Route};
 use crate::ui::theme::{self, Theme};
 use crate::ui::widgets::{
-    Look, button, empty, failed, link, loading, menu_item, paint_icon, paint_picture,
+    Hint, Look, button, context_menu, empty, failed, link, loading, menu_item, paint_icon,
+    paint_picture,
 };
 use crate::util::Result;
 use crate::util::format::{ago, count};
@@ -208,7 +208,7 @@ impl Item {
         let rect = row.response.rect;
         ui.painter()
             .hline(rect.x_range(), rect.bottom(), theme.line());
-        Popup::context_menu(&row.response).show(|ui| self.menu(ui, cx, has_name));
+        context_menu(&row.response).show(|ui| self.menu(ui, cx, has_name));
     }
 
     /// The anime's cover, or whose post it is.
@@ -348,10 +348,7 @@ impl Item {
         }
         let response = response.on_hover_cursor(CursorIcon::PointingHand);
         let likes = count(self.activity.like_count, "like");
-        if response
-            .on_hover_text(format!("{label} · {likes}"))
-            .clicked()
-        {
+        if response.hint(format!("{label} · {likes}")).clicked() {
             self.like(cx);
         }
     }

@@ -1,13 +1,15 @@
 //! Next to the activity: what's being watched, what was finished last, and
 //! the genres there's most of.
 
-use egui::{CursorIcon, Popup, Rect, RichText, Role, Sense, Ui, WidgetInfo, pos2, vec2};
+use egui::{CursorIcon, Rect, RichText, Role, Sense, Ui, WidgetInfo, pos2, vec2};
 
 use crate::anilist::{ListEntry, MediaKind, Profile, Status};
 use crate::ui::cards::status_menu;
 use crate::ui::cx::{Cx, Route};
 use crate::ui::theme::{self, RADIUS, Theme};
-use crate::ui::widgets::{heading, link, name_and_facts, paint_line, paint_picture, progress_line};
+use crate::ui::widgets::{
+    context_menu, heading, link, name_and_facts, paint_line, paint_picture, progress_line,
+};
 use crate::util::format::count;
 
 /// How many of each there are here.
@@ -87,7 +89,7 @@ fn entry_row(ui: &mut Ui, cx: &mut Cx<'_>, entry: &ListEntry, facts: &str, share
     if response.clicked() {
         cx.open_media(&entry.media);
     }
-    Popup::context_menu(&response).show(|ui| status_menu(ui, cx, &entry.media, Some(entry)));
+    context_menu(&response).show(|ui| status_menu(ui, cx, &entry.media, Some(entry)));
 }
 
 fn genres(ui: &mut Ui, cx: &mut Cx<'_>, profile: &Profile) {

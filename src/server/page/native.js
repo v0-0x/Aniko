@@ -279,7 +279,7 @@ export class Native {
     const mine = this.id;
     const answer = await fetch("/api/" + this.path("file"), { headers: { Range: "bytes=0-0" } }).catch(() => null);
     if (mine !== this.id) return;
-    if (!answer) return this.retry(new Error("Sabiko doesn't answer."));
+    if (!answer) return this.retry(new Error("Aniko doesn't answer."));
     if (answer.ok) return this.on.fail(new Error("This video can't be played. " + reason));
     const said = await answer.json().catch(() => ({}));
     const error = new Error(said.error || "The video can't be reached.");

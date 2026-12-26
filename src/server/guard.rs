@@ -269,10 +269,10 @@ impl IntoResponse for Refusal {
         let refused = |text: &'static str| (StatusCode::FORBIDDEN, text).into_response();
         match self {
             Self::Stranger => {
-                refused("Sabiko only answers this computer and, if it's set to, your home network.")
+                refused("Aniko only answers this computer and, if it's set to, your home network.")
             }
             Self::Host => refused("This isn't a name of this computer."),
-            Self::OtherSite => refused("Other sites can't use Sabiko."),
+            Self::OtherSite => refused("Other sites can't use Aniko."),
             Self::PageOff => {
                 let page = Html(include_str!("page/off.html"));
                 (StatusCode::FORBIDDEN, page).into_response()

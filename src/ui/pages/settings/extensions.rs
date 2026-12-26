@@ -14,7 +14,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Cx<'_>, settings: &mut Settings) {
         let address = &mut extensions.marketplace_url;
         committed_field(ui, "marketplace", address, "https://…", 420.0, false);
     });
-    let help = "Installs newer versions when Sabiko starts.";
+    let help = "Installs newer versions when Aniko starts.";
     toggle(
         ui,
         "Keep extensions up to date",

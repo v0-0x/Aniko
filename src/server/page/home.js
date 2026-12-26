@@ -58,11 +58,11 @@ function welcome() {
     ? step("devices", "Find your computers", computers, false, "Devices", () => go("/settings?tab=devices"))
     : app.isHere
     ? step("folder", "Choose your library folder", here, app.hasFolders, "Choose a folder", () => addLibraryFolder(app.folders, save))
-    : step("folder", "Choose your library folder", "Under Settings › Library, on the computer Sabiko runs on. " + here, app.hasFolders);
+    : step("folder", "Choose your library folder", "Under Settings › Library, on the computer Aniko runs on. " + here, app.hasFolders);
   return el(
     "div.welcome",
     null,
-    el("h1", null, "Welcome to Sabiko"),
+    el("h1", null, "Welcome to Aniko"),
     el("p", null, "Three quick steps, in any order."),
     el(
       "div.steps",

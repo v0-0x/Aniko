@@ -2,7 +2,6 @@
 
 use std::path::PathBuf;
 
-use egui::Popup;
 use lucide_icons::Icon;
 
 use super::act_on;
@@ -14,7 +13,9 @@ use crate::settings::StreamMode;
 use crate::ui::cards::{self, EPISODE_WIDTH, EpisodeAction, Offer, episode_card, extra_card};
 use crate::ui::cx::{Action, Cx, Route, ToolsTab};
 use crate::ui::dialogs::Question;
-use crate::ui::widgets::{Look, button, empty, grid, heading, line, menu_item, muted};
+use crate::ui::widgets::{
+    Hint, Look, button, empty, grid, heading, line, menu, menu_item, menu_line, muted,
+};
 use crate::util::format::ranges;
 use crate::views::EntryView;
 
@@ -96,7 +97,7 @@ impl FilesTab {
         if let Some(first) = gaps.first() {
             let label = format!("Missing {}", ranges(&gaps));
             let find = button(ui, Look::Word, Some(Icon::Magnet), &label);
-            if find.on_hover_text("Find torrents").clicked() {
+            if find.hint("Find torrents").clicked() {
                 leave = Some(Leave::Torrents(Some(*first)));
             }
         }
@@ -118,8 +119,8 @@ impl FilesTab {
 /// The menu for all of an anime's files.
 fn manage(ui: &mut egui::Ui, cx: &mut Cx<'_>, view: &EntryView) {
     let media = &view.media;
-    let menu = button(ui, Look::Word, Some(Icon::FolderCog), "Files");
-    Popup::menu(&menu).show(|ui| {
+    let opener = button(ui, Look::Word, Some(Icon::FolderCog), "Files");
+    menu(&opener).show(|ui| {
         if menu_item(ui, Icon::FolderInput, "Add files from the library…") {
             cx.actions.push(Action::AddFiles(media.clone()));
         }
@@ -133,7 +134,7 @@ fn manage(ui: &mut egui::Ui, cx: &mut Cx<'_>, view: &EntryView) {
             let question = Question::Unmatch(files, title);
             cx.actions.push(Action::Ask(question));
         }
-        ui.separator();
+        menu_line(ui);
         if menu_item(ui, Icon::Wrench, "Library tools") {
             cx.open(Route::LibraryTools(ToolsTab::Folders));
         }
@@ -216,7 +217,7 @@ impl Audio {
             } else {
                 Look::Word
             };
-            let choice = button(ui, look, None, label).on_hover_text(about);
+            let choice = button(ui, look, None, label).hint(about);
             if choice.clicked() && mode != chosen {
                 cx.backend.attempt(move |b| languages::choose(b, id, mode));
             }

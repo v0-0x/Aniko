@@ -5,12 +5,12 @@ use egui::{Color32, Context, Painter, Rect, TextureHandle, Vec2, pos2, vec2};
 use vello_cpu::kurbo::{Affine, BezPath};
 use vello_cpu::peniko::Gradient;
 
-use super::art::{
-    self, Canvas, Stamp, circle, color, drawing, ellipse, glow, gradient, path, stamp,
-};
 use super::effect::Thing;
 use super::icon;
 use crate::settings::Holiday;
+use crate::ui::art::{
+    self, Canvas, Stamp, circle, color, drawing, ellipse, glow, gradient, path, stamp,
+};
 use crate::ui::theme::{Theme, rgb};
 
 pub fn paint(painter: &Painter, window: Rect, holiday: Holiday) {

@@ -15,8 +15,8 @@ use crate::ui::dialogs::Question;
 use crate::ui::parental::ParentalHere;
 use crate::ui::theme::Theme;
 use crate::ui::widgets::{
-    Look, button, dropdown, heading, icon_button, line, list_row, muted, name_and_facts, rows,
-    switch, text_field,
+    Hint, Look, button, dropdown, heading, icon_button, line, list_row, muted, name_and_facts,
+    rows, switch, text_field,
 };
 use crate::util::format::time_of_day;
 
@@ -57,7 +57,7 @@ impl DevicesSection {
         if let Some(controls) = &controls {
             self.here.show(ui, cx, controls);
         }
-        let help = "Watch the libraries of your other computers with Sabiko or Aniko, and let them and your TV watch this one. Turn it on on each.";
+        let help = "Watch the libraries of your other computers with Aniko, and let them and your TV watch this one. Turn it on on each.";
         setting(ui, "Library sharing", help, |ui| {
             // It stays on while someone keeps things away here.
             ui.add_enabled_ui(controls.is_none(), |ui| switch(ui, &mut sharing.enabled));
@@ -174,7 +174,7 @@ impl DevicesSection {
         ui.painter().circle_filled(center, 4.0, color);
         let words = rect.with_min_x(rect.left() + 20.0);
         name_and_facts(ui, words, &device.name, &facts, theme.muted);
-        row.on_hover_text(facts);
+        row.hint(facts);
         ui.horizontal(|ui| {
             ui.add_space(20.0);
             ui.vertical(|ui| {

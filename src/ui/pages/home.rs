@@ -3,7 +3,7 @@
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
-use egui::{Align2, Color32, Popup, Rect, RichText, Sense, UiBuilder, Vec2, pos2, vec2};
+use egui::{Align2, Color32, Rect, RichText, Sense, UiBuilder, Vec2, pos2, vec2};
 use lucide_icons::Icon;
 use serde::{Deserialize, Serialize};
 
@@ -22,7 +22,7 @@ use crate::ui::theme::{self, Theme};
 use crate::ui::updates;
 use crate::ui::widgets::{
     self, Look, PAGE_MARGIN, backdrop, button, empty, fit_text, grid, heading, icon_button,
-    loading, menu_choice, menu_item, menu_label, muted, progress_line, row,
+    loading, menu, menu_choice, menu_item, menu_label, menu_line, muted, progress_line, row,
 };
 use crate::util::process::open_folder;
 use crate::views::{Card, ContinueItem, Home, Order};
@@ -218,7 +218,7 @@ impl HomePage {
         if menu_choice(ui, !chosen.only_here, "Everything in my lists") {
             chosen.only_here = false;
         }
-        ui.separator();
+        menu_line(ui);
         menu_label(ui, "Sort by");
         for (order, name) in ORDERS {
             if menu_choice(ui, chosen.order == order, name) {
@@ -228,7 +228,7 @@ impl HomePage {
         if chosen != before {
             self.choose(cx, chosen);
         }
-        ui.separator();
+        menu_line(ui);
         if menu_item(ui, Icon::RefreshCw, "Full rescan (match everything again)") {
             cx.backend.scan(true);
         }
@@ -304,7 +304,7 @@ impl HomePage {
         widgets::inside(ui, "tools", tools, |ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
                 let more = icon_button(ui, Icon::EllipsisVertical, "Show, sort and more");
-                Popup::menu(&more).show(|ui| self.menu(ui, cx));
+                menu(&more).show(|ui| self.menu(ui, cx));
                 if icon_button(ui, Icon::FolderSync, "Refresh the library").clicked() {
                     cx.backend.scan(false);
                 }
@@ -360,20 +360,12 @@ impl HomePage {
         if items.is_empty() {
             return;
         }
-        let size = vec2(CONTINUE_WIDTH, cards::episode_height(CONTINUE_WIDTH));
-        let picture = CONTINUE_WIDTH * 9.0 / 16.0;
-        row(
-            ui,
-            "continue",
-            items.len(),
-            size,
-            picture,
-            |ui, index, rect| {
-                if cards::continue_card(ui, cx, &items[index], rect) {
-                    self.shown = index;
-                }
-            },
-        );
+        let size = vec2(CONTINUE_WIDTH, cards::continue_height(CONTINUE_WIDTH));
+        row(ui, "continue", items.len(), size, |ui, index, rect| {
+            if cards::continue_card(ui, cx, &items[index], rect) {
+                self.shown = index;
+            }
+        });
     }
 }
 
@@ -386,8 +378,7 @@ fn reading_row(ui: &mut egui::Ui, cx: &mut Cx<'_>, cards: &[&Card]) {
     heading(ui, "Continue reading", Some(cards.len()));
     let width = cards::poster_width(&cx.settings.ui);
     let size = vec2(width, cards::poster_height(width));
-    let picture = width * 1.5;
-    row(ui, "reading", cards.len(), size, picture, |ui, i, rect| {
+    row(ui, "reading", cards.len(), size, |ui, i, rect| {
         cards::reading_poster(ui, cx, cards[i], rect);
     });
 }
@@ -451,7 +442,7 @@ fn banner_words(ui: &mut egui::Ui, cx: &mut Cx<'_>, item: &ContinueItem) {
 /// What there is before there's anything to watch.
 fn welcome(ui: &mut egui::Ui, cx: &mut Cx<'_>) {
     ui.add_space(OVERLAP - BUTTONS);
-    ui.label(RichText::new("Welcome to Sabiko").font(theme::bold(42.0)));
+    ui.label(RichText::new("Welcome to Aniko").font(theme::bold(42.0)));
     muted(ui, "Three quick steps, in any order.");
     ui.add_space(18.0);
     let is_logged_in = cx.backend.anilist.viewer().is_some();

@@ -122,7 +122,7 @@ export function missingPrograms() {
 export function desktop(make) {
   const keeps = make.now("desktop", "keepRunning");
   const isMac = state.app.system === "macos";
-  const without = isMac ? "Sabiko stays in the Dock: a click opens its window again." : "An icon in the tray opens and quits Sabiko.";
+  const without = isMac ? "Aniko stays in the Dock: a click opens its window again." : "An icon in the tray opens and quits Aniko.";
   const text = keeps ? `In the ${isMac ? "Dock" : "tray"}, without its window.` : "With its window, unless it keeps running when closed.";
   const [start, programs] = [el("span"), el("div")];
   computer().then((found) => {
@@ -143,7 +143,7 @@ export function desktop(make) {
     make.line("Start when I log in", text, start),
     make.onOff("desktop", "freeWhenLocked", "Free memory while the computer is locked", "After 5 minutes locked. Not while a video plays."),
     heading("Programs"),
-    el("p.note", null, "What Sabiko uses of what's on this computer."),
+    el("p.note", null, "What Aniko uses of what's on this computer."),
     programs,
   ];
 }
@@ -152,7 +152,7 @@ export function desktop(make) {
 
 /** Waits until Sabiko is there again, and starts the page anew. */
 export function waitForRestart() {
-  dialog("Sabiko starts again", (box) => box.append(el("p", null, "This page comes back by itself."), el("i.spinner")));
+  dialog("Aniko starts again", (box) => box.append(el("p", null, "This page comes back by itself."), el("i.spinner")));
   const again = async () => {
     try {
       await api("status");
@@ -181,7 +181,7 @@ async function askToRestore(file) {
       box.append(
         el("p", null, `From ${found.origin}, ${ago(found.at)}.`),
         el("ul", null, found.contents.map((content) => el("li", null, content))),
-        el("p", null, "Sabiko starts again after. What's here now is kept too."),
+        el("p", null, "Aniko starts again after. What's here now is kept too."),
         el("footer", null, filled(null, "Put it back", restore), word(null, "Cancel", close)),
       );
     });
@@ -215,7 +215,7 @@ function backups(make) {
     ),
     make.line(
       "Put one back",
-      "One of Sabiko's or Aniko's. It's merged with what's here: what you did later stays.",
+      "One of Aniko's. It's merged with what's here: what you did later stays.",
       file,
       word("directory", "Choose a backup…", () => file.click()),
     ),
@@ -226,7 +226,7 @@ function backups(make) {
 
 function log(box) {
   api("log").then((lines) => {
-    if (!lines.length) return fill(box, el("p.note", null, "Nothing went wrong since Sabiko started."));
+    if (!lines.length) return fill(box, el("p.note", null, "Nothing went wrong since Aniko started."));
     const text = el("pre.log", { tabindex: "0" }, lines.join("\n"));
     fill(box, word("copy", "Copy", () => copy(lines.join("\n"))), text);
     text.scrollTop = text.scrollHeight;

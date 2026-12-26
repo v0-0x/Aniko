@@ -86,9 +86,9 @@ fn tiles_of(shown: &Review) -> Vec<Tile> {
         });
     };
     if !review.anime.is_empty() {
-        add(short_hours(hours), "Hours watched", "In Sabiko");
+        add(short_hours(hours), "Hours watched", "In Aniko");
         let episodes = thousands(i64::from(review.total.episodes));
-        add(episodes, "Episodes", "Finished in Sabiko");
+        add(episodes, "Episodes", "Finished in Aniko");
     }
     // Only a list that keeps the dates can say.
     if shown.has_dates {
@@ -96,7 +96,7 @@ fn tiles_of(shown: &Review) -> Vec<Tile> {
         add(completed, "Anime completed", "On your list");
     }
     if !review.anime.is_empty() {
-        add(review.days.to_string(), "Days watched", "In Sabiko");
+        add(review.days.to_string(), "Days watched", "In Aniko");
     }
     tiles
 }
@@ -173,7 +173,7 @@ fn nothing(ui: &mut egui::Ui, shown: i32, other: Option<i32>, year: &mut i32) {
     };
     let text = match other {
         Some(_) => "",
-        None => "What you watch in Sabiko and complete on your list shows here.",
+        None => "What you watch in Aniko and complete on your list shows here.",
     };
     empty(ui, Icon::CalendarDays, &title, text);
     if let Some(other) = other {
@@ -200,11 +200,11 @@ fn review(
     tiles(ui, &tiles_of(shown));
     if review.anime.is_empty() {
         ui.add_space(12.0);
-        muted(ui, format!("Nothing watched in Sabiko in {year}."));
+        muted(ui, format!("Nothing watched in Aniko in {year}."));
     }
     if review.total.minutes > 0.0 {
         ui.add_space(30.0);
-        heading_note(ui, "Months", "Hours in Sabiko");
+        heading_note(ui, "Months", "Hours in Aniko");
         let months = review.months.iter().zip(1..);
         let months = months.filter_map(|(tally, month)| {
             let month = NaiveDate::from_ymd_opt(year, month, 1)?;
@@ -236,16 +236,16 @@ fn review(
             move |ui: &mut egui::Ui, cx: &mut Cx<'_>| show_end(ui, cx, label, &watched, media)
         };
         if (first.media_id, first.episode) == (last.media_id, last.episode) {
-            heading_note(ui, "First and last", "In Sabiko");
+            heading_note(ui, "First and last", "In Aniko");
             end("First and last", first)(ui, cx);
         } else {
-            heading_note(ui, "First and last show", "In Sabiko");
+            heading_note(ui, "First and last show", "In Aniko");
             side_by_side(ui, cx, Some(end("First", first)), Some(end("Last", last)));
         }
     }
     ui.add_space(30.0);
     let watched = (!review.anime.is_empty()).then_some(|ui: &mut egui::Ui, cx: &mut Cx<'_>| {
-        heading_note(ui, "Most watched", "In Sabiko");
+        heading_note(ui, "Most watched", "In Aniko");
         rows(ui, |ui| {
             for ((id, tally), rank) in review.anime.iter().take(TOP_ANIME).zip(1..) {
                 let facts = if tally.episodes > 0 {

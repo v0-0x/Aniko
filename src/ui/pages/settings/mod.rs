@@ -270,7 +270,7 @@ fn notifications(ui: &mut egui::Ui, settings: &mut Settings) {
         new_episodes,
         downloads,
     } = &mut settings.notify;
-    let help = "For anime you're watching. On your desktop too, while Sabiko isn't in front.";
+    let help = "For anime you're watching. On your desktop too, while Aniko isn't in front.";
     toggle(ui, "New episodes", help, new_episodes);
     let help = "When a download finishes or new episodes reach your library.";
     toggle(ui, "Episodes ready to watch", help, downloads);

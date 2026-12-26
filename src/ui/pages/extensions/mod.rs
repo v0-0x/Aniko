@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use chrono::{Local, TimeZone};
-use egui::{ComboBox, Popup, Rect, RichText, vec2};
+use egui::{ComboBox, Rect, RichText, vec2};
 use lucide_icons::Icon;
 
 use crate::backend::{Backend, NoticeKind};
@@ -15,11 +15,11 @@ use crate::images::extension_url;
 use crate::jobs::{Fetch, Task};
 use crate::ui::cx::{Cx, Page};
 use crate::ui::pages::content;
-use crate::ui::theme::{self, BAD, Theme};
+use crate::ui::theme::{self, Theme};
 use crate::ui::widgets::{
-    Look, button, choices, dialog, empty, heading, icon_button, line, list_row, loading,
-    menu_choice, menu_item, muted, name_and_facts, page_title_with, paint_icon, paint_picture,
-    rows, scrolled_at, switch, tabs, text_field,
+    Hint, Look, button, choices, context_menu, dialog, empty, heading, icon_button, line, list_row,
+    loading, menu, menu_choice, menu_item, muted, name_and_facts, page_title_with, paint_icon,
+    paint_picture, rows, scrolled_at, switch, tabs, text_field,
 };
 use crate::util::Result;
 use crate::util::format::count;
@@ -133,7 +133,7 @@ impl Page for ExtensionsPage {
                     self.look_for_updates(cx);
                 }
             });
-            let text = "More places to find torrents, streams and manga, and plugins that add to Sabiko. \
+            let text = "More places to find torrents, streams and manga, and plugins that add to Aniko. \
                         Seanime's work here too.";
             muted(ui, text);
             ui.add_space(10.0);
@@ -187,7 +187,7 @@ impl ExtensionsPage {
         let mut wants_update = false;
         let (row, rect) = list_row(ui, 76.0, 230.0, |ui| {
             let more = icon_button(ui, Icon::Ellipsis, "More");
-            Popup::menu(&more).show(|ui| self.installed_menu(ui, extension));
+            menu(&more).show(|ui| self.installed_menu(ui, extension));
             let mut is_on = extension.is_on;
             if switch(ui, &mut is_on).changed() {
                 if is_on && is_not_allowed {
@@ -216,9 +216,13 @@ impl ExtensionsPage {
         facts.extend(problem.clone());
         facts.push(one_line(&manifest.description));
         facts.retain(|fact| !fact.is_empty());
-        let color = if problem.is_some() { BAD } else { theme.muted };
+        let color = if problem.is_some() {
+            theme.bad()
+        } else {
+            theme.muted
+        };
         name_and_facts(ui, text, &manifest.name, &facts.join(" · "), color);
-        Popup::context_menu(&row).show(|ui| self.installed_menu(ui, extension));
+        context_menu(&row).show(|ui| self.installed_menu(ui, extension));
         if row.clicked() {
             self.set_up(extension);
         }
@@ -293,7 +297,7 @@ impl ExtensionsPage {
             let kinds = kinds.iter().map(|(kind, name)| (Some(*kind), &**name));
             choices(ui, &mut self.kind, &all.chain(kinds).collect::<Vec<_>>());
             let more = icon_button(ui, Icon::SlidersHorizontal, "Order");
-            Popup::menu(&more).show(|ui| {
+            menu(&more).show(|ui| {
                 for (sort, name) in [
                     (Sort::Stars, "Most stars first"),
                     (Sort::New, "Latest changes first"),
@@ -375,7 +379,7 @@ impl ExtensionsPage {
             let has_links = !entry.website.is_empty() || !entry.permalink.is_empty();
             if has_links {
                 let more = icon_button(ui, Icon::Ellipsis, "More");
-                Popup::menu(&more).show(|ui| market_menu(ui, entry));
+                menu(&more).show(|ui| market_menu(ui, entry));
             }
             let is_free = self.acting.is_none();
             ui.add_enabled_ui(is_free, |ui| match installed {
@@ -383,7 +387,7 @@ impl ExtensionsPage {
                     muted(ui, "Installed");
                 }
                 _ if !entry.kind.is_supported() => {
-                    muted(ui, "Not supported").on_hover_text("Sabiko can't use these, as Aniko.");
+                    muted(ui, "Not supported").hint("Aniko can't use these.");
                 }
                 Some(_) => {
                     let symbol = Some(Icon::CircleArrowUp);
@@ -423,13 +427,17 @@ impl ExtensionsPage {
         }
         facts.push(one_line(&entry.description));
         facts.retain(|fact| !fact.is_empty());
-        let color = if entry.broken_tag { BAD } else { theme.muted };
+        let color = if entry.broken_tag {
+            theme.bad()
+        } else {
+            theme.muted
+        };
         name_and_facts(ui, text, &entry.name, &facts.join(" · "), color);
         if row.secondary_clicked() || !entry.website.is_empty() {
-            Popup::context_menu(&row).show(|ui| market_menu(ui, entry));
+            context_menu(&row).show(|ui| market_menu(ui, entry));
         }
         if !entry.description.is_empty() {
-            row.on_hover_text(&entry.description);
+            row.hint(&entry.description);
         }
     }
 }
@@ -601,7 +609,7 @@ fn config_field(ui: &mut egui::Ui, field: &ConfigField, value: &mut String) {
 fn log_line(ui: &mut egui::Ui, line: &LogLine) {
     let theme = Theme::of(ui.ctx());
     let color = match line.level.as_str() {
-        "error" => BAD,
+        "error" => theme.bad(),
         "warn" => theme.accent,
         _ => theme.text,
     };

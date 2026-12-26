@@ -67,7 +67,10 @@ impl Holiday {
         };
         Theme {
             background: theme.background.lerp_to_gamma(tint, 0.08),
-            surface: theme.surface.lerp_to_gamma(tint, 0.08),
+            panel: theme.panel.lerp_to_gamma(tint, 0.07),
+            surface: theme.surface.lerp_to_gamma(tint, 0.07),
+            raised: theme.raised.lerp_to_gamma(tint, 0.06),
+            bright: theme.bright.lerp_to_gamma(tint, 0.06),
             accent,
             on_accent: Theme::on(accent),
             ..theme

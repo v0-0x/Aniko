@@ -35,7 +35,7 @@ export async function server(root) {
       );
     redraw(
       root,
-      el("div.content", null, el("h1", null, "Server"), el("p", null, "The server at home that Sabiko uses."), hubs.length ? hubs.map(hub) : none()),
+      el("div.content", null, el("h1", null, "Server"), el("p", null, "The server at home that Aniko uses."), hubs.length ? hubs.map(hub) : none()),
     );
   };
   await update();

@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use egui::text::CCursorRange;
-use egui::{Label, Popup, RichText, Sense, TextEdit, vec2};
+use egui::{Label, RichText, Sense, TextEdit, vec2};
 use lucide_icons::Icon;
 
 use crate::anilist::{EntryUpdate, ListEntry, Media, MediaId, MediaKind, Status};
@@ -13,8 +13,8 @@ use crate::ui::cx::{Cx, Route};
 use crate::ui::plugins;
 use crate::ui::theme::{self, Theme};
 use crate::ui::widgets::{
-    BAR_HEIGHT, Look, PAGE_MARGIN, backdrop, button, fit_text, icon_button, menu_item,
-    paint_picture,
+    BAR_HEIGHT, Hint, Look, PAGE_MARGIN, backdrop, button, fit_text, icon_button, menu, menu_item,
+    menu_line, paint_picture,
 };
 use crate::util::format::{count, countdown, plain_text, sentence};
 
@@ -149,7 +149,7 @@ fn list_buttons(ui: &mut egui::Ui, cx: &Cx<'_>, media: &Arc<Media>, entry: Optio
         None => (Icon::Plus, "Add to list"),
     };
     let status = button(ui, Look::Word, Some(symbol), label);
-    Popup::menu(&status).show(|ui| status_menu(ui, cx, media, entry));
+    menu(&status).show(|ui| status_menu(ui, cx, media, entry));
     progress_editor(ui, cx, media, entry);
     score_editor(ui, cx, media, entry.map_or(0.0, |e| e.score));
 }
@@ -161,7 +161,7 @@ fn more_menu(
     more: impl FnOnce(&mut egui::Ui) -> bool,
 ) -> bool {
     let button = icon_button(ui, Icon::Ellipsis, "More");
-    let menu = Popup::menu(&button).show(|ui| {
+    let menu = menu(&button).show(|ui| {
         let open = |ui: &egui::Ui, url| ui.ctx().open_url(egui::OpenUrl::new_tab(url));
         if menu_item(ui, Icon::ExternalLink, "View on AniList") {
             open(ui, media.address());
@@ -305,7 +305,7 @@ fn number_field(ui: &mut egui::Ui, media: &Media, progress: i32) -> Option<i32> 
         MediaKind::Anime => "Episodes watched",
         MediaKind::Manga => "Chapters read",
     };
-    let response = response.on_hover_text(label);
+    let response = response.hint(label);
     if response.gained_focus() {
         // To type over it.
         let all = CCursorRange::select_all(&shown.galley);
@@ -326,7 +326,7 @@ fn score_editor(ui: &mut egui::Ui, cx: &Cx<'_>, media: &Media, score: f64) {
         "Rate".to_owned()
     };
     let star = button(ui, Look::Word, Some(Icon::Star), &label);
-    Popup::menu(&star).show(|ui| {
+    menu(&star).show(|ui| {
         let mut chosen = None;
         for row in [[10, 9, 8, 7, 6], [5, 4, 3, 2, 1]] {
             ui.horizontal(|ui| {
@@ -350,7 +350,7 @@ fn score_editor(ui: &mut egui::Ui, cx: &Cx<'_>, media: &Media, score: f64) {
                 }
             });
         }
-        ui.separator();
+        menu_line(ui);
         if menu_item(ui, Icon::X, "Clear score") {
             chosen = Some(0.0);
         }

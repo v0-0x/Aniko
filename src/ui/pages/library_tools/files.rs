@@ -13,7 +13,7 @@ use crate::library::{Index, Kind, LocalFile, Source, natural_order};
 use crate::ui::cx::{Cx, Route};
 use crate::ui::theme::Theme;
 use crate::ui::widgets::{
-    dropdown, empty, icon_button, line, list_row, loading, muted, name_and_facts, seen_rows,
+    Hint, dropdown, empty, icon_button, line, list_row, loading, muted, name_and_facts, seen_rows,
     text_field,
 };
 use crate::util::format::count;
@@ -144,7 +144,7 @@ impl Files {
                 anime => (anime.to_owned(), theme.muted),
             };
             name_and_facts(ui, rect, &file.name(), &facts, color);
-            let response = response.on_hover_text(file.path.to_string_lossy());
+            let response = response.hint(file.path.to_string_lossy());
             if response.clicked() && file.media_id != 0 {
                 cx.open(Route::Anime(file.media_id));
             }

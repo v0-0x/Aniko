@@ -226,7 +226,7 @@ pub fn tell_of_version(backend: &Backend, version: &str) {
     }
     let news = News {
         title: "Update available".to_owned(),
-        text: format!("Sabiko {version}"),
+        text: format!("Aniko {version}"),
         topic: Topic::Update,
         ..News::default()
     };

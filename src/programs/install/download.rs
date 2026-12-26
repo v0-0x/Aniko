@@ -76,7 +76,7 @@ impl<'a> Work<'a> {
     pub fn new(backend: &'a Backend, program: &'static str) -> Result<Self> {
         let dir = paths::programs_dir();
         fs::create_dir_all(&dir)
-            .map_err(|e| Error(format!("Sabiko can't write to {}: {e}", dir.display())))?;
+            .map_err(|e| Error(format!("Aniko can't write to {}: {e}", dir.display())))?;
         Ok(Self {
             backend,
             program,

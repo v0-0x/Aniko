@@ -60,7 +60,7 @@ impl NetworkSection {
 
     fn page(&mut self, ui: &mut egui::Ui, cx: &Cx<'_>, server: &mut ServerSettings) {
         let here = format!("http://127.0.0.1:{}", server.port);
-        let help = format!("Sabiko in a browser, on this computer at {here}.");
+        let help = format!("Aniko in a browser, on this computer at {here}.");
         setting(ui, "Web page", &help, |ui| {
             if switch(ui, &mut server.web_ui).changed() && !server.web_ui {
                 server.allow_lan = false;
@@ -81,12 +81,12 @@ impl NetworkSection {
             if cfg!(windows) {
                 looking::note(
                     ui,
-                    "If Windows asks whether Sabiko may use private networks, allow it.",
+                    "If Windows asks whether Aniko may use private networks, allow it.",
                 );
             } else if cfg!(target_os = "macos") {
                 looking::note(
                     ui,
-                    "If macOS asks whether Sabiko may find devices on your network, or accept connections, allow it.",
+                    "If macOS asks whether Aniko may find devices on your network, or accept connections, allow it.",
                 );
             }
             self.addresses(ui, server.port);

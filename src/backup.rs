@@ -185,13 +185,13 @@ impl Backup {
     }
 
     pub fn read(file: &[u8]) -> Result<Self> {
-        let not_one = || Error::new("That isn't a backup of Sabiko or Aniko.");
+        let not_one = || Error::new("That isn't a backup of Aniko.");
         let backup: Self = serde_json::from_slice(file).map_err(|_| not_one())?;
         match backup.sabiko.max(backup.aniko) {
             0 => Err(not_one()),
             1..=FORMAT => Ok(backup),
             _ => Err(Error(format!(
-                "That backup was made by a newer version ({}): update Sabiko first.",
+                "That backup was made by a newer version ({}): update Aniko first.",
                 backup.version
             ))),
         }

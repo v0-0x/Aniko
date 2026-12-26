@@ -104,7 +104,7 @@ export async function settings(root, params, asked) {
       el("div.title", null, el("h1", null, "Settings"), search),
       nav,
       panel,
-      !isHere && el("p.note", null, "Folders, programs and the network are set up on the computer Sabiko runs on."),
+      !isHere && el("p.note", null, "Folders, programs and the network are set up on the computer Aniko runs on."),
     ),
   );
   show();

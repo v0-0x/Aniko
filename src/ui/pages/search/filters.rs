@@ -12,7 +12,7 @@ use crate::searches::{
 };
 use crate::ui::cx::Cx;
 use crate::ui::theme::{self, Theme};
-use crate::ui::widgets::{Look, button, muted, text_field};
+use crate::ui::widgets::{Hint, Look, button, muted, text_field};
 
 const MAX_FOUND: usize = 80;
 
@@ -227,7 +227,7 @@ fn pick(ui: &mut Ui, picks: &mut Picks, name: &str, description: &str) {
     };
     let mut button = button(ui, look, symbol, name);
     if !description.is_empty() {
-        button = button.on_hover_text(description);
+        button = button.hint(description);
     }
     if button.clicked() {
         picks.step(name);

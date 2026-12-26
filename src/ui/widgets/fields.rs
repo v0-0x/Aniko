@@ -1,0 +1,250 @@
+//! What's written in, chosen or switched on: a line to write on, a menu of
+//! choices, a slot with a knob.
+
+use egui::text::{CCursor, CCursorRange};
+use egui::{
+    Align2, Color32, CursorIcon, Margin, Popup, Rect, Response, RichText, Role, Sense, Stroke,
+    StrokeKind, TextEdit, Ui, Vec2, ViewportCommand, WidgetInfo, pos2, vec2,
+};
+use lucide_icons::Icon;
+
+use super::buttons::focus_line;
+use super::menus::{menu, menu_choice, menu_item};
+use super::paint::{fit_text, paint_icon};
+use crate::ui::theme::{self, Theme};
+
+/// How tall a line to write on is.
+const HEIGHT: f32 = 36.0;
+
+/// A line to write on.
+pub fn text_field(ui: &mut Ui, text: &mut String, hint: &str, width: f32) -> Response {
+    show_text_field(ui, TextEdit::singleline(text), hint, width, 2)
+}
+
+/// The same with an icon at its start.
+pub fn icon_field(
+    ui: &mut Ui,
+    symbol: Icon,
+    text: &mut String,
+    hint: &str,
+    width: f32,
+) -> Response {
+    let response = show_text_field(ui, TextEdit::singleline(text), hint, width, 28);
+    let at = response.rect.left_center() + vec2(10.0, 0.0);
+    let color = Theme::of(ui.ctx()).faint;
+    paint_icon(ui.painter(), at, symbol, 16.0, color);
+    response
+}
+
+/// The same for more than one line.
+pub fn text_area(ui: &mut Ui, text: &mut String, hint: &str, width: f32) -> Response {
+    let field = TextEdit::multiline(text).desired_rows(3);
+    show_text_field(ui, field, hint, width, 2)
+}
+
+/// The same for a password.
+pub fn secret_field(ui: &mut Ui, text: &mut String, hint: &str, width: f32) -> Response {
+    let field = TextEdit::singleline(text).password(true);
+    show_text_field(ui, field, hint, width, 2)
+}
+
+/// `left` is the room before the text.
+fn show_text_field(ui: &mut Ui, field: TextEdit<'_>, hint: &str, width: f32, left: i8) -> Response {
+    let theme = Theme::of(ui.ctx());
+    let margin = Margin {
+        left,
+        right: 2,
+        top: 8,
+        bottom: 8,
+    };
+    let field = field
+        .hint_text(RichText::new(hint).color(theme.faint))
+        .margin(margin)
+        .align(Align2::LEFT_CENTER)
+        .min_size(vec2(0.0, HEIGHT))
+        .frame(egui::Frame::NONE)
+        .desired_width(width);
+    let response = with_text_menu(ui, field);
+    line_below(ui, &response, response.has_focus());
+    response
+}
+
+/// The line something is written or chosen on: stronger under the pointer.
+fn line_below(ui: &Ui, response: &Response, is_on: bool) {
+    let theme = Theme::of(ui.ctx());
+    let color = if is_on {
+        theme.text
+    } else if response.hovered() {
+        theme.ink(0.45)
+    } else {
+        theme.strong
+    };
+    let y = response.rect.bottom() - 0.5;
+    let line = Stroke::new(1.0, color);
+    ui.painter().hline(response.rect.x_range(), y, line);
+}
+
+/// Something to write in, with what a right click on it usually has.
+pub fn with_text_menu(ui: &mut Ui, field: TextEdit<'_>) -> Response {
+    let mut shown = field.show(ui);
+    let id = shown.response.id;
+    let length = shown.galley.text().chars().count();
+    let selected = shown.cursor_range.filter(|range| !range.is_empty());
+    // The click itself would take the selection away.
+    let kept = id.with("selected");
+    let is_opened = shown.response.secondary_clicked();
+    if !is_opened {
+        ui.data_mut(|d| d.insert_temp(kept, selected));
+    }
+    Popup::context_menu(&shown.response).show(|ui| {
+        let selected: Option<CCursorRange> = ui.data(|d| d.get_temp(kept)).flatten();
+        let mut chosen = None;
+        for (symbol, label, needs_selection, command) in [
+            (Icon::Scissors, "Cut", true, ViewportCommand::RequestCut),
+            (Icon::Copy, "Copy", true, ViewportCommand::RequestCopy),
+            (
+                Icon::Clipboard,
+                "Paste",
+                false,
+                ViewportCommand::RequestPaste,
+            ),
+        ] {
+            let is_possible = !needs_selection || selected.is_some();
+            let show = |ui: &mut Ui| menu_item(ui, symbol, label);
+            if ui.add_enabled_ui(is_possible, show).inner {
+                chosen = Some((selected, Some(command)));
+            }
+        }
+        if menu_item(ui, Icon::TextSelect, "Select all") {
+            let all = CCursorRange::two(CCursor::new(0), CCursor::new(length));
+            chosen = Some((Some(all), None));
+        }
+        if let Some((range, command)) = chosen {
+            shown
+                .state
+                .cursor
+                .set_char_range(range.or(shown.cursor_range));
+            shown.state.clone().store(ui.ctx(), id);
+            ui.memory_mut(|m| m.request_focus(id));
+            if let Some(command) = command {
+                ui.ctx().send_viewport_cmd(command);
+            }
+        }
+    });
+    shown.response.response
+}
+
+/// One of many, in a menu, as wide as the longest of them. Says whether
+/// another one is chosen now.
+pub fn dropdown<T: PartialEq + Clone, S: AsRef<str>>(
+    ui: &mut Ui,
+    id: &str,
+    chosen: &mut T,
+    options: &[(T, S)],
+) -> bool {
+    let painter = ui.painter();
+    let width_of = |name: &str| {
+        let font = theme::sans(14.0);
+        let text = painter.layout_no_wrap(name.to_owned(), font, Color32::PLACEHOLDER);
+        text.size().x
+    };
+    let widths = options.iter().map(|(_, name)| width_of(name.as_ref()));
+    let width = widths.fold(0.0, f32::max) + 30.0;
+    let width = width.min(ui.available_width().max(80.0));
+    dropdown_of(ui, id, width, chosen, options)
+}
+
+/// The same, this wide.
+pub fn dropdown_of<T: PartialEq + Clone, S: AsRef<str>>(
+    ui: &mut Ui,
+    id: &str,
+    width: f32,
+    chosen: &mut T,
+    options: &[(T, S)],
+) -> bool {
+    let theme = Theme::of(ui.ctx());
+    let name = options.iter().find(|(option, _)| option == chosen);
+    let name = name
+        .or(options.first())
+        .map_or("", |(_, name)| name.as_ref());
+    let (rect, _) = ui.allocate_exact_size(vec2(width, HEIGHT), Sense::hover());
+    let response = ui.interact(rect, ui.scope_id().with(id), Sense::click());
+    let is_enabled = ui.is_enabled();
+    response.widget_info(|| WidgetInfo::labeled(Role::ComboBox, is_enabled, name));
+    line_below(ui, &response, response.has_focus());
+    let painter = ui.painter();
+    let text = fit_text(
+        painter,
+        name,
+        theme::sans(14.0),
+        theme.text,
+        width - 30.0,
+        1,
+    );
+    let at = pos2(rect.left() + 2.0, rect.center().y - text.size().y / 2.0);
+    painter.galley(at, text, theme.text);
+    let at = rect.right_center() - vec2(10.0, 0.0);
+    paint_icon(painter, at, Icon::ChevronDown, 16.0, theme.faint);
+    let response = response.on_hover_cursor(CursorIcon::PointingHand);
+
+    let mut changed = false;
+    menu(&response).show(|ui| {
+        let height = ui.ctx().content_rect().height() * 0.5;
+        egui::ScrollArea::vertical()
+            .max_height(height)
+            .show(ui, |ui| {
+                ui.set_min_width(width - 10.0);
+                for (option, name) in options {
+                    let is_on = option == chosen;
+                    if menu_choice(ui, is_on, name.as_ref()) && !is_on {
+                        *chosen = option.clone();
+                        changed = true;
+                    }
+                }
+            });
+    });
+    changed
+}
+
+/// Something that's on or off: a slot with a knob in it.
+pub fn switch(ui: &mut Ui, on: &mut bool) -> Response {
+    let theme = Theme::of(ui.ctx());
+    let (rect, mut response) = ui.allocate_exact_size(vec2(36.0, 20.0), Sense::click());
+    if response.clicked() {
+        *on = !*on;
+        response.mark_changed();
+    }
+    response.widget_info(|| WidgetInfo::selected(Role::Switch, true, *on, ""));
+    let at = ui.ctx().animate_bool(response.id, *on);
+    let ground = theme.accent.gamma_multiply(at);
+    let still = if response.hovered() {
+        theme.ink(0.45)
+    } else {
+        theme.strong
+    };
+    let line = Stroke::new(1.0, still.lerp_to_gamma(theme.accent, at));
+    let painter = ui.painter();
+    painter.rect(rect, 10.0, ground, line, StrokeKind::Inside);
+    let x = egui::lerp(rect.left() + 10.0..=rect.right() - 9.0, at);
+    let knob = theme.muted.lerp_to_gamma(theme.on_accent, at);
+    painter.circle_filled(pos2(x, rect.center().y), 6.0, knob);
+    focus_line(painter, &response);
+    response.on_hover_cursor(CursorIcon::PointingHand)
+}
+
+/// A small box that's ticked or not.
+pub fn check_box(ui: &mut Ui, rect: Rect, is_on: bool, label: &str) -> bool {
+    let theme = Theme::of(ui.ctx());
+    let response = ui.interact(rect, ui.scope_id().with(label), Sense::click());
+    response.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, is_on, label));
+    let square = Rect::from_center_size(rect.center(), Vec2::splat(16.0));
+    let painter = ui.painter();
+    if is_on {
+        painter.rect_filled(square, 4.0, theme.accent);
+        paint_icon(painter, square.center(), Icon::Check, 12.0, theme.on_accent);
+    } else {
+        let line = Stroke::new(1.0, theme.ink(if response.hovered() { 0.6 } else { 0.3 }));
+        painter.rect_stroke(square, 4.0, line, StrokeKind::Inside);
+    }
+    response.on_hover_cursor(CursorIcon::PointingHand).clicked()
+}

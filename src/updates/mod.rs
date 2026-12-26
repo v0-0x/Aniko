@@ -196,9 +196,9 @@ fn find(
 ) -> Result<Found, Failure> {
     let Some(release) = github.newest_release(channel.tags, is_beta)? else {
         let note = if is_beta {
-            "There's no version of Sabiko for this system yet."
+            "There's no version of Aniko for this system yet."
         } else {
-            "There's no stable version of Sabiko yet, only betas."
+            "There's no stable version of Aniko yet, only betas."
         };
         return Ok(Found {
             note: note.into(),
@@ -234,7 +234,7 @@ fn compare(github: &GitHub, here: &Version, latest: Version, what: &str) -> Resu
     if here.commit.is_empty() {
         found.latest = Some(latest);
         found.note =
-            "This copy wasn't built as a package, so Sabiko can't tell how old it is.".into();
+            "This copy wasn't built as a package, so Aniko can't tell how old it is.".into();
         return Ok(found);
     }
     let comparison = match github.compare(&here.commit, &latest.commit) {

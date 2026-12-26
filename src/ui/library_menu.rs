@@ -3,7 +3,7 @@
 use lucide_icons::Icon;
 
 use super::cx::{Action, Cx};
-use super::widgets::{menu_item, menu_label};
+use super::widgets::{menu_item, menu_label, menu_line};
 use crate::anilist::MediaId;
 use crate::backend::NoticeKind;
 use crate::shelf::main_folder;
@@ -17,7 +17,7 @@ pub fn files_menu(ui: &mut egui::Ui, cx: &mut Cx<'_>, id: MediaId) {
     if files.is_empty() {
         return;
     }
-    ui.separator();
+    menu_line(ui);
     menu_label(ui, &format!("{} here", count(files.len(), "file")));
     if menu_item(ui, Icon::FolderOpen, "Open folder") {
         open_folder(cx, id);

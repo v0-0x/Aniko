@@ -57,7 +57,7 @@ function library(make) {
       ),
     ],
     onOff("library", "autoRefresh", "Watch the folders", "New and removed files show up by themselves."),
-    onOff("library", "refreshOnStartup", "Refresh when Sabiko starts"),
+    onOff("library", "refreshOnStartup", "Refresh when Aniko starts"),
     heading("Matching", null, el("a.word", { href: "#/tools" }, "Library tools")),
     make.share("library", "matchThreshold", "Match from", "How alike a file's name and an anime's have to be. Lower finds more, and more that's wrong.", 30, 95),
     onOff("library", "matchOutsideList", "Match anime that aren't on my list", "Looks on all of AniList for what isn't on your list."),
@@ -92,7 +92,7 @@ function playback(make) {
       fill(shown, sample(style));
       make.change("playback", "subtitles", Object.assign({}, style));
     }));
-  const screens = [["here", "Sabiko"], ["mpv", "mpv"]];
+  const screens = [["here", "Aniko"], ["mpv", "mpv"]];
   return [
     onOff("playback", "resumePlayback", "Go on where I stopped"),
     onOff("playback", "autoPlayNext", "Play the next episode by itself"),
@@ -114,7 +114,7 @@ function playback(make) {
     heading("The player"),
     onOff("playback", "volumeBoost", "Volume up to 300 %", "For quiet videos. It can sound bad."),
     onOff("playback", "stats", "Show how it plays", "The size, the format and how much is loaded. Also with i."),
-    heading("In Sabiko's window"),
+    heading("In Aniko's window"),
     make.one("playback", "screen", "Play my files in", "In the window, or in an mpv of its own with your mpv's settings and keys.", screens),
     make.one("playback", "streamScreen", "Play streams in", "What's played from a torrent always plays in the window.", screens),
     onOff("playback", "hardwareDecoding", "Hardware decoding", "The graphics card decodes the video. Turn it off if the picture is broken."),
@@ -122,7 +122,7 @@ function playback(make) {
     isHere && make.typed("mpv", "extraArgs", "Extra arguments", "For example --profile=gpu-hq --hwdec=auto"),
     onOff("mpv", "fullscreen", "Start mpv in fullscreen"),
     heading("Discord"),
-    onOff("discord", "richPresence", "Show what I'm watching on Discord", "On your Discord profile, if Discord runs on the computer Sabiko runs on."),
+    onOff("discord", "richPresence", "Show what I'm watching on Discord", "On your Discord profile, if Discord runs on the computer Aniko runs on."),
     isHere && make.typed("discord", "clientId", "Discord application ID", "Make an application at discord.com/developers and paste its ID."),
   ];
 }
@@ -196,7 +196,7 @@ function torrents(make) {
   };
   const secret = { type: "password", autocomplete: "off" };
   return [
-    make.pick("torrent", "defaultClient", "Torrent client", "The program that downloads torrents. Sabiko talks to its web interface.", [["qbittorrent", "qBittorrent"], ["transmission", "Transmission"], ["none", "None"]], true),
+    make.pick("torrent", "defaultClient", "Torrent client", "The program that downloads torrents. Aniko talks to its web interface.", [["qbittorrent", "qBittorrent"], ["transmission", "Transmission"], ["none", "None"]], true),
     client === "none" && el("p.note", null, "Torrents can still be played without one."),
     client !== "none" && isHere && [
       make.typed(client, "host", "Address", "Of its web interface.", { placeholder: "127.0.0.1" }),
@@ -205,11 +205,11 @@ function torrents(make) {
       make.typed(client, "password", "Password", null, secret),
       onOff(client, "useHttps", "Use HTTPS"),
       make.typed(client, "executable", "Starts with", "The command that starts it when it isn't running."),
-      make.typed(client, "tags", "Tags", "For what Sabiko adds, with commas."),
+      make.typed(client, "tags", "Tags", "For what Aniko adds, with commas."),
       client === "qbittorrent" && make.typed(client, "category", "Category"),
       make.line("Connection", null, word("plug", "Try it", test)),
     ],
-    client !== "none" && !isHere && el("p.note", null, "How to reach it is set on the computer Sabiko runs on."),
+    client !== "none" && !isHere && el("p.note", null, "How to reach it is set on the computer Aniko runs on."),
     heading("Searching"),
     make.pick("torrent", "defaultProvider", "Search with", "Extensions can add more.", [["all", "All providers"]].concat(named(all.torrentProviders))),
     make.one("torrent", "preferredResolution", "Resolution", null, [["any", "Any"], ["2160", "2160p"], ["1080", "1080p"], ["720", "720p"], ["480", "480p"]]),
@@ -240,7 +240,7 @@ function manga(make) {
 function extensions(make) {
   return [
     make.isHere && make.typed("extensions", "marketplaceUrl", "Marketplace", "The address of the list of extensions. Seanime's works.", { placeholder: "https://…" }, (address) => address.trim()),
-    make.onOff("extensions", "autoUpdate", "Keep extensions up to date", "Installs newer versions when Sabiko starts."),
+    make.onOff("extensions", "autoUpdate", "Keep extensions up to date", "Installs newer versions when Aniko starts."),
     make.line("Your extensions", "And the marketplace's.", el("a.word", { href: "#/extensions" }, icon("puzzle"), "Open")),
   ];
 }
@@ -333,7 +333,7 @@ function account(make) {
   return [
     viewer
       ? make.line(viewer.name, "Lists, progress and scores sync with AniList.", picture(viewer.avatar, { class: "face-picture" }), make.isHere && word("logout", "Log out", leave))
-      : make.line("Not connected", "Your list is stored on the computer Sabiko runs on until you log in to AniList.", filled("login", "Log in with AniList", login)),
+      : make.line("Not connected", "Your list is stored on the computer Aniko runs on until you log in to AniList.", filled("login", "Log in with AniList", login)),
     make.isHere && [
       make.line(
         "Offline mode",
@@ -343,7 +343,7 @@ function account(make) {
       make.typed("anilist", "clientId", "AniList client ID", "Change it only to use an AniList API client of your own.", { class: "short", placeholder: "13985" }),
     ],
     heading("Alerts"),
-    make.onOff("notify", "newEpisodes", "New episodes", "For anime you're watching. On the desktop of the computer Sabiko runs on too."),
+    make.onOff("notify", "newEpisodes", "New episodes", "For anime you're watching. On the desktop of the computer Aniko runs on too."),
     make.onOff("notify", "downloads", "Episodes ready to watch", "When a download finishes or new episodes reach your library."),
     make.onOff("ui", "muteNotices", "Mute pop-ups", "Alerts wait in the bell, and only what goes wrong shows. Also in the account's menu."),
   ];

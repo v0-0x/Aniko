@@ -7,10 +7,10 @@ use egui::epaint::{EllipseShape, QuadraticBezierShape};
 use egui::{Color32, Context, Mesh, Painter, Pos2, Rect, Stroke, TextureHandle, Vec2, pos2, vec2};
 use vello_cpu::kurbo::{Affine, BezPath};
 
-use super::art::{
+use crate::settings::Holiday;
+use crate::ui::art::{
     self, Canvas, Stamp, circle, color, drawing, ellipse, glow, gradient, path, round_box, stamp,
 };
-use crate::settings::Holiday;
 use crate::ui::theme::rgb;
 
 /// `time` is `None` while it's to be still.

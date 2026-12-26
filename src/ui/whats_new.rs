@@ -41,7 +41,7 @@ impl WhatsNew {
     pub fn show(&self, ui: &Context, cx: &mut Cx<'_>) -> bool {
         let mut is_done = false;
         let mut page = None;
-        let shown = dialog(ui, "news", "What's new in Sabiko", 600.0, |ui| {
+        let shown = dialog(ui, "news", "What's new in Aniko", 600.0, |ui| {
             let height = ui.ctx().content_rect().height() * 0.62;
             scrolled_at(height).show(ui, |ui| {
                 ui.set_width(ui.available_width() - 14.0);

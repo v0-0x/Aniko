@@ -18,10 +18,10 @@ const SEEN = "news-seen";
 function panel(all, isOnHome, look) {
   const { stage, latest } = all;
   const title = {
-    idle: `Sabiko ${latest.name} is available`,
-    ready: all.command || app ? `Sabiko ${latest.name} is ready to install` : `Sabiko ${latest.name} is installed`,
-    failed: "Sabiko couldn't be updated",
-  }[stage] || `Updating to Sabiko ${latest.name}`;
+    idle: `Aniko ${latest.name} is available`,
+    ready: all.command || app ? `Aniko ${latest.name} is ready to install` : `Aniko ${latest.name} is installed`,
+    failed: "Aniko couldn't be updated",
+  }[stage] || `Updating to Aniko ${latest.name}`;
   const since = all.changeCount > 0 && `${plural(all.changeCount, "change")} since your version`;
   const text = stage !== "idle" ? all.message : (all.canInstall !== false && since) || all.how;
   const install = () => attempt(() => api("updates/install", null)).then(look);
@@ -32,7 +32,7 @@ function panel(all, isOnHome, look) {
   const button = {
     idle: all.canInstall && filled("download", "Update", install),
     failed: all.canInstall && filled("refresh", "Try again", install),
-    ready: app ? filled("download", "Install", () => app.install()) : filled("refresh", "Restart Sabiko", restart),
+    ready: app ? filled("download", "Install", () => app.install()) : filled("refresh", "Restart Aniko", restart),
   }[stage];
   const { isHere } = state.app;
   const left = all.changeCount - all.changes.length;
@@ -42,7 +42,7 @@ function panel(all, isOnHome, look) {
     el(
       "div.line",
       null,
-      el("span", null, el("strong", null, title), el("em", null, text || (!isHere && "It's installed on the computer Sabiko runs on."))),
+      el("span", null, el("strong", null, title), el("em", null, text || (!isHere && "It's installed on the computer Aniko runs on."))),
       all.isInstalling ? el("i.spinner") : isHere && button,
       isHere && isOnHome && !all.isInstalling && word(null, "Later", later),
     ),
@@ -92,15 +92,15 @@ export function updates(make) {
   const box = el(
     "div",
     null,
-    make.line(`Sabiko ${state.app.version}`, build, word("sparkles", "What's new", () => showNews())),
+    make.line(`Aniko ${state.app.version}`, build, word("sparkles", "What's new", () => showNews())),
     make.isHere && make.onOff("updates", "beta", "Beta versions", "Each new version first, as soon as it's made. They can have rough edges."),
     el("div.setting", null, el("div", null, found, el("p", null, checked)), check),
     more,
   );
   return followed(box, (all, look) => {
     build.textContent = all.commit ? `Built from ${all.commit}.` : "Not built as a package.";
-    checked.textContent = all.checkedAt ? `Last looked for ${ago(all.checkedAt)}, then every 6 hours.` : "Looked for after Sabiko starts, then every 6 hours.";
-    const text = all.latest ? (all.isAvailable ? "There's a newer version" : "Sabiko is up to date") : all.error ? "Updates couldn't be looked for" : "Updates";
+    checked.textContent = all.checkedAt ? `Last looked for ${ago(all.checkedAt)}, then every 6 hours.` : "Looked for after Aniko starts, then every 6 hours.";
+    const text = all.latest ? (all.isAvailable ? "There's a newer version" : "Aniko is up to date") : all.error ? "Updates couldn't be looked for" : "Updates";
     found.textContent = all.isChecking ? "Looking for updates" : text;
     const ask = () => {
       attempt(() => api("updates/check", null)).then(look);
@@ -126,7 +126,7 @@ async function showNews(seen) {
     const releases = all.filter((one) => one.id > (seen || 0));
     localStorage.setItem(SEEN, all[0].id);
     if (!releases.length) return;
-    dialog("What's new in Sabiko", (box, close) => {
+    dialog("What's new in Aniko", (box, close) => {
       const change = ({ title, text, page }) =>
         el("div.change", null, page ? el("a", { href: "#/" + page, onclick: close }, title) : el("strong", null, title), el("p", null, text));
       box.append(

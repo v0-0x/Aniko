@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use egui::{Popup, Rect, pos2, vec2};
+use egui::{Rect, pos2, vec2};
 use lucide_icons::Icon;
 
 use crate::anilist::Media;
@@ -12,7 +12,8 @@ use crate::ui::cx::{Action, Cx, Route};
 use crate::ui::download_missing::downloading;
 use crate::ui::theme::{self, Theme};
 use crate::ui::widgets::{
-    Look, button, empty, list_row, loading, menu_item, paint_line, paint_picture, seen_rows,
+    Look, button, context_menu, empty, list_row, loading, menu_item, paint_line, paint_picture,
+    seen_rows,
 };
 use crate::util::format::ranges;
 
@@ -97,7 +98,7 @@ fn show_row(ui: &mut egui::Ui, cx: &mut Cx<'_>, media: &Arc<Media>, missing: &Mi
         theme.muted,
         width,
     );
-    Popup::context_menu(&row).show(|ui| {
+    context_menu(&row).show(|ui| {
         downloads |= is_online && menu_item(ui, Icon::Download, "Download…");
         finds |= menu_item(ui, Icon::Magnet, "Find torrents");
         if menu_item(ui, Icon::Info, "Anime page") {

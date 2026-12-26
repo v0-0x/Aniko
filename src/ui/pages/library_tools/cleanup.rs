@@ -11,9 +11,9 @@ use crate::cleanup::{self, Overview, WatchedFile};
 use crate::jobs::{Fetch, Task};
 use crate::library::trash::Item;
 use crate::ui::cx::{Cx, Route};
-use crate::ui::theme::{self, Theme};
+use crate::ui::theme::Theme;
 use crate::ui::widgets::{
-    Look, button, check_box, dialog, empty, heading, line, list_row, loading, muted,
+    Hint, Look, button, check_box, dialog, empty, heading, line, list_row, loading, muted,
     name_and_facts, rows, share_line,
 };
 use crate::util::format::{ago, count, file_size, ranges};
@@ -101,7 +101,7 @@ fn space(ui: &mut egui::Ui, overview: &Overview) {
         let (rect, _) = ui.allocate_exact_size(vec2(width, 6.0), egui::Sense::hover());
         let used = 1.0 - free as f32 / total as f32;
         let color = match used {
-            u if u > 0.95 => theme::BAD,
+            u if u > 0.95 => Theme::of(ui.ctx()).bad(),
             u if u > 0.85 => ui.visuals().warn_fg_color,
             _ => Theme::of(ui.ctx()).accent,
         };
@@ -301,7 +301,7 @@ impl CleanUp {
                 });
                 let facts = format!("{} · {}", file_size(item.file.size), ago(item.deleted_at));
                 name_and_facts(ui, rect, &item.file.name(), &facts, theme.muted);
-                row.on_hover_text(item.file.path.to_string_lossy());
+                row.hint(item.file.path.to_string_lossy());
                 if goes_back {
                     self.moving = Some(cx.backend.restore_from_trash(vec![item.clone()]));
                 }

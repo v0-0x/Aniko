@@ -1,18 +1,19 @@
 //! The bell in the bar: what's new, and what happened.
 
-use egui::{Align2, Popup, PopupCloseBehavior, Rect, Sense, Ui, vec2};
+use egui::{Align, Align2, Layout, Margin, PopupCloseBehavior, Rect, Sense, Ui, vec2};
 use lucide_icons::Icon;
 
 use super::cx::{Cx, Route, Section};
-use super::theme::{self, BAD, Theme};
+use super::theme::{self, Theme};
 use super::widgets::{
-    Look, button, fit_text, icon_button, paint_icon, paint_line, paint_picture, scrolled_at, tabs,
+    Button, Hint, Size, bar_button, chips, fit_text, inside, menu, paint_icon, paint_line,
+    paint_picture, scrolled_at,
 };
 use crate::anilist::MediaKind;
 use crate::notifications::{self, AllNews, List, News, Topic};
 use crate::util::format::short_ago;
 
-const WIDTH: f32 = 400.0;
+const WIDTH: f32 = 358.0;
 
 /// What's kept while it's open.
 #[derive(Debug, Clone, Copy, Default)]
@@ -24,7 +25,7 @@ struct Open {
 }
 
 pub fn show(ui: &mut Ui, cx: &mut Cx<'_>) {
-    let bell = icon_button(ui, Icon::Bell, "Notifications");
+    let bell = bar_button(ui, Icon::Bell, "Notifications", true);
     let Some(news) = cx.mine.map(|mine| &mine.news) else {
         return;
     };
@@ -45,8 +46,13 @@ pub fn show(ui: &mut Ui, cx: &mut Cx<'_>) {
         };
         ui.data_mut(|d| d.insert_temp(id, open));
     }
-    Popup::menu(&bell)
+    menu(&bell)
         .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
+        .gap(8.0)
+        .style(|style: &mut egui::Style| {
+            style.spacing.menu_margin = Margin::same(1);
+            style.spacing.item_spacing = egui::Vec2::ZERO;
+        })
         .show(|ui| {
             ui.set_width(WIDTH);
             let mut open: Open = ui.data(|d| d.get_temp(id)).unwrap_or_default();
@@ -55,7 +61,23 @@ pub fn show(ui: &mut Ui, cx: &mut Cx<'_>) {
                 (List::Shows, "Shows", new[0]),
                 (List::System, "System", new[1]),
             ];
-            tabs(ui, &mut open.list, &options);
+            let size = vec2(WIDTH, 44.0);
+            let (head, _) = ui.allocate_exact_size(size, Sense::hover());
+            let line = Theme::of(ui.ctx()).line();
+            ui.painter().hline(head.x_range(), head.bottom(), line);
+            inside(ui, "head", head.shrink2(vec2(8.0, 6.0)), |ui| {
+                ui.horizontal(|ui| {
+                    chips(ui, &mut open.list, &options);
+                    let can_clear = open.list == List::System && !news.of(open.list).is_empty();
+                    let end = Layout::right_to_left(Align::Center);
+                    ui.with_layout(end, |ui| {
+                        let clear = Button::new("Clear").size(Size::Small);
+                        if can_clear && clear.show(ui).clicked() {
+                            notifications::clear_system(cx.backend);
+                        }
+                    });
+                });
+            });
             let before = &mut open.seen[open.list as usize];
             let seen = *before.get_or_insert(news.seen(open.list));
             // The latest comes first.
@@ -75,14 +97,14 @@ fn paint_count(ui: &Ui, bell: Rect, new: usize) {
         return;
     }
     let theme = Theme::of(ui.ctx());
-    let center = bell.right_top() + vec2(-6.0, 7.0);
+    let center = bell.right_top() + vec2(-6.0, 6.0);
     let count = match new {
         1..=9 => new.to_string(),
         _ => "9+".to_owned(),
     };
     let painter = ui.painter();
     let count = painter.layout_no_wrap(count, theme::bold(10.0), theme.on_accent);
-    let size = vec2((count.size().x + 8.0).max(15.0), 15.0);
+    let size = vec2((count.size().x + 8.0).max(16.0), 16.0);
     let ground = Rect::from_center_size(center, size);
     painter.rect_filled(ground, 8.0, theme.accent);
     let at = Align2::CENTER_CENTER.anchor_size(center, count.size()).min;
@@ -93,21 +115,20 @@ fn show_list(ui: &mut Ui, cx: &mut Cx<'_>, news: &AllNews, list: List, seen: i64
     let items = news.of(list);
     if items.is_empty() {
         let theme = Theme::of(ui.ctx());
-        let (rect, _) = ui.allocate_exact_size(vec2(WIDTH, 90.0), Sense::hover());
-        let (at, font) = (rect.center(), theme::sans(13.0));
+        let (rect, _) = ui.allocate_exact_size(vec2(WIDTH, 68.0), Sense::hover());
+        let at = rect.left_center() + vec2(16.0, 0.0);
+        let font = theme::sans(13.0);
         ui.painter()
-            .text(at, Align2::CENTER_CENTER, "Nothing new", font, theme.muted);
+            .text(at, Align2::LEFT_CENTER, "Nothing new", font, theme.muted);
         return;
     }
-    scrolled_at(460.0).show(ui, |ui| {
+    let height = ui.ctx().content_rect().height() * 0.7 - 46.0;
+    scrolled_at(height).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         for item in items {
             row(ui, cx, item, item.at > seen);
         }
     });
-    if list == List::System && button(ui, Look::Word, Some(Icon::Trash2), "Clear").clicked() {
-        notifications::clear_system(cx.backend);
-    }
 }
 
 /// What stands for it where it has no picture.
@@ -142,20 +163,21 @@ fn route_of(news: &News) -> Option<Route> {
 }
 
 fn row(ui: &mut Ui, cx: &mut Cx<'_>, news: &News, is_new: bool) {
-    const TIME: f32 = 44.0;
+    const TIME: f32 = 60.0;
     let theme = Theme::of(ui.ctx());
-    let (rect, response) = ui.allocate_exact_size(vec2(WIDTH, 70.0), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(vec2(WIDTH, 69.0), Sense::click());
     let route = route_of(news);
     if (response.hovered() || response.has_focus()) && route.is_some() {
-        let ground = theme.ink(0.08);
-        ui.painter().rect_filled(rect, theme::RADIUS, ground);
+        ui.painter().rect_filled(rect, 0.0, theme.surface);
     }
-    let picture = Rect::from_min_size(rect.min + vec2(8.0, 8.0), vec2(38.0, 54.0));
+    ui.painter()
+        .hline(rect.x_range(), rect.bottom(), theme.line());
+    let picture = Rect::from_min_size(rect.min + vec2(12.0, 10.0), vec2(34.0, 48.0));
     ui.painter().rect_filled(picture, 4.0, theme.surface);
     let icon = icon_of(news.topic);
     let is_bad = news.topic.is_bad();
     if news.image.is_empty() {
-        let color = if is_bad { BAD } else { theme.muted };
+        let color = if is_bad { theme.bad() } else { theme.muted };
         paint_icon(ui.painter(), picture.center(), icon, 16.0, color);
     } else {
         paint_picture(ui, cx.images, &news.image, picture, 4.0, 1.0);
@@ -163,24 +185,24 @@ fn row(ui: &mut Ui, cx: &mut Cx<'_>, news: &News, is_new: bool) {
     let at = picture.right_top() + vec2(12.0, 2.0);
     let width = rect.right() - at.x - TIME;
     let painter = ui.painter();
-    let font = theme::medium(13.5);
+    let font = theme::medium(13.0);
     paint_line(painter, at, &news.title, font, theme.text, width);
-    let color = if is_bad { BAD } else { theme.muted };
-    let text = fit_text(painter, &news.text, theme::sans(12.5), color, width, 2);
-    painter.galley(at + vec2(0.0, 19.0), text, color);
-    let end = rect.right_top() + vec2(-8.0, 12.0);
+    let color = if is_bad { theme.bad() } else { theme.muted };
+    let text = fit_text(painter, &news.text, theme::sans(12.0), color, width, 2);
+    painter.galley(at + vec2(0.0, 20.0), text, color);
+    let end = rect.right_top() + vec2(-12.0, 13.0);
     let time = painter.text(
         end,
         Align2::RIGHT_TOP,
         short_ago(news.at),
-        theme::sans(11.5),
+        theme::medium(12.0),
         theme.faint,
     );
     if is_new {
-        let dot = time.left_center() - vec2(8.0, 0.0);
+        let dot = time.left_center() - vec2(9.0, 0.0);
         painter.circle_filled(dot, 3.0, theme.accent);
     }
-    let response = response.on_hover_text(&news.text);
+    let response = response.hint(&news.text);
     if response.clicked()
         && let Some(route) = route
     {

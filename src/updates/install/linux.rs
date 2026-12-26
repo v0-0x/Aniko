@@ -43,9 +43,7 @@ pub fn is_possible() -> Result<&'static str, String> {
     if !cfg!(target_arch = "x86_64") {
         return Err("There's no finished package for this kind of processor. Update it with git pull and makepkg.".into());
     }
-    Ok(
-        "Sabiko downloads the new version and installs it with pacman, which asks for your password.",
-    )
+    Ok("Aniko downloads the new version and installs it with pacman, which asks for your password.")
 }
 
 fn dir() -> PathBuf {
@@ -69,7 +67,7 @@ fn remove() -> io::Result<()> {
 pub fn install(backend: &Backend, version: &Version) -> Result<()> {
     remove()
         .and_then(|()| fs::create_dir_all(dir()))
-        .map_err(|e| Error(format!("Sabiko can't write to {}: {e}", dir().display())))?;
+        .map_err(|e| Error(format!("Aniko can't write to {}: {e}", dir().display())))?;
     let file = download_release(backend, version, &dir())?;
     let package = dir().join(FILE);
     fs::rename(file, &package)?;
@@ -82,12 +80,12 @@ fn install_package(backend: &Backend, version: &Version, package: &Path) -> Resu
     let needs_terminal = |why: &str| {
         change(backend, |status| {
             status.stage = Stage::Ready;
-            status.message = format!("{why} Run this in a terminal, then restart Sabiko.");
+            status.message = format!("{why} Run this in a terminal, then restart Aniko.");
             status.command.clone_from(&by_hand);
         });
     };
     if find_program("pkexec").is_none() {
-        needs_terminal("Sabiko can't ask for your password: pkexec isn't installed.");
+        needs_terminal("Aniko can't ask for your password: pkexec isn't installed.");
         return Ok(());
     }
     let message = format!("Installing {}: enter your password…", version.name());
@@ -98,15 +96,10 @@ fn install_package(backend: &Backend, version: &Version, package: &Path) -> Resu
         return Err(Error::new("Nobody entered the password."));
     };
     match status.code() {
-        Some(0) => step(
-            backend,
-            Stage::Ready,
-            Some(1.0),
-            "Restart Sabiko to use it.",
-        ),
+        Some(0) => step(backend, Stage::Ready, Some(1.0), "Restart Aniko to use it."),
         Some(126) => return Err(Error::new("Cancelled.")),
         // Nothing there that could ask.
-        Some(127) => needs_terminal("Sabiko couldn't get permission to install it."),
+        Some(127) => needs_terminal("Aniko couldn't get permission to install it."),
         _ => {
             change(backend, |status| status.command = by_hand);
             return Err(Error::new("pacman couldn't install it."));

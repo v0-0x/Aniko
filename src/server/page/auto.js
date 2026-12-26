@@ -157,7 +157,7 @@ export async function auto(root) {
           el("span", null, `Check every ${all.minutes} minutes`),
           toggle(all.isOn, "Check by itself", turn),
         ),
-        !all.hasClient && el("p.bad", null, "There's no torrent client yet. Choose one in Settings on the computer Sabiko runs on."),
+        !all.hasClient && el("p.bad", null, "There's no torrent client yet. Choose one in Settings on the computer Aniko runs on."),
         all.rules.length
           ? el("div.lines.rows", null, all.rules.map(line))
           : empty("rss", "No rules yet", "A rule says which releases of an anime to download."),

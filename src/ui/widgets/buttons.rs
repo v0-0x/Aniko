@@ -1,0 +1,290 @@
+//! What can be clicked is a word, with a soft ground under the pointer. One
+//! thing on a page is filled in.
+
+use egui::{
+    Color32, CursorIcon, Painter, Response, Role, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo,
+    pos2, vec2,
+};
+use lucide_icons::Icon;
+
+use super::Hint;
+use super::paint::{paint_fine_icon, paint_icon, paint_solid, paint_spinner};
+use crate::ui::theme::{self, RADIUS, Theme};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Look {
+    /// The one thing to do here.
+    Filled,
+    /// The same on artwork: white or black, whatever the accent.
+    OnArt,
+    Word,
+    /// A word that isn't as important.
+    Quiet,
+    /// A word that's the one chosen.
+    Chosen,
+    /// What can't be undone.
+    Danger,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Size {
+    Tiny,
+    Small,
+    Usual,
+    Large,
+}
+
+struct Measures {
+    height: f32,
+    padding: f32,
+    gap: f32,
+    font: f32,
+    radius: u8,
+}
+
+impl Size {
+    fn measures(self) -> Measures {
+        let measures = |height, padding, gap, font, radius| Measures {
+            height,
+            padding,
+            gap,
+            font,
+            radius,
+        };
+        match self {
+            Self::Tiny => measures(28.0, 10.0, 6.0, 12.0, RADIUS),
+            Self::Small => measures(32.0, 12.0, 6.0, 13.0, RADIUS),
+            Self::Usual => measures(36.0, 16.0, 8.0, 13.0, RADIUS),
+            Self::Large => measures(44.0, 20.0, 10.0, 14.0, 8),
+        }
+    }
+}
+
+struct Colors {
+    ground: Color32,
+    text: Color32,
+}
+
+impl Look {
+    fn colors(self, theme: Theme, hover: f32) -> Colors {
+        let colors = |ground, text| Colors { ground, text };
+        let word = |text| colors(theme.ink(0.08 * hover), text);
+        match self {
+            Self::Filled => colors(
+                theme.accent.gamma_multiply(1.0 - 0.15 * hover),
+                theme.on_accent,
+            ),
+            // Under a light theme, artwork fades to white.
+            Self::OnArt if theme.is_light => colors(
+                Color32::BLACK.gamma_multiply(1.0 - 0.15 * hover),
+                Color32::WHITE,
+            ),
+            Self::OnArt => colors(
+                Color32::WHITE.gamma_multiply(1.0 - 0.15 * hover),
+                Color32::BLACK,
+            ),
+            Self::Word => word(theme.text.gamma_multiply(0.85 + 0.15 * hover)),
+            Self::Quiet => word(theme.muted.lerp_to_gamma(theme.text, hover)),
+            Self::Chosen => colors(theme.ink(0.12), theme.text),
+            Self::Danger => word(theme.bad()),
+        }
+    }
+}
+
+/// A button, with everything it can have.
+#[derive(Clone, Copy)]
+pub struct Button<'a> {
+    look: Look,
+    size: Size,
+    symbol: Option<Icon>,
+    /// Whether the icon is filled in.
+    is_solid: bool,
+    label: &'a str,
+    /// Whether only the icon shows: the label is said by a tooltip.
+    is_icon: bool,
+    is_loading: bool,
+}
+
+impl<'a> Button<'a> {
+    pub fn new(label: &'a str) -> Self {
+        Self {
+            look: Look::Word,
+            size: Size::Usual,
+            symbol: None,
+            is_solid: false,
+            label,
+            is_icon: false,
+            is_loading: false,
+        }
+    }
+
+    /// A button that's only an icon.
+    pub fn icon(symbol: Icon, tooltip: &'a str) -> Self {
+        Self {
+            look: Look::Quiet,
+            is_icon: true,
+            ..Self::new(tooltip).with(symbol)
+        }
+    }
+
+    pub fn look(self, look: Look) -> Self {
+        Self { look, ..self }
+    }
+
+    pub fn size(self, size: Size) -> Self {
+        Self { size, ..self }
+    }
+
+    pub fn with(self, symbol: impl Into<Option<Icon>>) -> Self {
+        let symbol = symbol.into();
+        Self { symbol, ..self }
+    }
+
+    pub fn solid(self, symbol: Icon) -> Self {
+        Self {
+            is_solid: true,
+            ..self.with(symbol)
+        }
+    }
+
+    /// While it's at it, it turns instead of being clicked.
+    pub fn loading(self, is_loading: bool) -> Self {
+        Self { is_loading, ..self }
+    }
+
+    pub fn show(self, ui: &mut Ui) -> Response {
+        if self.is_loading {
+            return ui.add_enabled_ui(false, |ui| self.paint(ui)).inner;
+        }
+        self.paint(ui)
+    }
+
+    fn paint(self, ui: &mut Ui) -> Response {
+        const ICON: f32 = 16.0;
+        let Measures {
+            height,
+            padding,
+            gap,
+            font,
+            radius,
+        } = self.size.measures();
+        let has_icon = self.symbol.is_some() || self.is_loading;
+        let label = if self.is_icon { "" } else { self.label };
+        let text = ui.painter().layout_no_wrap(
+            label.to_owned(),
+            theme::medium(font),
+            Color32::PLACEHOLDER,
+        );
+        let icon_width = match (has_icon, label.is_empty()) {
+            (false, _) => 0.0,
+            (true, true) => ICON,
+            (true, false) => ICON + gap,
+        };
+        let width = if label.is_empty() {
+            height
+        } else {
+            text.size().x + icon_width + 2.0 * padding
+        };
+        let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
+        let is_enabled = ui.is_enabled();
+        let is_chosen = self.look == Look::Chosen;
+        response
+            .widget_info(|| WidgetInfo::selected(Role::Button, is_enabled, is_chosen, self.label));
+
+        let hover = ui.ctx().animate_bool(response.id, response.hovered());
+        let colors = self.look.colors(Theme::of(ui.ctx()), hover);
+        let painter = ui.painter();
+        painter.rect_filled(rect, radius, colors.ground);
+        focus_line(painter, &response);
+        let left = if label.is_empty() {
+            rect.center().x - ICON / 2.0
+        } else {
+            rect.left() + padding
+        };
+        let center = pos2(left + ICON / 2.0, rect.center().y);
+        if self.is_loading {
+            let space = egui::Rect::from_center_size(center, Vec2::splat(ICON));
+            paint_spinner(painter, space, colors.text);
+        } else if let Some(symbol) = self.symbol {
+            let paint = if self.is_solid {
+                paint_solid
+            } else {
+                paint_icon
+            };
+            paint(painter, center, symbol, ICON, colors.text);
+        }
+        painter.galley(
+            pos2(left + icon_width, rect.center().y - text.size().y / 2.0),
+            text,
+            colors.text,
+        );
+        let response = response.on_hover_cursor(CursorIcon::PointingHand);
+        if self.is_icon {
+            response.hint(self.label)
+        } else {
+            response
+        }
+    }
+}
+
+pub fn button(ui: &mut Ui, look: Look, symbol: Option<Icon>, label: &str) -> Response {
+    Button::new(label).look(look).with(symbol).show(ui)
+}
+
+/// What the keyboard is on: a line around it, a little off it.
+pub fn focus_line(painter: &Painter, response: &Response) {
+    if response.has_focus() {
+        let stroke = Stroke::new(1.5, Theme::of(painter.ctx()).text);
+        painter.rect_stroke(
+            response.rect.expand(2.0),
+            RADIUS + 2,
+            stroke,
+            StrokeKind::Outside,
+        );
+    }
+}
+
+/// A button that's only an icon; the tooltip says what it does.
+pub fn icon_button(ui: &mut Ui, symbol: Icon, tooltip: &str) -> Response {
+    Button::icon(symbol, tooltip).show(ui)
+}
+
+/// The same in the bar, larger. `has_ground` is whether it gets one under the
+/// pointer.
+pub fn bar_button(ui: &mut Ui, symbol: Icon, tooltip: &str, has_ground: bool) -> Response {
+    let theme = Theme::of(ui.ctx());
+    let ground = if has_ground { 0.08 } else { 0.0 };
+    paint_icon_button(ui, symbol, 18.0, tooltip, theme.text, [ground, 0.65])
+}
+
+/// The same on a video, whatever the theme.
+pub fn video_button(ui: &mut Ui, symbol: Icon, size: f32, tooltip: &str) -> Response {
+    paint_icon_button(ui, symbol, size, tooltip, Color32::WHITE, [0.1, 0.75])
+}
+
+fn paint_icon_button(
+    ui: &mut Ui,
+    symbol: Icon,
+    size: f32,
+    tooltip: &str,
+    ink: Color32,
+    [ground, at_rest]: [f32; 2],
+) -> Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(size + 18.0), Sense::click());
+    let is_enabled = ui.is_enabled();
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, is_enabled, tooltip));
+    let hover = ui.ctx().animate_bool(response.id, response.hovered());
+    let painter = ui.painter();
+    painter.rect_filled(rect, RADIUS, ink.gamma_multiply(ground * hover));
+    focus_line(painter, &response);
+    let strength = if is_enabled {
+        egui::lerp(at_rest..=1.0, hover)
+    } else {
+        0.3
+    };
+    let color = ink.gamma_multiply(strength);
+    paint_fine_icon(painter, rect.center(), symbol, size, color);
+    response
+        .on_hover_cursor(CursorIcon::PointingHand)
+        .hint(tooltip)
+}

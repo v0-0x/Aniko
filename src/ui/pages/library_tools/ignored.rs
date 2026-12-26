@@ -1,12 +1,13 @@
 //! The files the user left out of the library.
 
-use egui::Popup;
 use lucide_icons::Icon;
 
 use crate::library::LocalFile;
 use crate::ui::cx::Cx;
 use crate::ui::theme::Theme;
-use crate::ui::widgets::{Look, button, empty, list_row, menu_item, name_and_facts, seen_rows};
+use crate::ui::widgets::{
+    Look, button, context_menu, empty, list_row, menu_item, name_and_facts, seen_rows,
+};
 
 pub fn show(ui: &mut egui::Ui, cx: &Cx<'_>, files: &[LocalFile]) {
     if files.is_empty() {
@@ -26,7 +27,7 @@ pub fn show(ui: &mut egui::Ui, cx: &Cx<'_>, files: &[LocalFile]) {
         });
         let dir = file.dir();
         name_and_facts(ui, rect, &file.name(), &dir.to_string_lossy(), theme.muted);
-        Popup::context_menu(&row).show(|ui| {
+        context_menu(&row).show(|ui| {
             restores |= menu_item(ui, Icon::Undo2, "Restore");
         });
         if restores {

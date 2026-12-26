@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use egui::{
-    Color32, CursorIcon, Frame, Margin, Popup, Rect, RichText, ScrollArea, Sense, Ui, UiBuilder,
-    pos2, vec2,
+    Color32, CursorIcon, Frame, Margin, Rect, RichText, ScrollArea, Sense, Ui, UiBuilder, pos2,
+    vec2,
 };
 use lucide_icons::Icon;
 
@@ -17,8 +17,8 @@ use crate::player::Play;
 use crate::ui::cx::Cx;
 use crate::ui::theme::{self, Theme};
 use crate::ui::widgets::{
-    Look, button, icon_button, menu_item, paint_icon, paint_line, paint_picture, progress_line,
-    video_button,
+    Look, button, context_menu, icon_button, menu_item, paint_icon, paint_line, paint_picture,
+    progress_line, video_button,
 };
 use crate::views::{self, EntryView, EpisodeView};
 
@@ -314,7 +314,7 @@ fn row(
         return None;
     }
     let mut from = response.clicked().then_some(From::WhereLeft);
-    Popup::context_menu(&response).show(|ui| {
+    context_menu(&response).show(|ui| {
         if is_current {
             if menu_item(ui, Icon::SkipBack, "Start over") {
                 from = Some(From::Beginning);

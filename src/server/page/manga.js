@@ -191,7 +191,7 @@ export async function manga(root, [id]) {
       };
       [from, to].forEach((input) => input.addEventListener("input", count));
       box.append(
-        el("p", null, "Kept as .cbz files on the computer Sabiko runs on, and read without the provider."),
+        el("p", null, "Kept as .cbz files on the computer Aniko runs on, and read without the provider."),
         choices([["unread", "Unread"], ["all", "All"], ["range", "From… to…"]], which, (chosen) => {
           which = chosen;
           count();

@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use egui::{ComboBox, CursorIcon, Popup, Rect, Sense, vec2};
+use egui::{ComboBox, CursorIcon, Rect, Sense, vec2};
 use lucide_icons::Icon;
 
 use super::manga_reader::chapter_name;
@@ -15,10 +15,10 @@ use crate::manga::{self, Found, Job, LOCAL, Match, Place, Position, Start, State
 use crate::providers::{Chapter, FoundManga};
 use crate::ui::cx::{Cx, Page, Route};
 use crate::ui::plugins;
-use crate::ui::theme::{BAD, RADIUS, Theme};
+use crate::ui::theme::{RADIUS, Theme};
 use crate::ui::widgets::{
-    Look, button, choices, dialog, empty, heading, icon_button, line, list_row, loading, menu_item,
-    muted, name_and_facts, paint_filling, rows, scrolled_at, text_field,
+    Hint, Look, button, choices, context_menu, dialog, empty, heading, icon_button, line, list_row,
+    loading, menu, menu_item, muted, name_and_facts, paint_filling, rows, scrolled_at, text_field,
 };
 use crate::util::format::{count, file_size};
 
@@ -291,7 +291,7 @@ impl MangaEntryPage {
             }
             if !providers.is_empty() {
                 let more = icon_button(ui, Icon::Ellipsis, "More");
-                Popup::menu(&more).show(|ui| {
+                menu(&more).show(|ui| {
                     if menu_item(ui, Icon::RefreshCw, "Refresh chapters") {
                         self.find_chapters(cx, true);
                     }
@@ -407,7 +407,7 @@ fn waiting(ui: &mut egui::Ui, view: &View<'_>, act: &mut Option<Act>) {
                     }
                 });
                 let (text, color) = match &job.state {
-                    State::Failed(why) => (format!("Didn't download: {why}"), BAD),
+                    State::Failed(why) => (format!("Didn't download: {why}"), theme.bad()),
                     state => (progress_text(state), theme.muted),
                 };
                 name_and_facts(ui, rect, &chapter_name(&job.chapter), &text, color);
@@ -459,14 +459,14 @@ fn chapter_row(
             }),
             _,
         ) => {
-            muted(ui, format!("On {}", host.name)).on_hover_text(count(*pages, "page"));
+            muted(ui, format!("On {}", host.name)).hint(count(*pages, "page"));
         }
         (Some(file), _) => {
             if icon_button(ui, Icon::Trash2, "Delete the file").clicked() {
                 *act = Some(Act::Delete(chapter.clone(), file.path.clone()));
             }
             ui.add_space(6.0);
-            muted(ui, "Downloaded").on_hover_text(count(file.pages, "page"));
+            muted(ui, "Downloaded").hint(count(file.pages, "page"));
         }
         (None, Some(job)) if job.is_active() => {
             muted(ui, progress_text(&job.state));
@@ -494,7 +494,7 @@ fn chapter_row(
     facts.retain(|fact| !fact.is_empty());
     let facts = facts.join(" · ");
     name_and_facts(ui, rect, &chapter_name(chapter), &facts, theme.muted);
-    Popup::context_menu(&row).show(|ui| {
+    context_menu(&row).show(|ui| {
         if menu_item(ui, Icon::BookOpen, "Read") {
             *act = Some(read());
         }

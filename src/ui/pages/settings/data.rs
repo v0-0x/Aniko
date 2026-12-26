@@ -123,7 +123,7 @@ impl DataSection {
 fn show_log(ui: &mut egui::Ui) {
     let lines = log::lines();
     if lines.is_empty() {
-        looking::note(ui, "Nothing went wrong since Sabiko started.");
+        looking::note(ui, "Nothing went wrong since Aniko started.");
         return;
     }
     let theme = Theme::of(ui.ctx());

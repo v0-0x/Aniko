@@ -175,7 +175,7 @@ export async function library(root) {
       "No library folder yet",
       isHere
         ? "Choose the folder your anime is in. Your files are found and matched by themselves."
-        : "Choose the folder your anime is in on the computer Sabiko runs on, under Settings › Library.",
+        : "Choose the folder your anime is in on the computer Aniko runs on, under Settings › Library.",
       isHere && filled("folder", "Choose a folder", () => addLibraryFolder(folders, save)),
     );
     const from = (host) => {

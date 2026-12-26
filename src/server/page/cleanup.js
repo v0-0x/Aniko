@@ -190,7 +190,7 @@ export function cleanUp() {
     fill(
       panel,
       space(all),
-      !state.app.isHere && el("p.note", null, "Files are only moved to the trash on the computer Sabiko runs on."),
+      !state.app.isHere && el("p.note", null, "Files are only moved to the trash on the computer Aniko runs on."),
       watched(all.watched),
       all.copies.length > 0 && twice(all.copies),
       trash(all.trash),

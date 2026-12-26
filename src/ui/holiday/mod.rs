@@ -1,7 +1,6 @@
 //! Themes for a time of the year: a few colors, drawings around the pages,
 //! and something in the air.
 
-mod art;
 mod backdrop;
 mod effect;
 mod fireworks;

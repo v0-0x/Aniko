@@ -238,7 +238,7 @@ pub fn whoami<T: DeserializeOwned>(address: &str) -> Result<T> {
     let nobody = |why: &dyn std::fmt::Display| {
         crate::log!("sharing: {address}: {why}");
         Error(format!(
-            "No answer from {address}. Is Sabiko or Aniko open there, with library sharing on?"
+            "No answer from {address}. Is Aniko open there, with library sharing on?"
         ))
     };
     let mut response = AGENT
@@ -253,7 +253,7 @@ pub fn whoami<T: DeserializeOwned>(address: &str) -> Result<T> {
     }
     let body = response.body_mut().with_config().limit(MAX_MESSAGE);
     let told = body.read_to_vec().map_err(|e| nobody(&e))?;
-    json::read(&told).map_err(|_| Error(format!("{address} doesn't run Sabiko or Aniko.")))
+    json::read(&told).map_err(|_| Error(format!("{address} doesn't run Aniko.")))
 }
 
 /// Why there's no answer, in words.
@@ -261,7 +261,7 @@ fn explain(name: &str, e: &ureq::Error) -> Error {
     let why = match e {
         ureq::Error::Timeout(_) => "didn't answer in time.",
         ureq::Error::Io(e) => match e.kind() {
-            ErrorKind::ConnectionRefused => "is on, but neither Sabiko nor Aniko is open there.",
+            ErrorKind::ConnectionRefused => "is on, but Aniko isn't open there.",
             ErrorKind::TimedOut | ErrorKind::WouldBlock => "didn't answer in time.",
             ErrorKind::UnexpectedEof | ErrorKind::ConnectionReset | ErrorKind::BrokenPipe => {
                 "stopped answering."

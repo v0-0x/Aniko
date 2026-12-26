@@ -17,7 +17,8 @@ use lucide_icons::Icon;
 use super::cx::{Action, Cx, Route};
 use super::theme::{self, Theme};
 use super::widgets::{
-    Look, button, icon_button, menu_item, open_mark, paint_icon, paint_picture, scrolled_at,
+    Hint, Look, button, icon_button, menu, menu_item, menu_line, open_mark, paint_icon,
+    paint_picture, scrolled_at,
 };
 use crate::anilist::{Media, MediaKind};
 use crate::backend::Backend;
@@ -253,7 +254,7 @@ pub fn icons(ui: &mut Ui, cx: &mut Cx<'_>, route: &Route, left: f32) {
     let (shown, others) = spots.split_at(fitting.min(spots.len()));
     if !others.is_empty() {
         let more = icon_button(ui, Icon::Ellipsis, "More plugins");
-        Popup::menu(&more).show(|ui| {
+        menu(&more).show(|ui| {
             for spot in others {
                 if menu_item(ui, Icon::Puzzle, spot.name()) {
                     spot.click(cx);
@@ -303,7 +304,7 @@ fn icon(ui: &mut Ui, cx: &mut Cx<'_>, spot: &Spot<'_>, route: &Route) -> Respons
         painter.galley(at, text, theme.on_accent);
     }
     response
-        .on_hover_text(name)
+        .hint(name)
         .on_hover_cursor(CursorIcon::PointingHand)
 }
 
@@ -346,7 +347,7 @@ fn content(ui: &Ui, cx: &mut Cx<'_>, spot: &Spot<'_>, below: &Response) {
             let name = RichText::new(&plugin.name).font(theme::medium(13.5));
             ui.add(Label::new(name).truncate());
         });
-        ui.separator();
+        menu_line(ui);
         let area = scrolled_at((window.y - 160.0).max(120.0)).auto_shrink([false, true]);
         area.show(ui, |ui| {
             ui.set_min_height(tray.min_height.min(window.y - 160.0));
@@ -435,7 +436,7 @@ pub fn buttons(ui: &mut Ui, cx: &Cx<'_>, media: &Media) {
                 if one.hint.is_empty() {
                     button.clicked()
                 } else {
-                    button.on_hover_text(&one.hint).clicked()
+                    button.hint(&one.hint).clicked()
                 }
             });
             if pressed.inner {

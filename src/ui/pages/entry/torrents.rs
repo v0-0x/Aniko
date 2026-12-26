@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use egui::{DragValue, Key, Popup, vec2};
+use egui::{DragValue, Key, vec2};
 use lucide_icons::Icon;
 
 use crate::anilist::Media;
@@ -17,8 +17,8 @@ use crate::torrents;
 use crate::ui::cx::Cx;
 use crate::ui::theme::Theme;
 use crate::ui::widgets::{
-    Look, button, check_box, choices, empty, icon_button, line, list_row, loading, menu_choice,
-    menu_item, muted, name_and_facts, rows, switch, text_field,
+    Hint, Look, button, check_box, choices, context_menu, empty, icon_button, line, list_row,
+    loading, menu, menu_choice, menu_item, muted, name_and_facts, rows, switch, text_field,
 };
 use crate::util::format::{ago, file_size};
 use crate::views::EntryView;
@@ -144,7 +144,7 @@ impl Search {
                 id => self.provider_name(id),
             };
             let provider = button(ui, Look::Word, Some(Icon::Globe), name);
-            Popup::menu(&provider).show(|ui| {
+            menu(&provider).show(|ui| {
                 let all = (torrents::ALL.to_owned(), "All providers".to_owned());
                 for (id, name) in [&all].into_iter().chain(&self.providers) {
                     if menu_choice(ui, *id == self.provider, name) {
@@ -271,7 +271,7 @@ impl Search {
     fn row(&self, ui: &mut egui::Ui, result: &TorrentResult) -> Option<Act> {
         let theme = Theme::of(ui.ctx());
         let mut act = None;
-        let menu = |ui: &mut egui::Ui, act: &mut Option<Act>| {
+        let items = |ui: &mut egui::Ui, act: &mut Option<Act>| {
             if result.has_magnet() && menu_item(ui, Icon::Play, "Play without downloading") {
                 *act = Some(Act::Stream);
             }
@@ -288,7 +288,7 @@ impl Search {
         };
         let (row, rect) = list_row(ui, 62.0, 124.0, |ui| {
             let more = icon_button(ui, Icon::Ellipsis, "More");
-            Popup::menu(&more).show(|ui| menu(ui, &mut act));
+            menu(&more).show(|ui| items(ui, &mut act));
             if icon_button(ui, Icon::Download, "Send to the torrent client").clicked() {
                 act = Some(Act::Download);
             }
@@ -310,8 +310,8 @@ impl Search {
         };
         let dot = text.left_center() + vec2(-9.0, 9.0);
         ui.painter().circle_filled(dot, 2.5, color);
-        Popup::context_menu(&row).show(|ui| menu(ui, &mut act));
-        if row.on_hover_text(&result.name).clicked() {
+        context_menu(&row).show(|ui| items(ui, &mut act));
+        if row.hint(&result.name).clicked() {
             act = Some(Act::Tick);
         }
         act

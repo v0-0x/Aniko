@@ -13,9 +13,9 @@ use crate::ui::widgets::{Look, badge_word, button};
 pub fn show(ui: &mut egui::Ui, cx: &Cx<'_>, settings: &mut Settings) {
     let keeps_running = &mut settings.desktop.keep_running;
     let help = if cfg!(target_os = "macos") {
-        "Downloads and the auto downloader go on without the window. Sabiko stays in the Dock: a click opens its window again."
+        "Downloads and the auto downloader go on without the window. Aniko stays in the Dock: a click opens its window again."
     } else {
-        "Downloads and the auto downloader go on without the window. An icon in the tray opens and quits Sabiko."
+        "Downloads and the auto downloader go on without the window. An icon in the tray opens and quits Aniko."
     };
     toggle(ui, "Keep running when closed", help, keeps_running);
     let was_on = autostart::is_on();
@@ -35,14 +35,14 @@ pub fn show(ui: &mut egui::Ui, cx: &Cx<'_>, settings: &mut Settings) {
     let help = "After 5 minutes locked. Not while a video plays.";
     toggle(ui, "Free memory while the computer is locked", help, frees);
     if settings.desktop.keep_running {
-        setting(ui, "Quit", "Ends Sabiko, not only its window.", |ui| {
-            if button(ui, Look::Word, Some(Icon::Power), "Quit Sabiko").clicked() {
+        setting(ui, "Quit", "Ends Aniko, not only its window.", |ui| {
+            if button(ui, Look::Word, Some(Icon::Power), "Quit Aniko").clicked() {
                 cx.backend.ask(Request::Quit);
             }
         });
     }
     looking::part(ui, "Programs");
-    looking::note(ui, "What Sabiko uses of what's on this computer.");
+    looking::note(ui, "What Aniko uses of what's on this computer.");
     for program in &programs::ALL {
         setting(ui, program.name, program.about, |ui| {
             let is_found = program.is_installed(settings);

@@ -35,7 +35,7 @@ pub fn is_possible() -> Result<&'static str, String> {
     }
     folder().map_err(|e| e.to_string())?;
     Ok(
-        "Sabiko downloads the new version and puts it in this one's place. It's there once Sabiko starts again.",
+        "Aniko downloads the new version and puts it in this one's place. It's there once Aniko starts again.",
     )
 }
 
@@ -70,7 +70,7 @@ fn remove(folder: &Path) -> io::Result<()> {
 pub fn install(backend: &Backend, version: &Version) -> Result<()> {
     let folder = folder()?;
     let (new, old) = (folder.join(NEW), folder.join(OLD));
-    let couldnt = |e| Error(format!("Sabiko can't write to {}: {e}", folder.display()));
+    let couldnt = |e| Error(format!("Aniko can't write to {}: {e}", folder.display()));
     for dir in [&new, &old] {
         remove(dir)
             .and_then(|()| fs::create_dir(dir))
@@ -87,7 +87,7 @@ pub fn install(backend: &Backend, version: &Version) -> Result<()> {
     if let Err(e) = tell_windows(&folder, version) {
         crate::log!("updates: {e}");
     }
-    let message = "Restart Sabiko to use it.";
+    let message = "Restart Aniko to use it.";
     step(backend, Stage::Ready, Some(1.0), message);
     Ok(())
 }

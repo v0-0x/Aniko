@@ -2,17 +2,17 @@
 
 use std::time::Duration;
 
-use egui::{Popup, Rect, Sense, vec2};
+use egui::{Rect, Sense, vec2};
 use lucide_icons::Icon;
 
 use super::content;
 use crate::downloads::{Download, Status, download_dir, mode_name};
 use crate::jobs::Fetch;
 use crate::ui::cx::{Cx, Page, Route};
-use crate::ui::theme::{self, BAD, Theme};
+use crate::ui::theme::{self, Theme};
 use crate::ui::widgets::{
-    Look, button, empty, heading, icon_button, loading, menu_item, muted, page_title, paint_line,
-    paint_picture, progress_line,
+    Hint, Look, button, context_menu, empty, heading, icon_button, loading, menu_item, muted,
+    page_title, paint_line, paint_picture, progress_line,
 };
 use crate::util::process::open_folder;
 
@@ -221,7 +221,7 @@ fn row(ui: &mut egui::Ui, cx: &mut Cx<'_>, download: &Download, is_here: bool) -
         width,
     );
     let facts_color = match download.status {
-        Status::Failed => BAD,
+        Status::Failed => theme.bad(),
         Status::Completed => theme.good(),
         _ => theme.muted,
     };
@@ -247,7 +247,7 @@ fn row(ui: &mut egui::Ui, cx: &mut Cx<'_>, download: &Download, is_here: bool) -
         paint_line(painter, below, &more, theme::sans(12.0), theme.faint, width);
     }
 
-    Popup::context_menu(&row).show(|ui| {
+    context_menu(&row).show(|ui| {
         if menu_item(ui, Icon::Info, "The anime's page") {
             cx.open(Route::Anime(download.media_id));
         }
@@ -267,7 +267,7 @@ fn row(ui: &mut egui::Ui, cx: &mut Cx<'_>, download: &Download, is_here: bool) -
     });
     let row = match &download.error {
         error if error.is_empty() => row,
-        error => row.on_hover_text(error),
+        error => row.hint(error),
     };
     if row
         .on_hover_cursor(egui::CursorIcon::PointingHand)
