@@ -166,8 +166,14 @@ impl Server {
         let server = &mut settings.server;
         server.web_ui = true;
         server.allow_lan |= alone.lan;
-        server.port = alone.port.unwrap_or(server.port);
+        server.port = self.port(backend);
         Arc::new(settings)
+    }
+
+    /// Where it's to listen, whether it does or not.
+    pub fn port(&self, backend: &Backend) -> u16 {
+        let given = self.alone.get().and_then(|alone| alone.port);
+        given.unwrap_or_else(|| backend.settings().server.port)
     }
 
     /// Whether other programs of this computer have to show that they're

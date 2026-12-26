@@ -335,7 +335,7 @@ impl Sharing {
         Beacon {
             id: self.identity.id.clone(),
             name: self.name(b),
-            port: b.settings().server.port,
+            port: b.server.port(b),
             key: self.identity.public_key(),
             version: VERSION.to_owned(),
             platform: std::env::consts::OS.to_owned(),
@@ -399,7 +399,7 @@ impl Sharing {
     fn asker(&self, b: &Backend) -> Asker {
         Asker {
             name: self.name(b),
-            port: b.settings().server.port,
+            port: b.server.port(b),
             user: b.account(),
         }
     }

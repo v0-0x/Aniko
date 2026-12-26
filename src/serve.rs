@@ -71,7 +71,7 @@ pub fn run(
         key: env::var(KEY).ok().filter(|key| !key.is_empty()),
     });
     backend.start();
-    let port = options.port.unwrap_or(backend.settings().server.port);
+    let port = backend.server.port(&backend);
     println!("Sabiko's page: http://localhost:{port}");
     if options.until_input_ends {
         let ask = backend.asker();
