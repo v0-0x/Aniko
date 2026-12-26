@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use super::Of;
 use crate::anilist::MediaKind;
 use crate::backend::Backend;
-use crate::notifications::{self, News};
+use crate::notifications::{self, List, News};
 use crate::searches;
 use crate::server::guard::{Caller, LOGIN};
 use crate::server::login::{COOKIE, is_same};
@@ -106,8 +106,8 @@ async fn app(State(backend): Of, Extension(caller): Extension<Caller>) -> Answer
             "isHere": caller.is_here(),
             "viewer": viewer.map(|v| json!({"name": v.name, "avatar": v.avatar.large})),
             "loginAddress": format!("{api}?client_id={client}&response_type=token"),
-            "newShows": news.new_shows,
-            "newSystem": news.new_system,
+            "newShows": news.new_count(List::Shows),
+            "newSystem": news.new_count(List::System),
             "theme": {
                 "isLight": theme.is_light,
                 "background": css(theme.background),
@@ -196,7 +196,8 @@ fn describe(news: &News) -> Value {
         "text": news.text,
         "image": news.image,
         "at": news.at,
-        "isBad": news.is_bad,
+        "isBad": news.topic.is_bad(),
+        "topic": news.topic,
         "media": news.media.map(|(kind, id)| json!({
             "id": id,
             "isManga": kind == MediaKind::Manga,
@@ -209,10 +210,10 @@ async fn news(State(backend): Of) -> Answer<Json<Value>> {
         let news = notifications::all(b);
         let all = |news: &[News]| news.iter().map(describe).collect::<Vec<_>>();
         Ok(json!({
-            "shows": all(&news.shows),
-            "system": all(&news.system),
-            "newShows": news.new_shows,
-            "newSystem": news.new_system,
+            "shows": all(news.of(List::Shows)),
+            "system": all(news.of(List::System)),
+            "newShows": news.new_count(List::Shows),
+            "newSystem": news.new_count(List::System),
         }))
     })
     .await
@@ -220,7 +221,13 @@ async fn news(State(backend): Of) -> Answer<Json<Value>> {
 
 async fn see_news(State(backend): Of) -> Answer<Json<()>> {
     json(backend, |b| {
-        notifications::mark_seen(b, true, true);
+        let news = notifications::all(b);
+        for list in [List::Shows, List::System] {
+            // The latest comes first.
+            if let Some(latest) = news.of(list).first() {
+                notifications::mark_seen(b, list, latest.at);
+            }
+        }
         Ok(())
     })
     .await

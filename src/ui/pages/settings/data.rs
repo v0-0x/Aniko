@@ -50,6 +50,8 @@ pub struct DataSection {
     backup: BackupSection,
     kept: Option<Kept>,
     counting: Option<Task<Kept>>,
+    /// The history is cleared by one more click.
+    asks_to_forget: bool,
 }
 
 impl DataSection {
@@ -67,11 +69,35 @@ impl DataSection {
             }
             ui.label(RichText::new(dir.to_string_lossy()).font(theme::mono(12.0)));
         });
+        self.history(ui, cx);
         self.cache(ui, cx);
         looking::part(ui, "Log");
         if looking::shows(ui, "log errors debug") {
             show_log(ui);
         }
+    }
+
+    fn history(&mut self, ui: &mut egui::Ui, cx: &Cx<'_>) {
+        let help = "What was watched here and where it stopped, for Continue watching and Stats. Your list stays as it is.";
+        setting(ui, "Watch history", help, |ui| {
+            if !self.asks_to_forget {
+                let clear = button(ui, Look::Word, Some(Icon::Trash), "Clear");
+                self.asks_to_forget = clear.clicked();
+                return;
+            }
+            if button(ui, Look::Word, None, "Keep it").clicked() {
+                self.asks_to_forget = false;
+            }
+            if button(ui, Look::Filled, Some(Icon::Trash), "Clear all of it").clicked() {
+                self.asks_to_forget = false;
+                cx.backend.attempt(|b| {
+                    b.history.clear()?;
+                    b.changed();
+                    b.notify(NoticeKind::Success, "The watch history is empty");
+                    Ok(())
+                });
+            }
+        });
     }
 
     fn cache(&mut self, ui: &mut egui::Ui, cx: &Cx<'_>) {

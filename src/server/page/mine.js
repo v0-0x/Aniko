@@ -2,7 +2,7 @@
 
 import {
   ago, api, attempt, choices, confirm, countdown, dialog, el, empty, field, fill, filled, go, heading,
-  iconButton, menu, picture, plural, size, state, word,
+  icon, iconButton, menu, picture, plural, size, state, word,
 } from "./ui.js";
 
 /** Asks again every `seconds` while the page is open. */
@@ -255,15 +255,25 @@ export async function playlist(root, [id]) {
 
 // --- the news ---------------------------------------------------------------------------------------
 
+/** The page a piece of news leads to. */
+function pageOf({ topic, media }) {
+  const pages = { downloadFailed: "downloads", scan: "library", scanFailed: "library", autoDownload: "auto" };
+  if (pages[topic]) return "#/" + pages[topic];
+  return media && `#/${media.isManga ? "manga" : "anime"}/${media.id}`;
+}
+
+const TOPIC_ICONS = { downloaded: "download", scan: "folder", autoDownload: "rss", update: "refresh" };
+
 export async function news(root) {
   const update = async () => {
     const all = await api("news");
     const line = (one, index, isNew) => {
-      const address = one.media && `#/${one.media.isManga ? "manga" : "anime"}/${one.media.id}`;
+      const address = pageOf(one);
+      const sign = icon(TOPIC_ICONS[one.topic] || "info");
       return el(
         address ? "a.line" : "div.line",
         { href: address, class: isNew ? "on" : "" },
-        picture(one.image),
+        one.image ? picture(one.image) : el("span.picture.sign", null, sign),
         el(
           "span",
           null,

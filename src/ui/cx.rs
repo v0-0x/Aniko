@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use super::dialogs::Question;
-use crate::anilist::{Media, MediaId, MediaKind};
+use crate::anilist::{Media, MediaId, MediaKind, Status};
 use crate::backend::Backend;
 use crate::images::Images;
 use crate::library::{LocalFile, Missing};
@@ -20,14 +20,25 @@ pub enum Route {
     SearchManga,
     /// The search page, with a genre chosen.
     Genre(MediaKind, String),
+    /// The same with any search, as its address has it.
+    Find(String),
     Discover,
     Library,
     /// Putting the library in order.
     LibraryTools(ToolsTab),
     Lists,
+    /// The same, open at one of them.
+    List(MediaKind, Status),
     Schedule,
     Settings,
+    /// The same, open at one of their parts.
+    SettingsAt(Section),
+    /// What a user of AniList does there, by their name; or the one who's
+    /// logged in.
+    Profile(Option<String>),
     Anime(MediaId),
+    /// The same, open at what it's about.
+    AnimeDetails(MediaId),
     /// An anime's page, looking for torrents of an episode.
     AnimeTorrents(MediaId, i32),
     Downloads,
@@ -56,6 +67,25 @@ pub enum ToolsTab {
     CleanUp,
     Files,
     Ignored,
+}
+
+/// The parts of the settings.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum Section {
+    #[default]
+    Library,
+    Playback,
+    Online,
+    Downloads,
+    Torrents,
+    Manga,
+    Extensions,
+    Appearance,
+    Desktop,
+    Network,
+    Account,
+    Data,
+    Updates,
 }
 
 /// Something for the window to do once the page is drawn.

@@ -184,7 +184,10 @@ export async function discover(root) {
 
 export const has = (text) => (media) => media.titles.some((t) => t.toLowerCase().includes(text));
 
+const ORDERS = [["activity", "Last updated"], ["title", "Title"], ["score", "Score"], ["progress", "Progress"]];
+
 export async function lists(root) {
+  let order = "activity";
   let shown = null;
   let filter = "";
   let all = [];
@@ -214,14 +217,23 @@ export async function lists(root) {
         null,
         el("h1", null, "My lists"),
         tabs(names, list.status, choose),
-        el("div.controls", null, search, items.length > 1 && word("dice", "Surprise me", () => surprise(items))),
+        el(
+          "div.controls",
+          null,
+          search,
+          select(ORDERS, order, (chosen) => {
+            order = chosen;
+            update();
+          }),
+          items.length > 1 && word("dice", "Surprise me", () => surprise(items)),
+        ),
         grid,
       ),
     );
     fillGrid();
   };
   const update = async () => {
-    all = await api("lists");
+    all = await api("lists" + query({ order }));
     if (all.some((l) => l.items.length)) return show();
     const text = state.app.viewer
       ? "Hold an anime, or right-click it, to put it on one."

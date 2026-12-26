@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use super::client::{ApiError, Client, MediaPage, RawCollection, SearchParams, Tag};
 use super::progress;
+use super::social::Social;
 use super::types::{
     AiringEpisode, Collection, EntryUpdate, Link, Linked, ListEntry, Media, MediaId, MediaKind,
     Status, Viewer,
@@ -51,6 +52,8 @@ fn lite_key(id: MediaId) -> String {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Discover {
+    /// The one it was for, like `WINTER`.
+    pub season: String,
     pub trending: Vec<Arc<Media>>,
     pub this_season: Vec<Arc<Media>>,
     pub next_season: Vec<Arc<Media>>,
@@ -134,6 +137,8 @@ pub struct AniList {
     session: Mutex<Session>,
     /// Held while the queue is being sent.
     sending: Mutex<()>,
+    /// What other people do there.
+    pub(super) social: Social,
 }
 
 impl AniList {
@@ -144,6 +149,7 @@ impl AniList {
             db,
             session: Mutex::default(),
             sending: Mutex::default(),
+            social: Social::default(),
         };
         let lists = match &viewer {
             Some(viewer) => anilist.saved_lists(viewer.id),
@@ -166,6 +172,15 @@ impl AniList {
         Client {
             token: self.session().token.clone(),
         }
+    }
+
+    /// The session's number, and what's asked of AniList in it.
+    pub(super) fn account(&self) -> (u64, Client, Option<Viewer>) {
+        let session = self.session();
+        let client = Client {
+            token: session.token.clone(),
+        };
+        (session.number, client, session.viewer.clone())
     }
 
     pub fn viewer(&self) -> Option<Viewer> {
@@ -201,6 +216,7 @@ impl AniList {
         let viewer = client.viewer()?;
         self.db.set_kv(TOKEN, token)?;
         self.db.set_kv(VIEWER, &viewer)?;
+        self.social.forget();
         let lists = self.saved_lists(viewer.id);
         let mut session = self.session();
         *session = Session {
@@ -216,6 +232,7 @@ impl AniList {
     pub fn logout(&self) -> Result<()> {
         self.db.delete_kv(TOKEN)?;
         self.db.delete_kv(VIEWER)?;
+        self.social.forget();
         let lists = self.local_lists();
         let mut session = self.session();
         *session = Session {
@@ -227,7 +244,7 @@ impl AniList {
     }
 
     /// Ends the session whose token AniList rejected, unless it's over already.
-    fn expire(&self, number: u64) {
+    pub(super) fn expire(&self, number: u64) {
         if self.session().number == number
             && let Err(e) = self.logout()
         {
@@ -680,9 +697,10 @@ impl AniList {
         }
     }
 
-    /// The Discover page as last fetched, however long ago.
+    /// The Discover page as last fetched, if that was in the same season.
     pub fn known_discover(&self) -> Option<Discover> {
-        self.db.cached_stale(DISCOVER)
+        let known: Discover = self.db.cached_stale(DISCOVER)?;
+        (known.season == anime_season(0).0).then_some(known)
     }
 
     pub fn discover(&self) -> Result<Discover> {
@@ -702,13 +720,14 @@ impl AniList {
             self.client().search(&params).map(|page| page.media)
         };
         let discover = Discover {
+            season: anime_season(0).0.to_owned(),
             trending: row(None, "TRENDING_DESC")?,
             this_season: row(Some(anime_season(0)), "POPULARITY_DESC")?,
             next_season: row(Some(anime_season(3)), "POPULARITY_DESC")?,
             popular: row(None, "POPULARITY_DESC")?,
             top_rated: row(None, "SCORE_DESC")?,
         };
-        self.db.cache(DISCOVER, &discover, HOUR);
+        self.db.cache(DISCOVER, &discover, 30 * MINUTE);
         for row in [
             &discover.trending,
             &discover.this_season,

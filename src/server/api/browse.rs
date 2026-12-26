@@ -21,7 +21,7 @@ use crate::settings::HomeRow;
 use crate::shelf::ShelfLook;
 use crate::util::format::ranges;
 use crate::util::{Result, unix_now};
-use crate::views;
+use crate::views::{self, Card, Order};
 
 /// The most of the schedule that's asked for at once, in seconds.
 const LONGEST_SCHEDULE: i64 = 14 * 86_400;
@@ -78,12 +78,14 @@ async fn home(State(backend): Of) -> Answer<Json<Value>> {
 }
 
 #[derive(Deserialize)]
-struct Kind {
+struct Which {
     #[serde(default)]
     kind: MediaKind,
+    #[serde(default)]
+    order: Order,
 }
 
-async fn lists(State(backend): Of, Ask(ask): Ask<Kind>) -> Answer<Json<Value>> {
+async fn lists(State(backend): Of, Ask(ask): Ask<Which>) -> Answer<Json<Value>> {
     json(backend, move |b| {
         let home = views::home(b);
         let cards = Cards::new(b);
@@ -91,11 +93,14 @@ async fn lists(State(backend): Of, Ask(ask): Ask<Kind>) -> Answer<Json<Value>> {
             MediaKind::Anime => &home.lists,
             MediaKind::Manga => &home.manga,
         };
+        let language = b.settings().ui.title_language;
         let lists = Status::ALL.into_iter().map(|status| {
+            let mut items: Vec<&Card> = lists.get(&status).into_iter().flatten().collect();
+            ask.order.sort(&mut items, language);
             json!({
                 "status": status,
                 "name": status.label(ask.kind),
-                "items": cards.mine(lists.get(&status).into_iter().flatten()),
+                "items": cards.mine(items),
             })
         });
         Ok(lists.collect())

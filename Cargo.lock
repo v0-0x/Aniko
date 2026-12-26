@@ -5610,6 +5610,7 @@ dependencies = [
  "tokio",
  "ureq",
  "url",
+ "vello_cpu",
  "winit",
  "zbus 5.19.0",
  "zip",

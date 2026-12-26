@@ -687,9 +687,8 @@ pub enum Holiday {
 }
 
 impl Holiday {
-    pub const ALL: [Self; 8] = [
-        Self::Off,
-        Self::Auto,
+    /// Those with a look of their own.
+    pub const THEMES: [Self; 6] = [
         Self::NewYear,
         Self::Valentine,
         Self::Sakura,
@@ -777,7 +776,7 @@ impl Default for UiSettings {
             card_size: CardSize::Medium,
             reduced_motion: false,
             holiday: Holiday::Off,
-            holiday_effects: false,
+            holiday_effects: true,
             mute_notices: false,
             home_order: Vec::new(),
             home_hidden: Vec::new(),

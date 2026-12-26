@@ -928,6 +928,13 @@ img.picture.shown {
   flex: none;
 }
 
+.line .sign {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+}
+
 .line .picture {
   flex: none;
   width: 2.7rem;

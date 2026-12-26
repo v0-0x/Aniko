@@ -25,6 +25,8 @@ serde_json = "1"
 strsim = "0.11"
 url = "2"
 tempfile = "3"
+# What egui paints letters with; here it paints the holidays' drawings.
+vello_cpu = { version = "0.4", default-features = false, features = ["std", "u8_pipeline"] }
 ureq = { version = "3", features = ["cookies", "json", "platform-verifier"] }
 roxmltree = "0.21.3"
 librqbit = { version = "9.1.0", default-features = false, features = ["rust-tls"] }
