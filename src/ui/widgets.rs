@@ -113,11 +113,16 @@ pub fn backdrop(ui: &Ui, images: &mut Images, url: &str, rect: Rect, strength: f
 
 /// How much of something is done, 0 to 1.
 pub fn progress_line(painter: &Painter, rect: Rect, share: f32) {
+    share_line(painter, rect, share, Theme::of(painter.ctx()).accent);
+}
+
+/// The same in a color of its own.
+pub fn share_line(painter: &Painter, rect: Rect, share: f32, color: Color32) {
     let theme = Theme::of(painter.ctx());
     let radius = rect.height() / 2.0;
     painter.rect_filled(rect, radius, theme.ink(0.2));
     let done = rect.with_max_x(rect.left() + rect.width() * share.clamp(0.0, 1.0));
-    painter.rect_filled(done, radius, theme.accent);
+    painter.rect_filled(done, radius, color);
 }
 
 /// A label on a picture, one of its corners at `at`.
