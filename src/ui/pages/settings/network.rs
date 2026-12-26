@@ -78,6 +78,12 @@ impl NetworkSection {
             }
         });
         if server.allow_lan {
+            if cfg!(windows) {
+                looking::note(
+                    ui,
+                    "If Windows asks whether Sabiko may use private networks, allow it.",
+                );
+            }
             self.addresses(ui, server.port);
             let help = "Asked once per device. Not needed on this computer.";
             setting(ui, "Network password", help, |ui| {
@@ -172,8 +178,15 @@ impl NetworkSection {
                 (HwAccel::Vaapi, "VA-API (AMD, Intel)"),
                 (HwAccel::Nvenc, "NVENC (Nvidia)"),
                 (HwAccel::Qsv, "Quick Sync (Intel)"),
+                (HwAccel::Amf, "AMF (AMD)"),
+                (HwAccel::Videotoolbox, "VideoToolbox"),
                 (HwAccel::V4l2m2m, "V4L2 (Raspberry Pi)"),
             ];
+            let chosen = transcode.hw_accel;
+            let kinds = kinds.into_iter();
+            let kinds: Vec<_> = kinds
+                .filter(|(kind, _)| kind.is_here() || *kind == chosen)
+                .collect();
             dropdown(ui, "hardware", &mut transcode.hw_accel, &kinds);
         });
         if transcode.hw_accel == HwAccel::Vaapi {

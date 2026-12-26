@@ -3,9 +3,8 @@
 //! as in Sabiko's window.
 
 use std::io::{BufRead, BufReader, Write};
-use std::os::unix::net::UnixStream;
-use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::path::Path;
+use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
@@ -22,7 +21,8 @@ use crate::aniskip::{self, Skip};
 use crate::backend::{Backend, NoticeKind};
 use crate::jobs::Task;
 use crate::settings::Settings;
-use crate::util::process::{Running, find_program};
+use crate::util::process::{Running, command, find_program};
+use crate::util::socket::{self, Socket};
 use crate::util::{Error, Result};
 
 /// How long mpv gets until its socket is there.
@@ -44,7 +44,7 @@ pub struct Now {
 
 struct Playing {
     now: Now,
-    commands: UnixStream,
+    commands: Socket,
 }
 
 /// The mpv that's running, if one is.
@@ -180,7 +180,7 @@ fn arguments(
     arguments
 }
 
-fn send(socket: &mut UnixStream, command: Value) {
+fn send(socket: &mut Socket, command: Value) {
     let mut line = json!({ "command": command }).to_string();
     line.push('\n');
     // It fails when mpv has just been closed: nothing is left to tell then.
@@ -194,7 +194,7 @@ fn run(backend: &Arc<Backend>, request: Request) -> Result<End> {
         Error::new("mpv wasn't found. Install it, or set where it is in Settings › Playback.")
     })?;
     let dir = tempfile::Builder::new().prefix("sabiko-mpv").tempdir()?;
-    let socket: PathBuf = dir.path().join("socket");
+    let socket = socket::address(dir.path());
     let title = title(&request, &settings);
     let torrent = request.torrent.as_ref();
     let served = torrent.map(|_| backend.torrents.streamer.serve(&request.stream.url));
@@ -203,7 +203,7 @@ fn run(backend: &Arc<Backend>, request: Request) -> Result<End> {
         Some(served) => served.address(),
         None => request.stream.url.clone(),
     };
-    let mut command = Command::new(program);
+    let mut command = command(program);
     command
         .args(arguments(&settings, &request, &url, &title, &socket))
         .stdin(Stdio::null())
@@ -242,10 +242,10 @@ fn title(request: &Request, settings: &Settings) -> String {
     }
 }
 
-fn connect(mpv: &mut Running, socket: &Path) -> Result<UnixStream> {
+fn connect(mpv: &mut Running, address: &Path) -> Result<Socket> {
     let started = Instant::now();
     loop {
-        if let Ok(connection) = UnixStream::connect(socket) {
+        if let Ok(connection) = socket::connect(address, None) {
             return Ok(connection);
         }
         if let Some(status) = mpv.child().try_wait()? {
@@ -307,7 +307,7 @@ impl<'a> Follower<'a> {
         }
     }
 
-    fn follow(mut self, mut connection: UnixStream) -> End {
+    fn follow(mut self, mut connection: Socket) -> End {
         let watched = ["time-pos", "duration", "pause", "track-list", "aid", "sid"];
         for (id, name) in watched.iter().enumerate() {
             send(&mut connection, json!(["observe_property", id + 1, name]));

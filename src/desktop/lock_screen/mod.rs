@@ -1,14 +1,15 @@
 //! Knows when the computer has been locked for a while, for the window to
 //! let go of the memory nobody needs then.
 
+#[cfg_attr(target_os = "linux", path = "linux.rs")]
+#[cfg_attr(target_os = "macos", path = "macos.rs")]
+#[cfg_attr(windows, path = "windows.rs")]
+mod system;
+
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Weak};
 use std::thread;
 use std::time::Duration;
-
-use zbus::blocking::{Connection, MessageIterator};
-use zbus::message::Type;
-use zbus::{MatchRule, message::Message};
 
 use crate::backend::Backend;
 
@@ -27,7 +28,12 @@ impl LockScreen {
     pub fn watch(backend: &Arc<Backend>) {
         let backend = Arc::downgrade(backend);
         thread::spawn(move || {
-            if let Err(e) = listen(&backend) {
+            let told = system::listen(|is_locked| {
+                let backend = backend.upgrade();
+                let told = backend.map(|b| Self::changed(&b, is_locked));
+                told.is_some()
+            });
+            if let Err(e) = told {
                 crate::log!("lock screen: {e}");
             }
         });
@@ -59,30 +65,4 @@ impl LockScreen {
             }
         });
     }
-}
-
-/// Every desktop's screen saver tells it the same way, under another name.
-fn listen(backend: &Weak<Backend>) -> zbus::Result<()> {
-    let connection = Connection::session()?;
-    let rule = MatchRule::builder()
-        .msg_type(Type::Signal)
-        .member("ActiveChanged")?
-        .build();
-    for message in MessageIterator::for_match_rule(rule, &connection, None)? {
-        let Some(is_locked) = is_locked(&message?) else {
-            continue;
-        };
-        match backend.upgrade() {
-            Some(backend) => LockScreen::changed(&backend, is_locked),
-            None => break,
-        }
-    }
-    Ok(())
-}
-
-fn is_locked(message: &Message) -> Option<bool> {
-    let header = message.header();
-    let from = header.interface()?;
-    let is_screen_saver = from.ends_with(".ScreenSaver");
-    is_screen_saver.then(|| message.body().deserialize().ok())?
 }

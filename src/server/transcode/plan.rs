@@ -366,6 +366,16 @@ impl Plan {
                 own(&["-c:v", "h264_nvenc", "-preset", "p4", "-cq", "23"]),
             ),
             (_, HwAccel::Qsv) => ("", own(&["-c:v", "h264_qsv", "-global_quality", "23"])),
+            (_, HwAccel::Amf) => (
+                "format=nv12",
+                own(&[
+                    "-c:v", "h264_amf", "-rc", "cqp", "-qp_i", "23", "-qp_p", "23",
+                ]),
+            ),
+            (_, HwAccel::Videotoolbox) => (
+                "format=nv12",
+                own(&["-c:v", "h264_videotoolbox", "-b:v", "8M"]),
+            ),
             (_, HwAccel::V4l2m2m) => (
                 "scale='min(1920,iw)':-2,format=yuv420p",
                 own(&[

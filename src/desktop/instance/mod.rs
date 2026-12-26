@@ -1,16 +1,16 @@
 //! Sabiko runs once for each data folder: starting it again shows the window
 //! of the one that's running, and hands on the video it was to open.
 
+#[cfg_attr(unix, path = "unix.rs")]
+#[cfg_attr(windows, path = "windows.rs")]
+mod system;
+
 use std::fs::{File, TryLockError};
 use std::path::{Path, PathBuf};
-#[cfg(unix)]
-use std::{
-    ffi::OsString,
-    io::{Read, Write},
-    os::unix::ffi::{OsStrExt, OsStringExt},
-    os::unix::net::UnixStream,
-    time::Duration,
-};
+use std::thread;
+use std::time::Duration;
+
+use system::Calls;
 
 use super::{Request, Wanted};
 use crate::backend::Backend;
@@ -27,8 +27,7 @@ pub struct Call {
 /// This Sabiko is the one that runs, as long as this lives.
 pub struct Instance {
     _lock: File,
-    #[cfg(unix)]
-    calls: Option<std::os::unix::net::UnixListener>,
+    calls: Option<Calls>,
 }
 
 impl Instance {
@@ -52,95 +51,67 @@ impl Instance {
         }
         Ok(Some(Self {
             _lock: lock,
-            #[cfg(unix)]
-            calls: listen(dir)
+            calls: Calls::listen(dir)
                 .inspect_err(|e| crate::log!("starting Sabiko again won't show its window: {e}"))
                 .ok(),
         }))
     }
 
     /// Shows the window when Sabiko is started again.
-    #[cfg(unix)]
     pub fn answer(&mut self, backend: &Backend) {
         let Some(calls) = self.calls.take() else {
             return;
         };
         let ask = backend.asker();
-        std::thread::spawn(move || {
-            for call in calls.incoming() {
-                let Ok(call) = call else {
-                    continue;
-                };
-                match receive(call) {
+        thread::spawn(move || {
+            loop {
+                match receive(&calls) {
                     Ok(call) => ask(Request::Open(call.file.map(Wanted::File))),
-                    Err(e) => crate::log!("what Sabiko was started with couldn't be read: {e}"),
+                    Err(e) => {
+                        crate::log!("what Sabiko was started with couldn't be read: {e}");
+                        thread::sleep(Duration::from_secs(1));
+                    }
                 }
             }
         });
     }
-
-    #[cfg(not(unix))]
-    pub fn answer(&mut self, _: &Backend) {}
 }
 
-#[cfg(unix)]
-const SOCKET: &str = "running.sock";
-
-#[cfg(unix)]
-fn listen(dir: &Path) -> std::io::Result<std::os::unix::net::UnixListener> {
-    let socket = dir.join(SOCKET);
-    // One left behind: whoever listened there doesn't have the lock any more.
-    match std::fs::remove_file(&socket) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
-        _ => {}
-    }
-    std::os::unix::net::UnixListener::bind(socket)
-}
-
-/// Whoever calls may take this long to say what for.
-#[cfg(unix)]
-const PATIENCE: Duration = Duration::from_secs(2);
-
-/// Paths aren't longer than this, in bytes.
-#[cfg(unix)]
-const LONGEST: u64 = 8 * 1024;
-
-#[cfg(unix)]
-fn receive(call: UnixStream) -> std::io::Result<Call> {
-    call.set_read_timeout(Some(PATIENCE))?;
-    let mut path = Vec::new();
-    call.take(LONGEST).read_to_end(&mut path)?;
-    let path = PathBuf::from(OsString::from_vec(path));
+/// Waits for the next Sabiko that's started.
+fn receive(calls: &Calls) -> std::io::Result<Call> {
+    let path = PathBuf::from(calls.next()?);
     Ok(Call {
         file: path.is_absolute().then_some(path),
     })
 }
 
 /// Tells the Sabiko that runs.
-#[cfg(unix)]
 fn send(dir: &Path, call: &Call) {
     let path = call.file.as_deref().unwrap_or(Path::new(""));
+    let mut trouble = None;
     // It may have started just now, and not listen yet.
     for _ in 0..20 {
-        if let Ok(mut running) = UnixStream::connect(dir.join(SOCKET)) {
-            if let Err(e) = running.write_all(path.as_os_str().as_bytes()) {
-                crate::log!("Sabiko runs already, but doesn't listen: {e}");
-            }
-            return;
+        match system::call(dir, path.as_os_str()) {
+            Ok(()) => return,
+            Err(e) => trouble = Some(e),
         }
-        std::thread::sleep(Duration::from_millis(100));
+        thread::sleep(Duration::from_millis(100));
     }
-    crate::log!("Sabiko runs already, but doesn't answer");
-}
-
-#[cfg(not(unix))]
-fn send(_: &Path, _: &Call) {
-    crate::log!("Sabiko runs already");
+    if let Some(e) = trouble {
+        crate::log!("Sabiko runs already, but doesn't answer: {e}");
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn handed_on(dir: &Path, calls: &Calls, call: &Call) -> Call {
+        thread::scope(|scope| {
+            scope.spawn(|| send(dir, call));
+            receive(calls).unwrap()
+        })
+    }
 
     #[test]
     fn only_one_runs() {
@@ -152,21 +123,19 @@ mod tests {
         assert!(Instance::claim(dir.path(), None).unwrap().is_some());
     }
 
-    #[cfg(unix)]
     #[test]
     fn hands_on_what_it_was_started_with() {
         let dir = tempfile::tempdir().unwrap();
-        let calls = listen(dir.path()).unwrap();
-        for file in [None, Some(PathBuf::from("/videos/Frieren 01.mkv"))] {
+        let calls = &Calls::listen(dir.path()).unwrap();
+        let video = dir.path().join("Frieren 01.mkv");
+        for file in [None, Some(video)] {
             let call = Call { file };
-            send(dir.path(), &call);
-            assert_eq!(receive(calls.accept().unwrap().0).unwrap(), call);
+            assert_eq!(handed_on(dir.path(), calls, &call), call);
         }
         // One that isn't absolute could be anywhere.
         let call = Call {
             file: Some("01.mkv".into()),
         };
-        send(dir.path(), &call);
-        assert_eq!(receive(calls.accept().unwrap().0).unwrap(), Call::default());
+        assert_eq!(handed_on(dir.path(), calls, &call), Call::default());
     }
 }

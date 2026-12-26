@@ -17,9 +17,10 @@ use std::time::{Duration, Instant};
 
 use regex::Regex;
 
+use super::shell;
 use crate::settings::{AniCliSettings, StreamMode};
 use crate::util::http::check_online;
-use crate::util::process::{Running, find_program, path_with};
+use crate::util::process::{Running, path_with};
 use crate::util::text::regex;
 use crate::util::{Error, Result};
 
@@ -71,13 +72,14 @@ impl AniCli {
         }
     }
 
+    /// Whether it's there, with what runs it.
     pub fn is_installed(settings: &AniCliSettings) -> bool {
-        find_program(&settings.path).is_some()
+        shell::find(&settings.path).is_some_and(|script| shell::run(&script).is_ok())
     }
 
     /// The script's version, as it says itself.
     pub fn version(settings: &AniCliSettings) -> Option<String> {
-        let script = fs::read_to_string(find_program(&settings.path)?).ok()?;
+        let script = fs::read_to_string(shell::find(&settings.path)?).ok()?;
         let line = |line: &str| {
             line.trim()
                 .strip_prefix("version_number=")
@@ -188,7 +190,7 @@ impl AniCli {
 
     fn run(&self, settings: &AniCliSettings, mode: StreamMode, args: &[&str]) -> Result<Run> {
         check_online()?;
-        let script = find_program(&settings.path).ok_or_else(|| {
+        let script = shell::find(&settings.path).ok_or_else(|| {
             Error::new("ani-cli isn't installed. Install it, or set its path in Settings › Watching online.")
         })?;
         self.install_shims()?;
@@ -200,7 +202,7 @@ impl AniCli {
         };
         fs::create_dir_all(&run.dir)?;
 
-        let mut command = Command::new(script);
+        let mut command = shell::run(&script)?;
         if mode == StreamMode::Dub {
             command.arg("--dub");
         }
@@ -214,7 +216,8 @@ impl AniCli {
             .current_dir(&run.dir)
             .env("PATH", path_with(&self.dir))
             .env("SABIKO_DUMP_DIR", &run.dir)
-            .env("ANI_CLI_PLAYER", self.dir.join(PLAYER_NAME))
+            // By its name: the script takes a path with spaces apart.
+            .env("ANI_CLI_PLAYER", PLAYER_NAME)
             .env("ANI_CLI_HIST_DIR", self.dir.join("history"))
             .env("ANI_CLI_LOG", "0")
             .env("ANI_CLI_MENU", "fzf")

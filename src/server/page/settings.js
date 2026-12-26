@@ -129,6 +129,8 @@ export async function settings(root, params, asked) {
       ["vaapi", "VA-API (Intel, AMD)"],
       ["nvenc", "NVENC (Nvidia)"],
       ["qsv", "Quick Sync (Intel)"],
+      ["amf", "AMF (AMD, on Windows)"],
+      ["videotoolbox", "VideoToolbox (Mac)"],
       ["v4l2m2m", "V4L2 (Raspberry Pi)"],
     ];
     const presets = ["ultrafast", "superfast", "veryfast", "faster", "fast", "medium"];

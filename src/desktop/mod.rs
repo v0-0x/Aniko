@@ -7,6 +7,7 @@ mod instance;
 mod lock_screen;
 mod main_thread;
 mod media_keys;
+pub mod notice;
 mod program;
 mod tray;
 
@@ -148,6 +149,18 @@ pub fn give_back_memory() {
     // SAFETY: only has the allocator let go of what nobody uses.
     unsafe {
         libc::malloc_trim(0);
+    }
+}
+
+/// Says why Sabiko can't run where nobody sees what a program prints.
+pub fn say_it_failed(why: &str) {
+    if cfg!(not(target_os = "linux")) {
+        let text = format!("Sabiko can't go on: {why}");
+        rfd::MessageDialog::new()
+            .set_level(rfd::MessageLevel::Error)
+            .set_title("Sabiko")
+            .set_description(text)
+            .show();
     }
 }
 

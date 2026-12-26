@@ -1,5 +1,8 @@
 //! Sabiko: Aniko rebuilt as one native program.
 
+// Without a terminal's window behind its own.
+#![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
+
 mod anicli;
 mod anilist;
 mod aniskip;
@@ -53,6 +56,10 @@ use backend::Backend;
 use desktop::{Call, IN_BACKGROUND, Instance, LockScreen, MainThread, Program, Request, Wanted};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    start().inspect_err(|e| desktop::say_it_failed(&e.to_string()))
+}
+
+fn start() -> Result<(), Box<dyn std::error::Error>> {
     desktop::share_memory();
     // Now, as an update puts another file in its place.
     let program = Program::this()?;
