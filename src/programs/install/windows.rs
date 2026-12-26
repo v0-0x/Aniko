@@ -146,3 +146,38 @@ fn git(work: &Work<'_>) -> Result<()> {
     let _ = fs::remove_file(archive);
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::paths;
+
+    /// Projects move and rename their files: only this shows it.
+    #[test]
+    #[ignore = "it downloads all of the programs"]
+    fn installs_what_runs() {
+        let backend = Backend::open_in(tempfile::tempdir().unwrap().path()).unwrap();
+        paths::create_private_dir(&paths::programs_dir()).unwrap();
+        for (name, program, argument) in [
+            ("ffmpeg", "ffmpeg.exe", "-version"),
+            ("ffmpeg", "ffprobe.exe", "-version"),
+            ("yt-dlp", "yt-dlp.exe", "--version"),
+            ("mpv", "mpv.exe", "--version"),
+            ("GitHub CLI", "gh.exe", "--version"),
+        ] {
+            let program = paths::programs_dir().join(program);
+            if !program.exists() {
+                install(&backend, name).unwrap();
+            }
+            let ran = command(&program).arg(argument).output().unwrap();
+            assert!(ran.status.success(), "{program:?}");
+        }
+        // Also where there's a Git already.
+        git(&Work::new(&backend, "ani-cli").unwrap()).unwrap();
+        install(&backend, "ani-cli").unwrap();
+        let shell = paths::programs_dir().join(r"git\bin\bash.exe");
+        let script = paths::programs_dir().join("ani-cli");
+        let ran = command(&shell).arg(script).arg("--version").output();
+        assert!(ran.unwrap().status.success());
+    }
+}
