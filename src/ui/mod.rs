@@ -1,5 +1,6 @@
 //! The window: a bar over the pages, and the player over both.
 
+mod account;
 mod add_to_playlist;
 mod bar;
 mod bell;
@@ -15,6 +16,7 @@ mod place;
 mod quick_search;
 mod theater;
 mod theme;
+mod themes;
 mod toasts;
 mod updates;
 mod watch_picker;
@@ -31,12 +33,13 @@ use egui::{
 };
 
 use crate::anilist::{MediaId, MediaKind};
-use crate::backend::{Backend, NoticeKind};
+use crate::backend::Backend;
 use crate::desktop::{Awake, Request};
 use crate::images::Images;
 use crate::jobs::Task;
 use crate::paths;
 use crate::player::Graphics;
+use crate::settings::Holiday;
 use crate::util::Result;
 use crate::views::{self, Home};
 
@@ -105,6 +108,8 @@ pub struct App {
     watch_picker: Option<WatchPicker>,
     news: Option<WhatsNew>,
     place: Place,
+    /// The holiday theme that's on.
+    holiday: Holiday,
 }
 
 impl App {
@@ -138,6 +143,7 @@ impl App {
             watch_picker: None,
             news: WhatsNew::unseen(&backend.db, backend.was_used()),
             place: Place::load(&backend.db),
+            holiday: Holiday::Off,
             backend,
         };
         app.open(Route::Home);
@@ -272,10 +278,12 @@ impl eframe::App for App {
         self.place.update(ui);
         self.zoom(ui);
         let settings = self.backend.settings();
-        let mut notices = self.backend.take_notices();
-        notices.retain(|n| !settings.ui.mute_notices || n.kind == NoticeKind::Error);
-        self.toasts.add(ui, notices);
+        let notices = self.backend.take_notices();
+        self.toasts.add(ui, notices, settings.ui.mute_notices);
         let holiday = settings.ui.holiday.now();
+        if std::mem::replace(&mut self.holiday, holiday) != holiday {
+            holiday::tell_once(&self.backend, settings.ui.holiday);
+        }
         let theme = holiday.dress(Theme::find(&settings.ui.theme).with_accent(&settings.ui.accent));
         let moves = !settings.ui.reduced_motion;
         if Theme::applied(ui) != Some(theme) || self.moves != moves {
@@ -307,12 +315,21 @@ impl eframe::App for App {
             mine: self.mine.home.as_ref(),
             actions: &mut actions,
         };
+        let is_page_full = self.visits.last().is_some_and(|v| v.page.is_full());
+        // Nothing moves over a video or a manga, nor for no one.
+        let holiday_moves = settings.ui.holiday_effects
+            && !settings.ui.reduced_motion
+            && ui.input(|i| i.focused)
+            && !self.theater.is_open()
+            && !is_page_full;
         if !self.theater.is_full()
             && let Some(visit) = self.visits.last_mut()
         {
             if visit.page.is_full() {
                 ui.push_id(visit.number, |ui| visit.page.show(ui, &mut cx));
             } else {
+                let window = ui.max_rect();
+                holiday::paint_backdrop(ui.painter(), window, self.holiday);
                 let scrolled = ScrollArea::vertical()
                     .id_salt(visit.number)
                     .auto_shrink(false)
@@ -322,15 +339,15 @@ impl eframe::App for App {
                     route: &visit.route,
                     can_go_back,
                     is_scrolled: scrolled.state.clamped_offset().y > 8.0,
+                    holiday: self.holiday,
                 };
+                let below = window.with_min_y(window.top() + widgets::BAR_HEIGHT);
+                holiday::paint_garland(ui.painter(), below, self.holiday, holiday_moves);
                 goes_back = bar.show(ui, &mut cx);
             }
         }
-        let is_page_full = self.visits.last().is_some_and(|v| v.page.is_full());
-        // Not over a video or a manga, nor for no one.
-        let is_seen = ui.input(|i| i.focused) && !self.theater.is_full() && !is_page_full;
-        if settings.ui.holiday_effects && !settings.ui.reduced_motion && is_seen {
-            holiday::paint_effect(ui.ctx(), settings.ui.holiday.now());
+        if holiday_moves {
+            holiday::paint_effect(ui.ctx(), self.holiday);
         }
         self.theater.show(ui, frame, &mut cx);
         if !self.theater.is_open() {
@@ -350,7 +367,7 @@ impl eframe::App for App {
         }
         // Above the player's buttons.
         let bottom = if self.theater.is_full() { 90.0 } else { 20.0 };
-        self.toasts.show(ui.ctx(), bottom);
+        self.toasts.show(ui.ctx(), &self.backend, bottom);
 
         if goes_back {
             self.back(ui.ctx());

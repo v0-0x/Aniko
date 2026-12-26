@@ -21,6 +21,8 @@ use crate::util::{Error, Result};
 pub enum Play {
     /// An episode, from the library if it's there and online otherwise.
     Episode(MediaId, i32),
+    /// The same from its beginning, wherever it was left.
+    FromStart(MediaId, i32),
     Online(MediaId, i32, Via),
     Torrent(MediaId, i32, Box<TorrentPlay>),
     File(PathBuf),
@@ -111,6 +113,10 @@ fn find(backend: &Backend, play: &Play) -> Result<Request> {
             Some(file) => Ok(from_file(backend, file)),
             None => from_online(backend, *id, *episode, online::via_for(backend, *id)),
         },
+        Play::FromStart(id, episode) => Ok(Request {
+            start: 0.0,
+            ..find(backend, &Play::Episode(*id, *episode))?
+        }),
         Play::Online(id, episode, via) => from_online(backend, *id, *episode, via.clone()),
         Play::Torrent(id, episode, torrent) => from_torrent(backend, *id, *episode, torrent),
         Play::File(path) => {

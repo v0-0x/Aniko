@@ -115,6 +115,12 @@ impl History {
         self.query("WHERE ?1 = 0 ORDER BY updated_at DESC", 0)
     }
 
+    /// Forgets everything watched.
+    pub fn clear(&self) -> Result<()> {
+        self.db.conn().execute("DELETE FROM watch_history", [])?;
+        Ok(())
+    }
+
     fn query(&self, condition: &str, id: MediaId) -> Vec<Watched> {
         let sql = format!(
             "SELECT media_id, episode, position, duration, updated_at FROM watch_history {condition}"
@@ -165,5 +171,7 @@ mod tests {
             (200.0, 1400.0)
         );
         assert_eq!(history.all().len(), 3);
+        history.clear().unwrap();
+        assert!(history.all().is_empty());
     }
 }

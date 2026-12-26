@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use crate::anilist::{Media, MediaId, MediaKind};
+use crate::anilist::{Media, MediaId, MediaKind, Status};
 use crate::backend::Backend;
 use crate::images::Images;
 use crate::manga::Start;
@@ -18,13 +18,24 @@ pub enum Route {
     SearchManga,
     /// The search page, with a genre chosen.
     Genre(MediaKind, String),
+    /// The same with any search, as its address has it.
+    Find(String),
     Discover,
     Library,
     /// What could go from the library.
     Cleanup,
     Lists,
+    /// The same, open at one of them.
+    List(MediaKind, Status),
     Schedule,
     Settings,
+    /// The settings, open at their part about how Sabiko looks.
+    Appearance,
+    /// The same at the one about new versions.
+    Updates,
+    /// What a user of AniList does there, by their name; or the one who's
+    /// logged in.
+    Profile(Option<String>),
     Anime(MediaId),
     Downloads,
     Torrents,

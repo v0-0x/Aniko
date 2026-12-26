@@ -26,6 +26,7 @@ mod paths;
 mod player;
 mod playlists;
 mod providers;
+mod recommended;
 mod searches;
 mod server;
 mod settings;

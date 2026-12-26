@@ -61,7 +61,11 @@ const SECTIONS: [(Section, &str, &str); 12] = [
     (Section::Extensions, "Extensions", "marketplace plugins"),
     (Section::Appearance, "Appearance", "ui look"),
     (Section::Desktop, "Desktop app", "programs install"),
-    (Section::Account, "Account", "login notifications alerts"),
+    (
+        Section::Account,
+        "Account",
+        "anilist login notifications alerts",
+    ),
     (Section::Data, "Data", "backup cache logs"),
     (Section::Updates, "Updates", "version about beta"),
 ];
@@ -72,6 +76,24 @@ pub struct SettingsPage {
     /// What's being looked for in all of them.
     looked_for: String,
     data: data::DataSection,
+}
+
+impl SettingsPage {
+    /// Open at how Sabiko looks.
+    pub fn at_looks() -> Self {
+        Self {
+            section: Section::Appearance,
+            ..Self::default()
+        }
+    }
+
+    /// Open at what's about new versions.
+    pub fn at_updates() -> Self {
+        Self {
+            section: Section::Updates,
+            ..Self::default()
+        }
+    }
 }
 
 impl Page for SettingsPage {
@@ -268,16 +290,17 @@ fn percent(ui: &mut egui::Ui, value: &mut f64, range: std::ops::RangeInclusive<f
 }
 
 fn notifications(ui: &mut egui::Ui, settings: &mut Settings) {
-    looking::part(ui, "Notifications");
+    looking::part(ui, "Alerts");
     let NotifySettings {
         new_episodes,
         downloads,
     } = &mut settings.notify;
-    let help = "Of the anime you're watching. On your desktop, while Sabiko isn't in front.";
-    toggle(ui, "Notify of new episodes", help, new_episodes);
-    let help = "Also what the auto downloader took, and new files in your library.";
-    toggle(ui, "Notify of downloads", help, downloads);
-    let help = "Only what goes wrong shows in the window's corner.";
+    let help = "For anime you're watching. On your desktop too, while Sabiko isn't in front.";
+    toggle(ui, "New episodes", help, new_episodes);
+    let help = "When a download finishes or new episodes reach your library.";
+    toggle(ui, "Episodes ready to watch", help, downloads);
+    let help =
+        "Alerts wait in the bell, and only what goes wrong shows. Also in the account's menu.";
     let mutes = &mut settings.ui.mute_notices;
     toggle(ui, "Mute pop-ups", help, mutes);
 }
@@ -285,16 +308,18 @@ fn notifications(ui: &mut egui::Ui, settings: &mut Settings) {
 fn account(ui: &mut egui::Ui, cx: &mut Cx<'_>, settings: &mut Settings) {
     match cx.backend.anilist.viewer() {
         Some(viewer) => {
-            setting(ui, &viewer.name, "Logged in with AniList.", |ui| {
+            let help = "Lists, progress and scores sync with AniList.";
+            setting(ui, &viewer.name, help, |ui| {
                 if button(ui, Look::Word, Some(Icon::LogOut), "Log out").clicked() {
                     cx.backend.logout();
                 }
             });
         }
         None => {
-            let help = "Your lists, progress and scores, the same everywhere.";
-            setting(ui, "AniList", help, |ui| {
-                if button(ui, Look::Filled, Some(Icon::LogIn), "Log in").clicked() {
+            let help = "Your list is stored on this computer until you log in to AniList.";
+            setting(ui, "Not connected", help, |ui| {
+                let label = "Log in with AniList";
+                if button(ui, Look::Filled, Some(Icon::LogIn), label).clicked() {
                     cx.actions.push(Action::LogIn);
                 }
             });

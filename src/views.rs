@@ -34,6 +34,40 @@ pub struct Card {
     last_activity: i64,
 }
 
+/// What cards can be sorted by.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Order {
+    #[default]
+    Activity,
+    Title,
+    Score,
+    Progress,
+    /// The next episode to air first.
+    Airing,
+}
+
+impl Order {
+    /// Sorts cards that were by activity already, which is kept where they
+    /// don't differ.
+    pub fn sort(self, cards: &mut [&Card], language: TitleLanguage) {
+        let progress = |card: &Card| card.entry.as_ref().map_or(0, |e| e.progress);
+        let score = |card: &Card| card.entry.as_ref().map_or(0.0, |e| e.score);
+        match self {
+            Self::Activity => {}
+            Self::Title => {
+                cards.sort_by_cached_key(|card| card.media.title(language).to_lowercase());
+            }
+            Self::Score => cards.sort_by(|a, b| score(b).total_cmp(&score(a))),
+            Self::Progress => cards.sort_by_key(|card| Reverse(progress(card))),
+            Self::Airing => cards.sort_by_key(|card| {
+                let next = card.media.next_airing_episode.as_ref();
+                next.map_or(i64::MAX, |next| next.airing_at)
+            }),
+        }
+    }
+}
+
 /// An anime to go on with.
 #[derive(Clone)]
 pub struct ContinueItem {
@@ -55,6 +89,8 @@ pub struct Home {
     pub lists: HashMap<Status, Vec<Card>>,
     /// Anime with files here, with or without being on the list.
     pub library: Vec<Card>,
+    /// How many more there are that AniList wasn't asked about yet.
+    pub unknown: usize,
     /// Manga by status.
     pub manga: HashMap<Status, Vec<Card>>,
     pub news: AllNews,
@@ -88,7 +124,9 @@ pub fn home(backend: &Backend) -> Home {
         .media_ids()
         .filter(|id| list.find(*id).is_none())
         .collect();
+    let count = others.len();
     let others = backend.anilist.media_batch(&others);
+    let unknown = count - others.len();
     let card = |media: &Arc<Media>, entry: Option<&ListEntry>| {
         let here = files.episodes(media.id);
         let updated = entry.map_or(0, |e| e.updated_at);
@@ -122,6 +160,7 @@ pub fn home(backend: &Backend) -> Home {
         to_continue: to_continue(backend, &list, &files, &history),
         lists,
         library,
+        unknown,
         manga: manga_lists(backend, language),
         news: notifications::all(backend),
     }
@@ -179,6 +218,15 @@ pub fn hide_from_continue(backend: &Backend, id: MediaId, episode: i32) -> Resul
             hidden_at: unix_now(),
         },
     );
+    backend.db.set_kv(HIDDEN, &hidden)?;
+    backend.changed();
+    Ok(())
+}
+
+/// Puts an anime back that was taken off "Continue watching".
+pub fn show_in_continue(backend: &Backend, id: MediaId) -> Result<()> {
+    let mut hidden: HashMap<MediaId, Hidden> = backend.db.get_kv(HIDDEN).unwrap_or_default();
+    hidden.remove(&id);
     backend.db.set_kv(HIDDEN, &hidden)?;
     backend.changed();
     Ok(())

@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
 use std::thread;
 
 use crate::anicli::AniCli;
-use crate::anilist::{AniList, EntryUpdate, Media, MediaId, SearchParams};
+use crate::anilist::{AniList, EntryUpdate, Media, MediaId, SearchParams, Status};
 use crate::db::Db;
 use crate::desktop::{Awake, Request, Requests, Tray, Window};
 use crate::discord::Discord;
@@ -17,7 +17,7 @@ use crate::jobs::{Pool, Task};
 use crate::library::trash::{Item, Outcome, Trash};
 use crate::library::{self, Catalogue, Index, LocalFile, ScanProgress, ScanResult, Watcher};
 use crate::manga::{self, MangaDownloads};
-use crate::notifications::{self, News, Notifications};
+use crate::notifications::{self, News, Notifications, Topic};
 use crate::player::TrackStore;
 use crate::player::outside::Outside;
 use crate::server::Server;
@@ -38,11 +38,33 @@ pub enum NoticeKind {
 }
 
 /// Something to tell the user in passing.
-#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Notice {
     pub kind: NoticeKind,
     pub text: String,
+    /// What can be done about it right there.
+    pub offer: Option<Offer>,
+    /// Shown even with pop-ups muted.
+    pub is_always_shown: bool,
 }
+
+impl Notice {
+    pub fn new(kind: NoticeKind, text: impl Into<String>) -> Self {
+        Self {
+            kind,
+            text: text.into(),
+            offer: None,
+            is_always_shown: false,
+        }
+    }
+}
+
+/// A button on a notice, like "Undo".
+pub struct Offer {
+    pub label: &'static str,
+    pub accept: Accept,
+}
+
+type Accept = Box<dyn FnOnce(&Arc<Backend>) + Send>;
 
 pub struct Backend {
     pub db: Arc<Db>,
@@ -106,15 +128,15 @@ impl Backend {
         let mut notices = Vec::new();
         if let Some(aniko) = paths::aniko_db() {
             match import::import_once(&db, &aniko) {
-                Ok(true) => notices.push(Notice {
-                    kind: NoticeKind::Success,
-                    text: "Copied your library, history and settings from Aniko".into(),
-                }),
+                Ok(true) => notices.push(Notice::new(
+                    NoticeKind::Success,
+                    "Copied your library, history and settings from Aniko",
+                )),
                 Ok(false) => {}
-                Err(e) => notices.push(Notice {
-                    kind: NoticeKind::Error,
-                    text: format!("Aniko's data couldn't be copied: {e}"),
-                }),
+                Err(e) => notices.push(Notice::new(
+                    NoticeKind::Error,
+                    format!("Aniko's data couldn't be copied: {e}"),
+                )),
             }
         }
         let library = library::Store::new(Arc::clone(&db));
@@ -278,15 +300,45 @@ impl Backend {
         self.window.redraw();
     }
 
+    /// Says something in the window's corner. What went wrong is also kept
+    /// with the news.
     pub fn notify(&self, kind: NoticeKind, text: impl Into<String>) {
-        lock(&self.notices).push(Notice {
-            kind,
-            text: text.into(),
+        let notice = Notice::new(kind, text);
+        if kind == NoticeKind::Error {
+            let news = News {
+                title: "Error".to_owned(),
+                text: notice.text.clone(),
+                topic: Topic::Error,
+                ..News::default()
+            };
+            notifications::record(self, news, false);
+        }
+        self.tell_of(notice);
+    }
+
+    /// Says that something was done, with a button that does more about it.
+    pub fn offer(
+        &self,
+        text: impl Into<String>,
+        label: &'static str,
+        accept: impl FnOnce(&Arc<Self>) + Send + 'static,
+    ) {
+        self.tell_of(Notice {
+            offer: Some(Offer {
+                label,
+                accept: Box::new(accept),
+            }),
+            ..Notice::new(NoticeKind::Success, text)
         });
+    }
+
+    pub fn tell_of(&self, notice: Notice) {
+        lock(&self.notices).push(notice);
         self.window.redraw();
     }
 
-    fn report<T>(&self, result: Result<T>) -> Option<T> {
+    /// Tells what went wrong, if something did.
+    pub fn report<T>(&self, result: Result<T>) -> Option<T> {
         result
             .inspect_err(|e| self.notify(NoticeKind::Error, e.0.clone()))
             .ok()
@@ -410,6 +462,7 @@ impl Backend {
                     let news = News {
                         title: "Library".to_owned(),
                         text: text.clone(),
+                        topic: Topic::Scan,
                         ..News::default()
                     };
                     let is_said = result.added > 0 && settings.notify.downloads;
@@ -421,7 +474,16 @@ impl Backend {
                     self.notify(NoticeKind::Error, text);
                 }
             }
-            Err(e) => self.notify(NoticeKind::Error, e.0),
+            Err(e) => {
+                let news = News {
+                    title: "The library couldn't be scanned".to_owned(),
+                    text: e.0.clone(),
+                    topic: Topic::ScanFailed,
+                    ..News::default()
+                };
+                notifications::record(self, news, false);
+                self.tell_of(Notice::new(NoticeKind::Error, e.0));
+            }
         }
         self.reload_files();
     }
@@ -515,12 +577,24 @@ impl Backend {
 
     /// Sends what's waiting to AniList, and fetches the account's lists.
     pub fn sync_list(&self) {
-        self.report(self.anilist.send_queued());
+        self.send_changes();
         // Offline, the list as it was is shown: nothing to say about that.
         if let Err(e) = self.anilist.refresh_lists() {
             crate::log!("anilist: {e}");
         }
         self.changed();
+    }
+
+    /// The same because the user asked for it, who's told how it went.
+    pub fn sync_now(self: &Arc<Self>) {
+        self.run(|b| {
+            b.send_changes();
+            let synced = b.anilist.refresh_lists();
+            if b.report(synced).is_some() {
+                b.notify(NoticeKind::Success, "Synced with AniList");
+            }
+            b.changed();
+        });
     }
 
     pub fn update_entry(self: &Arc<Self>, update: EntryUpdate) {
@@ -531,12 +605,48 @@ impl Backend {
         self.change_list(move |b| b.anilist.remove(id));
     }
 
+    /// Puts an anime or manga on one of the lists, or takes it off them all.
+    /// Says so, with a way back.
+    pub fn move_entry(self: &Arc<Self>, media: &Arc<Media>, status: Option<Status>) {
+        let media = Arc::clone(media);
+        self.change_list(move |b| {
+            let title = media.title(b.settings().ui.title_language);
+            let before = b.anilist.entry(media.id);
+            let said = match status {
+                Some(status) => {
+                    b.anilist.update(EntryUpdate {
+                        media_id: media.id,
+                        status: Some(status),
+                        progress: media.length().filter(|_| status == Status::Completed),
+                        ..EntryUpdate::default()
+                    })?;
+                    format!("{title} is on your {} list", status.label(media.kind()))
+                }
+                None => {
+                    b.anilist.remove(media.id)?;
+                    format!("Removed {title} from your list")
+                }
+            };
+            let id = media.id;
+            b.offer(said, "Undo", move |b| match before {
+                Some(entry) => b.update_entry(EntryUpdate::from(&entry)),
+                None => b.remove_entry(id),
+            });
+            Ok(())
+        });
+    }
+
     fn change_list(self: &Arc<Self>, change: impl FnOnce(&Self) -> Result<()> + Send + 'static) {
         self.run(move |b| {
             b.report(change(b));
             b.changed();
-            b.report(b.anilist.send_queued());
+            b.send_changes();
         });
+    }
+
+    fn send_changes(&self) {
+        self.report(self.anilist.send_queued());
+        notifications::note_waiting(self);
     }
 
     /// An episode got going: the anime is being watched now.
@@ -590,7 +700,7 @@ impl Backend {
             if let Some(text) = b.report(change(b)).flatten() {
                 b.notify(NoticeKind::Success, text);
                 b.changed();
-                b.report(b.anilist.send_queued());
+                b.send_changes();
             }
         });
     }
@@ -600,7 +710,7 @@ impl Backend {
         self.run(move |b| {
             let viewer = b.anilist.login(&pasted)?;
             b.changed();
-            b.notify(NoticeKind::Success, format!("Logged in as {}", viewer.name));
+            b.notify(NoticeKind::Success, format!("Welcome, {}", viewer.name));
             b.sync_list();
             Ok(())
         })

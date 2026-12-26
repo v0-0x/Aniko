@@ -14,7 +14,7 @@ use crate::ui::widgets::{Look, button, muted, text_field};
 /// AniList's word for something, and how it's shown.
 type Choice = (&'static str, &'static str);
 
-const GENRES: [&str; 18] = [
+pub const GENRES: [&str; 18] = [
     "Action",
     "Adventure",
     "Comedy",

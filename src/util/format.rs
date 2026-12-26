@@ -66,6 +66,18 @@ pub fn ago(unix: i64) -> String {
     )
 }
 
+/// The same in a letter: `5m`, `2h`, `3d`, `4w`.
+pub fn short_ago(unix: i64) -> String {
+    let seconds = crate::util::unix_now() - unix;
+    match seconds {
+        ..60 => "now".to_owned(),
+        60..3600 => format!("{}m", seconds / 60),
+        3600..86_400 => format!("{}h", seconds / 3600),
+        86_400..1_209_600 => format!("{}d", seconds / 86_400),
+        _ => format!("{}w", seconds / (7 * 86_400)),
+    }
+}
+
 /// Like "1 h 20 min".
 pub fn duration(minutes: f64) -> String {
     let minutes = minutes.round() as i64;
@@ -138,6 +150,16 @@ pub fn anime_season(months_ahead: u32) -> (&'static str, i32) {
     (season, now.year() + (month0 / 12) as i32)
 }
 
+/// HTML's names for characters, as the characters.
+pub fn unescape(html: &str) -> String {
+    html.replace("&quot;", "\"")
+        .replace("&#039;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&nbsp;", " ")
+        .replace("&amp;", "&")
+}
+
 /// AniList descriptions carry a little HTML even when asked not to.
 pub fn plain_text(html: &str) -> String {
     let mut out = String::with_capacity(html.len());
@@ -155,13 +177,7 @@ pub fn plain_text(html: &str) -> String {
         rest = &rest[start + end + 1..];
     }
     out.push_str(rest);
-    let decoded = out
-        .replace("&quot;", "\"")
-        .replace("&#039;", "'")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&nbsp;", " ")
-        .replace("&amp;", "&");
+    let decoded = unescape(&out);
     let lines: Vec<&str> = decoded
         .lines()
         .map(str::trim)

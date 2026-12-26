@@ -12,9 +12,9 @@ use self::fetch::fetch;
 use self::queue::Run;
 pub use self::queue::{Download, Downloads, Status};
 use crate::anilist::{Media, MediaId, MediaKind};
-use crate::backend::{Backend, NoticeKind};
+use crate::backend::{Backend, Notice, NoticeKind};
 use crate::library::{self, Index, Kind, LocalFile};
-use crate::notifications::{self, News};
+use crate::notifications::{self, News, Topic};
 use crate::online::{self, Stream, Via};
 use crate::settings::{LibrarySettings, StreamMode};
 use crate::util::text::file_name;
@@ -64,7 +64,11 @@ fn finish(backend: &Arc<Backend>, run: &Run, result: Result<PathBuf>) {
         text,
         image: download.image.clone(),
         media: Some((MediaKind::Anime, download.media_id)),
-        is_bad: !is_done,
+        topic: if is_done {
+            Topic::Downloaded
+        } else {
+            Topic::DownloadFailed
+        },
         ..News::default()
     };
     notifications::record(backend, news, backend.settings().notify.downloads);
@@ -73,7 +77,7 @@ fn finish(backend: &Arc<Backend>, run: &Run, result: Result<PathBuf>) {
         backend.notify(NoticeKind::Success, text);
     } else {
         let text = format!("{title}, episode {episode}: {}", download.error);
-        backend.notify(NoticeKind::Error, text);
+        backend.tell_of(Notice::new(NoticeKind::Error, text));
     }
 }
 

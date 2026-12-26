@@ -11,9 +11,10 @@ use lucide_icons::Icon;
 use super::cx::{Cx, Route};
 use super::theme::{self, RADIUS, Theme};
 use super::widgets::{
-    badge, colored_badge, fit_text, menu_choice, menu_item, paint_icon, paint_line, paint_picture,
+    badge, colored_badge, fit_text, menu_choice, menu_item, menu_label, paint_icon, paint_line,
+    paint_picture,
 };
-use crate::anilist::{EntryUpdate, ListEntry, Media, MediaKind, Status};
+use crate::anilist::{ListEntry, Media, MediaKind, Status};
 use crate::manga::Start;
 use crate::player::Play;
 use crate::settings::{CardSize, UiSettings};
@@ -358,23 +359,25 @@ pub fn format_name(format: &str) -> String {
 }
 
 /// A menu to put an anime or manga on a list, or take it off.
-pub fn status_menu(ui: &mut Ui, cx: &Cx<'_>, media: &Media, entry: Option<&ListEntry>) {
+pub fn status_menu(ui: &mut Ui, cx: &Cx<'_>, media: &Arc<Media>, entry: Option<&ListEntry>) {
+    let label = match entry {
+        Some(entry) => format!("On your list: {}", entry.status.label(media.kind())),
+        None => "Not on your list".to_owned(),
+    };
+    menu_label(ui, &label);
     for status in Status::ALL {
         let is_on = entry.is_some_and(|e| e.status == status);
-        if menu_choice(ui, is_on, status.label(media.kind())) {
-            cx.backend.update_entry(EntryUpdate {
-                media_id: media.id,
-                status: Some(status),
-                progress: media.length().filter(|_| status == Status::Completed),
-                ..EntryUpdate::default()
-            });
+        if menu_choice(ui, is_on, status.label(media.kind())) && !is_on {
+            cx.backend.move_entry(media, Some(status));
         }
     }
-    if entry.is_some() {
-        ui.separator();
-        if menu_item(ui, Icon::Trash2, "Remove from my list") {
-            cx.backend.remove_entry(media.id);
-        }
+    ui.separator();
+    if entry.is_some() && menu_item(ui, Icon::Trash2, "Remove from my list") {
+        cx.backend.move_entry(media, None);
+    }
+    if menu_item(ui, Icon::ExternalLink, "View on AniList") {
+        let url = egui::OpenUrl::new_tab(media.address());
+        ui.ctx().open_url(url);
     }
 }
 
@@ -419,8 +422,16 @@ pub fn continue_card(ui: &mut Ui, cx: &mut Cx<'_>, item: &ContinueItem, rect: Re
 
     let hide = |cx: &Cx<'_>| {
         let episode = item.episode;
-        cx.backend
-            .run(move |b| views::hide_from_continue(b, id, episode));
+        cx.backend.run(move |b| {
+            if b.report(views::hide_from_continue(b, id, episode))
+                .is_none()
+            {
+                return;
+            }
+            b.offer("Removed from Continue watching", "Undo", move |b| {
+                b.run(move |b| b.report(views::show_in_continue(b, id)));
+            });
+        });
     };
     let remove = frame.corner_button(ui, 0, Icon::Minus, "Remove from Continue watching");
     let info = frame.corner_button(ui, 1, Icon::Info, "Anime page");
@@ -432,12 +443,18 @@ pub fn continue_card(ui: &mut Ui, cx: &mut Cx<'_>, item: &ContinueItem, rect: Re
         cx.play(Play::Episode(id, item.episode));
     }
     Popup::context_menu(&frame.response).show(|ui| {
-        if menu_item(ui, Icon::Play, "Play") {
+        let is_started = item.left > 0.0;
+        let label = if is_started { "Resume" } else { "Play" };
+        if menu_item(ui, Icon::Play, label) {
             cx.play(Play::Episode(id, item.episode));
+        }
+        if is_started && menu_item(ui, Icon::RotateCcw, "Play from the beginning") {
+            cx.play(Play::FromStart(id, item.episode));
         }
         if menu_item(ui, Icon::Info, "Anime page") {
             cx.open(Route::Anime(id));
         }
+        ui.separator();
         if menu_item(ui, Icon::Minus, "Remove from Continue watching") {
             hide(cx);
         }

@@ -6,7 +6,9 @@ use lucide_icons::Icon;
 use super::{looking, setting, toggle};
 use crate::settings::{CardSize, Holiday, HomeRow, Settings, TitleLanguage, UiSettings};
 use crate::ui::theme::{self, THEMES, Theme};
-use crate::ui::widgets::{Look, button, choices, dropdown, icon_button, list_row, rows, switch};
+use crate::ui::widgets::{
+    Look, button, choices, dropdown, icon_button, list_row, muted, rows, switch,
+};
 
 /// Colours to choose from, each with its name.
 const ACCENTS: [(u32, &str); 9] = [
@@ -29,6 +31,8 @@ pub fn show(ui: &mut egui::Ui, settings: &mut Settings) {
             for option in THEMES {
                 if theme_card(ui, option, settings.ui.theme == option.id) {
                     settings.ui.theme = option.id.to_owned();
+                    // With the color it's made for.
+                    settings.ui.accent.clear();
                 }
             }
         });
@@ -60,16 +64,7 @@ pub fn show(ui: &mut egui::Ui, settings: &mut Settings) {
         ];
         choices(ui, &mut settings.ui.card_size, &sizes);
     });
-    let holidays = Holiday::ALL.map(|holiday| (holiday, holiday.name()));
-    let help = "Each in its time, or one for the whole year.";
-    setting(ui, "Holiday theme", help, |ui| {
-        dropdown(ui, "holiday", &mut settings.ui.holiday, &holidays);
-    });
-    if settings.ui.holiday != Holiday::Off {
-        let help = "Snow, petals, bats. The window is drawn all the time then, which takes power.";
-        let effects = &mut settings.ui.holiday_effects;
-        toggle(ui, "Holiday effects", help, effects);
-    }
+    holidays(ui, &mut settings.ui);
     toggle(ui, "Less motion", "", &mut settings.ui.reduced_motion);
     looking::part(ui, "What's shown");
     setting(ui, "Titles", "", |ui| {
@@ -88,10 +83,58 @@ pub fn show(ui: &mut egui::Ui, settings: &mut Settings) {
     }
 }
 
+fn holidays(ui: &mut egui::Ui, settings: &mut UiSettings) {
+    let now = settings.holiday.now();
+    let help = match settings.holiday {
+        Holiday::Auto => {
+            let each =
+                Holiday::THEMES.map(|holiday| format!("{} {}", holiday.name(), holiday.when()));
+            let on_now = match now {
+                Holiday::Off => String::new(),
+                now => format!(" {} is on now.", now.name()),
+            };
+            format!("Each in its time: {}.{on_now}", each.join(", "))
+        }
+        Holiday::Off => "No holiday colors, decorations or animations.".to_owned(),
+        _ => format!("{}, whatever the date.", now.name()),
+    };
+    let always = Holiday::THEMES.map(|holiday| (holiday, format!("Always {}", holiday.name())));
+    let mut options = vec![
+        (Holiday::Auto, "By the date".to_owned()),
+        (Holiday::Off, "Off".to_owned()),
+    ];
+    options.extend(always);
+    setting(ui, "Holiday themes", &help, |ui| {
+        dropdown(ui, "holiday", &mut settings.holiday, &options);
+    });
+    if settings.holiday != Holiday::Off {
+        let help = format!(
+            "{} over the pages. The window is drawn all the time then, which takes power. Off with less motion.",
+            now.effect_name()
+        );
+        toggle(
+            ui,
+            "Holiday animations",
+            &help,
+            &mut settings.holiday_effects,
+        );
+    }
+}
+
 fn accent(ui: &mut egui::Ui, settings: &mut UiSettings) {
     let theme = Theme::of(ui.ctx());
     let chosen = Color32::from_hex(&settings.accent).ok();
     ui.label(egui::RichText::new("Accent color").font(theme::medium(14.0)));
+    match settings.holiday.now() {
+        Holiday::Off => {}
+        now => {
+            let name = now.name();
+            muted(
+                ui,
+                format!("While the {name} theme is on, its color is used instead."),
+            );
+        }
+    }
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 12.0;
         let look = if chosen.is_none() {

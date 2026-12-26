@@ -15,6 +15,7 @@ use std::time::Duration;
 use github::{Failure, GitHub};
 
 use crate::backend::Backend;
+use crate::notifications;
 use crate::util::{Error, Result, unix_now};
 
 /// This build, as the package's build script says.
@@ -178,7 +179,12 @@ pub fn check(backend: &Backend) {
         // What the last check found still stands.
         Err(e) => status.error = Some(e.explain()),
     }
+    let news = status.latest.clone().filter(|_| status.is_available);
     drop(status);
+    if let Some(latest) = news {
+        let kind = if latest.is_beta { " (beta)" } else { "" };
+        notifications::tell_of_version(backend, &format!("{}{kind}", latest.number));
+    }
     backend.redraw();
 }
 
