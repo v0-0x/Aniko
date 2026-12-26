@@ -1,5 +1,10 @@
 //! Settings. A change is saved as it's made.
 
+mod downloads;
+mod extensions;
+mod manga;
+mod torrents;
+
 use std::path::PathBuf;
 
 use egui::{ComboBox, RichText, Slider, vec2};
@@ -21,6 +26,10 @@ enum Section {
     Library,
     Playback,
     Online,
+    Downloads,
+    Torrents,
+    Manga,
+    Extensions,
     Appearance,
     Account,
 }
@@ -42,6 +51,10 @@ impl Page for SettingsPage {
                 (Section::Library, "Library", None),
                 (Section::Playback, "Playback", None),
                 (Section::Online, "Watching online", None),
+                (Section::Downloads, "Downloads", None),
+                (Section::Torrents, "Torrents", None),
+                (Section::Manga, "Manga", None),
+                (Section::Extensions, "Extensions", None),
                 (Section::Appearance, "Appearance", None),
                 (Section::Account, "Account", None),
             ];
@@ -51,6 +64,10 @@ impl Page for SettingsPage {
                 Section::Library => self.library(ui, cx, &mut settings),
                 Section::Playback => playback(ui, &mut settings),
                 Section::Online => online(ui, &mut settings),
+                Section::Downloads => downloads::show(ui, cx, &mut settings),
+                Section::Torrents => torrents::show(ui, cx, &mut settings),
+                Section::Manga => manga::show(ui, cx, &mut settings),
+                Section::Extensions => extensions::show(ui, cx, &mut settings),
                 Section::Appearance => appearance(ui, &mut settings),
                 Section::Account => account(ui, cx),
             }

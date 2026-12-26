@@ -1,13 +1,20 @@
 //! The app's pages.
 
+mod auto_downloader;
 mod discover;
+mod downloads;
 mod entry;
+mod extensions;
 mod home;
 mod library;
 mod lists;
+mod manga;
+mod manga_entry;
+mod manga_reader;
 mod schedule;
 mod search;
 mod settings;
+mod torrents;
 
 use super::cx::{Page, Route};
 use super::widgets::{BAR_HEIGHT, PAGE_MARGIN};
@@ -23,6 +30,17 @@ pub fn open(route: &Route) -> Box<dyn Page> {
         Route::Schedule => Box::<schedule::SchedulePage>::default(),
         Route::Settings => Box::<settings::SettingsPage>::default(),
         Route::Anime(id) => Box::new(entry::EntryPage::new(*id)),
+        Route::Downloads => Box::<downloads::DownloadsPage>::default(),
+        Route::Torrents => Box::<torrents::TorrentsPage>::default(),
+        Route::AutoDownloader => Box::<auto_downloader::AutoDownloaderPage>::default(),
+        Route::Extensions => Box::<extensions::ExtensionsPage>::default(),
+        Route::Manga => Box::<manga::MangaPage>::default(),
+        Route::MangaEntry(id) => Box::new(manga_entry::MangaEntryPage::new(*id)),
+        Route::MangaReader {
+            id,
+            provider,
+            chapter,
+        } => Box::new(manga_reader::MangaReaderPage::new(*id, provider, chapter)),
     }
 }
 

@@ -8,13 +8,18 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use crate::db::Db;
-use crate::settings::Settings;
+use crate::settings::{LibrarySettings, Settings};
 use crate::util::{Error, Result};
 
 const IMPORTED: &str = "aniko-import";
 
-/// What's copied: each table's columns, and which of its rows.
-const TABLES: [(&str, &str, &str); 7] = [
+/// Set once what the first beta left behind was copied too.
+const IMPORTED_REST: &str = "aniko-import-2";
+
+/// A table's columns to copy, and which of its rows.
+type Table = (&'static str, &'static str, &'static str);
+
+const TABLES: [Table; 7] = [
     (
         "kv",
         "key, value",
@@ -52,37 +57,86 @@ const TABLES: [(&str, &str, &str); 7] = [
     ),
 ];
 
+/// What Sabiko's first beta had no use for.
+const REST: [Table; 7] = [
+    (
+        "local_list",
+        "media_id, type, status, progress, score, repeat, media, updated_at",
+        "type = 'MANGA'",
+    ),
+    (
+        "stream_mappings",
+        "provider, media_id, mode, value",
+        "provider != 'ani-cli'",
+    ),
+    (
+        "extensions",
+        "id, manifest, payload, enabled, user_config, installed_at, updated_at",
+        "1",
+    ),
+    ("extension_storage", "ext_id, key, value", "1"),
+    ("autodownload_rules", "id, data", "1"),
+    ("autodownload_items", "key, rule_id, title, created_at", "1"),
+    (
+        "manga_progress",
+        "media_id, provider, chapter_id, chapter_number, page, updated_at",
+        "1",
+    ),
+];
+
 /// Copies Aniko's data unless that was done before. Says whether it did.
 pub fn import_once(db: &Db, aniko_db: &Path) -> Result<bool> {
-    if db.get_kv::<bool>(IMPORTED).is_some() {
-        return Ok(false);
+    let mut has_copied = false;
+    if db.get_kv::<bool>(IMPORTED).is_none() {
+        if let Some(settings) = import(db, aniko_db, &TABLES)? {
+            settings.save(db)?;
+        }
+        db.set_kv(IMPORTED, &true)?;
+        has_copied = true;
     }
-    import(db, aniko_db)?;
-    db.set_kv(IMPORTED, &true)?;
-    Ok(true)
+    if db.get_kv::<bool>(IMPORTED_REST).is_none() {
+        if let Some(aniko) = import(db, aniko_db, &REST)? {
+            // What the first beta had settings for may have been changed here.
+            let here = Settings::load(db);
+            let settings = Settings {
+                library: LibrarySettings {
+                    download_dir: aniko.library.download_dir,
+                    ..here.library
+                },
+                playback: here.playback,
+                ani_cli: here.ani_cli,
+                ui: here.ui,
+                ..aniko
+            };
+            settings.save(db)?;
+        }
+        db.set_kv(IMPORTED_REST, &true)?;
+        has_copied = true;
+    }
+    Ok(has_copied)
 }
 
-fn import(db: &Db, aniko_db: &Path) -> Result<()> {
+/// Copies tables, and returns Aniko's settings as they'd be here.
+fn import(db: &Db, aniko_db: &Path, tables: &[Table]) -> Result<Option<Settings>> {
     let settings = {
         let mut conn = db.conn();
         let path = aniko_db
             .to_str()
             .ok_or_else(|| Error::new("Aniko's data folder has a name that isn't text"))?;
         conn.execute("ATTACH DATABASE ?1 AS aniko", [path])?;
-        let copied = copy_tables(&mut conn);
+        let copied = copy_tables(&mut conn, tables);
         conn.execute_batch("DETACH DATABASE aniko")?;
         copied?
     };
-    if let Some(raw) = settings.and_then(|raw| serde_json::from_str(&raw).ok()) {
-        convert_settings(raw).save(db)?;
-    }
-    Ok(())
+    Ok(settings
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .map(convert_settings))
 }
 
 /// Copies the rows in one transaction, and returns Aniko's settings.
-fn copy_tables(conn: &mut rusqlite::Connection) -> Result<Option<String>> {
+fn copy_tables(conn: &mut rusqlite::Connection, tables: &[Table]) -> Result<Option<String>> {
     let tx = conn.transaction()?;
-    for (table, columns, rows) in TABLES {
+    for (table, columns, rows) in tables {
         tx.execute(
             &format!(
                 "INSERT OR REPLACE INTO main.{table}({columns})

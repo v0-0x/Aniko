@@ -8,6 +8,7 @@ use std::thread;
 use crate::anicli::AniCli;
 use crate::anilist::{AniList, EntryUpdate, Media, MediaId, SearchParams};
 use crate::db::Db;
+use crate::extensions::Extensions;
 use crate::history::History;
 use crate::jobs::{Pool, Task};
 use crate::library::{self, Catalogue, Index, ScanProgress, ScanResult, Watcher};
@@ -40,6 +41,7 @@ pub struct Backend {
     pub history: History,
     pub tracks: TrackStore,
     pub anicli: AniCli,
+    pub extensions: Extensions,
     settings: RwLock<Arc<Settings>>,
     files: RwLock<Arc<Index>>,
     /// Goes up with every change to the list, library or history: what was
@@ -97,6 +99,7 @@ impl Backend {
             history: History::new(Arc::clone(&db)),
             tracks: TrackStore::new(Arc::clone(&db)),
             anicli: AniCli::new(dir.join("ani-cli")),
+            extensions: Extensions::new(Arc::clone(&db)),
             settings: RwLock::new(Arc::new(Settings::load(&db))),
             files: RwLock::new(Arc::new(files)),
             revision: AtomicU64::new(1),

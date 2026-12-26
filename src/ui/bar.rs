@@ -1,8 +1,10 @@
 //! The bar at the top: the pages, and what's about the app itself.
 
+use std::sync::Arc;
+
 use egui::{
-    Align, Color32, CursorIcon, Direction, Image, Layout, Popup, Rect, Response, RichText, Role,
-    Sense, Shape, TextureHandle, Ui, Vec2, WidgetInfo, pos2, vec2,
+    Align, Color32, CursorIcon, Direction, Galley, Image, Layout, Popup, Rect, Response, RichText,
+    Role, Sense, Shape, TextureHandle, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 use lucide_icons::Icon;
 
@@ -14,14 +16,39 @@ use super::widgets::{
 };
 use crate::util::format::count;
 
-const PAGES: [(Route, &str); 6] = [
-    (Route::Home, "Home"),
-    (Route::Search, "Search"),
-    (Route::Discover, "Discover"),
-    (Route::Library, "Library"),
-    (Route::Lists, "My lists"),
-    (Route::Schedule, "Schedule"),
+/// The pages, the most used first: those that don't fit are under More.
+const PAGES: [(Route, &str, Icon); 11] = [
+    (Route::Home, "Home", Icon::House),
+    (Route::Search, "Search", Icon::Search),
+    (Route::Discover, "Discover", Icon::Compass),
+    (Route::Library, "Library", Icon::HardDrive),
+    (Route::Lists, "My lists", Icon::ListChecks),
+    (Route::Schedule, "Schedule", Icon::CalendarDays),
+    (Route::Manga, "Manga", Icon::BookOpen),
+    (Route::Downloads, "Downloads", Icon::Download),
+    (Route::Torrents, "Torrents", Icon::Magnet),
+    (Route::AutoDownloader, "Auto downloader", Icon::Rss),
+    (Route::Extensions, "Extensions", Icon::Puzzle),
 ];
+
+/// How many of them fit in a window this wide.
+fn fitting(width: f32) -> usize {
+    match width {
+        1240.0.. => 8,
+        1080.0.. => 6,
+        860.0.. => 4,
+        _ => 3,
+    }
+}
+
+/// The page of the bar a route belongs to.
+fn section(route: &Route) -> &Route {
+    match route {
+        Route::MangaEntry(_) | Route::MangaReader { .. } => &Route::Manga,
+        Route::Genre(_) => &Route::Search,
+        route => route,
+    }
+}
 
 pub struct Bar<'a> {
     pub logo: &'a TextureHandle,
@@ -49,18 +76,41 @@ impl Bar<'_> {
                 back = self.can_go_back && icon_button(ui, Icon::ArrowLeft, "Back").clicked();
             });
         });
-        let width = 520.0;
+        let pages: Vec<_> = PAGES
+            .iter()
+            .filter(|(route, ..)| cx.settings.manga.enabled || *route != Route::Manga)
+            .collect();
+        let (shown, more) = pages.split_at(fitting(rect.width()));
+        let width = shown
+            .iter()
+            .map(|(_, name, _)| link_width(ui, name))
+            .sum::<f32>()
+            + link_width(ui, "More")
+            + MORE_MARK;
         let left = (content.center().x - width / 2.0).max(content.left() + 170.0);
         let middle = Rect::from_min_size(pos2(left, rect.top()), vec2(width, BAR_HEIGHT));
         ui.scope_builder(egui::UiBuilder::new().max_rect(middle), |ui| {
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 0.0;
-                for (route, name) in PAGES {
-                    let is_open = *self.route == route;
-                    if page_link(ui, name, is_open).clicked() && !is_open {
-                        cx.open(route);
+                let open = section(self.route);
+                for (route, name, _) in shown {
+                    let is_open = open == route;
+                    if page_link(ui, name, is_open, 0.0).clicked() && self.route != route {
+                        cx.open(route.clone());
                     }
                 }
+                let is_open = more.iter().any(|(route, ..)| open == route);
+                let link = page_link(ui, "More", is_open, MORE_MARK);
+                let mark = link.rect.right_center() - vec2(MORE_MARK, 0.0);
+                let color = Theme::of(ui.ctx()).ink(0.65);
+                paint_icon(ui.painter(), mark, Icon::ChevronDown, 14.0, color);
+                Popup::menu(&link).show(|ui| {
+                    for (route, name, icon) in more {
+                        if menu_item(ui, *icon, name) {
+                            cx.open(route.clone());
+                        }
+                    }
+                });
             });
         });
         ui.scope_builder(egui::UiBuilder::new().max_rect(content), |ui| {
@@ -110,13 +160,25 @@ impl Bar<'_> {
     }
 }
 
-fn page_link(ui: &mut Ui, name: &str, is_open: bool) -> Response {
+/// Room for the arrow next to More.
+const MORE_MARK: f32 = 14.0;
+
+fn link_text(ui: &Ui, name: &str) -> Arc<Galley> {
+    let font = theme::medium(14.0);
+    ui.painter()
+        .layout_no_wrap(name.to_owned(), font, Color32::PLACEHOLDER)
+}
+
+fn link_width(ui: &Ui, name: &str) -> f32 {
+    link_text(ui, name).size().x + 24.0
+}
+
+/// `room` is left free after the name.
+fn page_link(ui: &mut Ui, name: &str, is_open: bool, room: f32) -> Response {
     let theme = Theme::of(ui.ctx());
-    let text =
-        ui.painter()
-            .layout_no_wrap(name.to_owned(), theme::medium(14.0), Color32::PLACEHOLDER);
-    let (space, response) =
-        ui.allocate_exact_size(vec2(text.size().x + 24.0, 40.0), Sense::click());
+    let text = link_text(ui, name);
+    let size = vec2(text.size().x + 24.0 + room, 40.0);
+    let (space, response) = ui.allocate_exact_size(size, Sense::click());
     response.widget_info(|| WidgetInfo::selected(Role::Tab, true, is_open, name));
     let is_bright = is_open || response.hovered() || response.has_focus();
     let color = if is_bright {
@@ -124,8 +186,11 @@ fn page_link(ui: &mut Ui, name: &str, is_open: bool) -> Response {
     } else {
         theme.ink(0.65)
     };
-    ui.painter()
-        .galley(space.center() - text.size() / 2.0, text, color);
+    ui.painter().galley(
+        space.left_center() + vec2(12.0, -text.size().y / 2.0),
+        text,
+        color,
+    );
     let mut word = response.clone();
     word.rect = space.shrink2(vec2(12.0, 0.0));
     open_mark(ui, &word, is_open, space.bottom());

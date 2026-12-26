@@ -1,18 +1,21 @@
 //! An anime's page: what it is, its episodes, and what's like it.
 
+mod details;
+mod online;
+mod torrents;
+
 use std::sync::Arc;
 
-use egui::{Label, Popup, Rect, RichText, Sense, Slider, pos2, vec2};
+use egui::{Label, Popup, RichText, Sense, Slider, vec2};
 use lucide_icons::Icon;
 
-use super::discover::media_row;
-use crate::anicli::{Mapping, save_mapping};
+use online::OnlineTab;
+use torrents::TorrentsTab;
+
 use crate::anilist::{EntryUpdate, Media, MediaId};
-use crate::backend::NoticeKind;
 use crate::episodes::{self, Episodes};
 use crate::jobs::Fetch;
-use crate::player::{Online, Play, online_episodes};
-use crate::settings::StreamMode;
+use crate::player::Play;
 use crate::ui::cards::{
     self, EPISODE_WIDTH, EpisodeAction, episode_card, format_name, status_menu,
 };
@@ -20,7 +23,7 @@ use crate::ui::cx::{Cx, Page, Route};
 use crate::ui::theme::{self, Theme};
 use crate::ui::widgets::{
     BAR_HEIGHT, Look, PAGE_MARGIN, backdrop, button, choices, empty, grid, heading, icon_button,
-    loading, menu_choice, menu_item, menu_label, paint_line, paint_picture, tabs,
+    loading, menu_item, menu_label, paint_picture, tabs,
 };
 use crate::util::format::{count, countdown, plain_text, sentence};
 use crate::views::{self, EntryView, EpisodeView};
@@ -29,6 +32,7 @@ use crate::views::{self, EntryView, EpisodeView};
 enum Tab {
     Library,
     Online,
+    Torrents,
     Details,
 }
 
@@ -42,6 +46,7 @@ pub struct EntryPage {
     /// The library's when there's something in it, until one is chosen.
     tab: Option<Tab>,
     online: OnlineTab,
+    torrents: TorrentsTab,
     is_expanded: bool,
     /// Also the episodes there's no file of.
     shows_all: bool,
@@ -57,6 +62,7 @@ impl EntryPage {
             view: None,
             tab: None,
             online: OnlineTab::default(),
+            torrents: TorrentsTab,
             is_expanded: false,
             shows_all: false,
         }
@@ -144,6 +150,7 @@ impl EntryPage {
             let options = [
                 (Tab::Library, "Library", library),
                 (Tab::Online, "Watch online", None),
+                (Tab::Torrents, "Torrents", None),
                 (Tab::Details, "Details", None),
             ];
             tabs(ui, &mut tab, &options);
@@ -154,7 +161,8 @@ impl EntryPage {
             match tab {
                 Tab::Library => self.library_tab(ui, cx, view, here),
                 Tab::Online => self.online.show(ui, cx, view),
-                Tab::Details => details_tab(ui, cx, &view.media),
+                Tab::Torrents => self.torrents.show(ui, cx, view),
+                Tab::Details => details::show(ui, cx, &view.media),
             }
         });
     }
@@ -445,240 +453,4 @@ fn score_editor(ui: &mut egui::Ui, cx: &Cx<'_>, media: &Media, score: f64) {
                 });
             }
         });
-}
-
-// --- watch online --------------------------------------------------------------------
-
-/// The episodes ani-cli finds.
-#[derive(Default)]
-struct OnlineTab {
-    is_started: bool,
-    mode: StreamMode,
-    found: Fetch<Online>,
-}
-
-impl OnlineTab {
-    fn find(&mut self, cx: &Cx<'_>, media: &Arc<Media>, mode: Option<StreamMode>) {
-        let media = Arc::clone(media);
-        let find = move |b: &Arc<crate::backend::Backend>| online_episodes(b, &media, mode);
-        self.found = Fetch::default();
-        self.found.start(cx.backend.run(find));
-    }
-
-    fn show(&mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>, view: &EntryView) {
-        let media = &view.media;
-        if !self.is_started {
-            self.is_started = true;
-            self.find(cx, media, None);
-        }
-        if self.found.poll()
-            && let Some(online) = self.found.get()
-        {
-            self.mode = online.mode;
-        }
-        let modes = [(StreamMode::Sub, "Subtitled"), (StreamMode::Dub, "Dubbed")];
-        let mut mode = self.mode;
-        ui.horizontal(|ui| {
-            if choices(ui, &mut mode, &modes) {
-                self.mode = mode;
-                if let Err(e) = cx.backend.tracks.save_stream_mode(media.id, mode) {
-                    cx.backend.notify(NoticeKind::Error, e.to_string());
-                }
-                self.find(cx, media, Some(mode));
-            }
-            self.source(ui, cx, media);
-        });
-        ui.add_space(8.0);
-        let Some(online) = self.found.get() else {
-            return match self.found.error() {
-                Some(e) => {
-                    empty(ui, Icon::CloudOff, "Couldn't look online", &e.to_string());
-                    ui.vertical_centered(|ui| {
-                        if button(ui, Look::Word, Some(Icon::RefreshCw), "Try again").clicked() {
-                            self.find(cx, media, Some(mode));
-                        }
-                    });
-                }
-                None => loading(ui),
-            };
-        };
-        if online.episodes.is_empty() {
-            return empty(
-                ui,
-                Icon::SearchX,
-                "Not found online",
-                "ani-cli has nothing enough like it.",
-            );
-        }
-        let numbers = &online.episodes;
-        let episodes: Vec<_> = view
-            .episodes
-            .iter()
-            .filter(|e| numbers.contains(&e.number))
-            .collect();
-        grid(
-            ui,
-            episodes.len(),
-            EPISODE_WIDTH,
-            cards::episode_height,
-            |ui, i, rect| {
-                // It isn't the file here that would play.
-                let episode = EpisodeView {
-                    file: None,
-                    ..episodes[i].clone()
-                };
-                if let Some(action) = episode_card(ui, cx, &episode, true, rect) {
-                    let play = Play::Online(media.id, episode.number, mode);
-                    act_on(cx, view, &episode, action, play);
-                }
-            },
-        );
-    }
-
-    /// What it was matched to, and a menu to choose something else.
-    fn source(&mut self, ui: &mut egui::Ui, cx: &Cx<'_>, media: &Arc<Media>) {
-        let Some(online) = self.found.get() else {
-            return;
-        };
-        let matched = &online.matched;
-        let chosen = matched.mapping.as_ref();
-        let name = chosen.map_or("Choose what it is", |m| m.title.as_str());
-        let button = button(ui, Look::Word, Some(Icon::Link2), name);
-        let mut picked = None;
-        Popup::menu(&button).show(|ui| {
-            menu_label(ui, "Found by ani-cli");
-            for found in &matched.results {
-                let is_on = chosen.is_some_and(|m| m.index == found.index);
-                let label = format!(
-                    "{} ({})",
-                    found.title,
-                    count(found.episodes.max(0) as usize, "episode")
-                );
-                if menu_choice(ui, is_on, &label) {
-                    picked = Some(Mapping {
-                        query: matched.query.clone(),
-                        index: found.index,
-                        title: found.title.clone(),
-                        score: 1.0,
-                        manual: true,
-                    });
-                }
-            }
-        });
-        if let Some(mapping) = picked {
-            if let Err(e) = save_mapping(&cx.backend.db, media.id, self.mode, &mapping) {
-                cx.backend.notify(NoticeKind::Error, e.to_string());
-            }
-            self.find(cx, media, Some(self.mode));
-        }
-    }
-}
-
-// --- details ---------------------------------------------------------------------------
-
-fn details_tab(ui: &mut egui::Ui, cx: &mut Cx<'_>, media: &Arc<Media>) {
-    let theme = Theme::of(ui.ctx());
-    let studios: Vec<_> = media
-        .studios
-        .nodes
-        .iter()
-        .map(|s| s.name.as_str())
-        .collect();
-    let length = media
-        .duration
-        .map_or(String::new(), |m| format!("{m} minutes"));
-    let started = match (
-        media.start_date.year,
-        media.start_date.month,
-        media.start_date.day,
-    ) {
-        (Some(y), Some(m), Some(d)) => format!("{y}-{m:02}-{d:02}"),
-        (Some(y), ..) => y.to_string(),
-        _ => String::new(),
-    };
-    let facts = [
-        ("Studio", studios.join(", ")),
-        ("Source", sentence(&media.source)),
-        ("Episode length", length),
-        ("Started airing", started),
-        ("On people's lists", media.popularity.to_string()),
-    ];
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = vec2(48.0, 14.0);
-        for (name, value) in facts.iter().filter(|(_, value)| !value.is_empty()) {
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = 2.0;
-                ui.label(RichText::new(*name).size(12.0).color(theme.faint));
-                ui.label(RichText::new(value).font(theme::medium(14.0)));
-            });
-        }
-    });
-    ui.add_space(26.0);
-
-    let related: Vec<_> = media
-        .relations
-        .edges
-        .iter()
-        .filter_map(|edge| edge.node.clone())
-        .filter(|media| media.media_type == "ANIME")
-        .collect();
-    media_row(ui, cx, "Related", &related);
-    let nodes = media.recommendations.nodes.iter();
-    let similar: Vec<_> = nodes
-        .filter_map(|n| n.media_recommendation.clone())
-        .collect();
-    media_row(ui, cx, "Recommendations", &similar);
-    characters(ui, cx, media);
-}
-
-fn characters(ui: &mut egui::Ui, cx: &mut Cx<'_>, media: &Media) {
-    let theme = Theme::of(ui.ctx());
-    let characters = &media.characters.edges;
-    if characters.is_empty() {
-        return;
-    }
-    heading(ui, "Characters", None);
-    grid(
-        ui,
-        characters.len(),
-        300.0,
-        |_| 72.0,
-        |ui, i, rect| {
-            let edge = &characters[i];
-            let picture = Rect::from_min_size(rect.min, vec2(52.0, rect.height()));
-            ui.painter()
-                .rect_filled(picture, theme::RADIUS, theme.surface);
-            paint_picture(
-                ui,
-                cx.images,
-                &edge.node.image.large,
-                picture,
-                theme::RADIUS,
-                1.0,
-            );
-            let at = pos2(picture.right() + 14.0, rect.top() + 16.0);
-            let width = rect.right() - at.x;
-            let name = &edge.node.name.full;
-            paint_line(
-                ui.painter(),
-                at,
-                name,
-                theme::medium(14.0),
-                theme.text,
-                width,
-            );
-            let voice = edge.voice_actors.first().map(|v| v.name.full.as_str());
-            let role = sentence(&edge.role);
-            let detail = voice.map_or(role.clone(), |v| format!("{role} · {v}"));
-            let at = at + vec2(0.0, 21.0);
-            paint_line(
-                ui.painter(),
-                at,
-                &detail,
-                theme::sans(12.5),
-                theme.muted,
-                width,
-            );
-        },
-    );
 }

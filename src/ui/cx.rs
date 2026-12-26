@@ -21,6 +21,19 @@ pub enum Route {
     Schedule,
     Settings,
     Anime(MediaId),
+    Downloads,
+    Torrents,
+    AutoDownloader,
+    Extensions,
+    Manga,
+    /// A manga's own page.
+    MangaEntry(MediaId),
+    /// The reader, at a chapter of a manga.
+    MangaReader {
+        id: MediaId,
+        provider: String,
+        chapter: String,
+    },
 }
 
 /// Something for the window to do once the page is drawn.

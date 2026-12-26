@@ -72,6 +72,44 @@ CREATE TABLE IF NOT EXISTS stream_mappings (
     mode TEXT NOT NULL DEFAULT '',
     value TEXT NOT NULL,
     PRIMARY KEY (provider, media_id, mode)
+);
+CREATE TABLE IF NOT EXISTS extensions (
+    id TEXT PRIMARY KEY,
+    manifest TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    user_config TEXT NOT NULL DEFAULT '{}',
+    installed_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS extension_storage (
+    ext_id TEXT NOT NULL,
+    key TEXT NOT NULL,
+    value TEXT NOT NULL,
+    PRIMARY KEY (ext_id, key)
+);
+CREATE TABLE IF NOT EXISTS downloads (
+    id TEXT PRIMARY KEY,
+    data TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS autodownload_rules (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    data TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS autodownload_items (
+    key TEXT PRIMARY KEY,
+    rule_id INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS manga_progress (
+    media_id INTEGER PRIMARY KEY,
+    provider TEXT NOT NULL,
+    chapter_id TEXT NOT NULL,
+    chapter_number TEXT NOT NULL DEFAULT '',
+    page INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL
 );";
 
 /// How long an expired cache entry is kept to stand in while offline.
