@@ -110,6 +110,8 @@ final class Program {
         environment.put("SABIKO_DATA_DIR", data(context).getPath());
         environment.put("XDG_CACHE_HOME", cache.getPath());
         environment.put("TZ", TimeZone.getDefault().getID());
+        // Android's own loader doesn't look next to the program.
+        environment.put("LD_LIBRARY_PATH", file().getParent());
         environment.put("SABIKO_KEY", key);
         environment.put("SABIKO_DEVICE_NAME", Device.name(context));
     }

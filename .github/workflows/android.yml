@@ -189,7 +189,7 @@ jobs:
       # which real devices got since: only the program is started.
       - name: Try the program on Android 5.1
         timeout-minutes: 6
-        run: packaging/android/emulator.sh android22 packaging/android/try-program.sh programs/x86_64
+        run: packaging/android/emulator.sh android22 packaging/android/try-program.sh "$APK"
 
       - uses: actions/upload-artifact@v4
         if: always()

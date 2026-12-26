@@ -69,6 +69,5 @@ const tell = (name) => (detail) => dispatchEvent(new CustomEvent(name, { detail 
 export function startShell() {
   if (!app) return;
   window.sabiko = { back, key, video: tell("native-video"), paused: tell("app-paused"), resumed: tell("app-resumed") };
-  document.body.classList.add("in-app");
   if (state.isTv) layOut();
 }
