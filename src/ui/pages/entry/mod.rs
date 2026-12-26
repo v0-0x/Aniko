@@ -235,7 +235,7 @@ impl EntryPage {
         let play = |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
             needs_torrent = play_button(ui, cx, view);
         };
-        let has_files = !cx.backend.files().files(media.id).is_empty();
+        let has_files = cx.backend.files().own(media.id).next().is_some();
         let mut opens_folder = false;
         let more = |ui: &mut egui::Ui| {
             opens_folder = has_files && menu_item(ui, Icon::FolderOpen, "Open folder");

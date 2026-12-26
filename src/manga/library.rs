@@ -11,6 +11,7 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::UNIX_EPOCH;
 
 use serde::{Deserialize, Serialize};
@@ -19,6 +20,7 @@ use sha2::{Digest, Sha256};
 use super::archive::Archive;
 use super::number;
 use crate::anilist::{Media, MediaId};
+use crate::library::Host;
 use crate::providers::Chapter;
 use crate::settings::TitleLanguage;
 use crate::util::format::plain_text;
@@ -92,7 +94,9 @@ pub struct Shelf {
     /// The highest one's number.
     pub latest: String,
     /// When the newest came.
-    updated: i64,
+    pub updated: i64,
+    /// The computer it's on, when that isn't this one.
+    pub host: Option<Arc<Host>>,
 }
 
 /// A downloaded chapter.
@@ -104,6 +108,8 @@ pub struct Volume {
     pub provider: String,
     pub pages: usize,
     pub size: u64,
+    /// The computer it's on, when that isn't this one.
+    pub host: Option<Arc<Host>>,
 }
 
 impl Volume {
@@ -212,6 +218,11 @@ fn series(folder: &Path) -> Option<Series> {
     (series.anilist_id > 0).then_some(series)
 }
 
+/// Which manga a folder is of.
+pub fn series_of(folder: &Path) -> Option<MediaId> {
+    series(folder).map(|series| series.anilist_id)
+}
+
 fn chapter_files(folder: &Path) -> Vec<PathBuf> {
     let entries = fs::read_dir(folder).into_iter().flatten().flatten();
     let is_chapter = |path: &PathBuf| {
@@ -239,6 +250,7 @@ fn shelf(folder: &Path) -> Option<Shelf> {
         count: files.len(),
         latest: latest.unwrap_or_default(),
         updated: files.iter().filter_map(changed).max().unwrap_or(0),
+        host: None,
     })
 }
 

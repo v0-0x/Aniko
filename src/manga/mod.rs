@@ -1,12 +1,12 @@
 //! Reading manga: from extensions, or from chapters that were downloaded.
 
-mod archive;
+pub mod archive;
 mod downloads;
 mod library;
 mod pairs;
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -16,15 +16,17 @@ use serde::{Deserialize, Serialize};
 
 pub use self::archive::picture_type;
 pub use self::downloads::{Job, MangaDownloads, State, download};
-pub use self::library::{Library, Shelf, Volume};
+pub use self::library::{Library, Series, Shelf, Volume, series_of};
 pub use self::pairs::{PageLook, pair_up};
 use crate::anilist::{ListEntry, Media, MediaId};
 use crate::backend::Backend;
 use crate::db::{Db, to_json};
 use crate::extensions;
+use crate::library::Host;
 use crate::paths;
 use crate::providers::{Chapter, ChapterPage, FoundManga, MangaProvider};
 use crate::settings::MangaSettings;
+use crate::share::SharedPage;
 use crate::util::text::similarity;
 use crate::util::{Error, Result, unix_now};
 
@@ -343,7 +345,7 @@ pub fn start_reading(backend: &Backend, id: MediaId, start: &Start) -> Result<Re
     }
     if reading.chapters.is_empty() {
         reading.provider = LOCAL.to_owned();
-        reading.chapters = local_chapters(&library(&backend.settings().manga).chapters(id));
+        reading.chapters = local_chapters(&volumes(backend, id));
     }
     let position = position(&backend.db, id);
     let nothing = || Error::new("There are no chapters to read.");
@@ -363,6 +365,38 @@ pub fn start_reading(backend: &Backend, id: MediaId, start: &Start) -> Result<Re
         }
     };
     Ok(reading)
+}
+
+/// Every downloaded manga: those here, and those that only others have.
+pub fn shelves(backend: &Backend) -> Result<Vec<Shelf>> {
+    let mut shelves = library(&backend.settings().manga).shelves()?;
+    for shelf in backend.sharing.manga_shelves(backend) {
+        let is_it = |s: &Shelf| s.series.anilist_id == shelf.series.anilist_id;
+        if !shelves.iter().any(is_it) {
+            shelves.push(shelf);
+        }
+    }
+    shelves.sort_by_key(|shelf| -shelf.updated);
+    Ok(shelves)
+}
+
+/// A manga's downloaded chapters: those here, and those that only others
+/// have.
+pub fn volumes(backend: &Backend, id: MediaId) -> Vec<Volume> {
+    let mut volumes = library(&backend.settings().manga).chapters(id);
+    for volume in backend.sharing.manga_chapters(backend, id) {
+        if !volumes
+            .iter()
+            .any(|v| v.is(&volume.chapter, &volume.provider))
+        {
+            volumes.push(volume);
+        }
+    }
+    volumes.sort_by(|a, b| {
+        let number = |v: &Volume| number(&v.chapter.chapter).unwrap_or(0.0);
+        number(a).total_cmp(&number(b))
+    });
+    volumes
 }
 
 /// Downloaded chapters as if a provider listed them: by their files.
@@ -498,6 +532,8 @@ pub enum Page {
     Online(ChapterPage),
     /// The nth of a downloaded chapter.
     File(PathBuf, usize),
+    /// One of a chapter that's on another computer.
+    Shared(SharedPage),
 }
 
 impl Page {
@@ -505,28 +541,43 @@ impl Page {
         match self {
             Self::Online(page) => extensions::picture(&page.url, &page.headers),
             Self::File(path, index) => archive::Archive::open(path)?.page(*index),
+            Self::Shared(page) => page.load(),
         }
     }
 }
 
-/// A chapter's pages: from its file if it was downloaded, whatever provider
-/// it's listed by.
+/// A chapter's pages: from its file if it was downloaded, here or on another
+/// computer, whatever provider it's listed by.
 pub fn pages(
-    backend: &Backend,
+    backend: &Arc<Backend>,
     provider_id: &str,
     id: MediaId,
     chapter: &Chapter,
 ) -> Result<Vec<Page>> {
-    let file = match provider_id {
-        LOCAL => Some(PathBuf::from(&chapter.id)),
-        _ => library(&backend.settings().manga).chapter(id, provider_id, chapter),
-    };
-    if let Some(file) = file {
-        let count = archive::Archive::open(&file)?.page_count();
-        return Ok((0..count).map(|n| Page::File(file.clone(), n)).collect());
+    if provider_id == LOCAL {
+        return file_pages(backend, Path::new(&chapter.id));
+    }
+    if let Some(file) = library(&backend.settings().manga).chapter(id, provider_id, chapter) {
+        return file_pages(backend, &file);
+    }
+    let shared = backend.sharing.manga_chapters(backend, id);
+    if let Some(volume) = shared.iter().find(|v| v.is(chapter, provider_id)) {
+        match file_pages(backend, &volume.path) {
+            Ok(pages) => return Ok(pages),
+            Err(e) => crate::log!("manga: {e}"),
+        }
     }
     let online = online_pages(backend, provider_id, &chapter.id)?;
     Ok(online.into_iter().map(Page::Online).collect())
+}
+
+fn file_pages(backend: &Arc<Backend>, file: &Path) -> Result<Vec<Page>> {
+    if Host::parse(file).is_some() {
+        let pages = backend.sharing.manga_pages(backend, file)?;
+        return Ok(pages.into_iter().map(Page::Shared).collect());
+    }
+    let count = archive::Archive::open(file)?.page_count();
+    Ok((0..count).map(|n| Page::File(file.to_owned(), n)).collect())
 }
 
 fn online_pages(backend: &Backend, provider_id: &str, chapter: &str) -> Result<Vec<ChapterPage>> {

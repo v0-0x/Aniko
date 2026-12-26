@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use super::login::random_key;
 use super::proxy;
-use super::transcode::{self, Caps, Input, Method, Plan, Probe};
+use super::transcode::{self, Caps, How, Input, Method, Plan, Probe};
 use super::{Server, guard};
 use crate::aniskip::{self, Skip};
 use crate::backend::Backend;
@@ -152,20 +152,6 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// How a video is to be sent, as the player asks for it.
-#[derive(Debug, Default, Deserialize)]
-#[serde(default)]
-pub struct How {
-    pub caps: String,
-    /// Which of the audio tracks, from 0.
-    pub audio: usize,
-    pub method: Option<Method>,
-    /// Subtitles to draw on the picture, from 0.
-    pub burn: Option<usize>,
-    /// Without the computer's own encoder.
-    pub software: bool,
-}
-
 /// What a player did.
 #[derive(Debug, Deserialize)]
 #[serde(default)]
@@ -258,29 +244,18 @@ impl Video {
 
     /// How ffmpeg makes what the player asks for.
     pub fn plan(&self, backend: &Backend, how: &How, in_parts: bool) -> Result<Plan> {
-        let settings = &backend.settings().transcode;
-        let probe = self.probe(backend)?;
-        let caps = Caps::parse(&how.caps);
-        let plan = Plan::new(probe, settings, how.method, how.audio, &caps, in_parts);
-        let plan = match how.burn {
-            Some(track) => plan.with_burnt(probe, track)?,
-            None => plan,
-        };
-        Ok(if how.software {
-            plan.in_software()
-        } else {
-            plan
-        })
+        how.plan(
+            &backend.settings().transcode,
+            self.probe(backend)?,
+            in_parts,
+        )
     }
 
     /// Where the player starts when it asks for `at`, and how.
     pub fn start(&self, backend: &Backend, plan: Plan, at: f64) -> (f64, Plan) {
         let settings = &backend.settings().transcode;
         let clock = self.probe(backend).map_or(0.0, |probe| probe.clock);
-        match transcode::start_of(settings, &plan, &self.input(backend), clock, at) {
-            Some(start) => (start, plan),
-            None => (at, plan.converted()),
-        }
+        transcode::start(settings, plan, &self.input(backend), clock, at)
     }
 
     /// Its tracks with mpv's numbers: from 1, each kind on its own. Files

@@ -111,7 +111,7 @@ impl MangaEntryPage {
             self.revision = revision;
             let id = self.id;
             self.position = manga::position(&cx.backend.db, id);
-            let list = move |b: &Arc<Backend>| Ok(manga::library(&b.settings().manga).chapters(id));
+            let list = move |b: &Arc<Backend>| Ok(manga::volumes(b, id));
             self.here.start(cx.backend.run(list));
         }
     }
@@ -302,8 +302,14 @@ impl MangaEntryPage {
                 });
             }
             let mut facts = Vec::new();
-            if !here.is_empty() {
-                facts.push(format!("{} downloaded", here.len()));
+            let on_others = here.iter().filter(|file| file.host.is_some()).count();
+            for (n, what) in [
+                (here.len() - on_others, "downloaded"),
+                (on_others, "on other computers"),
+            ] {
+                if n > 0 {
+                    facts.push(format!("{n} {what}"));
+                }
             }
             facts.extend(found.matched.iter().map(|m| format!("Matched {}", m.title)));
             muted(ui, facts.join(" · "));
@@ -436,6 +442,16 @@ fn chapter_row(
         })
     };
     let (row, rect) = list_row(ui, height, 150.0, |ui| match (file, job) {
+        (
+            Some(Volume {
+                host: Some(host),
+                pages,
+                ..
+            }),
+            _,
+        ) => {
+            muted(ui, format!("On {}", host.name)).on_hover_text(count(*pages, "page"));
+        }
         (Some(file), _) => {
             if icon_button(ui, Icon::Trash2, "Delete the file").clicked() {
                 *act = Some(Act::Delete(chapter.clone(), file.path.clone()));
@@ -474,6 +490,7 @@ fn chapter_row(
             *act = Some(read());
         }
         match file {
+            Some(file) if file.host.is_some() => {}
             Some(file) => {
                 if menu_item(ui, Icon::Trash2, "Delete the file…") {
                     *act = Some(Act::Delete(chapter.clone(), file.path.clone()));

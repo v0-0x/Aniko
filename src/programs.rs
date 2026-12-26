@@ -3,6 +3,7 @@
 
 use std::sync::LazyLock;
 
+use crate::backend::Backend;
 use crate::db::Db;
 use crate::settings::Settings;
 use crate::util::Result;
@@ -91,13 +92,16 @@ fn names(programs: &[Program]) -> String {
 
 /// Those without which something can't be watched or downloaded, unless the
 /// user hid that.
-pub fn missing(db: &Db, settings: &Settings) -> Vec<Program> {
+pub fn missing(backend: &Backend) -> Vec<Program> {
+    let settings = backend.settings();
     if !settings.online_stream.enabled {
         return Vec::new();
     }
-    let needed = [ANI_CLI, FFMPEG].into_iter();
-    let missing: Vec<_> = needed.filter(|p| !p.is_installed(settings)).collect();
-    let hidden: String = db.get_kv(HIDDEN).unwrap_or_default();
+    // Another computer's ani-cli does too.
+    let ani_cli = backend.sharing.lacks_ani_cli(backend).then_some(ANI_CLI);
+    let ffmpeg = (!FFMPEG.is_installed(&settings)).then_some(FFMPEG);
+    let missing: Vec<_> = ani_cli.into_iter().chain(ffmpeg).collect();
+    let hidden: String = backend.db.get_kv(HIDDEN).unwrap_or_default();
     if hidden == names(&missing) {
         Vec::new()
     } else {

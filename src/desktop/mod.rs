@@ -15,7 +15,7 @@ use crate::anilist::{MediaId, MediaKind};
 use crate::backend::Backend;
 use crate::notifications::{self, News};
 
-pub use awake::{Awake, Sending};
+pub use awake::Awake;
 pub use instance::Instance;
 pub use tray::Tray;
 

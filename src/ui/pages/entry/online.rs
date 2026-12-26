@@ -148,7 +148,7 @@ impl OnlineTab {
             );
         }
         self.lacks_ani_cli =
-            via.provider == ANI_CLI && !programs::ANI_CLI.is_installed(cx.settings);
+            via.provider == ANI_CLI && cx.backend.sharing.lacks_ani_cli(cx.backend);
         self.via = Some(via.clone());
         self.found = Fetch::default();
         if self.lacks_ani_cli {

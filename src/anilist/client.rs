@@ -241,6 +241,44 @@ impl Client {
         self.query(query, Value::Null)
     }
 
+    /// The tags of these that are sexual content, as far as enough of
+    /// AniList's users say so.
+    pub fn mature_tags(&self, ids: &[MediaId]) -> ApiResult<Vec<(MediaId, Vec<String>)>> {
+        const ENOUGH: i32 = 60;
+        #[derive(Default, Deserialize)]
+        #[serde(default)]
+        struct Page {
+            media: Vec<Tagged>,
+        }
+        #[derive(Default, Deserialize)]
+        #[serde(default)]
+        struct Tagged {
+            id: MediaId,
+            tags: Vec<RankedTag>,
+        }
+        #[derive(Deserialize)]
+        struct RankedTag {
+            #[serde(flatten)]
+            tag: Tag,
+            #[serde(default)]
+            rank: i32,
+        }
+        let query = "query ($ids: [Int]) {
+            Page(perPage: 50) { media(id_in: $ids) { id tags { name category rank isAdult } } }
+        }";
+        let page: Page = self.query(query, json!({ "ids": ids }))?;
+        let is_mature = |t: &RankedTag| {
+            let category = t.tag.category.to_lowercase();
+            t.tag.is_adult || category.starts_with("sexual content") && t.rank >= ENOUGH
+        };
+        let mature = |tags: Vec<RankedTag>| {
+            let tags = tags.into_iter().filter(is_mature);
+            tags.map(|t| t.tag.name).collect()
+        };
+        let media = page.media.into_iter();
+        Ok(media.map(|m| (m.id, mature(m.tags))).collect())
+    }
+
     /// Anime with what's related to them, only as far as [`Media`]'s id.
     pub fn with_relations(&self, ids: &[MediaId]) -> ApiResult<Vec<Media>> {
         let page: MediaPage = self.query(

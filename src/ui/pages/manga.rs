@@ -38,9 +38,7 @@ impl Page for MangaPage {
         let revision = cx.backend.revision();
         if self.revision != revision {
             self.revision = revision;
-            let list = cx
-                .backend
-                .run(|b| manga::library(&b.settings().manga).shelves());
+            let list = cx.backend.run(|b| manga::shelves(b));
             self.shelves.start(list);
         }
         content(ui, |ui| {
@@ -165,6 +163,9 @@ fn shelf_card(ui: &mut egui::Ui, cx: &mut Cx<'_>, shelf: &Shelf, rect: Rect) {
     let mut facts = count(shelf.count, "chapter");
     if !shelf.latest.is_empty() {
         facts += &format!(" · up to {}", shelf.latest);
+    }
+    if let Some(host) = &shelf.host {
+        facts += &format!(" · on {}", host.name);
     }
     let at = at + vec2(0.0, 19.0);
     paint_line(painter, at, &facts, theme::sans(12.0), theme.faint, width);

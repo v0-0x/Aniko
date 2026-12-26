@@ -1,5 +1,6 @@
 //! What there is of an anime in the library.
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use egui::Popup;
@@ -88,7 +89,7 @@ impl FilesTab {
     ) -> Option<Leave> {
         let mut leave = None;
         let all = view.episodes.len();
-        muted(ui, format!("{} of {all} here", here.len()));
+        muted(ui, format!("{} of {all} {}", here.len(), whereabouts(view)));
         let gaps = Missing::of(&view.media, here).gaps;
         if let Some(first) = gaps.first() {
             let label = format!("Missing {}", ranges(&gaps));
@@ -112,6 +113,21 @@ impl FilesTab {
     }
 }
 
+/// Where the episodes are: here, on other computers, or both.
+fn whereabouts(view: &EntryView) -> String {
+    let files = || view.episodes.iter().filter_map(|e| e.file.as_ref());
+    let hosts: BTreeSet<_> = files().filter_map(|f| f.host.as_ref()).collect();
+    if hosts.is_empty() {
+        return "here".to_owned();
+    }
+    let hosts: Vec<_> = hosts.into_iter().map(|h| h.name.as_str()).collect();
+    let hosts = hosts.join(", ");
+    match files().any(|f| f.host.is_none()) {
+        true => format!("here · some on {hosts}"),
+        false => format!("on {hosts}"),
+    }
+}
+
 /// The menu for all of an anime's files.
 fn manage(ui: &mut egui::Ui, cx: &mut Cx<'_>, view: &EntryView) {
     let media = &view.media;
@@ -121,13 +137,13 @@ fn manage(ui: &mut egui::Ui, cx: &mut Cx<'_>, view: &EntryView) {
             cx.actions.push(Action::AddFiles(media.clone()));
         }
         let index = cx.backend.files();
-        let files = index.files(media.id);
-        if menu_item(ui, Icon::Link2, "Match to another anime…") {
-            cx.actions.push(Action::MatchFiles(files.to_vec()));
+        let files: Vec<_> = index.own(media.id).cloned().collect();
+        if !files.is_empty() && menu_item(ui, Icon::Link2, "Match to another anime…") {
+            cx.actions.push(Action::MatchFiles(files.clone()));
         }
-        if menu_item(ui, Icon::Link2Off, "Unmatch all files…") {
+        if !files.is_empty() && menu_item(ui, Icon::Link2Off, "Unmatch all files…") {
             let title = cx.title(media).to_owned();
-            let question = Question::Unmatch(files.to_vec(), title);
+            let question = Question::Unmatch(files, title);
             cx.actions.push(Action::Ask(question));
         }
         ui.separator();
@@ -174,7 +190,11 @@ struct Audio {
 
 impl Audio {
     fn show(&mut self, ui: &mut egui::Ui, cx: &Cx<'_>, view: &EntryView) {
-        let file = view.episodes.iter().find_map(|e| e.file.as_ref());
+        let file = view
+            .episodes
+            .iter()
+            .filter_map(|e| e.file.as_ref())
+            .find(|f| f.host.is_none());
         let Some(file) = file else {
             return;
         };

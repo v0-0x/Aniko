@@ -261,7 +261,7 @@ mod tests {
         aniko
             .conn()
             .execute(
-                "INSERT INTO watch_history VALUES(1, 2, 300, 1400, 'local', 5)",
+                "INSERT INTO watch_history VALUES(1, 2, 300, 1400, 'local', 5, 0)",
                 [],
             )
             .unwrap();

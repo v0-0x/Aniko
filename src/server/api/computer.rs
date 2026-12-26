@@ -156,7 +156,7 @@ async fn open(
 async fn missing(State(backend): Of, Extension(caller): Extension<Caller>) -> Answer<Json<Value>> {
     only_here(caller)?;
     json(backend, |b| {
-        let missing = programs::missing(&b.db, &b.settings());
+        let missing = programs::missing(b);
         Ok(missing.iter().map(|p| describe(p, false)).collect())
     })
     .await
@@ -169,7 +169,7 @@ async fn hide_missing(
 ) -> Answer<Json<()>> {
     only_here(caller)?;
     json(backend, |b| {
-        let missing = programs::missing(&b.db, &b.settings());
+        let missing = programs::missing(b);
         programs::hide(&b.db, &missing)
     })
     .await
