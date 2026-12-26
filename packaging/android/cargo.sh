@@ -5,6 +5,7 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 abi=$1 command=$2
+: "${ANDROID_NDK_HOME:?has to say where the NDK is}"
 shift 2
 # The oldest Android the app is for: 5.1.
 export SABIKO_ANDROID_ABI=$abi SABIKO_ANDROID_API=22

@@ -78,7 +78,6 @@ jobs:
             echo "SABIKO_COMMIT=$GITHUB_SHA"
             echo "CODE=$code"
             echo "APK=dist/Sabiko-$version-android.apk"
-            echo "ANDROID_NDK_HOME=$(ls -d "$ANDROID_HOME"/ndk/28.* | sort -V | tail -1)"
           } >> "$GITHUB_ENV"
           # Making it smaller takes long: only for others to download.
           if [ $publish = false ]; then
@@ -94,12 +93,20 @@ jobs:
             --target aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
           rustup default stable
 
-      - uses: actions/cache@v4
+      # The version Sabiko was tried with: GitHub's computers have others.
+      - name: Set up the NDK
+        run: |
+          ndk=28.2.13676358
+          (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$ndk" > /dev/null
+          test -d "$ANDROID_HOME/ndk/$ndk/toolchains/llvm"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ndk" >> "$GITHUB_ENV"
+
+      - uses: actions/cache/restore@v4
+        id: cache
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            ~/.cache/sabiko-android
             target
           key: android-${{ steps.version.outputs.publish }}-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
           restore-keys: |
@@ -124,6 +131,16 @@ jobs:
           armeabi-v7a armv7-linux-androideabi"
           ls -l programs/*
           exit $status
+
+      # Also after an error, for the next time.
+      - uses: actions/cache/save@v4
+        if: always() && steps.cache.outcome == 'success'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ steps.cache.outputs.cache-primary-key }}
 
       - name: Make the app
         env:
