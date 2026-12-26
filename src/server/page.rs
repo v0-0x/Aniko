@@ -167,7 +167,7 @@ static FILES: LazyLock<BTreeMap<&str, File>> = LazyLock::new(|| {
             include_bytes!("page/page.webmanifest"),
         ),
         ("logo.png", "image/png", crate::desktop::LOGO),
-        ("inter.ttf", "font/ttf", crate::ui::theme::INTER),
+        ("inter.ttf", "font/ttf", crate::theme::INTER),
         ("icons.ttf", "font/ttf", lucide_icons::LUCIDE_FONT_BYTES),
     ];
     let file = |(name, kind, content): &(&'static str, &'static str, &[u8])| {

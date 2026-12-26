@@ -4,98 +4,15 @@ use std::sync::Arc;
 
 use super::dialogs::Question;
 use super::plugins::Plugins;
-use crate::anilist::{Media, MediaId, MediaKind, Status};
+use crate::anilist::{Media, MediaKind};
 use crate::backend::Backend;
 use crate::images::Images;
 use crate::library::{LocalFile, Missing};
-use crate::manga::Start;
 use crate::player::{Once, Play};
 use crate::playlists::Item;
+pub use crate::routes::{Route, Section, ToolsTab};
 use crate::settings::Settings;
 use crate::views::Home;
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Route {
-    Home,
-    Search,
-    SearchManga,
-    /// The search page, with a genre chosen.
-    Genre(MediaKind, String),
-    /// The same with any search, as its address has it.
-    Find(String),
-    Discover,
-    Library,
-    /// Putting the library in order.
-    LibraryTools(ToolsTab),
-    Lists,
-    /// The same, open at one of them.
-    List(MediaKind, Status),
-    Schedule,
-    Settings,
-    /// The same, open at one of their parts.
-    SettingsAt(Section),
-    /// What a user of AniList does there, by their name; or the one who's
-    /// logged in.
-    Profile(Option<String>),
-    Anime(MediaId),
-    /// The same, open at what it's about.
-    AnimeDetails(MediaId),
-    /// An anime's page, looking for torrents of an episode.
-    AnimeTorrents(MediaId, i32),
-    Downloads,
-    Torrents,
-    AutoDownloader,
-    Extensions,
-    Playlists,
-    /// One of them, by its id.
-    Playlist(String),
-    Stats,
-    /// The hub at home.
-    Server,
-    /// What was watched in a year; the one that's running without one.
-    Year(Option<i32>),
-    Manga,
-    /// A manga's own page.
-    MangaEntry(MediaId),
-    /// The reader, open at a chapter of a manga.
-    MangaReader(MediaId, Start),
-    /// A plugin's own web page, by their ids.
-    Plugin {
-        plugin: String,
-        page: String,
-    },
-}
-
-/// The parts of the library's tools.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ToolsTab {
-    Folders,
-    Unmatched,
-    Missing,
-    CleanUp,
-    Files,
-    Ignored,
-}
-
-/// The parts of the settings.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub enum Section {
-    #[default]
-    Library,
-    Playback,
-    Online,
-    Downloads,
-    Torrents,
-    Manga,
-    Extensions,
-    Appearance,
-    Desktop,
-    Network,
-    Account,
-    Devices,
-    Data,
-    Updates,
-}
 
 /// Something for the window to do once the page is drawn.
 #[derive(Debug, Clone)]

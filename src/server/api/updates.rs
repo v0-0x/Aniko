@@ -10,9 +10,9 @@ use serde_json::{Value, json};
 use super::Of;
 use crate::backend::Backend;
 use crate::changes::RELEASES;
+use crate::routes::{Route, Section, ToolsTab};
 use crate::server::guard::Caller;
 use crate::server::reply::{Answer, json, only_here};
-use crate::ui::cx::{Route, Section, ToolsTab};
 use crate::updates::{self, Version, short};
 
 pub fn routes() -> Router<Arc<Backend>> {

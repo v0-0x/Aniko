@@ -4,12 +4,12 @@ use std::sync::Arc;
 
 use axum::routing::get;
 use axum::{Json, Router};
-use egui::Color32;
+use ecolor::Color32;
 use serde_json::{Value, json};
 
 use crate::backend::Backend;
 use crate::settings::Holiday;
-use crate::ui::theme::{ACCENTS, BAD, THEMES, Theme, rgb};
+use crate::theme::{ACCENTS, BAD, THEMES, Theme, rgb};
 
 pub fn routes() -> Router<Arc<Backend>> {
     Router::new().route("/api/themes", get(themes))
