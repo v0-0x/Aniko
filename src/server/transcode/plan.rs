@@ -123,6 +123,42 @@ enum Video {
     ConvertedInSoftware,
 }
 
+/// How a video is to be sent, as the player asks for it.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct How {
+    pub caps: String,
+    /// Which of the audio tracks, from 0.
+    pub audio: usize,
+    pub method: Option<Method>,
+    /// Subtitles to draw on the picture, from 0.
+    pub burn: Option<usize>,
+    /// Without the computer's own encoder.
+    pub software: bool,
+}
+
+impl How {
+    /// How ffmpeg makes what's asked for.
+    pub fn plan(
+        &self,
+        settings: &TranscodeSettings,
+        probe: &Probe,
+        in_parts: bool,
+    ) -> Result<Plan> {
+        let caps = Caps::parse(&self.caps);
+        let plan = Plan::new(probe, settings, self.method, self.audio, &caps, in_parts);
+        let plan = match self.burn {
+            Some(track) => plan.with_burnt(probe, track)?,
+            None => plan,
+        };
+        Ok(if self.software {
+            plan.in_software()
+        } else {
+            plan
+        })
+    }
+}
+
 /// How ffmpeg makes a video for one player.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Plan {

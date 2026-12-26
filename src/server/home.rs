@@ -121,9 +121,17 @@ const VIRTUAL: &[&str] = &[
     "proton",
     "mullvad",
     "utun",
+    "ppp",
     "bluetooth",
     "vethernet",
+    "virtualbox",
+    "vmware",
 ];
+
+pub fn is_virtual(name: &str) -> bool {
+    let name = name.to_lowercase();
+    VIRTUAL.iter().any(|start| name.starts_with(start))
+}
 
 /// Cables and Wi-Fi.
 const PHYSICAL: &[&str] = &["en", "eth", "wl", "wi-fi", "wifi"];
@@ -149,11 +157,11 @@ pub fn addresses(port: u16) -> Vec<String> {
 }
 
 fn reachable(all: impl Iterator<Item = (String, IpAddr)>) -> Vec<Ipv4Addr> {
-    let starts_with = |name: &str, any: &[&str]| any.iter().any(|start| name.starts_with(start));
+    let is_physical = |name: &str| PHYSICAL.iter().any(|start| name.starts_with(start));
     let mut found: Vec<(bool, Ipv4Addr)> = all
         .filter_map(|(name, ip)| match ip {
-            IpAddr::V4(ip) if ip.is_private() && !starts_with(&name, VIRTUAL) => {
-                Some((!starts_with(&name, PHYSICAL), ip))
+            IpAddr::V4(ip) if ip.is_private() && !is_virtual(&name) => {
+                Some((!is_physical(&name), ip))
             }
             _ => None,
         })
@@ -204,6 +212,8 @@ mod tests {
 
     #[test]
     fn lists_where_others_reach_it() {
+        assert!(is_virtual("Docker0") && is_virtual("vEthernet (WSL)"));
+        assert!(!is_virtual("wlan0") && !is_virtual("enp3s0"));
         let all = [
             ("lo", "127.0.0.1"),
             ("docker0", "172.17.0.1"),

@@ -13,10 +13,24 @@ const TIMEOUT: Duration = Duration::from_secs(40);
 /// further back: it's mostly the end of a scene that's skipped to.
 const AHEAD: f64 = 1.5;
 
+/// Where a video starts when it's asked for from `at`, and how it's made then.
+/// `clock` is what the video's clock says at its start.
+pub fn start(
+    settings: &TranscodeSettings,
+    plan: Plan,
+    input: &Input,
+    clock: f64,
+    at: f64,
+) -> (f64, Plan) {
+    match start_of(settings, &plan, input, clock, at) {
+        Some(start) => (start, plan),
+        None => (at, plan.converted()),
+    }
+}
+
 /// The time a plan starts at when asked for `at`. Copied video only starts at
 /// a keyframe; `None` when it isn't known which, and converting is needed.
-/// `clock` is what the video's clock says at its start.
-pub fn start_of(
+fn start_of(
     settings: &TranscodeSettings,
     plan: &Plan,
     input: &Input,

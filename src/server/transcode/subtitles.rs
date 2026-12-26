@@ -53,10 +53,14 @@ pub fn external_file(video: &Path, name: &str) -> Result<String> {
     let all = external_subtitles(video);
     let file = all.into_iter().find(|file| file.name == name);
     let file = file.ok_or_else(|| Error::new("The subtitles aren't there any more."))?;
-    Ok(decode(&std::fs::read(file.path)?))
+    read(&file.path)
 }
 
-/// Subtitles as text, also from before UTF-8 was usual.
+/// A subtitle file as text, also from before UTF-8 was usual.
+pub fn read(path: &Path) -> Result<String> {
+    Ok(decode(&std::fs::read(path)?))
+}
+
 fn decode(bytes: &[u8]) -> String {
     let wide = |of: fn([u8; 2]) -> u16| {
         let (units, _) = bytes[2..].as_chunks();

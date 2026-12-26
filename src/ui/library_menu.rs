@@ -13,28 +13,29 @@ use crate::util::process;
 /// The part of an anime's menu that's about its files here.
 pub fn files_menu(ui: &mut egui::Ui, cx: &mut Cx<'_>, id: MediaId) {
     let index = cx.backend.files();
-    let files = index.files(id);
+    let files: Vec<_> = index.own(id).cloned().collect();
     if files.is_empty() {
         return;
     }
+    ui.separator();
     menu_label(ui, &format!("{} here", count(files.len(), "file")));
     if menu_item(ui, Icon::FolderOpen, "Open folder") {
         open_folder(cx, id);
     }
     if menu_item(ui, Icon::Link2, "Match to another anime…") {
-        cx.actions.push(Action::MatchFiles(files.to_vec()));
+        cx.actions.push(Action::MatchFiles(files.clone()));
     }
     if menu_item(ui, Icon::Link2Off, "Unmatch its files") {
-        cx.backend.unmatch_files(files.to_vec());
+        cx.backend.unmatch_files(files.clone());
     }
     if menu_item(ui, Icon::EyeOff, "Ignore its files") {
-        cx.backend.ignore_files(files.to_vec());
+        cx.backend.ignore_files(files);
     }
 }
 
 /// Shows the folder most of an anime's files are in.
 pub fn open_folder(cx: &Cx<'_>, id: MediaId) {
-    let folder = main_folder(cx.backend.files().files(id));
+    let folder = main_folder(cx.backend.files().own(id));
     if let Err(e) = process::open_folder(&folder) {
         cx.backend.notify(NoticeKind::Error, e.0);
     }

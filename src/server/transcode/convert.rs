@@ -27,7 +27,7 @@ pub struct Conversion {
 }
 
 /// Starts converting a video from `start` seconds, which has to be one
-/// [`start_of`](super::start_of) gave. Must be read on the thread that calls
+/// [`start`](super::start) gave. Must be read on the thread that calls
 /// this: ffmpeg ends with it.
 pub fn convert(
     settings: &TranscodeSettings,

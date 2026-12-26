@@ -12,10 +12,11 @@ use std::fs::{self, File};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{LazyLock, Mutex, PoisonError};
+use std::sync::{LazyLock, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use regex::Regex;
+use serde::{Deserialize, Serialize};
 
 use crate::settings::{AniCliSettings, StreamMode};
 use crate::util::http::check_online;
@@ -33,7 +34,8 @@ const TIMEOUT: Duration = Duration::from_secs(90);
 const REUSE_SEARCH_FOR: Duration = Duration::from_secs(600);
 
 /// One of `ani-cli`'s search results.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Found {
     /// Its place in the list, from 1.
     pub index: usize,
@@ -43,10 +45,13 @@ pub struct Found {
 }
 
 /// An episode ready to play.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Stream {
     pub url: String,
     pub referrer: String,
+    /// Named as Aniko tells others of it.
+    #[serde(rename = "subFile")]
     pub subtitles: String,
 }
 
@@ -59,6 +64,21 @@ pub struct AniCli {
     timeout: Duration,
     runs: AtomicU64,
     searches: Mutex<Searches>,
+    elsewhere: OnceLock<Box<dyn Elsewhere>>,
+}
+
+/// Another computer's `ani-cli`, for when there's none here.
+pub trait Elsewhere: Send + Sync {
+    fn search(&self, query: &str, mode: StreamMode) -> Result<Vec<Found>>;
+    fn episodes(&self, query: &str, index: usize, mode: StreamMode) -> Result<Vec<String>>;
+    fn resolve(
+        &self,
+        query: &str,
+        index: usize,
+        episode: &str,
+        mode: StreamMode,
+        quality: &str,
+    ) -> Result<Stream>;
 }
 
 impl AniCli {
@@ -68,7 +88,19 @@ impl AniCli {
             timeout: TIMEOUT,
             runs: AtomicU64::new(0),
             searches: Mutex::default(),
+            elsewhere: OnceLock::new(),
         }
+    }
+
+    /// Asks this one when there's no `ani-cli` here.
+    pub fn use_elsewhere(&self, elsewhere: impl Elsewhere + 'static) {
+        // Set once, at the start.
+        let _ = self.elsewhere.set(Box::new(elsewhere));
+    }
+
+    fn elsewhere(&self, settings: &AniCliSettings) -> Option<&dyn Elsewhere> {
+        let elsewhere = self.elsewhere.get()?;
+        (!Self::is_installed(settings)).then_some(&**elsewhere)
     }
 
     pub fn is_installed(settings: &AniCliSettings) -> bool {
@@ -101,8 +133,13 @@ impl AniCli {
         {
             return Ok(found.clone());
         }
-        let run = self.run(settings, mode, &["--exit-after-play", &key.1])?;
-        let found = run.search_results(query.trim())?;
+        let found = match self.elsewhere(settings) {
+            Some(elsewhere) => elsewhere.search(&key.1, mode)?,
+            None => {
+                let run = self.run(settings, mode, &["--exit-after-play", &key.1])?;
+                run.search_results(query.trim())?
+            }
+        };
         if !found.is_empty() {
             searches().insert(key, (Instant::now(), found.clone()));
         }
@@ -119,6 +156,9 @@ impl AniCli {
         mode: StreamMode,
     ) -> Result<Vec<String>> {
         let query = clean_query(query)?;
+        if let Some(elsewhere) = self.elsewhere(settings) {
+            return elsewhere.episodes(&query, index, mode);
+        }
         let index = index.to_string();
         let run = self.run(settings, mode, &["--exit-after-play", "-S", &index, &query])?;
         let episodes = run.lines("episodes.txt");
@@ -146,6 +186,9 @@ impl AniCli {
             return Err(Error::new("That isn't an episode or a quality."));
         }
         let query = clean_query(query)?;
+        if let Some(elsewhere) = self.elsewhere(settings) {
+            return elsewhere.resolve(&query, index, episode, mode, &settings.quality);
+        }
         let index = index.to_string();
         let args = [
             "--exit-after-play",

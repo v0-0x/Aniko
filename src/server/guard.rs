@@ -130,8 +130,10 @@ impl Asked<'_> {
         if self.headers.contains_key(ORIGIN) && !is_own {
             return true;
         }
-        // An old browser says neither, and lets any page send a form.
-        !is_json(self.headers) && !matches!(site, "same-origin" | "none")
+        // An old browser says neither, and lets any page send a form. Another
+        // computer's Sabiko sends files too, and proves that it's one.
+        let is_proven = self.uri.path().starts_with(PEERS);
+        !is_proven && !is_json(self.headers) && !matches!(site, "same-origin" | "none")
     }
 
     fn cookie(&self, name: &str) -> Option<&str> {
@@ -362,6 +364,10 @@ mod tests {
         assert_eq!(post(&[]), other);
         assert_eq!(post(&[("content-type", "text/plain")]), other);
         assert!(post(&[("sec-fetch-site", "same-origin")]).is_ok());
+        // Another computer's pieces of a file.
+        let upload = |headers| ask(Method::POST, "/api/peer/upload", headers);
+        assert!(upload(&[]).is_ok());
+        assert_eq!(upload(&[("origin", "https://evil.example")]), other);
     }
 
     #[test]
