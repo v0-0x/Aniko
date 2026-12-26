@@ -3,6 +3,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::LazyLock;
 
+use icu_normalizer::ComposingNormalizerBorrowed;
 use regex::Regex;
 
 /// A regular expression compiled once; the pattern is a literal of ours.
@@ -19,7 +20,9 @@ static ORDINAL_SEASON: LazyLock<Regex> =
 /// Lowercases, strips brackets and punctuation and collapses whitespace, so
 /// titles can be compared.
 pub fn normalize_title(title: &str) -> String {
-    let s = title.to_lowercase();
+    // Files made on a Mac have accents apart from their letters.
+    let s = ComposingNormalizerBorrowed::new_nfc().normalize(title);
+    let s = s.to_lowercase();
     let s = BRACKETS.replace_all(&s, " ");
     let s = s
         .replace('&', " and ")
@@ -200,6 +203,8 @@ mod tests {
             "bocchi the rock season 2"
         );
         assert_eq!(normalize_title("Kōkyō Shihen"), "kokyo shihen");
+        assert_eq!(normalize_title("Ko\u{304}kyo\u{304} Shihen"), "kokyo shihen");
+        assert_eq!(normalize_title("か\u{3099}"), "が");
     }
 
     #[test]

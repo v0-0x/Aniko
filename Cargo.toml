@@ -58,6 +58,7 @@ percent-encoding = "2"
 futures-util = { version = "0.3", default-features = false }
 avif-decode = { version = "3", default-features = false }
 avif-parse = "2.1"
+icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
 resvg = { version = "0.51", default-features = false }
 tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 

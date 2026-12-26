@@ -39,11 +39,12 @@ fn on_windows() -> Option<PathBuf> {
 }
 
 fn on_macos() -> Option<PathBuf> {
-    const PROGRAMS: [&str; 4] = [
+    const PROGRAMS: [&str; 5] = [
         "Google Chrome.app/Contents/MacOS/Google Chrome",
         "Chromium.app/Contents/MacOS/Chromium",
         "Brave Browser.app/Contents/MacOS/Brave Browser",
         "Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+        "Vivaldi.app/Contents/MacOS/Vivaldi",
     ];
     let folders = vec![
         PathBuf::from("/Applications"),
