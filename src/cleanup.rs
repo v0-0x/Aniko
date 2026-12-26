@@ -3,12 +3,13 @@
 
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use crate::anilist::{ListEntry, MediaId, Status};
 use crate::backend::Backend;
 use crate::library::trash::{self, Item};
 use crate::library::{Kind, LocalFile, Source};
+use crate::util::files;
 
 /// A file of an episode that was watched.
 #[derive(Debug, Clone)]
@@ -47,7 +48,11 @@ pub fn overview(backend: &Backend) -> Overview {
         .media_batch(&index.media_ids().collect::<Vec<_>>());
     let language = settings.ui.title_language;
     let mut overview = Overview {
-        drive: settings.library.folders.first().and_then(|dir| space(dir)),
+        drive: settings
+            .library
+            .folders
+            .first()
+            .and_then(|dir| files::space(dir)),
         library_bytes: index.unmatched.iter().map(|f| f.size).sum(),
         trash: backend.trash.items(),
         ..Overview::default()
@@ -121,10 +126,7 @@ fn copies(files: &[LocalFile]) -> Vec<(i32, Vec<LocalFile>)> {
     let mut by_episode: BTreeMap<i32, Vec<LocalFile>> = BTreeMap::new();
     for file in files.iter().filter(is_episode) {
         let same = by_episode.entry(file.episode).or_default();
-        if !same
-            .iter()
-            .any(|f| trash::is_same_file(&f.path, &file.path))
-        {
+        if !same.iter().any(|f| files::is_same(&f.path, &file.path)) {
             same.push(file.clone());
         }
     }
@@ -139,30 +141,6 @@ fn copies(files: &[LocalFile]) -> Vec<(i32, Vec<LocalFile>)> {
 pub fn all_but_the_biggest(copies: &[Copies]) -> impl Iterator<Item = PathBuf> {
     let others = copies.iter().flat_map(|copies| &copies.files[1..]);
     others.map(|file| file.path.clone())
-}
-
-/// The size of the drive a folder is on, and what's free, in bytes.
-#[cfg(unix)]
-pub fn space(folder: &Path) -> Option<(u64, u64)> {
-    use std::os::unix::ffi::OsStrExt;
-    let folder = std::ffi::CString::new(folder.as_os_str().as_bytes()).ok()?;
-    let mut stats = std::mem::MaybeUninit::<libc::statvfs>::uninit();
-    // SAFETY: the path ends in a zero, and `stats` is only read when the call
-    // says that it was filled in.
-    let stats = unsafe {
-        if libc::statvfs(folder.as_ptr(), stats.as_mut_ptr()) != 0 {
-            return None;
-        }
-        stats.assume_init()
-    };
-    let block = stats.f_frsize as u64;
-    let bytes = (stats.f_blocks as u64 * block, stats.f_bavail as u64 * block);
-    (bytes.0 > 0).then_some(bytes)
-}
-
-#[cfg(not(unix))]
-pub fn space(_: &Path) -> Option<(u64, u64)> {
-    None
 }
 
 #[cfg(test)]

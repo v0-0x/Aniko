@@ -1,5 +1,8 @@
 //! Sabiko: Aniko rebuilt as one native program.
 
+// Without a terminal's window behind its own.
+#![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
+
 mod anicli;
 mod anilist;
 mod aniskip;

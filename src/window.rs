@@ -13,6 +13,22 @@ use crate::desktop::{self, Call, IN_BACKGROUND, Instance, LockScreen, Program, R
 use crate::{paths, ui};
 
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
+    start().inspect_err(|e| say_it_failed(&e.to_string()))
+}
+
+/// Says why Sabiko can't run where nobody sees what a program prints.
+fn say_it_failed(why: &str) {
+    if cfg!(not(target_os = "linux")) {
+        let text = format!("Sabiko can't go on: {why}");
+        rfd::MessageDialog::new()
+            .set_level(rfd::MessageLevel::Error)
+            .set_title("Sabiko")
+            .set_description(text)
+            .show();
+    }
+}
+
+fn start() -> Result<(), Box<dyn std::error::Error>> {
     desktop::share_memory();
     // Now, as an update puts another file in its place.
     let program = Program::this()?;

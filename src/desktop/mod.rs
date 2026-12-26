@@ -4,8 +4,11 @@
 pub mod autostart;
 mod awake;
 mod instance;
+#[cfg_attr(target_os = "android", path = "android/lock_screen.rs")]
 mod lock_screen;
+#[cfg_attr(target_os = "android", path = "android/media_keys.rs")]
 mod media_keys;
+pub mod notice;
 mod program;
 mod tray;
 
@@ -20,7 +23,9 @@ use crate::notifications::{self, News};
 pub use awake::Awake;
 pub use instance::{Call, Instance};
 pub use lock_screen::LockScreen;
-pub use media_keys::{MediaKeys, OnAir, Order};
+pub use media_keys::MediaKeys;
+#[cfg(not(target_os = "android"))]
+pub use media_keys::{OnAir, Order};
 pub use program::Program;
 pub use tray::Tray;
 

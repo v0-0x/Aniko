@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::anilist::{Addition, AiringEpisode, ListEntry, Media, MediaId, MediaKind, Status};
 use crate::backend::Backend;
 use crate::db::Db;
-use crate::desktop::{Request, Wanted};
+use crate::desktop::{Request, Wanted, notice};
 use crate::manga;
 use crate::util::format::count;
 use crate::util::unix_now;
@@ -475,26 +475,9 @@ pub fn say(backend: &Backend, news: &News) {
     if backend.notifications.is_in_front.load(Ordering::Relaxed) {
         return;
     }
-    let shown = notify_rust::Notification::new()
-        .appname("Sabiko")
-        .icon("sabiko")
-        .summary(&news.title)
-        .body(&news.text)
-        .action("default", "Open")
-        .show();
-    let shown = match shown {
-        Ok(shown) => shown,
-        Err(e) => return crate::log!("notifications: {e}"),
-    };
     let ask = backend.asker();
     let request = Request::Open(news.media.map(|(kind, id)| Wanted::Page(kind, id)));
-    thread::spawn(move || {
-        shown.wait_for_action(|action| {
-            if action == "default" {
-                ask(request);
-            }
-        });
-    });
+    notice::show(&news.title, &news.text, move || ask(request));
 }
 
 #[cfg(test)]

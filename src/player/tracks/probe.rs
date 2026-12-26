@@ -1,13 +1,13 @@
 //! What tracks a file has, without playing it.
 
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use serde::Deserialize;
 use serde_json::json;
 
 use super::Track;
-use crate::util::process::find_program;
+use crate::util::process::{command, find_program};
 
 /// What `ffprobe` tells.
 #[derive(Deserialize)]
@@ -32,7 +32,7 @@ struct Tags {
 /// The names of the original audio and of the dub, in a file with both.
 /// Without ffprobe, which comes with ffmpeg, that's never known.
 pub fn dual_audio(file: &Path) -> Option<[String; 2]> {
-    let output = Command::new(find_program("ffprobe")?)
+    let output = command(find_program("ffprobe")?)
         .args(["-v", "error", "-select_streams", "a"])
         .args(["-show_entries", "stream_tags=language,title"])
         .args(["-of", "json", "-i"])
