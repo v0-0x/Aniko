@@ -6,8 +6,9 @@
 interface is drawn with OpenGL ([egui](https://github.com/emilk/egui)), and mpv plays videos inside
 the same window.
 
-**This is an early beta**, with what Aniko 3.0.69 does (see [what it hasn't](#not-here)). The name is
-錆 (*sabi*, rust) with Aniko's *-ko*; the orange cog is there so you can tell the two apart.
+**This is an early beta**, with what Aniko 3.0.69 does (see [what it hasn't](#not-here)). It looks like
+Aniko and goes by its name once it's open. What you open it by is called Sabiko, 錆 (*sabi*, rust)
+with Aniko's *-ko*, and has an orange cog, so that you can have both.
 
 [Install it](#install) on Linux, Windows, macOS, or Android phones, tablets and TVs.
 
@@ -36,8 +37,8 @@ the same window.
   `sabiko serve` runs Sabiko for that without a window, also on a server.
 - **Playlists, watch order, statistics, a year in review**, notifications, Discord status, media
   keys, a tray icon, backups, offline mode, and updates from inside.
-- **Home, search, discover and schedule**, in the look of Aniko's current version, with nine themes,
-  any accent color, and a look for each of six holidays.
+- **Home, search, discover and schedule**, with Aniko's eight themes, any accent color, and a look for
+  each of six holidays.
 
 On its first start it copies your folders, matches, history, lists and login from Aniko if that's on
 the same computer. Aniko's own data is only read, so you can use both; they don't stay in sync

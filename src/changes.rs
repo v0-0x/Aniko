@@ -18,6 +18,27 @@ pub struct Change {
 
 pub const RELEASES: &[Release] = &[
     Release {
+        id: 3,
+        title: "Beta 3",
+        changes: &[
+            Change {
+                title: "Looks like Aniko",
+                text: "Every page, menu and dialog has Aniko's design, name and logo, in the window and in a browser. Only what you open it by is still called Sabiko.",
+                page: Some(Route::Home),
+            },
+            Change {
+                title: "Aniko's themes",
+                text: "Black, White, Graphite, Paper, Phosphor, Amber, Ice and Rose. The theme you had is now the one closest to it.",
+                page: Some(Route::SettingsAt(Section::Appearance)),
+            },
+            Change {
+                title: "Quick updates on Arch",
+                text: "They download the finished package instead of building it on your computer.",
+                page: Some(Route::SettingsAt(Section::Updates)),
+            },
+        ],
+    },
+    Release {
         id: 2,
         title: "Beta 2",
         changes: &[
