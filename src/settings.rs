@@ -593,11 +593,22 @@ impl Default for UpdateSettings {
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct DesktopSettings {
     /// Go on in the tray once the window is closed.
     pub keep_running: bool,
+    /// Let go of pictures and pages once the computer was locked for a while.
+    pub free_when_locked: bool,
+}
+
+impl Default for DesktopSettings {
+    fn default() -> Self {
+        Self {
+            keep_running: false,
+            free_when_locked: true,
+        }
+    }
 }
 
 /// A theme for a time of the year.

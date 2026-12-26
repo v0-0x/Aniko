@@ -1,9 +1,11 @@
 //! Playing videos inside the window, with libmpv.
 
 mod ffi;
+mod look;
 mod mpv;
 pub mod outside;
 mod preview;
+mod recovery;
 mod render;
 mod request;
 mod session;
@@ -12,8 +14,11 @@ mod tracker;
 mod tracks;
 
 pub use preview::Previews;
+pub use recovery::{Recovery, Remedy, Stop};
 pub use render::Graphics;
 pub use request::{Next, Play, Request, TorrentPlay, prepare};
-pub use session::{Outcome, Player, State};
+#[cfg(test)]
+pub use session::Chapter;
+pub use session::{Fit, Outcome, Player, State};
 pub use source::Source;
 pub use tracks::{TrackKind, TrackStore};

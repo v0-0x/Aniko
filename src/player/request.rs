@@ -12,6 +12,7 @@ use crate::library::LocalFile;
 use crate::online::{self, Stream, Via};
 use crate::playlists::Playlist;
 use crate::providers::TorrentResult;
+use crate::settings::PlaybackSettings;
 use crate::torrents;
 use crate::util::text::first_non_empty;
 use crate::util::{Error, Result};
@@ -48,6 +49,8 @@ pub struct Request {
     pub source: Source,
     /// Its address may be a file's path.
     pub stream: Stream,
+    /// Everything it can be watched from online, that stream among it.
+    pub sources: Vec<Stream>,
     /// Where to start, in seconds.
     pub start: f64,
     /// Where it's from online, and the language it was asked for in.
@@ -74,8 +77,23 @@ impl Request {
         (self.episode > 0).then_some((media.id, self.episode))
     }
 
+    /// The source after the one that plays.
+    pub fn next_source(&self) -> Option<&Stream> {
+        let at = self.sources.iter().position(|s| *s == self.stream)?;
+        self.sources.get(at + 1)
+    }
+
+    /// The same from another source, or from another time.
+    pub fn at(&self, stream: Stream, start: f64) -> Self {
+        Self {
+            stream,
+            start,
+            ..self.clone()
+        }
+    }
+
     /// Another episode, from where this one is.
-    fn other(&self, id: MediaId, episode: i32) -> Play {
+    pub fn other(&self, id: MediaId, episode: i32) -> Play {
         match (&self.torrent, self.source) {
             (Some(torrent), _) if torrent.episodes.contains(&episode) => {
                 Play::Torrent(id, episode, Box::new(torrent.clone()))
@@ -83,6 +101,14 @@ impl Request {
             (None, Source::Online) => Play::Online(id, episode, self.via.clone()),
             _ => Play::Episode(id, episode),
         }
+    }
+}
+
+impl Next {
+    /// Whether it starts once what's playing is over: a playlist always goes
+    /// on.
+    pub fn starts_by_itself(&self, settings: &PlaybackSettings) -> bool {
+        settings.auto_play_next || matches!(self.play, Play::Listed(..))
     }
 }
 
@@ -171,6 +197,7 @@ fn from_file(backend: &Backend, file: &LocalFile) -> Request {
             url: file.path.to_string_lossy().into_owned(),
             ..Stream::default()
         },
+        sources: Vec::new(),
         start: resume_at(backend, file.media_id, file.episode),
         via: online::via_for(backend, file.media_id),
         torrent: None,
@@ -187,13 +214,14 @@ fn from_online(backend: &Backend, id: MediaId, episode: i32, via: Via) -> Result
     }
     let media = backend.media(id)?;
     let quality = &backend.settings().ani_cli.quality;
-    let (stream, mode) = online::stream(backend, &media, episode, &via, quality)?;
+    let (sources, mode) = online::streams(backend, &media, episode, &via, quality)?;
     Ok(Request {
         title: episode_title(backend, id, episode).unwrap_or_default(),
         media: Some(media),
         episode,
         source: Source::Online,
-        stream,
+        stream: sources.first().cloned().unwrap_or_default(),
+        sources,
         start: resume_at(backend, id, episode),
         via: Via { mode, ..via },
         torrent: None,
@@ -220,6 +248,7 @@ fn from_torrent(
             url: opened.url,
             ..Stream::default()
         },
+        sources: Vec::new(),
         start: resume_at(backend, id, episode),
         via: online::via_for(backend, id),
         torrent: Some(TorrentPlay {

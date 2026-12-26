@@ -10,7 +10,9 @@ use egui::{ColorImage, TextureHandle, TextureOptions};
 use image::imageops::FilterType;
 
 use crate::desktop::Window;
+use crate::extensions;
 use crate::jobs::{Pool, Task};
+use crate::providers::Headers;
 use crate::util::{Result, http};
 
 /// Downloading and decoding mostly wait: more at once than workers.
@@ -75,6 +77,18 @@ impl Images {
         url: &str,
         width: f32,
     ) -> Option<(TextureHandle, f32)> {
+        self.get_from(ui, url, None, width)
+    }
+
+    /// The same for one an extension gave the address of, with what to ask
+    /// for it with.
+    pub fn get_from(
+        &mut self,
+        ui: &egui::Context,
+        url: &str,
+        extension: Option<&Headers>,
+        width: f32,
+    ) -> Option<(TextureHandle, f32)> {
         if url.is_empty() {
             return None;
         }
@@ -114,12 +128,18 @@ impl Images {
             }
             State::Failed { at } if now - at > RETRY_AFTER => {
                 let (path, url) = (self.dir.join(file_name(url)), url.to_owned());
-                let load = move || load(&path, &url, width);
+                let headers = extension.cloned();
+                let load = move || load(&path, &url, headers.as_ref(), width);
                 entry.state = State::Loading(self.pool.run(load));
                 None
             }
             State::Loading(_) | State::Failed { .. } => None,
         }
+    }
+
+    /// Forgets all of them. What's shown is read again.
+    pub fn clear(&mut self) {
+        self.entries.clear();
     }
 
     /// Call once per frame, after drawing: forgets the pictures that haven't
@@ -161,14 +181,22 @@ pub fn file_url(path: &Path) -> String {
 
 const FILE: &str = "file://";
 
-fn load(path: &PathBuf, url: &str, width: Width) -> Result<ColorImage> {
-    if let Some(path) = url.strip_prefix(FILE) {
+fn load(
+    path: &PathBuf,
+    url: &str,
+    extension: Option<&Headers>,
+    width: Width,
+) -> Result<ColorImage> {
+    if let Some(path) = url.strip_prefix(FILE).filter(|_| extension.is_none()) {
         return decode(&fs::read(path)?, width);
     }
     let bytes = match fs::read(path) {
         Ok(bytes) => bytes,
         Err(_) => {
-            let bytes = http::get_bytes(url)?;
+            let bytes = match extension {
+                Some(headers) => extensions::picture(url, headers)?,
+                None => http::get_bytes(url)?,
+            };
             store(path, &bytes);
             bytes
         }

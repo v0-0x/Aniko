@@ -1,7 +1,9 @@
 //! Watching online: finding an anime with ani-cli or an extension, its
 //! episodes there, and their streams.
 
+use std::cmp::Reverse;
 use std::sync::Arc;
+use std::thread;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -10,7 +12,7 @@ use crate::anicli::{self, Mapping, is_same_query};
 use crate::anilist::{Media, MediaId};
 use crate::backend::Backend;
 use crate::db::Db;
-use crate::providers::{Headers, OnlineEpisode, OnlineProvider, OnlineSource};
+use crate::providers::{Headers, OnlineEpisode, OnlineProvider, OnlineServer, OnlineSource};
 use crate::settings::StreamMode;
 use crate::util::text::similarity;
 use crate::util::{Error, Result};
@@ -54,6 +56,8 @@ pub struct Online {
 /// An episode ready to play or download.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Stream {
+    /// Its server and quality; empty when there's only one.
+    pub name: String,
     pub url: String,
     pub referrer: String,
     pub headers: Headers,
@@ -326,38 +330,40 @@ fn save_match(db: &Db, id: MediaId, via: &Via, found: &Match) -> Result<()> {
     Ok(())
 }
 
-/// The stream of an episode, in the other language when there's none in the
-/// one asked for. `quality` is as in ani-cli's settings.
-pub fn stream(
+/// The streams of an episode, the one to play first, in the other language
+/// when there's none in the one asked for. `quality` is as in ani-cli's
+/// settings.
+pub fn streams(
     backend: &Backend,
     media: &Media,
     episode: i32,
     via: &Via,
     quality: &str,
-) -> Result<(Stream, StreamMode)> {
-    let wanted = stream_in(backend, media, episode, via, quality);
+) -> Result<(Vec<Stream>, StreamMode)> {
+    let wanted = streams_in(backend, media, episode, via, quality);
     if wanted.is_ok() {
-        return wanted.map(|stream| (stream, via.mode));
+        return wanted.map(|streams| (streams, via.mode));
     }
     let other = Via {
         mode: via.mode.other(),
         ..via.clone()
     };
-    match stream_in(backend, media, episode, &other, quality) {
-        Ok(stream) => Ok((stream, other.mode)),
-        Err(_) => wanted.map(|stream| (stream, via.mode)),
+    match streams_in(backend, media, episode, &other, quality) {
+        Ok(streams) => Ok((streams, other.mode)),
+        Err(_) => wanted.map(|streams| (streams, via.mode)),
     }
 }
 
-fn stream_in(
+fn streams_in(
     backend: &Backend,
     media: &Media,
     episode: i32,
     via: &Via,
     quality: &str,
-) -> Result<Stream> {
+) -> Result<Vec<Stream>> {
     if via.provider == ANI_CLI {
-        return ani_cli_stream(backend, media, episode, via.mode, quality);
+        let stream = ani_cli_stream(backend, media, episode, via.mode, quality)?;
+        return Ok(vec![stream]);
     }
     let provider = extension(backend, &via.provider)?;
     if via.mode == StreamMode::Dub && !provider.supports_dub() {
@@ -374,22 +380,51 @@ fn stream_in(
                 provider.name()
             ))
         })?;
+    let names = provider.servers();
+    // All at once: some take long, or don't answer.
+    let servers: Vec<_> = thread::scope(|scope| {
+        let provider = &provider;
+        let ask = |name| scope.spawn(move || provider.server(found, name));
+        let asked: Vec<_> = names.iter().map(String::as_str).map(ask).collect();
+        asked.into_iter().map(|server| server.join()).collect()
+    });
     let mut failed = None;
-    for name in provider.servers() {
-        match provider.server(found, &name) {
-            Ok(server) => {
-                if let Some(source) = pick_source(&server.video_sources, quality) {
-                    return Ok(as_stream(source, server.headers));
-                }
-            }
-            Err(e) => failed = Some(e),
+    let mut answered = Vec::new();
+    for server in servers {
+        match server {
+            Ok(Ok(server)) => answered.push(server),
+            Ok(Err(e)) => failed = Some(e),
+            Err(_) => failed = Some(Error::new("A server's answer couldn't be read.")),
         }
+    }
+    let streams = streams_of(&answered, quality);
+    if !streams.is_empty() {
+        return Ok(streams);
     }
     let reason = failed.map_or_else(String::new, |e| format!(" {e}"));
     let name = provider.name();
     Err(Error(format!(
         "{name} has no stream of episode {episode}.{reason}"
     )))
+}
+
+/// All that servers have: first what's the closest to the quality asked for
+/// on the first server with anything, then the rest, the best first.
+fn streams_of(servers: &[OnlineServer], quality: &str) -> Vec<Stream> {
+    let all = servers
+        .iter()
+        .flat_map(|server| server.video_sources.iter().map(move |s| (server, s)));
+    let mut all: Vec<_> = all.filter(|(_, s)| is_web_address(&s.url)).collect();
+    let first = servers
+        .iter()
+        .find_map(|server| pick_source(&server.video_sources, quality));
+    all.sort_by_key(|(_, source)| {
+        let is_first = first.is_some_and(|first| std::ptr::eq(first, *source));
+        (!is_first, Reverse(height(source)))
+    });
+    all.into_iter()
+        .map(|(server, source)| as_stream(server, source))
+        .collect()
 }
 
 fn ani_cli_stream(
@@ -411,6 +446,7 @@ fn ani_cli_stream(
             .anicli
             .resolve(&settings, &mapping.query, mapping.index, &episode, mode)?;
     Ok(Stream {
+        name: String::new(),
         url: stream.url,
         referrer: stream.referrer,
         headers: Headers::new(),
@@ -424,17 +460,19 @@ fn is_web_address(url: &str) -> bool {
     url.starts_with("https://") || url.starts_with("http://")
 }
 
+/// How many lines its picture has, if it says so.
+fn height(source: &OnlineSource) -> Option<u32> {
+    let digits: String = source
+        .quality
+        .chars()
+        .skip_while(|c| !c.is_ascii_digit())
+        .take_while(char::is_ascii_digit)
+        .collect();
+    digits.parse().ok()
+}
+
 /// The source of the quality asked for, or the best one not above it.
 fn pick_source<'a>(sources: &'a [OnlineSource], quality: &str) -> Option<&'a OnlineSource> {
-    let height = |source: &OnlineSource| -> Option<u32> {
-        let digits: String = source
-            .quality
-            .chars()
-            .skip_while(|c| !c.is_ascii_digit())
-            .take_while(char::is_ascii_digit)
-            .collect();
-        digits.parse().ok()
-    };
     let playable = || sources.iter().filter(|s| is_web_address(&s.url));
     let known = || playable().filter_map(|s| Some((height(s)?, s)));
     // One without a height ("auto") adapts by itself: as good as the best.
@@ -453,7 +491,8 @@ fn pick_source<'a>(sources: &'a [OnlineSource], quality: &str) -> Option<&'a Onl
     }
 }
 
-fn as_stream(source: &OnlineSource, mut headers: Headers) -> Stream {
+fn as_stream(server: &OnlineServer, source: &OnlineSource) -> Stream {
+    let mut headers = server.headers.clone();
     let referrer_key = headers
         .keys()
         .find(|k| k.eq_ignore_ascii_case("referer"))
@@ -466,7 +505,11 @@ fn as_stream(source: &OnlineSource, mut headers: Headers) -> Stream {
         .find(|s| s.language.to_lowercase().starts_with("en"))
         .or_else(|| subtitles().find(|s| s.is_default))
         .or_else(|| subtitles().next());
+    let name = [&server.server, &source.quality, &source.label];
+    let name = name.map(|part| part.trim()).into_iter();
+    let name: Vec<_> = name.filter(|part| !part.is_empty()).collect();
     Stream {
+        name: name.join(" · "),
         url: source.url.clone(),
         referrer,
         headers,
@@ -506,9 +549,39 @@ mod tests {
     #[test]
     fn splits_off_the_referrer() {
         let headers = [("Referer", "https://a/"), ("Origin", "https://b")];
-        let headers = headers.map(|(k, v)| (k.to_owned(), v.to_owned())).into();
-        let stream = as_stream(&source("https://a/x", ""), headers);
+        let server = OnlineServer {
+            headers: headers.map(|(k, v)| (k.to_owned(), v.to_owned())).into(),
+            ..OnlineServer::default()
+        };
+        let stream = as_stream(&server, &source("https://a/x", ""));
         assert_eq!(stream.referrer, "https://a/");
         assert_eq!(stream.headers.len(), 1);
+    }
+
+    #[test]
+    fn gives_every_source_the_one_to_play_first() {
+        let server = |name: &str, video_sources| OnlineServer {
+            server: name.into(),
+            video_sources,
+            ..OnlineServer::default()
+        };
+        let servers = [
+            server("Down", vec![source("ftp://a", "2160p")]),
+            server(
+                "One",
+                vec![
+                    source("https://a/480", "480p"),
+                    source("https://a/720", "720p"),
+                ],
+            ),
+            server("Two", vec![source("https://b/1080", "1080p")]),
+        ];
+        let names = |quality| -> Vec<String> {
+            let streams = streams_of(&servers, quality);
+            streams.into_iter().map(|s| s.name).collect()
+        };
+        assert_eq!(names("best"), ["One · 720p", "Two · 1080p", "One · 480p"]);
+        assert_eq!(names("480"), ["One · 480p", "Two · 1080p", "One · 720p"]);
+        assert!(streams_of(&servers[..1], "best").is_empty());
     }
 }

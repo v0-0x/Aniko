@@ -26,7 +26,7 @@ use crate::ui::cx::{Action, Cx, Page};
 use crate::ui::theme;
 use crate::ui::updates;
 use crate::ui::widgets::{
-    Look, button, empty, muted, page_title, secret_field, switch, tabs, text_field,
+    Look, button, empty, muted, page_title, secret_field, switch, tabs, text_field, with_text_menu,
 };
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -208,7 +208,7 @@ fn committed_lines(ui: &mut egui::Ui, name: &str, value: &mut Vec<String>, width
         .desired_rows(4)
         .desired_width(width)
         .font(theme::mono(12.5));
-    let field = ui.add(field);
+    let field = with_text_menu(ui, field);
     if field.has_focus() {
         ui.data_mut(|d| d.insert_temp(id, text));
     } else {

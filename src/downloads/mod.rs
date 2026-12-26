@@ -121,7 +121,10 @@ fn download(backend: &Arc<Backend>, run: &Run) -> Result<PathBuf> {
         provider: run.download.provider.clone(),
         mode,
     };
-    let (stream, mode) = online::stream(backend, &media, episode, &via, &run.download.quality)?;
+    let quality = &run.download.quality;
+    let (streams, mode) = online::streams(backend, &media, episode, &via, quality)?;
+    let nothing = || Error::new("There's no stream of it.");
+    let stream = streams.into_iter().next().ok_or_else(nothing)?;
     if run.is_stopped() {
         return Err(Error::new("Canceled"));
     }

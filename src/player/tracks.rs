@@ -5,8 +5,11 @@ use std::sync::Arc;
 use rusqlite::params;
 use serde::Deserialize;
 
+use super::request::Request;
 use crate::anilist::MediaId;
+use crate::backend::Backend;
 use crate::db::Db;
+use crate::history::Source;
 use crate::settings::{PlaybackSettings, StreamMode};
 use crate::util::{Result, unix_now};
 
@@ -30,6 +33,8 @@ pub struct Track {
     pub title: String,
     #[serde(default)]
     pub codec: String,
+    #[serde(default, rename = "demux-channel-count")]
+    pub channels: u32,
     #[serde(default)]
     pub forced: bool,
     #[serde(default)]
@@ -37,33 +42,68 @@ pub struct Track {
 }
 
 impl Track {
+    /// Its language and title, and for audio what it is.
     pub fn label(&self) -> String {
-        let language = language_name(&self.lang);
-        match (language, self.title.trim()) {
-            ("", "") => format!("Track {}", self.id),
-            ("", title) => title.to_owned(),
-            (language, "") => language.to_owned(),
-            (language, title) => format!("{language} · {title}"),
+        let mut parts = vec![language_name(&self.lang).to_owned()];
+        parts.push(self.title.trim().to_owned());
+        parts.retain(|part| !part.is_empty());
+        if parts.is_empty() {
+            parts.push(format!("Track {}", self.id));
         }
+        if self.kind == TrackKind::Audio {
+            if !self.codec.is_empty() {
+                parts.push(self.codec.to_uppercase());
+            }
+            if self.channels > 0 {
+                parts.push(format!("{} ch", self.channels));
+            }
+        }
+        parts.join(" · ")
     }
 
-    fn has_word(&self, words: &[&str]) -> bool {
+    /// Whether its title has one of these in it.
+    fn says(&self, words: &[&str]) -> bool {
         let title = self.title.to_lowercase();
         words.iter().any(|w| title.contains(w))
     }
 
+    /// The same for whole words, as short ones are in others too.
+    fn says_word(&self, words: &[&str]) -> bool {
+        let title = self.title.to_lowercase();
+        let mut said = title.split(|c: char| !c.is_alphanumeric());
+        said.any(|word| words.contains(&word))
+    }
+
     fn is_commentary(&self) -> bool {
-        self.has_word(&["commentary"])
+        self.says(&["commentary"])
     }
 
     /// Only the text on screen, which goes with a dub.
     fn is_signs(&self) -> bool {
-        self.forced || self.has_word(&["sign", "song", "forced"])
+        self.forced || self.says(&["sign", "song", "forced"])
     }
 
     fn is_english(&self) -> bool {
-        !self.is_commentary() && (speaks(&self.lang, "eng") || self.has_word(&["english", "dub"]))
+        let is_named = self.says(&["english", "dub"]) || self.says_word(&["eng"]);
+        !self.is_commentary() && (speaks(&self.lang, "eng") || is_named)
     }
+
+    fn is_japanese(&self) -> bool {
+        let is_named = self.says(&["japanese"]) || self.says_word(&["jpn", "jap"]);
+        !self.is_commentary() && (speaks(&self.lang, "jpn") || is_named)
+    }
+}
+
+/// What watching with this audio track is, in a file with both English and
+/// the original.
+pub fn mode_of(tracks: &[Track], audio: i64) -> Option<StreamMode> {
+    let audios = || tracks.iter().filter(|t| t.kind == TrackKind::Audio);
+    let has_both = audios().any(Track::is_english) && audios().any(|t| !t.is_english());
+    let chosen = audios().find(|t| t.id == audio)?;
+    has_both.then_some(match chosen.is_english() {
+        true => StreamMode::Dub,
+        false => StreamMode::Sub,
+    })
 }
 
 /// Codes and names of the languages releases come in, the first being the one
@@ -190,42 +230,89 @@ pub struct Choice {
     pub sub: Option<SubChoice>,
 }
 
-/// Picks a file's tracks: the ones remembered for its anime, then what the
-/// settings prefer. `dub` asks for the English audio of dual-audio files.
+/// The tracks for what's played.
+pub fn choose_for(backend: &Backend, request: &Request, tracks: &[Track]) -> Choice {
+    let settings = backend.settings();
+    let id = request.media.as_ref().map(|media| media.id);
+    let prefs = id.filter(|_| settings.playback.remember_tracks);
+    let prefs = prefs.map(|id| backend.tracks.get(id)).unwrap_or_default();
+    let is_stream = request.source == Source::Online && request.torrent.is_none();
+    let mode = if is_stream {
+        Some(request.via.mode)
+    } else {
+        let chosen = id.and_then(|id| backend.tracks.stream_mode(id));
+        let is_dub = |mode: &StreamMode| *mode == StreamMode::Dub;
+        chosen.or(Some(settings.ani_cli.default_mode).filter(is_dub))
+    };
+    choose(tracks, &prefs, mode, &settings.playback)
+}
+
+/// Picks a file's tracks: the ones remembered for its anime, then those that
+/// go with watching it subbed or dubbed if that was chosen, then what the
+/// settings prefer.
 pub fn choose(
     tracks: &[Track],
     prefs: &TrackPrefs,
-    dub: bool,
+    mode: Option<StreamMode>,
     settings: &PlaybackSettings,
 ) -> Choice {
     let of_kind = |kind| tracks.iter().filter(|t| t.kind == kind).collect::<Vec<_>>();
     let (audio, subs) = (of_kind(TrackKind::Audio), of_kind(TrackKind::Sub));
+    let by_mode = mode.and_then(|mode| audio_for(&audio, mode).map(|track| (mode, track)));
 
-    let remembered_audio = prefs.audio.as_ref().and_then(|p| p.find(&audio));
-    let dubbed = (dub && audio.len() > 1)
-        .then(|| audio.iter().find(|t| t.is_english()).map(|t| t.id))
-        .flatten();
+    let none = TrackPrefs::default();
+    let remembered = prefs.audio.as_ref().and_then(|p| p.find(&audio));
+    // One picked before a choice it doesn't fit gives way, and the subtitles
+    // picked with it.
+    let is_outdated = |id| {
+        let track = audio.iter().find(|t| t.id == id);
+        let (Some((mode, _)), Some(track)) = (by_mode, track) else {
+            return false;
+        };
+        track.is_english() != (mode == StreamMode::Dub)
+    };
+    let (prefs, remembered) = match remembered {
+        Some(id) if is_outdated(id) => (&none, None),
+        remembered => (prefs, remembered),
+    };
+
     let preferred_audio = in_language(&audio, &settings.preferred_audio_lang, Track::is_commentary);
-
     let remembered_sub = if prefs.sub_off {
         Some(SubChoice::Off)
     } else {
         let found = prefs.sub.as_ref().and_then(|p| p.find(&subs));
         found.map(SubChoice::Track)
     };
-    let default_sub = if remembered_audio.is_none() && dubbed.is_some() {
+    let is_dubbed = by_mode.is_some_and(|(mode, _)| mode == StreamMode::Dub);
+    let default_sub = if remembered.is_none() && is_dubbed {
         // Only what's written on screen goes with a dub.
-        let signs = subs
-            .iter()
-            .find(|t| t.is_signs() && (t.lang.is_empty() || speaks(&t.lang, "eng")));
+        let is_english = |t: &Track| t.lang.is_empty() || t.is_english();
+        let signs = subs.iter().find(|t| t.is_signs() && is_english(t));
         Some(signs.map_or(SubChoice::Off, |t| SubChoice::Track(t.id)))
     } else {
         in_language(&subs, &settings.preferred_sub_lang, Track::is_signs).map(SubChoice::Track)
     };
 
     Choice {
-        audio: remembered_audio.or(dubbed).or(preferred_audio),
+        audio: remembered
+            .or(by_mode.map(|(_, track)| track))
+            .or(preferred_audio),
         sub: remembered_sub.or(default_sub),
+    }
+}
+
+/// The audio that goes with subs (the original) or with a dub, if there's
+/// more than one.
+fn audio_for(audio: &[&Track], mode: StreamMode) -> Option<i64> {
+    if audio.len() < 2 {
+        return None;
+    }
+    let find = |is_it: &dyn Fn(&Track) -> bool| audio.iter().find(|t| is_it(t)).map(|t| t.id);
+    match mode {
+        StreamMode::Dub => find(&Track::is_english),
+        StreamMode::Sub => {
+            find(&Track::is_japanese).or_else(|| find(&|t| !t.is_english() && !t.is_commentary()))
+        }
     }
 }
 
@@ -338,6 +425,7 @@ mod tests {
             lang: lang.into(),
             title: title.into(),
             codec: String::new(),
+            channels: 0,
             forced: false,
             selected: false,
         }
@@ -358,10 +446,12 @@ mod tests {
     #[test]
     fn follows_the_settings() {
         let settings = PlaybackSettings::default();
-        let pick = |dub| choose(&dual_audio(), &TrackPrefs::default(), dub, &settings);
-        let sub = pick(false);
-        assert_eq!((sub.audio, sub.sub), (Some(3), Some(SubChoice::Track(2))));
-        let dub = pick(true);
+        let pick = |mode| choose(&dual_audio(), &TrackPrefs::default(), mode, &settings);
+        for mode in [None, Some(StreamMode::Sub)] {
+            let sub = pick(mode);
+            assert_eq!((sub.audio, sub.sub), (Some(3), Some(SubChoice::Track(2))));
+        }
+        let dub = pick(Some(StreamMode::Dub));
         assert_eq!((dub.audio, dub.sub), (Some(2), Some(SubChoice::Track(1))));
     }
 
@@ -386,15 +476,33 @@ mod tests {
             track(2, Sub, "deu", ""),
         ];
         let settings = PlaybackSettings::default();
-        let choice = choose(&next, &store.get(1), false, &settings);
+        let choice = choose(&next, &store.get(1), None, &settings);
         assert_eq!(choice.audio, Some(2));
         assert_eq!(choice.sub, Some(SubChoice::Track(2)));
 
         let off = store.get(1).with_choice(&next, Sub, None);
         assert_eq!(
-            choose(&next, &off, false, &settings).sub,
+            choose(&next, &off, None, &settings).sub,
             Some(SubChoice::Off)
         );
+        // Then it's to be watched subbed: the English audio picked before
+        // doesn't go with that, nor do its subtitles.
+        let sub = choose(&next, &off, Some(StreamMode::Sub), &settings);
+        assert_eq!((sub.audio, sub.sub), (Some(1), Some(SubChoice::Track(1))));
+        let dub = choose(&next, &off, Some(StreamMode::Dub), &settings);
+        assert_eq!((dub.audio, dub.sub), (Some(2), Some(SubChoice::Off)));
+    }
+
+    #[test]
+    fn tells_a_dub_from_the_original() {
+        let tracks = dual_audio();
+        assert_eq!(mode_of(&tracks, 2), Some(StreamMode::Dub));
+        assert_eq!(mode_of(&tracks, 3), Some(StreamMode::Sub));
+        assert_eq!(mode_of(&tracks, 9), None);
+        assert_eq!(mode_of(&tracks[2..], 3), None);
+        let named = |title| track(1, TrackKind::Audio, "", title);
+        assert!(named("ENG 5.1").is_english() && !named("Strength").is_english());
+        assert!(named("[JPN] Stereo").is_japanese());
     }
 
     #[test]
@@ -403,5 +511,11 @@ mod tests {
         assert_eq!(label("en", "Full"), "English · Full");
         assert_eq!(label("und", ""), "Track 4");
         assert_eq!(label("tlh", ""), "tlh");
+        let audio = Track {
+            codec: "aac".into(),
+            channels: 2,
+            ..track(1, TrackKind::Audio, "ja", "")
+        };
+        assert_eq!(audio.label(), "Japanese · AAC · 2 ch");
     }
 }

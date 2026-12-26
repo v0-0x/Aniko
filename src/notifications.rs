@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::anilist::{AiringEpisode, ListEntry, MediaId, MediaKind, Status};
 use crate::backend::Backend;
 use crate::db::Db;
-use crate::desktop::Request;
+use crate::desktop::{Request, Wanted};
 use crate::manga;
 use crate::util::format::count;
 use crate::util::unix_now;
@@ -317,7 +317,7 @@ pub fn say(backend: &Backend, news: &News) {
         Err(e) => return crate::log!("notifications: {e}"),
     };
     let ask = backend.asker();
-    let request = Request::Open(news.media);
+    let request = Request::Open(news.media.map(|(kind, id)| Wanted::Page(kind, id)));
     thread::spawn(move || {
         shown.wait_for_action(|action| {
             if action == "default" {
