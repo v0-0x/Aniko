@@ -3,13 +3,18 @@
 use std::sync::Arc;
 
 use egui::{Align2, Color32, Context, Frame, Id, Key, Margin, Modal, Modifiers, Rect, Sense, vec2};
+use lucide_icons::Icon;
 
 use super::cards::format_name;
-use super::cx::Cx;
+use super::cx::{Cx, Route};
 use super::theme::{self, Theme};
-use super::widgets::{choices, line, muted, paint_line, paint_picture, text_field};
+use super::widgets::{
+    choices, failed, line, menu_item, muted, paint_line, paint_picture, text_field,
+};
 use crate::anilist::{Media, MediaKind, MediaPage, SearchParams};
 use crate::jobs::Fetch;
+use crate::searches::Query;
+use crate::util::format::count;
 
 /// How long typing has to stop for the search to start, in seconds.
 const PAUSE: f64 = 0.3;
@@ -46,9 +51,11 @@ impl QuickSearch {
             self.chosen = self.chosen.saturating_sub(1);
         }
         self.chosen = self.chosen.min(found.len().saturating_sub(1));
-        let mut opened = pressed(Key::Enter)
-            .then(|| found.get(self.chosen).cloned())
-            .flatten();
+        let is_entered = pressed(Key::Enter);
+        let mut opened = found.get(self.chosen).filter(|_| is_entered).cloned();
+        // Without anything to open, the search page looks further.
+        let text = self.text.trim().to_owned();
+        let mut looks_further = is_entered && opened.is_none() && !text.is_empty();
 
         let height = ui.content_rect().height();
         let area = Modal::default_area(Id::unique("quick search"))
@@ -72,8 +79,36 @@ impl QuickSearch {
                         opened = Some(Arc::clone(media));
                     }
                 }
-                self.say_nothing_found(ui, is_typed && found.is_empty());
+                if !is_typed {
+                    ui.add_space(6.0);
+                    let keys = if cfg!(target_os = "macos") {
+                        "⌘ K"
+                    } else {
+                        "Ctrl K"
+                    };
+                    muted(
+                        ui,
+                        format!("Type to search AniList · {keys} to open or close"),
+                    );
+                } else if found.is_empty() {
+                    self.say_nothing_found(ui, cx);
+                }
+                if !text.is_empty() {
+                    ui.add_space(8.0);
+                    ui.separator();
+                    let label = format!("Advanced search for “{text}”");
+                    looks_further |= menu_item(ui, Icon::ArrowRight, &label);
+                }
             });
+        if looks_further {
+            let query = Query {
+                kind: self.kind,
+                text,
+                ..Query::default()
+            };
+            cx.open(Route::Find(query.address()));
+            return false;
+        }
         if let Some(media) = &opened {
             cx.open_media(media);
         }
@@ -86,23 +121,32 @@ impl QuickSearch {
                 MediaKind::Anime => "Search anime…",
                 MediaKind::Manga => "Search manga…",
             };
-            let field = text_field(ui, &mut self.text, hint, WIDTH - 170.0);
+            let field = text_field(ui, &mut self.text, hint, WIDTH - 200.0);
             field.request_focus();
             let kinds = [(MediaKind::Anime, "Anime"), (MediaKind::Manga, "Manga")];
             choices(ui, &mut self.kind, &kinds);
+            if self.found.is_loading() {
+                ui.spinner();
+            }
         });
     }
 
-    fn say_nothing_found(&self, ui: &mut egui::Ui, is_empty: bool) {
-        if !is_empty {
-            return;
-        }
+    fn say_nothing_found(&mut self, ui: &mut egui::Ui, cx: &Cx<'_>) {
         ui.add_space(6.0);
-        match self.found.error() {
-            _ if self.found.is_loading() || self.wait_until > 0.0 => muted(ui, "Searching…"),
-            Some(e) => muted(ui, e.to_string()),
-            None => muted(ui, "Nothing found."),
-        };
+        let is_waiting = self.found.is_loading() || self.wait_until > 0.0;
+        match self.found.error().map(ToString::to_string) {
+            _ if is_waiting => {
+                muted(ui, "Searching…");
+            }
+            Some(why) => {
+                if failed(ui, "Couldn't search AniList", &why, false) {
+                    self.start(cx);
+                }
+            }
+            None => {
+                muted(ui, "No results");
+            }
+        }
     }
 
     fn search(&mut self, ui: &Context, cx: &Cx<'_>) {
@@ -123,6 +167,10 @@ impl QuickSearch {
             return ui.request_repaint_after(left);
         }
         self.wait_until = 0.0;
+        self.start(cx);
+    }
+
+    fn start(&mut self, cx: &Cx<'_>) {
         let (text, kind) = self.searched.clone();
         if text.chars().count() > 1 {
             let params = SearchParams {
@@ -159,6 +207,12 @@ fn row(ui: &mut egui::Ui, cx: &mut Cx<'_>, media: &Media, is_chosen: bool) -> (b
     paint_line(painter, at, title, theme::medium(14.0), theme.text, width);
     let mut facts = vec![format_name(&media.format)];
     facts.extend(media.year().map(|year| year.to_string()));
+    let unit = match media.kind() {
+        MediaKind::Anime => "episode",
+        MediaKind::Manga => "chapter",
+    };
+    let length = media.length().filter(|n| *n > 0);
+    facts.extend(length.map(|n| count(n as usize, unit)));
     facts.extend(media.average_score.map(|score| format!("{score}%")));
     let list = cx.backend.anilist.list_of(media.kind());
     let status = list.find(media.id).map(|e| e.status.label(media.kind()));

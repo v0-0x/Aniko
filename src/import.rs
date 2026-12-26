@@ -5,10 +5,11 @@
 
 use std::path::{Path, PathBuf};
 
+use serde::Deserialize;
 use serde_json::Value;
 
 use crate::db::Db;
-use crate::settings::{LibrarySettings, ServerSettings, Settings};
+use crate::settings::{Holiday, LibrarySettings, ServerSettings, Settings, UiSettings};
 use crate::util::{Error, Result};
 
 const IMPORTED: &str = "aniko-import";
@@ -183,15 +184,40 @@ pub fn convert_settings(aniko: Value) -> Settings {
             }
         }
     }
-    let hide_adult = aniko["anilist"]["hideAdult"].as_bool();
+    let ui = aniko["ui"].clone();
+    let offline = aniko["server"]["offline"] == Value::Bool(true);
     let mut settings: Settings = serde_json::from_value(aniko).unwrap_or_default();
     // Aniko itself may still serve there.
     settings.server = ServerSettings::default();
     settings.library.folders = folders;
-    if let Some(hide) = hide_adult {
-        settings.ui.hide_adult = hide;
-    }
+    settings.offline |= offline;
+    convert_look(&ui, &mut settings.ui);
     settings.sanitized()
+}
+
+fn convert_look(aniko: &Value, ui: &mut UiSettings) {
+    /// Saved by Aniko as its default: not a choice.
+    const NOT_CHOSEN: [&str; 2] = ["#7c6cf2", "#ff7eb6"];
+    if let Some(theme) = aniko["colorTheme"].as_str() {
+        ui.theme = theme.to_owned();
+    }
+    if let Some(accent) = aniko["accentColor"].as_str() {
+        let accent = accent.to_lowercase();
+        if !NOT_CHOSEN.contains(&accent.as_str()) {
+            ui.accent = accent;
+        }
+    }
+    if let Some(shows) = aniko["showAdult"].as_bool() {
+        ui.hide_adult = !shows;
+    }
+    if let Some(moves) = aniko["seasonalEffects"].as_bool() {
+        ui.holiday_effects = moves;
+    }
+    let holiday = Holiday::deserialize(&aniko["seasonal"]).ok();
+    // By the date is Aniko's default.
+    if let Some(holiday) = holiday.filter(|h| *h != Holiday::Auto) {
+        ui.holiday = holiday;
+    }
 }
 
 fn expand_home(path: &str) -> PathBuf {
@@ -218,8 +244,14 @@ mod tests {
                     "library": {"dir": "/anime", "extraDirs": ["/more", "/anime"]},
                     "playback": {"defaultPlayer": "mpv", "autoPlayNext": true},
                     "aniCli": {"defaultMode": "dub"},
-                    "anilist": {"hideAdult": false},
-                    "ui": {"colorTheme": "black", "titleLanguage": "romaji"},
+                    "ui": {
+                        "colorTheme": "black",
+                        "accentColor": "#7c6cf2",
+                        "titleLanguage": "romaji",
+                        "showAdult": true,
+                        "seasonal": "halloween",
+                        "seasonalEffects": false,
+                    },
                 }),
             )
             .unwrap();
@@ -245,6 +277,10 @@ mod tests {
         );
         assert!(settings.playback.auto_play_next);
         assert!(!settings.ui.hide_adult);
+        let ui = &settings.ui;
+        assert_eq!((ui.theme.as_str(), ui.accent.as_str()), ("black", ""));
+        let holiday = (ui.holiday, ui.holiday_effects);
+        assert_eq!(holiday, (Holiday::Halloween, false));
         assert_eq!(settings.ani_cli.default_mode, StreamMode::Dub);
         assert_eq!(
             db.get_kv::<String>("anilist_token").as_deref(),

@@ -10,21 +10,23 @@ use crate::ui::cx::Route;
 pub fn of(route: &Route) -> (&'static str, Value) {
     let path = match route {
         Route::Home => "/",
-        Route::Search | Route::SearchManga | Route::Genre(..) => "/search",
+        Route::Search | Route::SearchManga | Route::Genre(..) | Route::Find(_) => "/search",
         Route::Discover => "/discover",
         Route::Library | Route::LibraryTools(_) => "/library",
-        Route::Lists => "/lists",
+        Route::Lists | Route::List(..) => "/lists",
         Route::Schedule => "/schedule",
-        Route::Settings => "/settings",
+        Route::Settings | Route::SettingsAt(_) => "/settings",
         Route::Downloads => "/downloads",
         Route::Torrents => "/torrent-list",
         Route::AutoDownloader => "/auto-downloader",
         Route::Extensions => "/extensions",
         Route::Playlists | Route::Playlist(_) => "/playlists",
         Route::Stats => "/stats",
+        Route::Profile(None) => "/profile",
+        Route::Profile(Some(user)) => return ("/profile", json!({ "user": user })),
         Route::Year(_) => "/year",
         Route::Manga => "/manga",
-        Route::Anime(id) | Route::AnimeTorrents(id, _) => {
+        Route::Anime(id) | Route::AnimeDetails(id) | Route::AnimeTorrents(id, _) => {
             return ("/entry", json!({ "id": id.to_string() }));
         }
         Route::MangaEntry(id) => return ("/manga/entry", json!({ "id": id.to_string() })),
@@ -56,6 +58,7 @@ pub fn route(path: &str, query: &Value) -> Route {
         "/discover" => Route::Discover,
         "/library" | "/local" => Route::Library,
         "/lists" | "/anilist" => Route::Lists,
+        "/profile" => Route::Profile(Some(asked("user")).filter(|user| !user.is_empty())),
         "/schedule" => Route::Schedule,
         "/settings" => Route::Settings,
         "/downloads" => Route::Downloads,

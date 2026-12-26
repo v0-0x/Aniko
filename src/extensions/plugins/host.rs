@@ -184,7 +184,9 @@ fn add_anilist<'js>(host: &Object<'js>, link: &Rc<Link>, may_log_in: bool) -> Js
             // Without the user's login unless it was allowed.
             let own = Some(token).filter(|token| !token.is_empty());
             let token = own.or_else(|| b.anilist.token().filter(|_| may_log_in));
-            let answer = b.anilist.ask(token, &body.query, body.variables.into())?;
+            let answer = b
+                .anilist
+                .run_query(token, &body.query, body.variables.into())?;
             Ok(Value::from(answer).to_string())
         })
     };

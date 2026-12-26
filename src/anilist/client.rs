@@ -1,6 +1,6 @@
 //! AniList's GraphQL API.
 
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::thread;
 use std::time::Duration;
 
@@ -12,7 +12,10 @@ use super::types::{AiringEpisode, EntryUpdate, ListEntry, Media, MediaId, MediaK
 use crate::util::Error;
 use crate::util::http::AGENT;
 
-const ENDPOINT: &str = "https://graphql.anilist.co";
+/// Where it's asked; `SABIKO_ANILIST` is for trying it against another one.
+static ENDPOINT: LazyLock<String> = LazyLock::new(|| {
+    std::env::var("SABIKO_ANILIST").unwrap_or_else(|_| "https://graphql.anilist.co".to_owned())
+});
 const ATTEMPTS: usize = 4;
 const MAX_BODY: u64 = 64 << 20;
 
@@ -48,7 +51,7 @@ impl From<ApiError> for crate::util::Error {
 
 type ApiResult<T> = Result<T, ApiError>;
 
-const MEDIA_FIELDS: &str = "
+pub(super) const MEDIA_FIELDS: &str = "
     id idMal type format status season seasonYear episodes duration chapters volumes
     countryOfOrigin isAdult
     title { romaji english native userPreferred }
@@ -114,6 +117,8 @@ pub struct MediaPage {
 #[serde(default, rename_all = "camelCase")]
 pub struct PageInfo {
     pub has_next_page: bool,
+    /// How many there are on all pages, if that was asked for.
+    pub total: i64,
 }
 
 /// The lists as AniList sends them, also how a copy is kept for offline use.
@@ -355,8 +360,17 @@ impl Client {
     }
 
     /// Runs a query with a single root field, and returns that field.
-    fn query<T: DeserializeOwned>(&self, query: &str, variables: Value) -> ApiResult<T> {
+    pub(super) fn query<T: DeserializeOwned>(&self, query: &str, variables: Value) -> ApiResult<T> {
         parse_root_field(self.ask(query, variables)?)
+    }
+
+    /// The same with several root fields, as one.
+    pub(super) fn query_all<T: DeserializeOwned>(
+        &self,
+        query: &str,
+        variables: Value,
+    ) -> ApiResult<T> {
+        parse(Value::Object(self.ask(query, variables)?))
     }
 
     /// Runs any query, and returns all it answers. Waits and tries again when
@@ -382,7 +396,9 @@ impl Client {
     }
 
     fn send(&self, body: &Value) -> ApiResult<Answer> {
-        let mut request = AGENT.post(ENDPOINT).header("Accept", "application/json");
+        let mut request = AGENT
+            .post(ENDPOINT.as_str())
+            .header("Accept", "application/json");
         if let Some(token) = &self.token {
             request = request.header("Authorization", format!("Bearer {token}"));
         }
@@ -454,7 +470,11 @@ fn parse_root_field<T: DeserializeOwned>(data: Map<String, Value>) -> ApiResult<
     if field.is_null() {
         return Err(ApiError::NotFound);
     }
-    serde_json::from_value(field).map_err(|e| ApiError::Refused(format!("unexpected answer: {e}")))
+    parse(field)
+}
+
+fn parse<T: DeserializeOwned>(answer: Value) -> ApiResult<T> {
+    serde_json::from_value(answer).map_err(|e| ApiError::Refused(format!("unexpected answer: {e}")))
 }
 
 #[cfg(test)]

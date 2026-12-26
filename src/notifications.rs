@@ -1,5 +1,5 @@
-//! News: episodes that are out, new chapters, and what happened to downloads
-//! and the library. Also on the desktop, while the window isn't in front.
+//! News: about what's on the lists, and what Sabiko did or needs. Also on the
+//! desktop, while the window isn't in front.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use crate::anilist::{AiringEpisode, ListEntry, MediaId, MediaKind, Status};
+use crate::anilist::{Addition, AiringEpisode, ListEntry, Media, MediaId, MediaKind, Status};
 use crate::backend::Backend;
 use crate::db::Db;
 use crate::desktop::Request;
@@ -20,6 +20,10 @@ use crate::util::unix_now;
 const SYSTEM: &str = "notifications:system";
 const AIRED: &str = "notifications:aired";
 const SEEN: &str = "notifications:seen";
+/// What AniList told of additions, and to whom.
+const RELATED: &str = "notifications:related";
+/// The last version the user was told of.
+const VERSION: &str = "notifications:version";
 /// The last episode of each anime the user was told of.
 const TOLD: &str = "notify:aired";
 
@@ -32,8 +36,36 @@ const PAUSE: Duration = Duration::from_secs(600);
 /// How many times it's looked for before the lists are fetched again too.
 const LISTS_EVERY: u32 = 6;
 
+/// The same again this soon isn't kept twice.
+const SAME_WITHIN: i64 = 600;
+
 const MAX_SYSTEM: usize = 50;
 const MAX_SHOWS: usize = 40;
+
+/// What a piece of news is about: how it's marked, and where it leads.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Topic {
+    /// Something of the lists. Also what was kept before there were these.
+    #[default]
+    Show,
+    Downloaded,
+    DownloadFailed,
+    Scan,
+    ScanFailed,
+    AutoDownload,
+    Update,
+    /// Changes to the lists wait for AniList.
+    Waiting,
+    Error,
+}
+
+impl Topic {
+    /// Something went wrong.
+    pub fn is_bad(self) -> bool {
+        matches!(self, Self::DownloadFailed | Self::ScanFailed | Self::Error)
+    }
+}
 
 /// Something to know.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -45,10 +77,20 @@ pub struct News {
     pub at: i64,
     /// The anime or manga it's about.
     pub media: Option<(MediaKind, MediaId)>,
-    pub is_bad: bool,
+    pub topic: Topic,
 }
 
-/// When each kind of news was last looked at.
+/// The two lists of news.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum List {
+    /// About the user's anime and manga.
+    #[default]
+    Shows,
+    /// What Sabiko did or needs.
+    System,
+}
+
+/// Up to when the news of each list was looked at.
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Seen {
@@ -56,13 +98,40 @@ struct Seen {
     system: i64,
 }
 
+impl Seen {
+    fn of(&mut self, list: List) -> &mut i64 {
+        match list {
+            List::Shows => &mut self.shows,
+            List::System => &mut self.system,
+        }
+    }
+}
+
 /// All the news, the latest first, and how much of it is new.
 #[derive(Default)]
 pub struct AllNews {
-    pub shows: Vec<News>,
-    pub system: Vec<News>,
-    pub new_shows: usize,
-    pub new_system: usize,
+    shows: Vec<News>,
+    system: Vec<News>,
+    seen: Seen,
+}
+
+impl AllNews {
+    pub fn of(&self, list: List) -> &[News] {
+        match list {
+            List::Shows => &self.shows,
+            List::System => &self.system,
+        }
+    }
+
+    /// Up to when this list was looked at.
+    pub fn seen(&self, list: List) -> i64 {
+        *{ self.seen }.of(list)
+    }
+
+    pub fn new_count(&self, list: List) -> usize {
+        let seen = self.seen(list);
+        self.of(list).iter().filter(|news| news.at > seen).count()
+    }
 }
 
 #[derive(Default)]
@@ -89,6 +158,7 @@ pub fn start(backend: &Arc<Backend>) {
                     return;
                 };
                 look_for_episodes(&backend);
+                look_for_additions(&backend);
                 if round % LISTS_EVERY == 0 {
                     backend.sync_list();
                 }
@@ -103,48 +173,103 @@ pub fn start(backend: &Arc<Backend>) {
 
 /// Keeps what happened, and says it on the desktop if that's wanted.
 pub fn record(backend: &Backend, news: News, is_said: bool) {
-    {
-        let notifications = &backend.notifications;
-        let _log = notifications
-            .log
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        let mut log: Vec<News> = backend.db.get_kv(SYSTEM).unwrap_or_default();
-        log.insert(
-            0,
-            News {
-                at: unix_now(),
-                ..news.clone()
-            },
-        );
-        log.truncate(MAX_SYSTEM);
-        if let Err(e) = backend.db.set_kv(SYSTEM, &log) {
-            crate::log!("notifications: {e}");
-        }
+    if !change_log(backend, |log| add(log, news.clone(), unix_now())) {
+        return;
     }
-    backend.changed();
     if is_said {
         say(backend, &news);
     }
 }
 
-pub fn clear_system(backend: &Backend) {
-    if let Err(e) = backend.db.delete_kv(SYSTEM) {
-        crate::log!("notifications: {e}");
+/// Changes what's kept of the system's news. `change` says whether it did.
+fn change_log(backend: &Backend, change: impl FnOnce(&mut Vec<News>) -> bool) -> bool {
+    {
+        let _log = backend
+            .notifications
+            .log
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let mut log: Vec<News> = backend.db.get_kv(SYSTEM).unwrap_or_default();
+        if !change(&mut log) {
+            return false;
+        }
+        if let Err(e) = backend.db.set_kv(SYSTEM, &log) {
+            crate::log!("notifications: {e}");
+        }
     }
     backend.changed();
+    true
 }
 
-/// The user looked at one kind of the news, or at both.
-pub fn mark_seen(backend: &Backend, shows: bool, system: bool) {
+/// Puts news first, unless the same is there from a moment ago.
+fn add(log: &mut Vec<News>, news: News, now: i64) -> bool {
+    let is_same = |old: &News| {
+        let what = |news: &News| (news.topic, news.media);
+        let words = |news: &News| (news.title.clone(), news.text.clone());
+        now - old.at < SAME_WITHIN && what(old) == what(&news) && words(old) == words(&news)
+    };
+    if log.iter().any(is_same) {
+        return false;
+    }
+    log.insert(0, News { at: now, ..news });
+    log.truncate(MAX_SYSTEM);
+    true
+}
+
+/// Says once that there's a new version.
+pub fn tell_of_version(backend: &Backend, version: &str) {
+    if backend.db.get_kv::<String>(VERSION).as_deref() == Some(version) {
+        return;
+    }
+    if let Err(e) = backend.db.set_kv(VERSION, version) {
+        crate::log!("notifications: {e}");
+    }
+    let news = News {
+        title: "Update available".to_owned(),
+        text: format!("Sabiko {version}"),
+        topic: Topic::Update,
+        ..News::default()
+    };
+    record(backend, news, false);
+}
+
+/// Has the news say that changes wait for AniList for as long as they do.
+pub fn note_waiting(backend: &Backend) {
+    let anilist = &backend.anilist;
+    let waits = anilist.viewer().is_some() && anilist.queued_count() > 0;
+    change_log(backend, |log| {
+        if waits == log.iter().any(|news| news.topic == Topic::Waiting) {
+            return false;
+        }
+        log.retain(|news| news.topic != Topic::Waiting);
+        let news = News {
+            title: "AniList".to_owned(),
+            text: "List changes wait to be sent".to_owned(),
+            topic: Topic::Waiting,
+            ..News::default()
+        };
+        if waits {
+            add(log, news, unix_now());
+        }
+        true
+    });
+}
+
+pub fn clear_system(backend: &Backend) {
+    change_log(backend, |log| {
+        log.clear();
+        true
+    });
+}
+
+/// The user looked at a list, whose latest was from this time.
+pub fn mark_seen(backend: &Backend, list: List, at: i64) {
     let mut seen: Seen = backend.db.get_kv(SEEN).unwrap_or_default();
-    let now = unix_now();
-    if shows {
-        seen.shows = now;
+    let last = seen.of(list);
+    if at <= *last {
+        return;
     }
-    if system {
-        seen.system = now;
-    }
+    *last = at;
     if let Err(e) = backend.db.set_kv(SEEN, &seen) {
         crate::log!("notifications: {e}");
     }
@@ -152,19 +277,64 @@ pub fn mark_seen(backend: &Backend, shows: bool, system: bool) {
 }
 
 pub fn all(backend: &Backend) -> AllNews {
-    let seen: Seen = backend.db.get_kv(SEEN).unwrap_or_default();
     let mut shows = episodes(backend);
     shows.extend(chapters(backend));
+    shows.extend(related(backend));
     shows.sort_by_key(|news| std::cmp::Reverse(news.at));
     shows.truncate(MAX_SHOWS);
-    let system: Vec<News> = backend.db.get_kv(SYSTEM).unwrap_or_default();
-    let new = |all: &[News], seen: i64| all.iter().filter(|news| news.at > seen).count();
     AllNews {
-        new_shows: new(&shows, seen.shows),
-        new_system: new(&system, seen.system),
         shows,
-        system,
+        system: backend.db.get_kv(SYSTEM).unwrap_or_default(),
+        seen: backend.db.get_kv(SEEN).unwrap_or_default(),
     }
+}
+
+/// Whether the user wants to see it.
+fn is_wanted(backend: &Backend, media: &Media) -> bool {
+    let settings = backend.settings();
+    let is_manga = media.kind() == MediaKind::Manga;
+    !(settings.ui.hide_adult && media.is_adult) && (settings.manga.enabled || !is_manga)
+}
+
+/// What AniList added that's related to the user's anime and manga.
+fn related(backend: &Backend) -> Vec<News> {
+    let kept: Option<(i64, Vec<Addition>)> = backend.db.get_kv(RELATED);
+    let viewer = backend.anilist.viewer().map(|viewer| viewer.id);
+    let Some((_, additions)) = kept.filter(|(user, _)| Some(*user) == viewer) else {
+        return Vec::new();
+    };
+    let language = backend.settings().ui.title_language;
+    let oldest = unix_now() - MONTH;
+    let news = |addition: Addition| {
+        let media = addition.media.filter(|media| is_wanted(backend, media))?;
+        let text = match media.kind() {
+            MediaKind::Anime => "Related anime added to AniList",
+            MediaKind::Manga => "Related manga added to AniList",
+        };
+        (addition.created_at > oldest).then(|| News {
+            title: media.title(language).to_owned(),
+            text: text.to_owned(),
+            image: media.cover().to_owned(),
+            at: addition.created_at,
+            media: Some((media.kind(), media.id)),
+            topic: Topic::Show,
+        })
+    };
+    additions.into_iter().filter_map(news).collect()
+}
+
+fn look_for_additions(backend: &Backend) {
+    let Some(viewer) = backend.anilist.viewer() else {
+        return;
+    };
+    let additions = match backend.anilist.additions() {
+        Ok(additions) => additions,
+        Err(e) => return crate::log!("notifications: {e}"),
+    };
+    if let Err(e) = backend.db.set_kv(RELATED, &(viewer.id, additions)) {
+        crate::log!("notifications: {e}");
+    }
+    backend.changed();
 }
 
 /// The last week's episodes of the user's anime that they didn't watch yet.
@@ -177,7 +347,7 @@ fn episodes(backend: &Backend) -> Vec<News> {
         .into_iter()
         .filter(|aired| aired.airing_at > oldest)
         .filter_map(|aired| {
-            let media = aired.media?;
+            let media = aired.media.filter(|media| is_wanted(backend, media))?;
             let entry = list.find(media.id).filter(|e| is_followed(e))?;
             (entry.progress < aired.episode).then(|| News {
                 title: media.title(language).to_owned(),
@@ -185,7 +355,7 @@ fn episodes(backend: &Backend) -> Vec<News> {
                 image: media.cover().to_owned(),
                 at: aired.airing_at,
                 media: Some((MediaKind::Anime, media.id)),
-                is_bad: false,
+                topic: Topic::Show,
             })
         })
         .collect()
@@ -201,7 +371,7 @@ fn chapters(backend: &Backend) -> Vec<News> {
     let reading: Vec<&ListEntry> = list
         .entries()
         .iter()
-        .filter(|e| e.status.is_watching())
+        .filter(|e| e.status.is_watching() && is_wanted(backend, &e.media))
         .collect();
     let language = backend.settings().ui.title_language;
     let oldest = unix_now() - MONTH;
@@ -217,7 +387,7 @@ fn chapters(backend: &Backend) -> Vec<News> {
                 image: entry.media.cover().to_owned(),
                 at: *at,
                 media: Some((MediaKind::Manga, entry.media_id)),
-                is_bad: false,
+                topic: Topic::Show,
             })
         })
         .collect()
@@ -330,7 +500,25 @@ pub fn say(backend: &Backend, news: &News) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::anilist::Media;
+
+    #[test]
+    fn the_same_isnt_kept_twice_in_a_moment() {
+        let news = |text: &str| News {
+            text: text.to_owned(),
+            topic: Topic::Error,
+            ..News::default()
+        };
+        let mut log = Vec::new();
+        assert!(add(&mut log, news("a"), 1000));
+        assert!(add(&mut log, news("b"), 1001));
+        assert!(!add(&mut log, news("a"), 1000 + SAME_WITHIN - 1));
+        assert!(add(&mut log, news("a"), 1000 + SAME_WITHIN));
+        let texts: Vec<_> = log
+            .iter()
+            .map(|news| (news.at, news.text.as_str()))
+            .collect();
+        assert_eq!(texts, [(1600, "a"), (1001, "b"), (1000, "a")]);
+    }
 
     #[test]
     fn tells_of_each_episode_once() {

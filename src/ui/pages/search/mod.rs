@@ -7,6 +7,7 @@ use std::sync::Arc;
 use chrono::Datelike;
 use lucide_icons::Icon;
 
+pub use self::filters::GENRES;
 use self::filters::{Filters, one_of};
 use super::content;
 use crate::anilist::{Media, MediaKind, MediaPage};
@@ -70,6 +71,14 @@ impl SearchPage {
         page.query.kind = kind;
         page.query.genres.step(genre);
         page
+    }
+
+    /// A search as it's kept.
+    pub fn at(address: &str) -> Self {
+        Self {
+            query: Query::from_address(address),
+            ..Self::default()
+        }
     }
 
     fn start(&mut self, cx: &Cx<'_>, page: u32) {

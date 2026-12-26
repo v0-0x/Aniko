@@ -6066,6 +6066,7 @@ dependencies = [
  "tungstenite",
  "ureq",
  "url",
+ "vello_cpu",
  "winit",
  "wreq",
  "wreq-util",

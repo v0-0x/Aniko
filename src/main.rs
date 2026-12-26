@@ -28,6 +28,7 @@ mod player;
 mod playlists;
 mod programs;
 mod providers;
+mod recommended;
 mod searches;
 mod server;
 mod settings;

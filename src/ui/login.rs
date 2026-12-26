@@ -1,10 +1,10 @@
-//! Logging in with AniList: it shows a code in the browser, to paste here.
+//! Logging in with AniList: it shows a token in the browser, to paste here.
 
 use egui::{Context, RichText};
 use lucide_icons::Icon;
 
 use super::cx::Cx;
-use super::theme::BAD;
+use super::theme::{self, BAD};
 use super::widgets::{Look, button, dialog, muted, text_field};
 use crate::jobs::Fetch;
 
@@ -31,25 +31,23 @@ impl Login {
         }
         self.login.poll();
         let client = &cx.settings.anilist.client_id;
-        let shown = dialog(ui, "login", "Log in with AniList", 400.0, |ui| {
+        let shown = dialog(ui, "login", "Log in with AniList", 420.0, |ui| {
             muted(
                 ui,
-                "Your lists, progress and scores stay the same everywhere.",
+                "Sync your lists, progress and scores with your AniList account.",
             );
-            ui.add_space(10.0);
-            if button(
-                ui,
-                Look::Word,
-                Some(Icon::ExternalLink),
-                "1. Get a code from AniList",
-            )
-            .clicked()
-            {
-                ui.ctx()
-                    .open_url(egui::OpenUrl::new_tab(authorize_url(client)));
+            ui.add_space(14.0);
+            muted(ui, "Allow Sabiko on AniList, then paste the token below.");
+            let label = "Open AniList";
+            if button(ui, Look::Word, Some(Icon::ExternalLink), label).clicked() {
+                let url = egui::OpenUrl::new_tab(authorize_url(client));
+                ui.ctx().open_url(url);
             }
-            ui.add_space(4.0);
-            let field = text_field(ui, &mut self.code, "2. Paste it here", f32::INFINITY);
+            ui.add_space(14.0);
+            ui.label(RichText::new("Access token").font(theme::medium(14.0)));
+            muted(ui, "Or paste the whole URL you were sent to.");
+            let hint = "eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiJ9…";
+            let field = text_field(ui, &mut self.code, hint, f32::INFINITY);
             if !std::mem::replace(&mut self.has_focused, true) {
                 field.request_focus();
             }
