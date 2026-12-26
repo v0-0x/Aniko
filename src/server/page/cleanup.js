@@ -115,7 +115,7 @@ export function cleanUp() {
       fill(
         box,
         heading("Watched episodes"),
-        el("div.controls", null, "Watched", select(AGES, age, choose)),
+        el("div.controls", null, el("span", null, "Watched"), select(AGES, age, choose)),
         groups.length ? grid("lines.rows", groups, line) : el("p", null, "None in your library."),
         groups.length > 0 && state.app.isHere && buttons,
       );

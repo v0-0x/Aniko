@@ -198,6 +198,19 @@ h2 em {
   border-radius: 50%;
 }
 
+.line > .word {
+  flex: none;
+  margin-left: 1.2rem;
+}
+
+.dialog .scroll h2 {
+  margin: 0.4rem 0 0.8rem;
+}
+
+.toast.offer {
+  pointer-events: auto;
+}
+
 /* --- the library's tools -------------------------------------------------------------- */
 
 .rows > div > .line {
