@@ -31,6 +31,7 @@ impl Page for DiscoverPage {
         self.found.poll();
         content(ui, |ui| {
             page_title(ui, "Discover");
+            ui.add_space(16.0);
             if let Some(found) = self.found.get() {
                 media_row(ui, cx, "Trending now", &found.trending);
                 media_row(ui, cx, "Popular this season", &found.this_season);

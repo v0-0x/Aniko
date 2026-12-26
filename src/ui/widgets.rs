@@ -7,9 +7,9 @@ use egui::epaint::RectShape;
 use egui::epaint::text::TextWrapping;
 use egui::text::LayoutJob;
 use egui::{
-    Align2, Color32, CornerRadius, CursorIcon, Direction, FontId, Galley, Margin, Painter, Pos2,
-    Rect, Response, RichText, Role, Sense, Shape, Stroke, StrokeKind, TextEdit, TextFormat, Ui,
-    UiBuilder, Vec2, WidgetInfo, pos2, vec2,
+    Align2, Color32, CornerRadius, CursorIcon, Direction, FontId, Frame, Galley, Id, Margin, Modal,
+    ModalResponse, Painter, Pos2, Rect, Response, RichText, Role, Sense, Shape, Stroke, StrokeKind,
+    TextEdit, TextFormat, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2,
 };
 use lucide_icons::Icon;
 
@@ -475,6 +475,25 @@ pub fn heading(ui: &mut Ui, text: &str, count: Option<usize>) {
 pub fn muted(ui: &mut Ui, text: impl Into<String>) -> Response {
     let theme = Theme::of(ui.ctx());
     ui.label(RichText::new(text).size(13.0).color(theme.muted))
+}
+
+/// Something to answer before going on, over everything else.
+pub fn dialog(
+    ui: &egui::Context,
+    name: &str,
+    title: &str,
+    width: f32,
+    add: impl FnOnce(&mut Ui),
+) -> ModalResponse<()> {
+    let frame = Frame::popup(&ui.global_style()).inner_margin(Margin::same(24));
+    Modal::new(Id::unique(name))
+        .frame(frame)
+        .backdrop_color(Color32::from_black_alpha(150))
+        .show(ui, |ui| {
+            ui.set_width(width);
+            ui.label(RichText::new(title).font(theme::bold(20.0)));
+            add(ui);
+        })
 }
 
 /// What there is instead of nothing.

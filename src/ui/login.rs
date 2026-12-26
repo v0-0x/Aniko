@@ -1,17 +1,19 @@
 //! Logging in with AniList: it shows a code in the browser, to paste here.
 
-use egui::{Color32, Context, Id, Modal, RichText};
+use egui::{Context, RichText};
 use lucide_icons::Icon;
 
 use super::cx::Cx;
-use super::theme::{self, BAD};
-use super::widgets::{Look, button, muted, text_field};
+use super::theme::BAD;
+use super::widgets::{Look, button, dialog, muted, text_field};
 use crate::jobs::Fetch;
 use crate::settings::ANILIST_CLIENT_ID;
 
 #[derive(Default)]
 pub struct Login {
     is_open: bool,
+    /// Its field got the keyboard when it opened.
+    has_focused: bool,
     code: String,
     login: Fetch<()>,
 }
@@ -29,10 +31,7 @@ impl Login {
             return;
         }
         self.login.poll();
-        let modal = Modal::new(Id::unique("login")).backdrop_color(Color32::from_black_alpha(150));
-        let shown = modal.show(ui, |ui| {
-            ui.set_width(400.0);
-            ui.label(RichText::new("Log in with AniList").font(theme::bold(20.0)));
+        let shown = dialog(ui, "login", "Log in with AniList", 400.0, |ui| {
             muted(
                 ui,
                 "Your lists, progress and scores stay the same everywhere.",
@@ -50,6 +49,9 @@ impl Login {
             }
             ui.add_space(4.0);
             let field = text_field(ui, &mut self.code, "2. Paste it here", f32::INFINITY);
+            if !std::mem::replace(&mut self.has_focused, true) {
+                field.request_focus();
+            }
             if let Some(error) = self.login.error() {
                 ui.label(RichText::new(error.to_string()).size(13.0).color(BAD));
             }

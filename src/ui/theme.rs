@@ -5,7 +5,9 @@ use std::sync::Arc;
 use egui::epaint::text::VariationCoords;
 use egui::{
     Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, FontTweak, Id, Margin,
-    Shadow, Stroke, TextStyle, Visuals, style::WidgetVisuals, vec2,
+    Shadow, Stroke, TextStyle, Visuals,
+    style::{HandleShape, WidgetVisuals},
+    vec2,
 };
 
 /// How round the corners of buttons and pictures are.
@@ -149,6 +151,7 @@ impl Theme {
         visuals.selection.bg_fill = self.accent.gamma_multiply(0.45);
         visuals.selection.stroke = Stroke::new(1.0, self.text);
         visuals.slider_trailing_fill = true;
+        visuals.handle_shape = HandleShape::Circle;
         // A word has no box until it's pointed at.
         let states: [(&mut WidgetVisuals, f32, f32); 5] = [
             (&mut visuals.widgets.noninteractive, 0.0, 0.1),

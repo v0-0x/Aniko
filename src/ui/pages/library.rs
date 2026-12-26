@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use egui::{Color32, Id, Modal, RichText, ScrollArea, Sense, pos2, vec2};
+use egui::{RichText, ScrollArea, Sense, pos2, vec2};
 use lucide_icons::Icon;
 
 use super::content;
@@ -15,8 +15,8 @@ use crate::ui::cards::{self, POSTER_WIDTH, format_name};
 use crate::ui::cx::{Cx, Page, Route};
 use crate::ui::theme::{self, Theme};
 use crate::ui::widgets::{
-    Look, button, empty, grid, heading, loading, muted, page_title, paint_line, paint_picture,
-    text_field,
+    Look, button, dialog, empty, grid, heading, loading, muted, page_title, paint_line,
+    paint_picture, text_field,
 };
 use crate::util::format::count;
 
@@ -150,13 +150,13 @@ impl MatchDialog {
     /// Says whether it's done.
     fn show(&mut self, ui: &egui::Ui, cx: &mut Cx<'_>) -> bool {
         self.search.poll();
-        let modal = Modal::new(Id::unique("match")).backdrop_color(Color32::from_black_alpha(150));
         let mut chosen = None;
-        let shown = modal.show(ui.ctx(), |ui| {
-            ui.set_width(460.0);
-            let title = format!("Match {}", count(self.paths.len(), "file"));
-            ui.label(RichText::new(title).font(theme::bold(20.0)));
+        let title = format!("Match {}", count(self.paths.len(), "file"));
+        let shown = dialog(ui.ctx(), "match", &title, 460.0, |ui| {
             let field = text_field(ui, &mut self.text, "Search anime", f32::INFINITY);
+            if self.searched.is_none() {
+                field.request_focus();
+            }
             // The title in the file names is searched for right away.
             if field.lost_focus() || self.searched.is_none() {
                 self.search_if_new(cx);
@@ -170,7 +170,11 @@ impl MatchDialog {
                 if self.search.is_loading() {
                     return loading(ui);
                 }
-                for media in self.search.get().into_iter().flat_map(|page| &page.media) {
+                let found = self.search.get().map_or(&[][..], |page| &page.media);
+                if found.is_empty() && self.search.get().is_some() {
+                    muted(ui, "Nothing found. Try another of its names.");
+                }
+                for media in found {
                     if result(ui, cx, media) {
                         chosen = Some(media.id);
                     }

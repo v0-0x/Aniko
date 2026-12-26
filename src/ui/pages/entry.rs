@@ -522,10 +522,14 @@ impl OnlineTab {
             EPISODE_WIDTH,
             cards::episode_height,
             |ui, i, rect| {
-                let episode = episodes[i];
-                if let Some(action) = episode_card(ui, cx, episode, true, rect) {
+                // It isn't the file here that would play.
+                let episode = EpisodeView {
+                    file: None,
+                    ..episodes[i].clone()
+                };
+                if let Some(action) = episode_card(ui, cx, &episode, true, rect) {
                     let play = Play::Online(media.id, episode.number, mode);
-                    act_on(cx, view, episode, action, play);
+                    act_on(cx, view, &episode, action, play);
                 }
             },
         );

@@ -67,6 +67,10 @@ fn setting(ui: &mut egui::Ui, name: &str, help: &str, add: impl FnOnce(&mut egui
         let width = ui.available_width();
         ui.vertical(|ui| {
             ui.set_width(width * 0.58);
+            if help.is_empty() {
+                // In the middle of the row, like what's set.
+                ui.add_space(7.0);
+            }
             ui.spacing_mut().item_spacing.y = 2.0;
             ui.label(RichText::new(name).font(theme::medium(14.0)));
             if !help.is_empty() {

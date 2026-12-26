@@ -172,7 +172,7 @@ impl AniCli {
 
     fn run(&self, settings: &AniCliSettings, mode: StreamMode, args: &[&str]) -> Result<Run> {
         let script = find_program(&settings.path).ok_or_else(|| {
-            Error::new("ani-cli isn't installed. Install it, or set its path in Settings › Online.")
+            Error::new("ani-cli isn't installed. Install it, or set its path in Settings › Watching online.")
         })?;
         self.install_shims()?;
         let number = self.runs.fetch_add(1, Ordering::Relaxed);
