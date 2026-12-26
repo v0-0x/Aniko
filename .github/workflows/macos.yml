@@ -2,9 +2,9 @@
 # kinds of Mac.
 #
 # A Mac's minutes cost ten times as much as others': it only runs for commits
-# whose message has [build] in it, or by hand, and then makes an app that's
-# only for this kind of Mac and not made fast, which takes a fraction of the
-# time. One with [release] in it makes and publishes the real one as a beta,
+# whose message has [build] in it (or [build macos], for this alone), or by
+# hand, and then makes an app that's only for this kind of Mac and not made
+# fast, which takes a fraction of the time. One with [release] in it makes and publishes the real one as a beta,
 # tagged macos-v0.1.<commits>; with [stable] in it too, for everyone. The
 # newest 10 of each are kept.
 name: macOS
@@ -27,13 +27,18 @@ permissions:
 
 concurrency:
   group: macos-${{ github.ref }}
-  cancel-in-progress: true
+  # Not by a push that doesn't build it.
+  cancel-in-progress: >-
+    ${{ contains(github.event.head_commit.message, '[build]')
+    || contains(github.event.head_commit.message, '[build macos]')
+    || contains(github.event.head_commit.message, '[release]') }}
 
 jobs:
   macos:
     if: >-
       github.event_name == 'workflow_dispatch'
       || contains(github.event.head_commit.message, '[build]')
+      || contains(github.event.head_commit.message, '[build macos]')
       || contains(github.event.head_commit.message, '[release]')
     runs-on: macos-latest
     timeout-minutes: 75
