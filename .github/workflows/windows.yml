@@ -1,9 +1,10 @@
 # Tests Sabiko on Windows, and makes its installer and portable zip.
 #
 # These minutes cost twice as much as Linux's: it only runs for commits whose
-# message has [build] in it, or [windows] to leave macOS out, or by hand. One with [release] in it also
-# publishes both files as a beta, tagged windows-v0.1.<commits>; with [stable]
-# in it too, for everyone. The newest 10 of each are kept.
+# message has [build] in it, or [windows] to leave macOS out, or by hand. One
+# with [release] in it also publishes both files as a beta, tagged
+# windows-v0.1.<commits>; with [stable] in it too, for everyone. The newest 10
+# of each are kept.
 name: Windows
 
 on:
