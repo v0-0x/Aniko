@@ -89,8 +89,10 @@ jobs:
             } >> "$GITHUB_ENV"
           fi
 
-      - name: Set up Rust
+      - name: Set up Rust and the tools
         run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg nasm > /dev/null
           rustup toolchain install stable --profile minimal \
             --target aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
           rustup default stable
@@ -197,7 +199,6 @@ jobs:
       - name: Try it
         timeout-minutes: 15
         run: |
-          sudo apt-get install -y -qq ffmpeg > /dev/null
           printf '1\n00:00:00,500 --> 00:01:30,000\nSubtitles are here\n' > subtitles.srt
           ffmpeg -v error -y -f lavfi -i testsrc2=size=1280x720:rate=24 -f lavfi -i sine=440 -f lavfi -i sine=880 -i subtitles.srt \
             -t 90 -map 0 -map 1 -map 2 -map 3 -c:v libx264 -pix_fmt yuv420p -c:a aac -c:s srt \
@@ -209,6 +210,22 @@ jobs:
       - name: Try the program on Android 5.1
         timeout-minutes: 6
         run: packaging/android/emulator.sh android22 packaging/android/try-program.sh "$APK"
+
+      # Small ones, for who can only read the log.
+      - name: Show the pictures
+        if: always()
+        run: |
+          shopt -s nullglob
+          for picture in pictures/*.png; do
+            echo "::group::$picture"
+            ffmpeg -v error -i "$picture" -vf "scale='min(900,iw)':-2" -q:v 6 -f mjpeg - | base64 -w 200
+            echo "::endgroup::"
+          done
+          if [ -f pictures/log.txt ]; then
+            echo "::group::log"
+            cat pictures/log.txt
+            echo "::endgroup::"
+          fi
 
       - uses: actions/upload-artifact@v4
         if: always()
