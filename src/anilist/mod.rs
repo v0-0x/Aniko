@@ -1,0 +1,12 @@
+//! The user's AniList account and AniList's catalogue.
+
+mod client;
+mod progress;
+mod service;
+mod types;
+
+pub use client::{MediaPage, SearchParams};
+pub use service::{AniList, Discover};
+pub use types::{
+    AiringEpisode, Collection, EntryUpdate, FuzzyDate, ListEntry, Media, MediaId, Status, Viewer,
+};

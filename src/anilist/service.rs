@@ -1,0 +1,767 @@
+//! The list and catalogue the rest of the app uses.
+//!
+//! Logged in, the list is the AniList account's; otherwise an equivalent one
+//! is kept in the database, so the app works without an account. Changes are
+//! shown at once and go to AniList through a queue in the database, which
+//! also holds them while AniList can't be reached.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use rusqlite::params;
+use serde::{Deserialize, Serialize};
+
+use super::client::{ApiError, Client, MediaPage, RawCollection, RawList, SearchParams};
+use super::progress;
+use super::types::{
+    AiringEpisode, Collection, EntryUpdate, ListEntry, Media, MediaId, Status, Viewer,
+};
+use crate::db::{Db, to_json};
+use crate::util::format::anime_season;
+use crate::util::{Error, Result, unix_now};
+
+const TOKEN: &str = "anilist_token";
+const VIEWER: &str = "anilist_viewer";
+const SAVED_LIST: &str = "collection:ANIME";
+const QUEUE: &str = "anilist_pending:";
+const DISCOVER: &str = "discover";
+
+const MINUTE: Duration = Duration::from_secs(60);
+const HOUR: Duration = Duration::from_secs(3600);
+const DAY: Duration = Duration::from_secs(24 * 3600);
+const YEAR: Duration = Duration::from_secs(365 * 24 * 3600);
+
+/// The most ids AniList takes in one search.
+const BATCH: usize = 50;
+
+fn detail_key(id: MediaId) -> String {
+    format!("media:{id}")
+}
+
+fn lite_key(id: MediaId) -> String {
+    format!("media-lite:{id}")
+}
+
+/// The Discover page's rows.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Discover {
+    pub trending: Vec<Arc<Media>>,
+    pub this_season: Vec<Arc<Media>>,
+    pub next_season: Vec<Arc<Media>>,
+    pub popular: Vec<Arc<Media>>,
+    pub top_rated: Vec<Arc<Media>>,
+}
+
+/// The copy of the account's list kept for offline use.
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SavedList {
+    user_id: i64,
+    collection: RawCollection,
+}
+
+/// A change waiting to go to AniList; one per anime.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct QueuedChange {
+    user_id: i64,
+    media_id: MediaId,
+    update: EntryUpdate,
+    delete: bool,
+    media: Arc<Media>,
+    /// When it last changed, in nanoseconds: they're sent in that order.
+    at: u128,
+    /// It has waited for AniList to be reachable, so the entry may have moved
+    /// on elsewhere since.
+    delayed: bool,
+}
+
+#[derive(Default)]
+struct Session {
+    /// Goes up with every login and logout: what was started in an earlier
+    /// session mustn't touch this one.
+    number: u64,
+    /// Goes up with every change to the list: a list fetched before a change
+    /// doesn't have it.
+    changes: u64,
+    token: Option<String>,
+    viewer: Option<Viewer>,
+    list: Arc<Collection>,
+}
+
+pub struct AniList {
+    db: Arc<Db>,
+    session: Mutex<Session>,
+    /// Held while the queue is being sent.
+    sending: Mutex<()>,
+}
+
+impl AniList {
+    pub fn new(db: Arc<Db>) -> Self {
+        let token = db.get_kv::<String>(TOKEN).filter(|t| !t.is_empty());
+        let viewer = token.as_ref().and_then(|_| db.get_kv::<Viewer>(VIEWER));
+        let anilist = Self {
+            db,
+            session: Mutex::default(),
+            sending: Mutex::default(),
+        };
+        let list = match &viewer {
+            Some(viewer) => anilist.saved_list(viewer.id),
+            None => anilist.local_list(),
+        };
+        *anilist.session() = Session {
+            token: token.filter(|_| viewer.is_some()),
+            viewer,
+            list: Arc::new(list),
+            ..Session::default()
+        };
+        anilist
+    }
+
+    fn session(&self) -> MutexGuard<'_, Session> {
+        self.session.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn client(&self) -> Client {
+        Client {
+            token: self.session().token.clone(),
+        }
+    }
+
+    pub fn viewer(&self) -> Option<Viewer> {
+        self.session().viewer.clone()
+    }
+
+    pub fn list(&self) -> Arc<Collection> {
+        Arc::clone(&self.session().list)
+    }
+
+    // --- account ----------------------------------------------------------
+
+    /// Logs in with a token from AniList's page, or that page's whole address.
+    pub fn login(&self, pasted: &str) -> Result<Viewer> {
+        let token = token_in(pasted).ok_or_else(|| Error::new("Paste the token first."))?;
+        let client = Client {
+            token: Some(token.to_owned()),
+        };
+        let viewer = client.viewer()?;
+        self.db.set_kv(TOKEN, token)?;
+        self.db.set_kv(VIEWER, &viewer)?;
+        let list = Arc::new(self.saved_list(viewer.id));
+        let mut session = self.session();
+        *session = Session {
+            number: session.number + 1,
+            token: client.token,
+            viewer: Some(viewer.clone()),
+            list,
+            changes: 0,
+        };
+        Ok(viewer)
+    }
+
+    pub fn logout(&self) -> Result<()> {
+        self.db.delete_kv(TOKEN)?;
+        self.db.delete_kv(VIEWER)?;
+        let list = Arc::new(self.local_list());
+        let mut session = self.session();
+        *session = Session {
+            number: session.number + 1,
+            list,
+            ..Session::default()
+        };
+        Ok(())
+    }
+
+    /// Ends the session whose token AniList rejected, unless it's over already.
+    fn expire(&self, number: u64) {
+        if self.session().number == number
+            && let Err(e) = self.logout()
+        {
+            eprintln!("anilist: {e}");
+        }
+    }
+
+    // --- the list ---------------------------------------------------------
+
+    /// Fetches the account's list again; without an account there's nothing
+    /// to do.
+    pub fn refresh_list(&self) -> Result<()> {
+        const ATTEMPTS: usize = 3;
+        for _ in 0..ATTEMPTS {
+            let (number, changes, viewer) = {
+                let s = self.session();
+                let Some(viewer) = s.viewer.clone() else {
+                    return Ok(());
+                };
+                (s.number, s.changes, viewer)
+            };
+            let fetched = match self.client().collection(viewer.id) {
+                Err(ApiError::Unauthorized) => {
+                    self.expire(number);
+                    return Err(ApiError::Unauthorized.into());
+                }
+                other => other?,
+            };
+            let saved = SavedList {
+                user_id: viewer.id,
+                collection: fetched,
+            };
+            self.db.cache(SAVED_LIST, &saved, YEAR);
+            let list = self.with_queued(viewer.id, Collection::new(saved.collection.entries()));
+            let mut session = self.session();
+            if session.number != number {
+                return Ok(());
+            }
+            if session.changes == changes {
+                session.list = Arc::new(list);
+                return Ok(());
+            }
+            // Changed meanwhile: what was fetched may not have it.
+        }
+        Ok(())
+    }
+
+    fn saved_list(&self, user_id: i64) -> Collection {
+        let saved = self
+            .db
+            .cached_stale::<SavedList>(SAVED_LIST)
+            .filter(|saved| saved.user_id == user_id)
+            .map(|saved| Collection::new(saved.collection.entries()))
+            .unwrap_or_default();
+        self.with_queued(user_id, saved)
+    }
+
+    /// Changes the list, at once. Logged in, the change is also queued:
+    /// [`Self::send_queued`] is what sends it.
+    pub fn update(&self, update: EntryUpdate) -> Result<()> {
+        let media = self
+            .known_media(update.media_id)
+            .ok_or_else(|| Error::new("That anime isn't loaded yet, try again in a moment."))?;
+        let viewer = self.viewer();
+        let mut entry = self
+            .list()
+            .find(update.media_id)
+            .cloned()
+            .unwrap_or_else(|| new_entry(Arc::clone(&media)));
+        update.apply_to(&mut entry);
+        entry.updated_at = unix_now();
+        match viewer {
+            Some(viewer) => self.queue(viewer.id, media, update, false)?,
+            None => self.save_local(&entry)?,
+        }
+        self.replace_list(|list| list.with(entry));
+        Ok(())
+    }
+
+    /// Takes an anime off the list, like [`Self::update`].
+    pub fn remove(&self, id: MediaId) -> Result<()> {
+        let Some(entry) = self.list().find(id).cloned() else {
+            return Ok(());
+        };
+        match self.viewer() {
+            Some(viewer) => self.queue(viewer.id, entry.media, EntryUpdate::default(), true)?,
+            None => {
+                self.db
+                    .conn()
+                    .execute("DELETE FROM local_list WHERE media_id = ?1", [id])?;
+            }
+        }
+        self.replace_list(|list| list.without(id));
+        Ok(())
+    }
+
+    fn replace_list(&self, change: impl FnOnce(&Collection) -> Collection) {
+        let mut session = self.session();
+        session.changes += 1;
+        session.list = Arc::new(change(&session.list));
+    }
+
+    /// Notes that an episode was watched. Says whether the list changed.
+    pub fn finished_episode(&self, id: MediaId, episode: i32) -> Result<bool> {
+        let total = self.known_media(id).and_then(|m| m.episodes).unwrap_or(0);
+        let list = self.list();
+        let update =
+            progress::finished_episode(list.find(id), id, episode, total, progress::today());
+        self.update_if_some(update)
+    }
+
+    /// Notes that an anime started playing. Says whether the list changed.
+    pub fn started_watching(&self, id: MediaId) -> Result<bool> {
+        let list = self.list();
+        let update = progress::started_watching(list.find(id), id, progress::today());
+        self.update_if_some(update)
+    }
+
+    fn update_if_some(&self, update: Option<EntryUpdate>) -> Result<bool> {
+        let changed = update.is_some();
+        if let Some(update) = update {
+            self.update(update)?;
+        }
+        Ok(changed)
+    }
+
+    // --- the queue --------------------------------------------------------
+
+    fn queued(&self, user_id: i64) -> Vec<QueuedChange> {
+        let mut changes: Vec<QueuedChange> = self.db.kv_with_prefix(QUEUE);
+        changes.retain(|c| c.user_id == user_id);
+        changes.sort_by_key(|c| c.at);
+        changes
+    }
+
+    fn queued_for(&self, user_id: i64, id: MediaId) -> Option<QueuedChange> {
+        self.db
+            .get_kv::<QueuedChange>(&format!("{QUEUE}{id}"))
+            .filter(|c| c.user_id == user_id)
+    }
+
+    /// Queues a change, over the one already waiting for the same anime.
+    fn queue(
+        &self,
+        user_id: i64,
+        media: Arc<Media>,
+        update: EntryUpdate,
+        delete: bool,
+    ) -> Result<()> {
+        let id = media.id;
+        let earlier = self.queued_for(user_id, id).filter(|c| !c.delete);
+        let change = QueuedChange {
+            user_id,
+            media_id: id,
+            delayed: earlier.as_ref().is_some_and(|c| c.delayed),
+            update: match earlier {
+                Some(earlier) if !delete => earlier.update.merged_with(update),
+                _ => update,
+            },
+            delete,
+            media: Arc::new(media.lite()),
+            at: SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos()),
+        };
+        self.db.set_kv(&format!("{QUEUE}{id}"), &change)
+    }
+
+    /// The account's list with the changes AniList doesn't have yet.
+    fn with_queued(&self, user_id: i64, mut list: Collection) -> Collection {
+        for change in self.queued(user_id) {
+            if change.delete {
+                list = list.without(change.media_id);
+                continue;
+            }
+            let current = list.find(change.media_id).cloned();
+            let update = if change.delayed {
+                progress::without_stale(change.update, current.as_ref())
+            } else {
+                Some(change.update)
+            };
+            if let Some(update) = update {
+                let mut entry = current.unwrap_or_else(|| new_entry(change.media));
+                update.apply_to(&mut entry);
+                list = list.with(entry);
+            }
+        }
+        list
+    }
+
+    /// How many changes wait for AniList.
+    pub fn queued_count(&self) -> usize {
+        self.viewer().map_or(0, |v| self.queued(v.id).len())
+    }
+
+    /// Sends the queued changes, oldest first. Those AniList can't be reached
+    /// for stay; one it refuses is dropped, and that is an error.
+    pub fn send_queued(&self) -> Result<()> {
+        let _sending = self.sending.lock().unwrap_or_else(PoisonError::into_inner);
+        let (number, client, viewer) = {
+            let s = self.session();
+            let Some(viewer) = s.viewer.clone() else {
+                return Ok(());
+            };
+            let token = s.token.clone();
+            (s.number, Client { token }, viewer)
+        };
+        let mut refused = None;
+        for change in self.queued(viewer.id) {
+            match send(&client, &change) {
+                Ok(()) => {}
+                Err(ApiError::Unauthorized) => {
+                    self.expire(number);
+                    return Err(ApiError::Unauthorized.into());
+                }
+                Err(ApiError::Unreachable(_)) => {
+                    self.mark_delayed(viewer.id)?;
+                    return Ok(());
+                }
+                Err(e) => refused = Some(e),
+            }
+            self.drop_queued(&change)?;
+        }
+        match refused {
+            Some(e) => Err(e.into()),
+            None => Ok(()),
+        }
+    }
+
+    fn mark_delayed(&self, user_id: i64) -> Result<()> {
+        for change in self.queued(user_id).into_iter().filter(|c| !c.delayed) {
+            let key = format!("{QUEUE}{}", change.media_id);
+            self.db.set_kv(
+                &key,
+                &QueuedChange {
+                    delayed: true,
+                    ..change
+                },
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Removes a change once sent, unless it changed again meanwhile.
+    fn drop_queued(&self, sent: &QueuedChange) -> Result<()> {
+        let now = self.queued_for(sent.user_id, sent.media_id);
+        if now.is_some_and(|now| now.at == sent.at) {
+            self.db.delete_kv(&format!("{QUEUE}{}", sent.media_id))?;
+        }
+        Ok(())
+    }
+
+    // --- the list without an account --------------------------------------
+
+    fn local_list(&self) -> Collection {
+        let conn = self.db.conn();
+        let rows = conn
+            .prepare(
+                "SELECT media_id, status, progress, score, repeat, media, updated_at
+                 FROM local_list WHERE type = 'ANIME' ORDER BY updated_at DESC",
+            )
+            .and_then(|mut stmt| {
+                stmt.query_map([], |r| {
+                    let status: String = r.get(1)?;
+                    let media: String = r.get(5)?;
+                    Ok(ListEntry {
+                        media_id: r.get(0)?,
+                        status: Status::parse(&status).unwrap_or_default(),
+                        progress: r.get(2)?,
+                        score: r.get(3)?,
+                        repeat: r.get(4)?,
+                        media: serde_json::from_str(&media).unwrap_or_default(),
+                        updated_at: r.get(6)?,
+                        ..ListEntry::default()
+                    })
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()
+            });
+        match rows {
+            Ok(entries) => Collection::new(entries),
+            Err(e) => {
+                eprintln!("local list: {e}");
+                Collection::default()
+            }
+        }
+    }
+
+    fn save_local(&self, entry: &ListEntry) -> Result<()> {
+        self.db.conn().execute(
+            "INSERT OR REPLACE INTO local_list
+                 (media_id, type, status, progress, score, repeat, media, updated_at)
+             VALUES(?1, 'ANIME', ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                entry.media_id,
+                entry.status.as_str(),
+                entry.progress,
+                entry.score,
+                entry.repeat,
+                to_json(&entry.media.lite()),
+                entry.updated_at,
+            ],
+        )?;
+        Ok(())
+    }
+
+    // --- the catalogue ----------------------------------------------------
+
+    /// An anime as known here, without asking AniList.
+    pub fn known_media(&self, id: MediaId) -> Option<Arc<Media>> {
+        if let Some(entry) = self.list().find(id) {
+            return Some(Arc::clone(&entry.media));
+        }
+        self.db
+            .cached_stale(&lite_key(id))
+            .or_else(|| self.db.cached_stale(&detail_key(id)))
+    }
+
+    /// An anime's page as last fetched, however long ago.
+    pub fn known_details(&self, id: MediaId) -> Option<Arc<Media>> {
+        self.db.cached_stale(&detail_key(id))
+    }
+
+    /// An anime with everything its page shows.
+    pub fn details(&self, id: MediaId, refresh: bool) -> Result<Arc<Media>> {
+        if !refresh && let Some(media) = self.db.cached(&detail_key(id)) {
+            return Ok(media);
+        }
+        match self.client().media(id) {
+            Ok(media) => {
+                self.db.cache(&detail_key(id), &media, 12 * HOUR);
+                self.db.cache(&lite_key(id), &media.lite(), DAY);
+                Ok(Arc::new(media))
+            }
+            Err(e) => self.known_details(id).ok_or_else(|| e.into()),
+        }
+    }
+
+    /// Several anime at once: from the cache, the rest from AniList. Those it
+    /// can't be asked for now are as they were known before, or missing.
+    pub fn media_batch(&self, ids: &[MediaId]) -> HashMap<MediaId, Arc<Media>> {
+        let mut found = HashMap::new();
+        let mut missing = Vec::new();
+        for id in ids {
+            match self.db.cached::<Arc<Media>>(&lite_key(*id)) {
+                Some(media) => {
+                    found.insert(*id, media);
+                }
+                None => missing.push(*id),
+            }
+        }
+        for chunk in missing.chunks(BATCH) {
+            let params = SearchParams {
+                ids: chunk.to_vec(),
+                sort: vec!["ID"],
+                page: 1,
+                per_page: BATCH as u32,
+                ..SearchParams::default()
+            };
+            match self.client().search(&params) {
+                Ok(page) => {
+                    self.remember(&page.media);
+                    found.extend(page.media.into_iter().map(|m| (m.id, m)));
+                }
+                Err(e) => {
+                    eprintln!("anilist: {e}");
+                    let stale = chunk.iter().filter_map(|id| self.known_media(*id));
+                    found.extend(stale.map(|m| (m.id, m)));
+                }
+            }
+        }
+        found
+    }
+
+    pub fn search(&self, params: &SearchParams) -> Result<MediaPage> {
+        let key = format!("search:{}", to_json(params));
+        if let Some(page) = self.db.cached(&key) {
+            return Ok(page);
+        }
+        match self.client().search(params) {
+            Ok(page) => {
+                self.db.cache(&key, &page, 30 * MINUTE);
+                self.remember(&page.media);
+                Ok(page)
+            }
+            Err(e) => self.db.cached_stale(&key).ok_or_else(|| e.into()),
+        }
+    }
+
+    /// The Discover page as last fetched, however long ago.
+    pub fn known_discover(&self) -> Option<Discover> {
+        self.db.cached_stale(DISCOVER)
+    }
+
+    pub fn discover(&self) -> Result<Discover> {
+        if let Some(discover) = self.db.cached(DISCOVER) {
+            return Ok(discover);
+        }
+        let row = |season: Option<(&'static str, i32)>, sort| {
+            let params = SearchParams {
+                season: season.map(|s| s.0),
+                season_year: season.map(|s| s.1),
+                sort: vec![sort],
+                is_adult: Some(false),
+                page: 1,
+                per_page: 20,
+                ..SearchParams::default()
+            };
+            self.client().search(&params).map(|page| page.media)
+        };
+        let discover = Discover {
+            trending: row(None, "TRENDING_DESC")?,
+            this_season: row(Some(anime_season(0)), "POPULARITY_DESC")?,
+            next_season: row(Some(anime_season(3)), "POPULARITY_DESC")?,
+            popular: row(None, "POPULARITY_DESC")?,
+            top_rated: row(None, "SCORE_DESC")?,
+        };
+        self.db.cache(DISCOVER, &discover, HOUR);
+        for row in [
+            &discover.trending,
+            &discover.this_season,
+            &discover.next_season,
+            &discover.popular,
+            &discover.top_rated,
+        ] {
+            self.remember(row);
+        }
+        Ok(discover)
+    }
+
+    pub fn schedule(&self, start: i64, end: i64) -> Result<Vec<AiringEpisode>> {
+        let key = format!("schedule:{start}:{end}");
+        if let Some(episodes) = self.db.cached(&key) {
+            return Ok(episodes);
+        }
+        match self.client().schedule(start, end) {
+            Ok(episodes) => {
+                self.db.cache(&key, &episodes, HOUR);
+                Ok(episodes)
+            }
+            Err(e) => self.db.cached_stale(&key).ok_or_else(|| e.into()),
+        }
+    }
+
+    fn remember(&self, media: &[Arc<Media>]) {
+        self.db
+            .cache_all(media.iter().map(|m| (lite_key(m.id), m.as_ref())), DAY);
+    }
+}
+
+fn new_entry(media: Arc<Media>) -> ListEntry {
+    ListEntry {
+        media_id: media.id,
+        media,
+        ..ListEntry::default()
+    }
+}
+
+fn send(client: &Client, change: &QueuedChange) -> Result<(), ApiError> {
+    if !change.delete && !change.delayed {
+        return client.save_entry(&change.update);
+    }
+    let current = client.list_entry(change.user_id, change.media_id)?;
+    if change.delete {
+        return current.map_or(Ok(()), |entry| client.delete_entry(entry.id));
+    }
+    progress::without_stale(change.update.clone(), current.as_ref())
+        .map_or(Ok(()), |update| client.save_entry(&update))
+}
+
+/// The token in what was pasted: the token itself, or an address with it.
+fn token_in(pasted: &str) -> Option<&str> {
+    let pasted = pasted.trim();
+    let token = match pasted.split_once("access_token=") {
+        Some((_, rest)) => rest.split(['&', '#']).next()?,
+        None => pasted,
+    };
+    Some(token).filter(|t| !t.is_empty() && !t.contains(char::is_whitespace))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn media(id: MediaId, episodes: i32) -> Media {
+        Media {
+            id,
+            episodes: Some(episodes),
+            ..Media::default()
+        }
+    }
+
+    fn offline(user: Option<i64>) -> AniList {
+        let db = Arc::new(Db::in_memory());
+        db.cache(&lite_key(1), &media(1, 12), DAY);
+        if let Some(id) = user {
+            db.set_kv(TOKEN, "t").unwrap();
+            let viewer = Viewer {
+                id,
+                ..Viewer::default()
+            };
+            db.set_kv(VIEWER, &viewer).unwrap();
+        }
+        AniList::new(db)
+    }
+
+    #[test]
+    fn keeps_a_list_without_an_account() {
+        let anilist = offline(None);
+        assert_eq!(anilist.finished_episode(1, 3), Ok(true));
+        assert_eq!(anilist.finished_episode(1, 2), Ok(false));
+        assert_eq!(anilist.queued_count(), 0);
+
+        let reopened = AniList::new(Arc::clone(&anilist.db));
+        let list = reopened.list();
+        let entry = list.find(1).unwrap();
+        assert_eq!((entry.status, entry.progress), (Status::Current, 3));
+
+        reopened.remove(1).unwrap();
+        assert!(reopened.list().find(1).is_none());
+        assert!(
+            AniList::new(Arc::clone(&anilist.db))
+                .list()
+                .find(1)
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn changes_wait_in_one_queue_entry_per_anime() {
+        let anilist = offline(Some(7));
+        anilist.finished_episode(1, 3).unwrap();
+        anilist
+            .update(EntryUpdate {
+                media_id: 1,
+                score: Some(90.0),
+                ..EntryUpdate::default()
+            })
+            .unwrap();
+        assert_eq!(anilist.queued_count(), 1);
+        let queued = anilist.queued_for(7, 1).unwrap();
+        assert_eq!(
+            (queued.update.progress, queued.update.score),
+            (Some(3), Some(90.0))
+        );
+
+        // Still shown after a restart, and gone once sent.
+        let reopened = AniList::new(Arc::clone(&anilist.db));
+        assert_eq!(reopened.list().find(1).unwrap().progress, 3);
+        reopened.drop_queued(&queued).unwrap();
+        assert_eq!(reopened.queued_count(), 0);
+    }
+
+    #[test]
+    fn a_change_made_while_sending_stays_queued() {
+        let anilist = offline(Some(7));
+        anilist.finished_episode(1, 3).unwrap();
+        let sent = anilist.queued_for(7, 1).unwrap();
+        anilist.finished_episode(1, 4).unwrap();
+        anilist.drop_queued(&sent).unwrap();
+        assert_eq!(anilist.queued_for(7, 1).unwrap().update.progress, Some(4));
+    }
+
+    #[test]
+    fn finds_the_token_in_an_address() {
+        assert_eq!(token_in(" abc \n"), Some("abc"));
+        assert_eq!(
+            token_in("https://anilist.co/api/v2/oauth/pin#access_token=abc&token_type=Bearer"),
+            Some("abc")
+        );
+        assert_eq!(token_in("  "), None);
+    }
+
+    #[test]
+    fn saved_lists_are_only_shown_to_their_account() {
+        let anilist = offline(Some(7));
+        let saved = SavedList {
+            user_id: 7,
+            collection: RawCollection {
+                lists: vec![RawList {
+                    is_custom_list: false,
+                    entries: vec![new_entry(Arc::new(media(5, 1)))],
+                }],
+            },
+        };
+        anilist.db.cache(SAVED_LIST, &saved, YEAR);
+        assert!(anilist.saved_list(7).find(5).is_some());
+        assert!(anilist.saved_list(8).find(5).is_none());
+    }
+}

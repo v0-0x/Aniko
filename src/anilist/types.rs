@@ -1,0 +1,508 @@
+//! AniList's data, named as in its GraphQL schema.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use serde::{Deserialize, Deserializer, Serialize};
+
+use crate::settings::TitleLanguage;
+
+pub type MediaId = i64;
+
+/// AniList sends `null` for anything it doesn't know: read as the default.
+fn or_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de> + Default,
+{
+    Ok(Option::deserialize(deserializer)?.unwrap_or_default())
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FuzzyDate {
+    pub year: Option<i32>,
+    pub month: Option<u32>,
+    pub day: Option<u32>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Title {
+    #[serde(deserialize_with = "or_default")]
+    pub romaji: String,
+    #[serde(deserialize_with = "or_default")]
+    pub english: String,
+    #[serde(deserialize_with = "or_default")]
+    pub native: String,
+    #[serde(deserialize_with = "or_default")]
+    pub user_preferred: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct CoverImage {
+    #[serde(deserialize_with = "or_default")]
+    pub extra_large: String,
+    #[serde(deserialize_with = "or_default")]
+    pub large: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct AiringEpisode {
+    pub airing_at: i64,
+    pub episode: i32,
+    pub media: Option<Arc<Media>>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Named {
+    #[serde(deserialize_with = "or_default")]
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Person {
+    pub name: PersonName,
+    pub image: PersonImage,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PersonName {
+    #[serde(deserialize_with = "or_default")]
+    pub full: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PersonImage {
+    #[serde(deserialize_with = "or_default")]
+    pub large: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct CharacterEdge {
+    #[serde(deserialize_with = "or_default")]
+    pub role: String,
+    pub node: Person,
+    #[serde(deserialize_with = "or_default")]
+    pub voice_actors: Vec<Person>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct RelationEdge {
+    #[serde(deserialize_with = "or_default")]
+    pub relation_type: String,
+    pub node: Option<Arc<Media>>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Recommendation {
+    pub media_recommendation: Option<Arc<Media>>,
+}
+
+/// GraphQL's `{ nodes { … } }`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, bound(deserialize = "T: Deserialize<'de>"))]
+pub struct Nodes<T> {
+    pub nodes: Vec<T>,
+}
+
+impl<T> Default for Nodes<T> {
+    fn default() -> Self {
+        Self { nodes: Vec::new() }
+    }
+}
+
+/// GraphQL's `{ edges { … } }`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, bound(deserialize = "T: Deserialize<'de>"))]
+pub struct Edges<T> {
+    pub edges: Vec<T>,
+}
+
+impl<T> Default for Edges<T> {
+    fn default() -> Self {
+        Self { edges: Vec::new() }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Media {
+    pub id: MediaId,
+    pub id_mal: Option<i64>,
+    #[serde(rename = "type", deserialize_with = "or_default")]
+    pub media_type: String,
+    #[serde(deserialize_with = "or_default")]
+    pub format: String,
+    #[serde(deserialize_with = "or_default")]
+    pub status: String,
+    #[serde(deserialize_with = "or_default")]
+    pub season: String,
+    pub season_year: Option<i32>,
+    pub episodes: Option<i32>,
+    /// Minutes per episode.
+    pub duration: Option<i32>,
+    #[serde(deserialize_with = "or_default")]
+    pub is_adult: bool,
+    pub title: Title,
+    #[serde(deserialize_with = "or_default")]
+    pub synonyms: Vec<String>,
+    #[serde(deserialize_with = "or_default")]
+    pub cover_image: CoverImage,
+    #[serde(deserialize_with = "or_default")]
+    pub banner_image: String,
+    #[serde(deserialize_with = "or_default")]
+    pub genres: Vec<String>,
+    pub average_score: Option<i32>,
+    #[serde(deserialize_with = "or_default")]
+    pub popularity: i64,
+    #[serde(deserialize_with = "or_default")]
+    pub start_date: FuzzyDate,
+    pub next_airing_episode: Option<AiringEpisode>,
+
+    // Only on an anime's own page:
+    #[serde(deserialize_with = "or_default")]
+    pub description: String,
+    #[serde(deserialize_with = "or_default")]
+    pub source: String,
+    #[serde(deserialize_with = "or_default")]
+    pub studios: Nodes<Named>,
+    #[serde(deserialize_with = "or_default")]
+    pub relations: Edges<RelationEdge>,
+    #[serde(deserialize_with = "or_default")]
+    pub recommendations: Nodes<Recommendation>,
+    #[serde(deserialize_with = "or_default")]
+    pub characters: Edges<CharacterEdge>,
+}
+
+impl Media {
+    /// The title in the language asked for, or another when there's none.
+    pub fn title(&self, language: TitleLanguage) -> &str {
+        let t = &self.title;
+        let order = match language {
+            TitleLanguage::English => [&t.english, &t.romaji, &t.user_preferred, &t.native],
+            TitleLanguage::Romaji => [&t.romaji, &t.user_preferred, &t.english, &t.native],
+        };
+        crate::util::text::first_non_empty(order.map(String::as_str))
+    }
+
+    /// Every title AniList knows it by, without repeats.
+    pub fn all_titles(&self) -> Vec<&str> {
+        let t = &self.title;
+        let mut titles: Vec<&str> = Vec::new();
+        let named = [&t.english, &t.romaji, &t.user_preferred, &t.native];
+        for title in named.into_iter().chain(&self.synonyms) {
+            let title = title.trim();
+            if !title.is_empty() && !titles.iter().any(|x| x.eq_ignore_ascii_case(title)) {
+                titles.push(title);
+            }
+        }
+        titles
+    }
+
+    /// The number of episodes, or how many aired so far when AniList doesn't
+    /// know; 0 when neither is known.
+    pub fn total_episodes(&self) -> i32 {
+        self.episodes
+            .filter(|n| *n > 0)
+            .or_else(|| self.aired_before_next())
+            .unwrap_or(0)
+    }
+
+    /// How many episodes can be watched by now.
+    pub fn aired_episodes(&self) -> i32 {
+        match self.aired_before_next() {
+            Some(aired) => aired,
+            None if self.status == "NOT_YET_RELEASED" => 0,
+            None => self.total_episodes(),
+        }
+    }
+
+    fn aired_before_next(&self) -> Option<i32> {
+        self.next_airing_episode
+            .as_ref()
+            .filter(|next| next.episode > 0)
+            .map(|next| next.episode - 1)
+    }
+
+    pub fn year(&self) -> Option<i32> {
+        self.season_year.or(self.start_date.year)
+    }
+
+    pub fn is_movie(&self) -> bool {
+        self.format == "MOVIE"
+    }
+
+    pub fn cover(&self) -> &str {
+        crate::util::text::first_non_empty([
+            self.cover_image.extra_large.as_str(),
+            &self.cover_image.large,
+        ])
+    }
+
+    /// The wide picture, or the cover for anime without one.
+    pub fn banner(&self) -> &str {
+        crate::util::text::first_non_empty([self.banner_image.as_str(), self.cover()])
+    }
+
+    /// A copy without what only the anime's own page shows.
+    pub fn lite(&self) -> Self {
+        Self {
+            description: String::new(),
+            source: String::new(),
+            studios: Nodes::default(),
+            relations: Edges::default(),
+            recommendations: Nodes::default(),
+            characters: Edges::default(),
+            ..self.clone()
+        }
+    }
+}
+
+/// Where an anime is on the user's list.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum Status {
+    Current,
+    Repeating,
+    #[default]
+    Planning,
+    Paused,
+    Completed,
+    Dropped,
+}
+
+impl Status {
+    pub const ALL: [Self; 6] = [
+        Self::Current,
+        Self::Repeating,
+        Self::Planning,
+        Self::Paused,
+        Self::Completed,
+        Self::Dropped,
+    ];
+
+    /// The name AniList's API takes.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Current => "CURRENT",
+            Self::Repeating => "REPEATING",
+            Self::Planning => "PLANNING",
+            Self::Paused => "PAUSED",
+            Self::Completed => "COMPLETED",
+            Self::Dropped => "DROPPED",
+        }
+    }
+
+    pub fn parse(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|s| s.as_str() == name)
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Current => "Watching",
+            Self::Repeating => "Rewatching",
+            Self::Planning => "Planning",
+            Self::Paused => "Paused",
+            Self::Completed => "Completed",
+            Self::Dropped => "Dropped",
+        }
+    }
+
+    pub fn is_watching(self) -> bool {
+        matches!(self, Self::Current | Self::Repeating)
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ListEntry {
+    pub id: i64,
+    pub media_id: MediaId,
+    #[serde(deserialize_with = "or_default")]
+    pub status: Status,
+    #[serde(deserialize_with = "or_default")]
+    pub progress: i32,
+    /// 0 to 100, whatever format the account shows; 0 is no score.
+    #[serde(deserialize_with = "or_default")]
+    pub score: f64,
+    #[serde(deserialize_with = "or_default")]
+    pub repeat: i32,
+    #[serde(deserialize_with = "or_default")]
+    pub started_at: FuzzyDate,
+    #[serde(deserialize_with = "or_default")]
+    pub completed_at: FuzzyDate,
+    #[serde(deserialize_with = "or_default")]
+    pub updated_at: i64,
+    #[serde(deserialize_with = "or_default")]
+    pub media: Arc<Media>,
+}
+
+/// The user's anime list. Shared behind an [`Arc`]: a change makes a new one.
+#[derive(Debug, Clone, Default)]
+pub struct Collection {
+    entries: Vec<ListEntry>,
+    by_media: HashMap<MediaId, usize>,
+}
+
+impl Collection {
+    pub fn new(entries: impl IntoIterator<Item = ListEntry>) -> Self {
+        let mut collection = Self::default();
+        for entry in entries {
+            // An anime on several lists (custom ones) comes several times.
+            if entry.media.id != 0 && !collection.by_media.contains_key(&entry.media_id) {
+                collection
+                    .by_media
+                    .insert(entry.media_id, collection.entries.len());
+                collection.entries.push(entry);
+            }
+        }
+        collection
+    }
+
+    pub fn entries(&self) -> &[ListEntry] {
+        &self.entries
+    }
+
+    pub fn find(&self, id: MediaId) -> Option<&ListEntry> {
+        self.by_media.get(&id).map(|i| &self.entries[*i])
+    }
+
+    /// A copy in which `entry` takes the place of its anime's.
+    pub fn with(&self, entry: ListEntry) -> Self {
+        let mut copy = self.clone();
+        if let Some(i) = copy.by_media.get(&entry.media_id) {
+            copy.entries[*i] = entry;
+        } else {
+            copy.by_media.insert(entry.media_id, copy.entries.len());
+            copy.entries.push(entry);
+        }
+        copy
+    }
+
+    pub fn without(&self, id: MediaId) -> Self {
+        Self::new(self.entries.iter().filter(|e| e.media_id != id).cloned())
+    }
+}
+
+/// A change to a list entry: only what's set changes.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct EntryUpdate {
+    pub media_id: MediaId,
+    pub status: Option<Status>,
+    pub progress: Option<i32>,
+    /// 0 to 100.
+    pub score: Option<f64>,
+    pub repeat: Option<i32>,
+    pub started_at: Option<FuzzyDate>,
+    pub completed_at: Option<FuzzyDate>,
+}
+
+impl EntryUpdate {
+    pub fn apply_to(&self, entry: &mut ListEntry) {
+        if let Some(status) = self.status {
+            entry.status = status;
+        }
+        if let Some(progress) = self.progress {
+            entry.progress = progress;
+        }
+        if let Some(score) = self.score {
+            entry.score = score;
+        }
+        if let Some(repeat) = self.repeat {
+            entry.repeat = repeat;
+        }
+        if let Some(date) = self.started_at {
+            entry.started_at = date;
+        }
+        if let Some(date) = self.completed_at {
+            entry.completed_at = date;
+        }
+    }
+
+    /// This update with `newer`'s fields over its own.
+    pub fn merged_with(self, newer: Self) -> Self {
+        Self {
+            media_id: newer.media_id,
+            status: newer.status.or(self.status),
+            progress: newer.progress.or(self.progress),
+            score: newer.score.or(self.score),
+            repeat: newer.repeat.or(self.repeat),
+            started_at: newer.started_at.or(self.started_at),
+            completed_at: newer.completed_at.or(self.completed_at),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        *self
+            == Self {
+                media_id: self.media_id,
+                ..Self::default()
+            }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Viewer {
+    pub id: i64,
+    pub name: String,
+    pub avatar: Avatar,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Avatar {
+    #[serde(deserialize_with = "or_default")]
+    pub large: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_nulls_as_unknown() {
+        let media: Media = serde_json::from_str(
+            r#"{"id": 1, "format": null, "episodes": null, "bannerImage": null, "synonyms": null,
+                "title": {"romaji": "Yama", "english": null}, "coverImage": {"large": "l"},
+                "nextAiringEpisode": {"airingAt": 5, "episode": 4}}"#,
+        )
+        .unwrap();
+        assert_eq!(media.title(TitleLanguage::English), "Yama");
+        assert_eq!(media.total_episodes(), 3);
+        assert_eq!(media.banner(), "l");
+    }
+
+    #[test]
+    fn collection_changes_make_copies() {
+        let entry = |id| ListEntry {
+            media_id: id,
+            media: Arc::new(Media {
+                id,
+                ..Media::default()
+            }),
+            ..ListEntry::default()
+        };
+        let list = Collection::new([entry(1), entry(2), entry(1)]);
+        assert_eq!(list.entries().len(), 2);
+        let watched = ListEntry {
+            progress: 3,
+            ..entry(2)
+        };
+        assert_eq!(list.with(watched).find(2).unwrap().progress, 3);
+        assert_eq!(list.find(2).unwrap().progress, 0);
+        assert!(list.without(1).find(1).is_none());
+        assert!(list.without(1).find(2).is_some());
+    }
+}

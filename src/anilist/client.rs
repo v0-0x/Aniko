@@ -1,0 +1,407 @@
+//! AniList's GraphQL API.
+
+use std::sync::Arc;
+use std::thread;
+use std::time::Duration;
+
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+
+use super::types::{AiringEpisode, EntryUpdate, ListEntry, Media, MediaId, Viewer};
+use crate::util::http::AGENT;
+
+const ENDPOINT: &str = "https://graphql.anilist.co";
+const ATTEMPTS: usize = 4;
+const MAX_BODY: u64 = 64 << 20;
+
+/// Why a request failed, as far as callers act on it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ApiError {
+    /// The token is invalid or expired.
+    Unauthorized,
+    /// No network, a timeout, AniList failing or its rate limit: the same
+    /// request may work later.
+    Unreachable(String),
+    /// AniList answered, and said no.
+    Refused(String),
+    NotFound,
+}
+
+impl std::fmt::Display for ApiError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Unauthorized => f.write_str("your AniList login expired, please log in again"),
+            Self::Unreachable(why) => write!(f, "AniList can't be reached just now ({why})"),
+            Self::Refused(why) => write!(f, "AniList: {why}"),
+            Self::NotFound => f.write_str("AniList doesn't have that"),
+        }
+    }
+}
+
+impl From<ApiError> for crate::util::Error {
+    fn from(e: ApiError) -> Self {
+        Self(e.to_string())
+    }
+}
+
+type ApiResult<T> = Result<T, ApiError>;
+
+const MEDIA_FIELDS: &str = "
+    id idMal type format status season seasonYear episodes duration isAdult
+    title { romaji english native userPreferred }
+    synonyms
+    coverImage { extraLarge large }
+    bannerImage genres averageScore popularity
+    startDate { year month day }
+    nextAiringEpisode { airingAt episode }";
+
+const ENTRY_FIELDS: &str = "id mediaId status progress score(format: POINT_100) repeat updatedAt
+    startedAt { year month day } completedAt { year month day }";
+
+/// What a search asks for; everything left empty doesn't filter.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchParams {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub search: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub genres: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub season: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub season_year: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub format: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub status: Option<&'static str>,
+    pub sort: Vec<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub is_adult: Option<bool>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub ids: Vec<MediaId>,
+    pub page: u32,
+    pub per_page: u32,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct MediaPage {
+    pub page_info: PageInfo,
+    pub media: Vec<Arc<Media>>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct PageInfo {
+    pub has_next_page: bool,
+}
+
+/// The lists as AniList sends them, also how a copy is kept for offline use.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RawCollection {
+    pub lists: Vec<RawList>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct RawList {
+    pub is_custom_list: bool,
+    pub entries: Vec<ListEntry>,
+}
+
+impl RawCollection {
+    pub fn entries(self) -> impl Iterator<Item = ListEntry> {
+        self.lists
+            .into_iter()
+            .filter(|l| !l.is_custom_list)
+            .flat_map(|l| l.entries)
+    }
+}
+
+/// Runs queries, as the account of `token` when there's one.
+#[derive(Debug, Clone, Default)]
+pub struct Client {
+    pub token: Option<String>,
+}
+
+impl Client {
+    pub fn viewer(&self) -> ApiResult<Viewer> {
+        self.query("{ Viewer { id name avatar { large } } }", Value::Null)
+    }
+
+    pub fn collection(&self, user_id: i64) -> ApiResult<RawCollection> {
+        self.query(
+            &format!(
+                "query ($userId: Int) {{
+                    MediaListCollection(userId: $userId, type: ANIME, forceSingleCompletedList: true) {{
+                        lists {{ isCustomList entries {{ {ENTRY_FIELDS} media {{ {MEDIA_FIELDS} }} }} }}
+                    }}
+                }}"
+            ),
+            json!({ "userId": user_id }),
+        )
+    }
+
+    /// An anime with everything its page shows.
+    pub fn media(&self, id: MediaId) -> ApiResult<Media> {
+        self.query(
+            &format!(
+                "query ($id: Int) {{
+                    Media(id: $id) {{
+                        {MEDIA_FIELDS}
+                        description(asHtml: false)
+                        source(version: 3)
+                        studios(isMain: true) {{ nodes {{ name }} }}
+                        relations {{ edges {{ relationType(version: 2) node {{ {MEDIA_FIELDS} }} }} }}
+                        recommendations(perPage: 14, sort: RATING_DESC) {{
+                            nodes {{ mediaRecommendation {{ {MEDIA_FIELDS} }} }}
+                        }}
+                        characters(sort: [ROLE, RELEVANCE, ID], perPage: 16) {{
+                            edges {{
+                                role
+                                node {{ name {{ full }} image {{ large }} }}
+                                voiceActors(language: JAPANESE, sort: RELEVANCE) {{ name {{ full }} image {{ large }} }}
+                            }}
+                        }}
+                    }}
+                }}"
+            ),
+            json!({ "id": id }),
+        )
+    }
+
+    pub fn search(&self, params: &SearchParams) -> ApiResult<MediaPage> {
+        self.query(
+            &format!(
+                "query ($page: Int, $perPage: Int, $search: String, $genres: [String], $season: MediaSeason,
+                        $seasonYear: Int, $format: MediaFormat, $status: MediaStatus, $sort: [MediaSort],
+                        $isAdult: Boolean, $ids: [Int]) {{
+                    Page(page: $page, perPage: $perPage) {{
+                        pageInfo {{ hasNextPage }}
+                        media(type: ANIME, search: $search, genre_in: $genres, season: $season,
+                              seasonYear: $seasonYear, format: $format, status: $status, sort: $sort,
+                              isAdult: $isAdult, id_in: $ids) {{ {MEDIA_FIELDS} }}
+                    }}
+                }}"
+            ),
+            json!(params),
+        )
+    }
+
+    /// The episodes airing between two times, soonest first.
+    pub fn schedule(&self, start: i64, end: i64) -> ApiResult<Vec<AiringEpisode>> {
+        #[derive(Default, Deserialize)]
+        #[serde(default, rename_all = "camelCase")]
+        struct Page {
+            page_info: PageInfo,
+            airing_schedules: Vec<AiringEpisode>,
+        }
+        const MAX_PAGES: u32 = 12;
+        let query = format!(
+            "query ($page: Int, $start: Int, $end: Int) {{
+                Page(page: $page, perPage: 50) {{
+                    pageInfo {{ hasNextPage }}
+                    airingSchedules(airingAt_greater: $start, airingAt_lesser: $end, sort: TIME) {{
+                        airingAt episode media {{ {MEDIA_FIELDS} }}
+                    }}
+                }}
+            }}"
+        );
+        let mut all = Vec::new();
+        for page in 1..=MAX_PAGES {
+            let got: Page =
+                self.query(&query, json!({ "page": page, "start": start, "end": end }))?;
+            all.extend(got.airing_schedules);
+            if !got.page_info.has_next_page {
+                break;
+            }
+        }
+        Ok(all)
+    }
+
+    /// The user's entry for one anime as AniList has it now.
+    pub fn list_entry(&self, user_id: i64, id: MediaId) -> ApiResult<Option<ListEntry>> {
+        let entry = self.query(
+            &format!(
+                "query ($userId: Int, $mediaId: Int) {{
+                    MediaList(userId: $userId, mediaId: $mediaId) {{ {ENTRY_FIELDS} }}
+                }}"
+            ),
+            json!({ "userId": user_id, "mediaId": id }),
+        );
+        match entry {
+            Err(ApiError::NotFound) => Ok(None),
+            other => other.map(Some),
+        }
+    }
+
+    pub fn save_entry(&self, update: &EntryUpdate) -> ApiResult<()> {
+        let mut variables = Map::new();
+        let mut set = |name: &str, value: Option<Value>| {
+            if let Some(value) = value {
+                variables.insert(name.to_owned(), value);
+            }
+        };
+        set("mediaId", Some(json!(update.media_id)));
+        set("status", update.status.map(|s| json!(s)));
+        set("progress", update.progress.map(Value::from));
+        set("scoreRaw", update.score.map(|s| json!(s.round() as i32)));
+        set("repeat", update.repeat.map(Value::from));
+        set("startedAt", update.started_at.map(|d| json!(d)));
+        set("completedAt", update.completed_at.map(|d| json!(d)));
+        self.query::<Value>(
+            "mutation ($mediaId: Int, $status: MediaListStatus, $progress: Int, $scoreRaw: Int, $repeat: Int,
+                       $startedAt: FuzzyDateInput, $completedAt: FuzzyDateInput) {
+                SaveMediaListEntry(mediaId: $mediaId, status: $status, progress: $progress, scoreRaw: $scoreRaw,
+                                   repeat: $repeat, startedAt: $startedAt, completedAt: $completedAt) { id }
+            }",
+            Value::Object(variables),
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_entry(&self, entry_id: i64) -> ApiResult<()> {
+        self.query::<Value>(
+            "mutation ($id: Int) { DeleteMediaListEntry(id: $id) { deleted } }",
+            json!({ "id": entry_id }),
+        )?;
+        Ok(())
+    }
+
+    /// Runs a query with a single root field, and returns that field. Waits
+    /// and tries again when AniList's rate limit says to.
+    fn query<T: DeserializeOwned>(&self, query: &str, variables: Value) -> ApiResult<T> {
+        let body = json!({ "query": query, "variables": variables });
+        for attempt in 1..=ATTEMPTS {
+            let last = attempt == ATTEMPTS;
+            match self.send(&body) {
+                Ok(Answer::Data(data)) => return parse_root_field(data),
+                Ok(Answer::RateLimited(wait)) if !last => thread::sleep(wait),
+                Ok(Answer::RateLimited(_)) => {
+                    return Err(ApiError::Unreachable("too many requests".into()));
+                }
+                // The connection failing once is often just that.
+                Err(ApiError::Unreachable(_)) if attempt < 2 => {
+                    thread::sleep(Duration::from_secs(1));
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        unreachable!("the last attempt always returns")
+    }
+
+    fn send(&self, body: &Value) -> ApiResult<Answer> {
+        let mut request = AGENT.post(ENDPOINT).header("Accept", "application/json");
+        if let Some(token) = &self.token {
+            request = request.header("Authorization", format!("Bearer {token}"));
+        }
+        let mut response = request
+            .send_json(body)
+            .map_err(|e| ApiError::Unreachable(e.to_string()))?;
+        let status = response.status().as_u16();
+        if status == 429 {
+            let wait = response
+                .headers()
+                .get("Retry-After")
+                .and_then(|v| v.to_str().ok()?.trim().parse::<u64>().ok())
+                .unwrap_or(5);
+            return Ok(Answer::RateLimited(Duration::from_secs(wait.clamp(1, 65))));
+        }
+        let raw = response
+            .body_mut()
+            .with_config()
+            .limit(MAX_BODY)
+            .read_to_vec()
+            .map_err(|e| ApiError::Unreachable(e.to_string()))?;
+        read_answer(status, &raw).map(Answer::Data)
+    }
+}
+
+enum Answer {
+    Data(Map<String, Value>),
+    RateLimited(Duration),
+}
+
+fn read_answer(status: u16, raw: &[u8]) -> ApiResult<Map<String, Value>> {
+    #[derive(Deserialize)]
+    struct Response {
+        data: Option<Map<String, Value>>,
+        #[serde(default)]
+        errors: Vec<GraphQlError>,
+    }
+    #[derive(Deserialize)]
+    struct GraphQlError {
+        message: String,
+        status: Option<u16>,
+    }
+    let failed = |status: u16, why: String| match status {
+        401 => ApiError::Unauthorized,
+        404 => ApiError::NotFound,
+        408 | 429 | 500.. => ApiError::Unreachable(why),
+        _ => ApiError::Refused(why),
+    };
+    let Ok(response) = serde_json::from_slice::<Response>(raw) else {
+        // Not AniList's own answer: a gateway's error page, a captive portal.
+        return Err(match status {
+            401 => ApiError::Unauthorized,
+            _ => ApiError::Unreachable(format!("bad response, HTTP {status}")),
+        });
+    };
+    if let Some(error) = response.errors.into_iter().next() {
+        if error.message.to_lowercase().contains("invalid token") {
+            return Err(ApiError::Unauthorized);
+        }
+        return Err(failed(error.status.unwrap_or(status), error.message));
+    }
+    response
+        .data
+        .ok_or_else(|| failed(status, format!("no data, HTTP {status}")))
+}
+
+fn parse_root_field<T: DeserializeOwned>(data: Map<String, Value>) -> ApiResult<T> {
+    let (_, field) = data.into_iter().next().ok_or(ApiError::NotFound)?;
+    if field.is_null() {
+        return Err(ApiError::NotFound);
+    }
+    serde_json::from_value(field).map_err(|e| ApiError::Refused(format!("unexpected answer: {e}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tells_failures_apart() {
+        let read = |status, raw: &str| read_answer(status, raw.as_bytes()).unwrap_err();
+        assert_eq!(
+            read(
+                400,
+                r#"{"data":null,"errors":[{"message":"Invalid token","status":400}]}"#
+            ),
+            ApiError::Unauthorized
+        );
+        assert_eq!(
+            read(
+                404,
+                r#"{"data":{"Media":null},"errors":[{"message":"Not Found.","status":404}]}"#
+            ),
+            ApiError::NotFound
+        );
+        assert!(matches!(read(502, "<html>"), ApiError::Unreachable(_)));
+        assert!(matches!(
+            read(
+                400,
+                r#"{"errors":[{"message":"Bad variable","status":400}]}"#
+            ),
+            ApiError::Refused(_)
+        ));
+    }
+
+    #[test]
+    fn reads_the_root_field() {
+        let data = read_answer(200, br#"{"data":{"Viewer":{"id":3,"name":"a"}}}"#).unwrap();
+        assert_eq!(parse_root_field::<Viewer>(data).unwrap().id, 3);
+    }
+}

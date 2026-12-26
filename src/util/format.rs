@@ -1,0 +1,124 @@
+//! Numbers and dates as the UI shows them.
+
+use chrono::{Datelike, Local, TimeZone};
+
+/// `12:05`, or `1:02:03` from an hour up.
+pub fn clock(seconds: f64) -> String {
+    let total = seconds.max(0.0) as u64;
+    let (h, m, s) = (total / 3600, total / 60 % 60, total % 60);
+    if h > 0 {
+        format!("{h}:{m:02}:{s:02}")
+    } else {
+        format!("{m}:{s:02}")
+    }
+}
+
+/// `2d 7h`, `7h 12m`, `12m`: how long until something airs.
+pub fn countdown(seconds: i64) -> String {
+    let (d, h, m) = (seconds / 86_400, seconds / 3600 % 24, seconds / 60 % 60);
+    match (d, h) {
+        (1.., _) => format!("{d}d {h}h"),
+        (_, 1..) => format!("{h}h {m}m"),
+        _ => format!("{}m", m.max(1)),
+    }
+}
+
+pub fn file_size(bytes: i64) -> String {
+    const GB: f64 = 1_073_741_824.0;
+    let bytes = bytes as f64;
+    if bytes >= GB {
+        format!("{:.1} GB", bytes / GB)
+    } else {
+        format!("{:.0} MB", bytes / 1_048_576.0)
+    }
+}
+
+/// `1 file`, `2 files`.
+pub fn count(n: usize, noun: &str) -> String {
+    format!("{n} {noun}{}", if n == 1 { "" } else { "s" })
+}
+
+/// `21:30` in the local time zone.
+pub fn time_of_day(unix: i64) -> String {
+    Local
+        .timestamp_opt(unix, 0)
+        .single()
+        .map_or_else(String::new, |t| t.format("%H:%M").to_string())
+}
+
+/// AniList's `NOT_YET_RELEASED` as `Not yet released`.
+pub fn sentence(constant: &str) -> String {
+    let lower = constant.replace('_', " ").to_lowercase();
+    let mut chars = lower.chars();
+    chars
+        .next()
+        .map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
+}
+
+/// AniList's season name and year for a date some months from now.
+pub fn anime_season(months_ahead: u32) -> (&'static str, i32) {
+    let now = Local::now();
+    let month0 = now.month0() + months_ahead;
+    let season = ["WINTER", "SPRING", "SUMMER", "FALL"][(month0 % 12 / 3) as usize];
+    (season, now.year() + (month0 / 12) as i32)
+}
+
+/// AniList descriptions carry a little HTML even when asked not to.
+pub fn plain_text(html: &str) -> String {
+    let mut out = String::with_capacity(html.len());
+    let mut rest = html;
+    while let Some(start) = rest.find('<') {
+        out.push_str(&rest[..start]);
+        let Some(end) = rest[start..].find('>') else {
+            out.push_str(&rest[start..]);
+            rest = "";
+            break;
+        };
+        if rest[start..].to_ascii_lowercase().starts_with("<br") {
+            out.push('\n');
+        }
+        rest = &rest[start + end + 1..];
+    }
+    out.push_str(rest);
+    let decoded = out
+        .replace("&quot;", "\"")
+        .replace("&#039;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&nbsp;", " ")
+        .replace("&amp;", "&");
+    let lines: Vec<&str> = decoded
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
+    lines.join("\n\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn formats_times() {
+        assert_eq!(clock(725.9), "12:05");
+        assert_eq!(clock(3723.0), "1:02:03");
+        assert_eq!(countdown(2 * 86_400 + 7 * 3600), "2d 7h");
+        assert_eq!(countdown(20), "1m");
+    }
+
+    #[test]
+    fn strips_html() {
+        assert_eq!(
+            plain_text("A <i>quiet</i> town.<br><br>\nThen &quot;it&quot; came."),
+            "A quiet town.\n\nThen \"it\" came."
+        );
+        assert_eq!(plain_text("1 < 2"), "1 < 2");
+    }
+
+    #[test]
+    fn names_constants() {
+        assert_eq!(sentence("NOT_YET_RELEASED"), "Not yet released");
+        assert_eq!(sentence(""), "");
+    }
+}
