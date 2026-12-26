@@ -4,7 +4,7 @@ use egui::Context;
 use lucide_icons::Icon;
 
 use super::cx::Cx;
-use super::widgets::{Look, button, dialog, line, menu_item, muted, text_field};
+use super::widgets::{Look, button, dialog, line, menu_item, muted, scrolled_at, text_field};
 use crate::backend::{Backend, NoticeKind};
 use crate::playlists::{self, Item, Playlist};
 use crate::util::Result;
@@ -39,17 +39,15 @@ impl AddToPlaylist {
         let title = "Add to playlist";
         let shown = dialog(ui, "add to playlist", title, 380.0, |ui| {
             muted(ui, format!("For {what}."));
-            egui::ScrollArea::vertical()
-                .max_height(320.0)
-                .show(ui, |ui| {
-                    for list in &self.lists {
-                        let size = count(list.items.len(), "episode");
-                        let label = format!("{} · {size}", list.name);
-                        if menu_item(ui, Icon::ListVideo, &label) {
-                            added = Some(playlists::add(db, &list.id, self.items.clone()));
-                        }
+            scrolled_at(320.0).show(ui, |ui| {
+                for list in &self.lists {
+                    let size = count(list.items.len(), "episode");
+                    let label = format!("{} · {size}", list.name);
+                    if menu_item(ui, Icon::ListVideo, &label) {
+                        added = Some(playlists::add(db, &list.id, self.items.clone()));
                     }
-                });
+                }
+            });
             ui.add_space(8.0);
             line(ui, |ui| {
                 let field = text_field(ui, &mut self.name, "New playlist", 250.0);

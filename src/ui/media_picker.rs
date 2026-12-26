@@ -2,12 +2,12 @@
 
 use std::sync::Arc;
 
-use egui::{ScrollArea, Sense, pos2, vec2};
+use egui::{Sense, pos2, vec2};
 
 use super::cards::format_name;
 use super::cx::Cx;
 use super::theme::{self, Theme};
-use super::widgets::{dialog, muted, paint_line, paint_picture, text_field};
+use super::widgets::{dialog, muted, paint_line, paint_picture, scrolled_at, text_field};
 use crate::anilist::{Media, MediaPage, SearchParams};
 use crate::jobs::Fetch;
 use crate::util::format::count;
@@ -56,16 +56,13 @@ impl MediaPicker {
             }
             self.search(ui, cx, field.changed());
             ui.add_space(8.0);
-            ScrollArea::vertical()
-                .max_height(400.0)
-                .min_scrolled_height(400.0)
-                .show(ui, |ui| {
-                    ui.set_min_height(400.0);
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    if let Some(media) = self.results(ui, cx) {
-                        picked = Some(Picked::Media(media));
-                    }
-                });
+            scrolled_at(400.0).show(ui, |ui| {
+                ui.set_min_height(400.0);
+                ui.spacing_mut().item_spacing.y = 0.0;
+                if let Some(media) = self.results(ui, cx) {
+                    picked = Some(Picked::Media(media));
+                }
+            });
         });
         if response.should_close() && picked.is_none() {
             picked = Some(Picked::Nothing);

@@ -203,7 +203,10 @@ mod tests {
             "bocchi the rock season 2"
         );
         assert_eq!(normalize_title("Kōkyō Shihen"), "kokyo shihen");
-        assert_eq!(normalize_title("Ko\u{304}kyo\u{304} Shihen"), "kokyo shihen");
+        assert_eq!(
+            normalize_title("Ko\u{304}kyo\u{304} Shihen"),
+            "kokyo shihen"
+        );
         assert_eq!(normalize_title("か\u{3099}"), "が");
     }
 

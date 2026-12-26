@@ -6242,6 +6242,7 @@ dependencies = [
  "gethostname",
  "getrandom 0.4.4",
  "hmac",
+ "icu_normalizer",
  "image",
  "ksni",
  "libc",
