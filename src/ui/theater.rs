@@ -627,7 +627,7 @@ fn paint_seek_bar(ui: &Ui, rect: Rect, state: &State, shown: f64, is_active: boo
         painter.rect_filled(rect, height / 2.0, Color32::from_white_alpha(64));
         let layers = [
             (state.buffered, Color32::from_white_alpha(76)),
-            (shown, theme.accent),
+            (shown, theme.accent_on_art()),
         ];
         for (until, color) in layers {
             let end = x_of(until).min(rect.right());
@@ -637,7 +637,11 @@ fn paint_seek_bar(ui: &Ui, rect: Rect, state: &State, shown: f64, is_active: boo
         }
     }
     if is_active {
-        painter.circle_filled(pos2(x_of(shown), bar.center().y), 7.0, theme.accent);
+        painter.circle_filled(
+            pos2(x_of(shown), bar.center().y),
+            7.0,
+            theme.accent_on_art(),
+        );
     }
 }
 

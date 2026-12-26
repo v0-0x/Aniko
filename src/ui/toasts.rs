@@ -3,7 +3,7 @@
 use egui::{Align2, Area, Context, Frame, Id, Margin, Order, Response, Sense, Stroke, Ui, vec2};
 use lucide_icons::Icon;
 
-use super::theme::{BAD, GOOD, Theme};
+use super::theme::{BAD, Theme};
 use super::widgets::icon;
 use crate::backend::{Notice, NoticeKind};
 
@@ -67,7 +67,7 @@ impl Toasts {
 fn show_notice(ui: &mut Ui, notice: &Notice) -> Response {
     let theme = Theme::of(ui.ctx());
     let (symbol, color) = match notice.kind {
-        NoticeKind::Success => (Icon::CircleCheck, GOOD),
+        NoticeKind::Success => (Icon::CircleCheck, theme.good()),
         NoticeKind::Error => (Icon::CircleAlert, BAD),
     };
     let frame = Frame::new()

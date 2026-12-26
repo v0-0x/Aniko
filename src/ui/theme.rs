@@ -19,7 +19,7 @@ pub struct Theme {
     /// What the settings call it.
     pub id: &'static str,
     pub name: &'static str,
-    is_light: bool,
+    pub is_light: bool,
     pub background: Color32,
     /// Behind pictures that aren't there yet, and menus.
     pub surface: Color32,
@@ -66,7 +66,6 @@ pub const THEMES: [Theme; 9] = [
 
 const RUST: Theme = THEMES[0];
 
-pub const GOOD: Color32 = rgb(0x5f_c9_85);
 pub const BAD: Color32 = rgb(0xef_6a_62);
 
 impl Theme {
@@ -77,6 +76,24 @@ impl Theme {
     /// The ink at some strength: lines, and the ground under the pointer.
     pub fn ink(self, strength: f32) -> Color32 {
         self.text.gamma_multiply(strength)
+    }
+
+    /// What went well.
+    pub fn good(self) -> Color32 {
+        if self.is_light {
+            rgb(0x1f_80_48)
+        } else {
+            rgb(0x5f_c9_85)
+        }
+    }
+
+    /// The accent over pictures and video, where a light theme's is too dark.
+    pub fn accent_on_art(self) -> Color32 {
+        if self.is_light {
+            Color32::WHITE
+        } else {
+            self.accent
+        }
     }
 
     pub fn line(self) -> Stroke {

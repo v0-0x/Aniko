@@ -1,0 +1,48 @@
+# Sabiko, built from the checkout this file is in:
+#     cd packaging/arch && makepkg -si
+pkgname=sabiko-git
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Anime library with AniList and a built-in mpv player: Aniko rebuilt in Rust (beta)"
+arch=('x86_64' 'aarch64')
+url="https://github.com/v0-0x/anikorust"
+license=('GPL-3.0-or-later')
+depends=('mpv' 'libglvnd' 'hicolor-icon-theme' 'xdg-utils')
+makedepends=('cargo')
+optdepends=(
+    'ani-cli: watching online'
+    'xdg-desktop-portal: choosing library folders'
+)
+provides=('sabiko')
+conflicts=('sabiko')
+# SQLite is compiled in; makepkg's flags for C break its link-time optimization.
+options=('!lto' '!debug')
+
+_root="$(realpath "${startdir}/../..")"
+
+pkgver() {
+    cd "${_root}"
+    printf '0.1.0.r%s.g%s' "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+}
+
+build() {
+    cd "${_root}"
+    cargo build --release --locked --target-dir "${srcdir}/target"
+}
+
+check() {
+    cd "${_root}"
+    cargo test --locked --target-dir "${srcdir}/target"
+}
+
+package() {
+    cd "${_root}"
+    install -Dm755 "${srcdir}/target/release/sabiko" "${pkgdir}/usr/bin/sabiko"
+    install -Dm644 packaging/sabiko.desktop -t "${pkgdir}/usr/share/applications"
+    install -Dm644 packaging/icons/sabiko.svg -t "${pkgdir}/usr/share/icons/hicolor/scalable/apps"
+    local size
+    for size in 32 64 128 256 512; do
+        install -Dm644 "packaging/icons/sabiko-${size}.png" \
+            "${pkgdir}/usr/share/icons/hicolor/${size}x${size}/apps/sabiko.png"
+    done
+}

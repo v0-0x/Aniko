@@ -49,12 +49,15 @@ pub struct Stream {
     pub subtitles: String,
 }
 
+/// What was found for a title, and when.
+type Searches = HashMap<(StreamMode, String), (Instant, Vec<Found>)>;
+
 pub struct AniCli {
     /// Where the shims and what they record go.
     dir: PathBuf,
     timeout: Duration,
     runs: AtomicU64,
-    searches: Mutex<HashMap<(StreamMode, String), (Instant, Vec<Found>)>>,
+    searches: Mutex<Searches>,
 }
 
 impl AniCli {

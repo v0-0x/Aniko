@@ -27,6 +27,11 @@ ureq = { version = "3", features = ["json", "platform-verifier"] }
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+# Not used here: its feature gives the window a title bar on GNOME, which
+# doesn't draw one itself.
+[target.'cfg(target_os = "linux")'.dependencies]
+winit = { version = "0.30", default-features = false, features = ["wayland-csd-adwaita"] }
+
 [dev-dependencies]
 tempfile = "3"
 

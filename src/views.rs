@@ -161,10 +161,8 @@ fn to_continue(
     }
     // What's being watched, here or anywhere else on the account…
     for entry in list.entries().iter().filter(|e| e.status.is_watching()) {
-        let started = |episode| by_episode.get(&(entry.media_id, episode));
-        let left_unfinished = started(entry.progress + 1).is_none()
-            && started(entry.progress).is_some_and(|w| w.share() < MOSTLY_WATCHED);
-        let episode = entry.progress + i32::from(!left_unfinished);
+        let watched = |episode| by_episode.get(&(entry.media_id, episode)).copied();
+        let episode = after_progress(entry.progress, watched);
         let last = last_watched.get(&entry.media_id).copied().unwrap_or(0);
         seen.insert(entry.media_id);
         candidates.push((
@@ -179,8 +177,7 @@ fn to_continue(
             continue;
         }
         if let Some(media) = backend.anilist.known_media(watched.media_id) {
-            let finished = i32::from(watched.share() >= MOSTLY_WATCHED);
-            candidates.push((media, watched.episode + finished, watched.updated_at));
+            candidates.push((media, after_watching(watched), watched.updated_at));
         }
     }
 
@@ -214,6 +211,19 @@ fn to_continue(
             }
         })
         .collect()
+}
+
+/// The episode to go on with at this progress: the next, unless the last was
+/// counted before it was over and nothing came after it.
+fn after_progress<'w>(progress: i32, watched: impl Fn(i32) -> Option<&'w Watched>) -> i32 {
+    let left_unfinished = watched(progress + 1).is_none()
+        && watched(progress).is_some_and(|w| w.share() < MOSTLY_WATCHED);
+    progress + i32::from(!left_unfinished)
+}
+
+/// The episode to go on with after playing one that no list counts.
+fn after_watching(watched: &Watched) -> i32 {
+    watched.episode + i32::from(watched.share() >= MOSTLY_WATCHED)
 }
 
 /// Whether an episode exists, and aired.
@@ -308,7 +318,12 @@ pub fn entry(backend: &Backend, media: Arc<Media>, info: &Episodes) -> EntryView
     let is_completed = entry
         .as_ref()
         .is_some_and(|e| e.status == Status::Completed);
-    let next = match progress + 1 {
+    let last_watched = history.values().max_by_key(|w| w.updated_at);
+    let go_on_with = match last_watched.filter(|_| entry.is_none()) {
+        Some(watched) => after_watching(watched),
+        None => after_progress(progress, |n| history.get(&n)),
+    };
+    let next = match go_on_with {
         n if n <= count => Some(n),
         // Done: there's only watching it again.
         _ if is_completed && count > 0 => Some(1),

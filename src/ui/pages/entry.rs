@@ -372,7 +372,7 @@ fn facts(media: &Media, theme: Theme) -> Vec<(String, egui::Color32)> {
     let mut facts = Vec::new();
     if let Some(score) = media.average_score {
         let color = match score {
-            75.. => theme::GOOD,
+            75.. => theme.good(),
             60..75 => theme.text,
             _ => theme.muted,
         };
@@ -391,7 +391,7 @@ fn facts(media: &Media, theme: Theme) -> Vec<(String, egui::Color32)> {
         facts.push((format!("Ep {} in {left}", next.episode), theme.accent));
     }
     let status = match media.status.as_str() {
-        "RELEASING" => ("Airing".to_owned(), theme::GOOD),
+        "RELEASING" => ("Airing".to_owned(), theme.good()),
         "NOT_YET_RELEASED" => ("Not out yet".to_owned(), theme.muted),
         other => (sentence(other), theme.muted),
     };

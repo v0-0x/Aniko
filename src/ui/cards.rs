@@ -9,7 +9,7 @@ use egui::{
 use lucide_icons::Icon;
 
 use super::cx::{Cx, Route};
-use super::theme::{self, GOOD, RADIUS, Theme};
+use super::theme::{self, RADIUS, Theme};
 use super::widgets::{
     badge, colored_badge, fit_text, menu_choice, menu_item, paint_icon, paint_line, paint_picture,
 };
@@ -93,7 +93,7 @@ impl Frame {
         };
         painter.rect_filled(bottom, radius, Color32::from_black_alpha(130));
         let done = bottom.with_max_x(bottom.left() + bottom.width() * share.min(1.0));
-        painter.rect_filled(done, radius, theme.accent);
+        painter.rect_filled(done, radius, theme.accent_on_art());
     }
 
     /// A small play mark in the corner, off the picture's middle.
@@ -436,7 +436,13 @@ pub fn episode_card(
 
     let mut at = frame.below();
     if episode.is_watched {
-        paint_icon(painter, at + vec2(7.0, 8.0), Icon::Check, 14.0, GOOD);
+        paint_icon(
+            painter,
+            at + vec2(7.0, 8.0),
+            Icon::Check,
+            14.0,
+            theme.good(),
+        );
         at.x += 19.0;
     }
     let number = format!("Ep {}", episode.number);

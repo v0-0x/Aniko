@@ -153,7 +153,7 @@ pub fn colored_badge(
 pub enum Look {
     /// The one thing to do here.
     Filled,
-    /// The same on artwork: white, whatever the accent.
+    /// The same on artwork: white or black, whatever the accent.
     OnArt,
     Word,
     /// A word that's the one chosen.
@@ -172,6 +172,11 @@ impl Look {
             Self::Filled => colors(
                 theme.accent.gamma_multiply(1.0 - 0.15 * hover),
                 theme.on_accent,
+            ),
+            // Under a light theme, artwork fades to white.
+            Self::OnArt if theme.is_light => colors(
+                Color32::BLACK.gamma_multiply(0.92 - 0.15 * hover),
+                Color32::WHITE,
             ),
             Self::OnArt => colors(
                 Color32::WHITE.gamma_multiply(1.0 - 0.15 * hover),

@@ -286,7 +286,7 @@ fn step(
             let at = ui.cursor().min + vec2(0.0, 8.0);
             let font = theme::medium(13.0);
             ui.painter()
-                .text(at, Align2::LEFT_TOP, "Done", font, theme::GOOD);
+                .text(at, Align2::LEFT_TOP, "Done", font, theme.good());
             false
         } else {
             button(ui, Look::Filled, None, action).clicked()
