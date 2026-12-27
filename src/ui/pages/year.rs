@@ -5,8 +5,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use chrono::{DateTime, Datelike, Local, NaiveDate};
-use egui::{Align2, ComboBox, Rect, RichText, Role, Sense, WidgetInfo, pos2, vec2};
-use lucide_icons::Icon;
+use egui::{Align2, CursorIcon, Rect, Response, Role, Sense, Ui, WidgetInfo, pos2, vec2};
 
 use super::content;
 use super::media_head::out_of_ten;
@@ -15,14 +14,21 @@ use crate::anilist::{Media, MediaId};
 use crate::history::Watched;
 use crate::jobs::Fetch;
 use crate::stats::{self, BusyDay, Review, TOP_ANIME, Tally, completed_on};
-use crate::ui::charts::{Bar, Tile, bars, named_bars, tiles};
+use crate::ui::charts::{Bar, Tile, bars, is_wide, named_bars, tiles};
 use crate::ui::cx::{Cx, Page, Route};
 use crate::ui::theme::{self, Theme};
 use crate::ui::widgets::{
-    Look, button, empty, fit_text, heading_note, icon, list_row, muted, name_and_facts,
-    page_title_with, paint_picture, rows, tabs,
+    Look, back_word, button, choices, dropdown, empty, fit_text, heading_note, page_title_with,
+    paint_in_line, paint_picture, words,
 };
 use crate::util::format::{duration, thousands};
+
+/// Between the parts of the page.
+const BETWEEN: f32 = 48.0;
+/// Between two of them beside each other.
+const BESIDE: f32 = 40.0;
+/// How large a cover in a row is.
+const COVER: egui::Vec2 = vec2(40.0, 56.0);
 
 pub struct YearPage {
     year: i32,
@@ -111,7 +117,7 @@ fn short_hours(hours: f64) -> String {
 }
 
 impl Page for YearPage {
-    fn show(&mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>) {
+    fn show(&mut self, ui: &mut Ui, cx: &mut Cx<'_>) {
         self.update(cx);
         let Some((revision, shown)) = self.shown.take() else {
             return;
@@ -120,13 +126,14 @@ impl Page for YearPage {
         let others = self.others.get().unwrap_or(&none);
         let mut year = self.year;
         content(ui, |ui| {
-            if button(ui, Look::Word, Some(Icon::ArrowLeft), "Stats").clicked() {
+            ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+            if back_word(ui, "Stats") {
                 cx.open(Route::Stats);
             }
             page_title_with(ui, "Year in review", |ui| {
                 pick_year(ui, &shown.years, &mut year);
             });
-            ui.add_space(14.0);
+            ui.add_space(26.0);
             if shown.is_empty() {
                 nothing(ui, self.year, shown.other, &mut year);
             } else {
@@ -141,31 +148,24 @@ impl Page for YearPage {
     }
 }
 
-fn pick_year(ui: &mut egui::Ui, years: &[i32], year: &mut i32) {
+fn pick_year(ui: &mut Ui, years: &[i32], year: &mut i32) {
+    const WIDTH: f32 = 96.0;
     if years.len() < 2 {
-        muted(ui, year.to_string());
+        let color = Theme::of(ui.ctx()).faint;
+        words(ui, year.to_string(), theme::medium(12.0), color, 18.0);
         return;
     }
-    if years.len() <= 6 {
-        let options = years.iter().map(|y| (*y, y.to_string()));
-        let options: Vec<_> = options.collect();
-        let options: Vec<_> = options
-            .iter()
-            .map(|(y, name)| (*y, name.as_str(), None))
-            .collect();
-        tabs(ui, year, &options);
+    let names: Vec<_> = years.iter().map(|year| (*year, year.to_string())).collect();
+    if years.len() > 6 {
+        ui.set_max_width(WIDTH);
+        dropdown(ui, "year", year, &names);
         return;
     }
-    ComboBox::from_id_salt("year")
-        .selected_text(year.to_string())
-        .show_ui(ui, |ui| {
-            for option in years {
-                ui.selectable_value(year, *option, option.to_string());
-            }
-        });
+    let options: Vec<_> = names.iter().map(|(y, name)| (*y, name.as_str())).collect();
+    choices(ui, year, &options);
 }
 
-fn nothing(ui: &mut egui::Ui, shown: i32, other: Option<i32>, year: &mut i32) {
+fn nothing(ui: &mut Ui, shown: i32, other: Option<i32>, year: &mut i32) {
     let title = if shown == Local::now().year() {
         format!("Nothing in {shown} yet")
     } else {
@@ -175,7 +175,7 @@ fn nothing(ui: &mut egui::Ui, shown: i32, other: Option<i32>, year: &mut i32) {
         Some(_) => "",
         None => "What you watch in Aniko and complete on your list shows here.",
     };
-    empty(ui, Icon::CalendarDays, &title, text);
+    empty(ui, None, &title, text);
     if let Some(other) = other {
         ui.vertical_centered(|ui| {
             if button(ui, Look::Filled, None, &format!("See {other}")).clicked() {
@@ -186,7 +186,7 @@ fn nothing(ui: &mut egui::Ui, shown: i32, other: Option<i32>, year: &mut i32) {
 }
 
 fn review(
-    ui: &mut egui::Ui,
+    ui: &mut Ui,
     cx: &mut Cx<'_>,
     shown: &Review,
     others: &HashMap<MediaId, Arc<Media>>,
@@ -198,30 +198,32 @@ fn review(
         listed.or_else(|| others.get(&id).cloned())
     };
     tiles(ui, &tiles_of(shown));
+    let color = Theme::of(ui.ctx()).muted;
     if review.anime.is_empty() {
-        ui.add_space(12.0);
-        muted(ui, format!("Nothing watched in Aniko in {year}."));
+        ui.add_space(16.0);
+        let text = format!("Nothing watched in Aniko in {year}.");
+        words(ui, text, theme::sans(14.0), color, 20.0);
     }
     if review.total.minutes > 0.0 {
-        ui.add_space(30.0);
-        heading_note(ui, "Months", "Hours in Aniko");
+        ui.add_space(BETWEEN);
+        section(ui, "Months", "Hours in Aniko");
         let months = review.months.iter().zip(1..);
         let months = months.filter_map(|(tally, month)| {
             let month = NaiveDate::from_ymd_opt(year, month, 1)?;
             Some(month_bar(month, tally))
         });
-        bars(ui, &months.collect::<Vec<_>>(), false);
+        bars(ui, &months.collect::<Vec<_>>());
     }
-    let genres = |ui: &mut egui::Ui| {
-        heading_note(ui, "Top genres", "Anime watched or completed");
-        named_bars(ui, &shown.genres);
+    let genres = |ui: &mut Ui| {
+        section(ui, "Top genres", "Anime watched or completed");
+        named_bars(ui, &shown.genres, 8.0, 12.0);
     };
     let has_genres = !shown.genres.is_empty();
-    ui.add_space(30.0);
+    ui.add_space(BETWEEN);
     match &review.busiest {
         Some(day) => {
-            let genres = has_genres.then_some(|ui: &mut egui::Ui, _: &mut Cx<'_>| genres(ui));
-            let binge = |ui: &mut egui::Ui, cx: &mut Cx<'_>| {
+            let genres = has_genres.then_some(|ui: &mut Ui, _: &mut Cx<'_>| genres(ui));
+            let binge = |ui: &mut Ui, cx: &mut Cx<'_>| {
                 show_binge(ui, cx, day, media(day.anime));
             };
             side_by_side(ui, cx, genres, Some(binge));
@@ -230,23 +232,23 @@ fn review(
         None => {}
     }
     if let (Some(first), Some(last)) = (&review.first, &review.last) {
-        ui.add_space(30.0);
+        ui.add_space(BETWEEN);
         let end = |label: &'static str, watched: &Watched| {
             let (media, watched) = (media(watched.media_id), *watched);
-            move |ui: &mut egui::Ui, cx: &mut Cx<'_>| show_end(ui, cx, label, &watched, media)
+            move |ui: &mut Ui, cx: &mut Cx<'_>| show_end(ui, cx, label, &watched, media)
         };
         if (first.media_id, first.episode) == (last.media_id, last.episode) {
-            heading_note(ui, "First and last", "In Aniko");
+            section(ui, "First and last", "In Aniko");
             end("First and last", first)(ui, cx);
         } else {
-            heading_note(ui, "First and last show", "In Aniko");
+            section(ui, "First and last show", "In Aniko");
             side_by_side(ui, cx, Some(end("First", first)), Some(end("Last", last)));
         }
     }
-    ui.add_space(30.0);
-    let watched = (!review.anime.is_empty()).then_some(|ui: &mut egui::Ui, cx: &mut Cx<'_>| {
+    ui.add_space(BETWEEN);
+    let watched = (!review.anime.is_empty()).then_some(|ui: &mut Ui, cx: &mut Cx<'_>| {
         heading_note(ui, "Most watched", "In Aniko");
-        rows(ui, |ui| {
+        listed(ui, |ui| {
             for ((id, tally), rank) in review.anime.iter().take(TOP_ANIME).zip(1..) {
                 let facts = if tally.episodes > 0 {
                     episodes(tally)
@@ -258,9 +260,9 @@ fn review(
             }
         });
     });
-    let scored = (!shown.scored.is_empty()).then_some(|ui: &mut egui::Ui, cx: &mut Cx<'_>| {
+    let scored = (!shown.scored.is_empty()).then_some(|ui: &mut Ui, cx: &mut Cx<'_>| {
         heading_note(ui, "Highest scored", "Your scores");
-        rows(ui, |ui| {
+        listed(ui, |ui| {
             for (entry, rank) in shown.scored.iter().zip(1..) {
                 let score = out_of_ten(entry.score);
                 let facts = completed_on(entry, year);
@@ -271,24 +273,24 @@ fn review(
     });
     side_by_side(ui, cx, watched, scored);
     if !review.anime.is_empty() {
-        ui.add_space(16.0);
-        let theme = Theme::of(ui.ctx());
+        ui.add_space(BETWEEN);
+        let color = Theme::of(ui.ctx()).faint;
         let note = "An episode counts on the day it was last watched.";
-        ui.label(RichText::new(note).size(12.0).color(theme.faint));
+        words(ui, note, theme::sans(12.0), color, 16.0);
     }
 }
 
 /// Two parts beside each other, if there's room and both are there.
 fn side_by_side(
-    ui: &mut egui::Ui,
+    ui: &mut Ui,
     cx: &mut Cx<'_>,
     left: Option<impl FnOnce(&mut egui::Ui, &mut Cx<'_>)>,
     right: Option<impl FnOnce(&mut egui::Ui, &mut Cx<'_>)>,
 ) {
     match (left, right) {
-        (Some(left), Some(right)) if ui.available_width() >= 900.0 => {
+        (Some(left), Some(right)) if is_wide(ui) => {
             ui.scope(|ui| {
-                ui.spacing_mut().item_spacing.x = 40.0;
+                ui.spacing_mut().item_spacing.x = BESIDE;
                 ui.columns(2, |columns| {
                     left(&mut columns[0], cx);
                     right(&mut columns[1], cx);
@@ -301,7 +303,7 @@ fn side_by_side(
                 left(ui, cx);
             }
             if has_both {
-                ui.add_space(30.0);
+                ui.add_space(BETWEEN);
             }
             if let Some(right) = right {
                 right(ui, cx);
@@ -312,121 +314,161 @@ fn side_by_side(
 
 fn month_bar(month: NaiveDate, tally: &Tally) -> Bar {
     Bar {
-        label: month.format("%b").to_string(),
+        label: month.format("%b").to_string().chars().take(1).collect(),
         height: tally.minutes,
+        peak: match tally.minutes.round() {
+            under if under < 60.0 => format!("{under:.0} min"),
+            over => format!("{} h", short_hours(over / 60.0)),
+        },
         value: duration(tally.minutes),
         detail: format!("{} · {}", month.format("%B"), episodes(tally)),
     }
 }
 
-fn show_binge(ui: &mut egui::Ui, cx: &mut Cx<'_>, day: &BusyDay, media: Option<Arc<Media>>) {
-    heading_note(ui, "Longest binge", "Busiest day");
-    let date = day.date.format("%A %-d %B").to_string();
-    ui.label(RichText::new(date).font(theme::bold(22.0)));
+/// A part's title, and what it counts.
+fn section(ui: &mut Ui, title: &str, note: &str) {
+    heading_note(ui, title, note);
+    ui.add_space(8.0);
+}
+
+/// Rows of anime with a hairline between them.
+fn listed(ui: &mut Ui, show: impl FnOnce(&mut Ui)) {
+    ui.spacing_mut().item_spacing.y = 1.0;
+    show(ui);
+    ui.spacing_mut().item_spacing.y = 0.0;
+}
+
+fn show_binge(ui: &mut Ui, cx: &mut Cx<'_>, day: &BusyDay, media: Option<Arc<Media>>) {
+    section(ui, "Longest binge", "Busiest day");
+    let theme = Theme::of(ui.ctx());
+    let date = day.date.format("%A, %B %-d").to_string();
+    words(ui, date, theme::bold(24.0), theme.text, 32.0);
     let mut facts = Vec::new();
     if day.total.episodes > 0 {
         facts.push(episodes(&day.total));
     }
     facts.push(duration(day.total.minutes));
-    muted(ui, facts.join(" · "));
-    ui.add_space(8.0);
+    ui.add_space(4.0);
+    let facts = facts.join(" · ");
+    words(ui, facts, theme::sans(14.0), theme.muted, 20.0);
+    ui.add_space(16.0);
+    let line = ui.max_rect().x_range();
+    ui.painter().hline(line, ui.cursor().top(), theme.line());
+    ui.add_space(1.0);
     let anime = (day.anime, media);
     anime_row(ui, cx, None, anime, "Watched most that day", "");
 }
 
+/// An anime's cover, or its place, and what the anime is called.
+fn show_cover(
+    ui: &Ui,
+    cx: &mut Cx<'_>,
+    (id, media): (MediaId, Option<&Media>),
+    rect: Rect,
+) -> String {
+    let theme = Theme::of(ui.ctx());
+    ui.painter().rect_filled(rect, theme::RADIUS, theme.surface);
+    let Some(media) = media else {
+        return format!("Anime {id}");
+    };
+    paint_picture(ui, cx.images, media.cover(), rect, theme::RADIUS, 1.0);
+    cx.title(media).to_owned()
+}
+
+/// What leads to an anime's page.
+fn leads_to(cx: &mut Cx<'_>, response: Response, id: MediaId, name: &str) {
+    response.widget_info(|| WidgetInfo::labeled(Role::Link, true, name));
+    let response = response.on_hover_cursor(CursorIcon::PointingHand);
+    if response.clicked() {
+        cx.open(Route::Anime(id));
+    }
+}
+
 /// The first or the last episode of the year, with its anime's cover.
 fn show_end(
-    ui: &mut egui::Ui,
+    ui: &mut Ui,
     cx: &mut Cx<'_>,
     label: &str,
     watched: &Watched,
     media: Option<Arc<Media>>,
 ) {
-    const COVER: egui::Vec2 = vec2(108.0, 162.0);
+    const COVER: egui::Vec2 = vec2(112.0, 168.0);
+    const BESIDE: f32 = 16.0;
     let theme = Theme::of(ui.ctx());
     let size = vec2(ui.available_width(), COVER.y);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     let cover = Rect::from_min_size(rect.min, COVER);
-    ui.painter().rect_filled(cover, 4.0, theme.surface);
-    let name = match &media {
-        Some(media) => {
-            paint_picture(ui, cx.images, media.cover(), cover, 4.0, 1.0);
-            cx.title(media).to_owned()
-        }
-        None => format!("Anime {}", watched.media_id),
-    };
-    response.widget_info(|| WidgetInfo::labeled(Role::Link, true, &name));
+    let id = watched.media_id;
+    let name = show_cover(ui, cx, (id, media.as_deref()), cover);
     let day = DateTime::from_timestamp(watched.updated_at, 0).unwrap_or_default();
-    let day = day.with_timezone(&Local).format("%-d %B").to_string();
-    let words = [
-        (label.to_owned(), theme::medium(12.0), theme.faint),
-        (name.clone(), theme::medium(17.0), theme.text),
-        (
-            format!("Episode {}", watched.episode),
-            theme::sans(13.5),
-            theme.muted,
-        ),
-        (day, theme::sans(13.5), theme.faint),
-    ];
-    let width = rect.right() - cover.right() - 20.0;
+    let day = day.with_timezone(&Local).format("%B %-d").to_string();
+    let hover = ui.ctx().animate_bool(response.id, response.hovered());
+    let width = rect.right() - cover.right() - BESIDE;
     let painter = ui.painter();
-    let lines =
-        words.map(|(text, font, color)| (fit_text(painter, &text, font, color, width, 2), color));
-    let height: f32 = lines.iter().map(|(line, _)| line.size().y + 5.0).sum();
-    let mut at = pos2(cover.right() + 20.0, rect.center().y - height / 2.0);
-    for (line, color) in lines {
-        let height = line.size().y + 5.0;
-        painter.galley(at, line, color);
-        at.y += height;
-    }
-    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
-    if response.clicked() {
-        cx.open(Route::Anime(watched.media_id));
-    }
+    let color = theme.text.gamma_multiply(0.9 + 0.1 * hover);
+    let title = fit_text(painter, &name, theme::medium(17.0), color, width, 2);
+    let height = 72.0 + title.size().y;
+    let mut at = pos2(cover.right() + BESIDE, rect.center().y - height / 2.0);
+    let line = |at, height, text: &str, font, color| {
+        paint_in_line(painter, at, height, text, font, color, width);
+    };
+    line(at, 18.0, label, theme::medium(12.0), theme.faint);
+    at.y += 25.0;
+    let below = title.size().y + 7.0;
+    painter.galley(at, title, color);
+    at.y += below;
+    let episode = format!("Episode {}", watched.episode);
+    line(at, 20.0, &episode, theme::sans(14.0), theme.muted);
+    at.y += 20.0;
+    line(at, 20.0, &day, theme::sans(14.0), theme.faint);
+    leads_to(cx, response, id, &name);
 }
 
 /// An anime that leads to its page, with its place and a value at the row's
 /// ends.
 fn anime_row(
-    ui: &mut egui::Ui,
+    ui: &mut Ui,
     cx: &mut Cx<'_>,
     rank: Option<usize>,
     (id, media): (MediaId, Option<Arc<Media>>),
     facts: &str,
     value: &str,
 ) {
+    const RANK: f32 = 20.0;
+    const GAP: f32 = 12.0;
     let theme = Theme::of(ui.ctx());
-    let (row, rect) = list_row(ui, 72.0, 110.0, |ui| {
-        ui.add_space(10.0);
-        if value.is_empty() {
-            ui.label(icon(Icon::ChevronRight, 16.0).color(theme.faint));
-        } else {
-            muted(ui, value);
-        }
-    });
+    let size = vec2(ui.available_width(), COVER.y + 16.0);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let hover = ui.ctx().animate_bool(response.id, response.hovered());
+    ui.painter().rect_filled(rect, 0.0, theme.ink(0.05 * hover));
     let mut left = rect.left();
+    let small = theme::sans(12.0);
     if let Some(rank) = rank {
-        let at = pos2(left + 18.0, rect.center().y);
-        let font = theme::sans(12.0);
-        let painter = ui.painter();
-        painter.text(at, Align2::RIGHT_CENTER, rank, font, theme.faint);
-        left += 32.0;
-    }
-    let cover = Rect::from_min_size(pos2(left, rect.top() + 8.0), vec2(39.0, 56.0));
-    ui.painter().rect_filled(cover, 4.0, theme.surface);
-    let name = match &media {
-        Some(media) => {
-            paint_picture(ui, cx.images, media.cover(), cover, 4.0, 1.0);
-            cx.title(media).to_owned()
+        if rank > 1 {
+            ui.painter()
+                .hline(rect.x_range(), rect.top() - 0.5, theme.line());
         }
-        None => format!("Anime {id}"),
-    };
-    let text = rect.with_min_x(cover.right() + 16.0);
-    name_and_facts(ui, text, &name, facts, theme.muted);
-    if row
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .clicked()
-    {
-        cx.open(Route::Anime(id));
+        let at = pos2(left + RANK, rect.center().y);
+        ui.painter()
+            .text(at, Align2::RIGHT_CENTER, rank, small.clone(), theme.faint);
+        left += RANK + GAP;
     }
+    let cover = Rect::from_min_size(pos2(left, rect.top() + 8.0), COVER);
+    let name = show_cover(ui, cx, (id, media.as_deref()), cover);
+    let painter = ui.painter();
+    let mut right = rect.right();
+    if !value.is_empty() {
+        let at = rect.right_center() - vec2(4.0, 0.0);
+        let value = painter.text(at, Align2::RIGHT_CENTER, value, small.clone(), theme.muted);
+        right = value.left() - GAP;
+    }
+    let left = cover.right() + GAP;
+    let width = right - left;
+    let height = if facts.is_empty() { 20.0 } else { 36.0 };
+    let at = pos2(left, rect.center().y - height / 2.0);
+    let font = theme::medium(13.5);
+    paint_in_line(painter, at, 20.0, &name, font, theme.text, width);
+    let at = at + vec2(0.0, 20.0);
+    paint_in_line(painter, at, 16.0, facts, small, theme.muted, width);
+    leads_to(cx, response, id, &name);
 }

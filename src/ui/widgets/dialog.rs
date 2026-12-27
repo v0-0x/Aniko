@@ -67,6 +67,12 @@ pub fn dialog_note(ui: &mut Ui, text: &str) {
     ui.add_space(BELOW_TITLE - ui.spacing().item_spacing.y);
 }
 
+/// The same where only the buttons come after it.
+pub fn dialog_question(ui: &mut Ui, text: &str) {
+    dialog_note(ui, text);
+    ui.add_space(ui.spacing().item_spacing.y);
+}
+
 /// The middle of a dialog, scrolled where the window is too low for all of it.
 pub fn dialog_scrolled(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     const AROUND: f32 = 150.0;

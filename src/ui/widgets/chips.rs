@@ -104,7 +104,7 @@ impl<'a> Chip<'a> {
         let (height, padding, font) = match self.size {
             Size::Tiny => (28.0, 10.0, 12.0),
             Size::Small => (32.0, 12.0, 13.0),
-            Size::Usual | Size::Large => (36.0, 12.0, 13.0),
+            Size::Usual | Size::Large | Size::Fine => (36.0, 12.0, 13.0),
         };
         let padding = self.padding.unwrap_or(padding);
         let lay_out = |text: String, font| {

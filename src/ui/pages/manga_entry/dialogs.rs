@@ -18,8 +18,8 @@ use crate::ui::cx::Cx;
 use crate::ui::pages::manga_reader::chapter_name;
 use crate::ui::theme::{self, Theme};
 use crate::ui::widgets::{
-    Button, Look, button, dialog, dialog_buttons, dialog_note, dialog_scrolled, icon_field,
-    paint_filling, paint_in_line, radio, text_field, words,
+    Button, Look, button, dialog, dialog_buttons, dialog_note, dialog_question, dialog_scrolled,
+    icon_field, paint_filling, paint_in_line, radio, text_field, words,
 };
 use crate::util::format::count;
 
@@ -118,7 +118,7 @@ impl MangaEntryPage {
             Dialog::Delete(chapter, path) => {
                 let title = format!("Delete {}?", chapter_name(chapter));
                 dialog(ui, "delete chapter", &title, 440.0, |ui| {
-                    dialog_note(ui, "Only its file here is deleted.");
+                    dialog_question(ui, "Only its file here is deleted.");
                     dialog_buttons(ui, |ui| {
                         if button(ui, Look::Filled, None, "Delete").clicked() {
                             let (id, path) = (media.id, path.clone());

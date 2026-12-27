@@ -14,6 +14,8 @@ pub struct Style {
     pub size: Option<f32>,
     pub is_bold: bool,
     pub is_muted: bool,
+    /// Its lines are further apart than those of other text.
+    pub is_airy: bool,
     pub width: Option<Length>,
     pub height: Option<f32>,
     /// Then it scrolls.
@@ -71,12 +73,12 @@ impl Style {
     fn add_class(&mut self, class: &str) {
         match class {
             "text-xs" => self.size = Some(12.0),
-            "text-sm" => self.size = Some(13.5),
-            "text-base" => self.size = Some(15.0),
-            "text-lg" => self.size = Some(17.0),
-            "text-xl" => self.size = Some(19.0),
-            "text-2xl" => self.size = Some(23.0),
-            "text-3xl" => self.size = Some(28.0),
+            "text-sm" => self.size = Some(14.0),
+            "text-base" => self.size = Some(16.0),
+            "text-lg" => self.size = Some(18.0),
+            "text-xl" => self.size = Some(20.0),
+            "text-2xl" => self.size = Some(24.0),
+            "text-3xl" => self.size = Some(30.0),
             "font-medium" | "font-semibold" | "font-bold" => self.is_bold = true,
             "text-center" | "justify-center" => self.place = Place::Center,
             "text-right" | "justify-end" => self.place = Place::End,

@@ -87,12 +87,6 @@ pub fn large_field(ui: &mut Ui, symbol: Icon, text: &mut String, hint: &str) -> 
     response
 }
 
-/// The same for more than one line.
-pub fn text_area(ui: &mut Ui, text: &mut String, hint: &str, width: f32) -> Response {
-    let field = TextEdit::multiline(text).desired_rows(3);
-    show_text_field(ui, field, hint, width, (2, HEIGHT))
-}
-
 /// The same for a password.
 pub fn secret_field(ui: &mut Ui, text: &mut String, hint: &str, width: f32) -> Response {
     let field = TextEdit::singleline(text).password(true);

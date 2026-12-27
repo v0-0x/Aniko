@@ -3,7 +3,7 @@
 use egui::Context;
 
 use super::cx::Cx;
-use super::widgets::{Look, button, dialog, dialog_buttons, dialog_note};
+use super::widgets::{Look, button, dialog, dialog_buttons, dialog_question};
 use crate::library::LocalFile;
 use crate::torrents::auto;
 use crate::util::format::count;
@@ -86,7 +86,7 @@ impl Dialog for Question {
         let (title, text, yes) = self.words();
         let mut is_done = false;
         let shown = dialog(ui, "question", &title, 440.0, |ui| {
-            dialog_note(ui, text);
+            dialog_question(ui, text);
             dialog_buttons(ui, |ui| {
                 if button(ui, Look::Filled, None, yes).clicked() {
                     self.go_on(cx);

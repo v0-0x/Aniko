@@ -2,13 +2,13 @@
 
 use egui::text::{LayoutJob, TextWrapping};
 use egui::{
-    Align, Color32, CursorIcon, FontId, Layout, Rect, Response, RichText, Role, Sense, Stroke,
-    TextFormat, Ui, UiBuilder, WidgetInfo, vec2,
+    Align, Color32, CursorIcon, FontId, Label, Layout, Rect, Response, RichText, Role, Sense,
+    Stroke, TextFormat, Ui, UiBuilder, WidgetInfo, vec2,
 };
 use lucide_icons::Icon;
 
 use super::buttons::Button;
-use super::paint::{fit_text, icon, paint_icon, paint_in_line, spinner};
+use super::paint::{fit_text, icon, line_shift, paint_icon, paint_in_line, spinner};
 use crate::ui::theme::{self, Theme};
 
 /// How tall buttons and fields in a row are, and a page's title.
@@ -130,14 +130,14 @@ pub fn heading_note(ui: &mut Ui, text: &str, note: &str) {
     let painter = ui.painter();
     let title = painter.layout_no_wrap(text.to_owned(), theme::bold(20.0), theme.text);
     let note_room = if note.is_empty() { 0.0 } else { 16.0 };
-    let note = painter.layout_no_wrap(note.to_owned(), theme::sans(13.0), theme.faint);
+    let note = painter.layout_no_wrap(note.to_owned(), theme::medium(12.0), theme.faint);
     let size = vec2(ui.available_width(), HEADING);
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     let from = rect.left() + title.size().x + 16.0;
     let to = rect.right() - note.size().x - note_room;
     let painter = ui.painter();
     painter.hline(from..=to.max(from), rect.bottom() - RULE_UP, theme.line());
-    let note_at = rect.right_bottom() - note.size() - vec2(0.0, 3.0);
+    let note_at = rect.right_bottom() - note.size() - vec2(0.0, 4.0);
     painter.galley(note_at, note, theme.faint);
     let title_at = rect.left_center() - vec2(0.0, title.size().y / 2.0);
     painter.galley(title_at, title, theme.text);
@@ -146,6 +146,73 @@ pub fn heading_note(ui: &mut Ui, text: &str, note: &str) {
 
 fn below_heading(ui: &mut Ui) {
     ui.add_space(16.0 - ui.spacing().item_spacing.y);
+}
+
+/// A section's title without the hairline, and a few words about it right
+/// after it.
+pub fn noted_heading(ui: &mut Ui, text: &str, note: &str) {
+    const HEIGHT: f32 = 28.0;
+    let theme = Theme::of(ui.ctx());
+    let size = vec2(ui.available_width(), HEIGHT);
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let painter = ui.painter();
+    let title = painter.layout_no_wrap(text.to_owned(), theme::bold(20.0), theme.text);
+    let note = painter.layout_no_wrap(note.to_owned(), theme::sans(14.0), theme.faint);
+    let title_at = rect.min + vec2(0.0, ((HEIGHT - title.size().y) / 2.0).floor());
+    // On the same line to stand on.
+    let down = ((title.size().y - note.size().y) * 0.8).floor();
+    painter.galley(
+        title_at + vec2(title.size().x + 8.0, down),
+        note,
+        theme.faint,
+    );
+    painter.galley(title_at, title, theme.text);
+}
+
+/// Text in lines as high as `height`, in the middle of each.
+pub fn words(
+    ui: &mut Ui,
+    text: impl Into<String>,
+    font: FontId,
+    color: Color32,
+    height: f32,
+) -> Response {
+    let text = text.into();
+    let label = RichText::new(&text).font(font).line_height(Some(height));
+    let (at, galley, response) = Label::new(label).layout_in_ui(ui);
+    response.widget_info(|| WidgetInfo::labeled(Role::Label, ui.is_enabled(), &text));
+    if ui.is_rect_visible(response.rect) {
+        let color = if ui.is_enabled() {
+            color
+        } else {
+            ui.style().visuals.disable(color)
+        };
+        let at = at + vec2(0.0, line_shift(&galley, height));
+        ui.painter()
+            .galley_with_override_text_color(at, galley, color);
+    }
+    response
+}
+
+/// Words in a row, which stay together: all of them go to the next line if
+/// they don't fit.
+pub fn words_in_row(
+    ui: &mut Ui,
+    text: &str,
+    font: FontId,
+    color: Color32,
+    height: f32,
+) -> Response {
+    let mut job = LayoutJob::simple(text.to_owned(), font, color, ui.max_rect().width());
+    for section in &mut job.sections {
+        section.format.line_height = Some(height);
+    }
+    let galley = ui.painter().layout_job(job);
+    let (rect, response) = ui.allocate_exact_size(galley.size(), Sense::hover());
+    response.widget_info(|| WidgetInfo::labeled(Role::Label, ui.is_enabled(), text));
+    let at = rect.min + vec2(0.0, line_shift(&galley, height));
+    ui.painter().galley(at, galley, color);
+    response
 }
 
 /// A section's title with something to do about it at its other end. Says
@@ -251,18 +318,6 @@ pub fn paragraph_of<'a>(
     let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
     ui.painter().galley(rect.min, galley, Color32::PLACEHOLDER);
     response
-}
-
-/// Text in lines as high as `height`, in the middle of each.
-pub fn words(
-    ui: &mut Ui,
-    text: impl Into<String>,
-    font: FontId,
-    color: Color32,
-    height: f32,
-) -> Response {
-    let text = RichText::new(text).font(font).color(color);
-    ui.label(text.line_height(Some(height)))
 }
 
 pub fn muted(ui: &mut Ui, text: impl Into<String>) -> Response {

@@ -3,7 +3,7 @@
 use serde::Serialize;
 
 use super::hub::{Disk, Status};
-use crate::util::format::{count, duration, file_size};
+use crate::util::format::count;
 
 /// One thing to know: its value, and what that means.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -33,6 +33,30 @@ fn share(part: f64, of: f64) -> f32 {
     if of > 0.0 { (part / of) as f32 } else { 0.0 }
 }
 
+/// How large something is, as those who make drives count it.
+pub fn size(bytes: i64) -> String {
+    const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
+    let mut size = bytes.max(0) as f64;
+    let mut unit = 0;
+    while size >= 1000.0 && unit + 1 < UNITS.len() {
+        size /= 1000.0;
+        unit += 1;
+    }
+    let decimals = usize::from(size < 100.0 && unit > 0);
+    format!("{size:.decimals$} {}", UNITS[unit])
+}
+
+/// A length of time in seconds, short: "45s", "12m", "3h 20m", "4d 2h".
+fn length(seconds: i64) -> String {
+    let (minutes, hours, days) = (seconds / 60, seconds / 3600, seconds / 86_400);
+    match seconds {
+        ..60 => format!("{seconds}s"),
+        60..3600 => format!("{minutes}m"),
+        3600..86_400 => format!("{hours}h {}m", minutes % 60),
+        _ => format!("{days}d {}h", hours % 24),
+    }
+}
+
 impl Disk {
     /// How much of it is used, of 1.
     pub fn used(&self) -> f32 {
@@ -41,7 +65,7 @@ impl Disk {
 }
 
 impl Status {
-    /// What it is, and how long it's on, in a line.
+    /// What it runs on and how long it's on, in a line.
     pub fn about(&self) -> String {
         let system = &self.system;
         let model = if system.model.is_empty() {
@@ -49,8 +73,8 @@ impl Status {
         } else {
             &system.model
         };
-        let on_for = duration(system.uptime as f64 / 60.0);
-        format!("Online · {} · {model} · on for {on_for}", self.version)
+        let on_for = length(system.uptime);
+        format!("{model} · on for {on_for}")
     }
 
     /// What there is to know of it.
@@ -60,7 +84,12 @@ impl Status {
             (0, _) => Tile::new("Doing now", "Idle".into(), "nothing is playing from it"),
             (n, 0) => Tile::new("Doing now", count(n, "stream"), "sent as they are"),
             (n, converted) => {
-                let facts = format!("{converted} converted while it plays");
+                let plays = if converted == 1 {
+                    "it plays"
+                } else {
+                    "they play"
+                };
+                let facts = format!("{converted} converted as {plays}");
                 Tile::new("Doing now", count(n, "stream"), facts)
             }
         };
@@ -80,7 +109,7 @@ impl Status {
             _ => "Fine",
         };
         let temperature = if system.temp > 0.0 {
-            format!("{:.0} °C", system.temp)
+            format!("{:.0}°C", system.temp)
         } else {
             "—".to_owned()
         };
@@ -104,8 +133,8 @@ impl Status {
                 share: Some(share(system.mem_used as f64, system.mem_total as f64)),
                 ..Tile::new(
                     "Memory",
-                    file_size(system.mem_used),
-                    format!("of {}", file_size(system.mem_total)),
+                    size(system.mem_used),
+                    format!("of {}", size(system.mem_total)),
                 )
             },
             Tile {
@@ -115,13 +144,25 @@ impl Status {
             Tile::new(
                 "Library",
                 format!("{} anime", self.anime),
-                format!(
-                    "{} · {}",
-                    count(self.files, "episode"),
-                    file_size(self.size)
-                ),
+                format!("{} · {}", count(self.files, "episode"), size(self.size)),
             ),
             Tile::new("Converts with", encoder.to_owned(), use_of_it),
         ]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sizes_and_lengths_are_short() {
+        assert_eq!(size(0), "0 B");
+        assert_eq!(size(64_000_000_000), "64.0 GB");
+        assert_eq!(size(300_000_000_000), "300 GB");
+        assert_eq!(size(4_000_000_000_000), "4.0 TB");
+        assert_eq!(length(45), "45s");
+        assert_eq!(length(12_000), "3h 20m");
+        assert_eq!(length(273_600), "3d 4h");
     }
 }

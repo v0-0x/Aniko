@@ -2,12 +2,13 @@
 //! thing on a page is filled in.
 
 use egui::{
-    Color32, CursorIcon, Painter, Response, Role, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo,
-    pos2, vec2,
+    Color32, CursorIcon, Painter, Popup, Response, Role, Sense, Stroke, StrokeKind, Ui, Vec2,
+    WidgetInfo, pos2, vec2,
 };
 use lucide_icons::Icon;
 
 use super::Hint;
+use super::arrange::inside;
 use super::paint::{paint_fine_icon, paint_icon, paint_solid, paint_spinner};
 use crate::ui::theme::{self, RADIUS, Theme};
 
@@ -32,6 +33,8 @@ pub enum Size {
     Small,
     Usual,
     Large,
+    /// As high as the usual one, in smaller letters.
+    Fine,
 }
 
 struct Measures {
@@ -56,6 +59,7 @@ impl Size {
             Self::Small => measures(32.0, 12.0, 6.0, 13.0, RADIUS),
             Self::Usual => measures(36.0, 16.0, 8.0, 13.0, RADIUS),
             Self::Large => measures(44.0, 20.0, 10.0, 14.0, 8),
+            Self::Fine => measures(36.0, 14.0, 8.0, 12.0, RADIUS),
         }
     }
 }
@@ -250,10 +254,21 @@ impl<'a> Button<'a> {
         response
             .widget_info(|| WidgetInfo::selected(Role::Button, is_enabled, is_chosen, self.label));
 
-        let hover = ui.ctx().animate_bool(response.id, response.hovered());
-        let colors = self.look.colors(Theme::of(ui.ctx()), hover);
-        let painter = ui.painter();
+        let is_open = Popup::is_id_open(ui.ctx(), Popup::default_response_id(&response));
+        let hover = ui
+            .ctx()
+            .animate_bool(response.id, response.hovered() || is_open);
+        let theme = Theme::of(ui.ctx());
+        let mut colors = self.look.colors(theme, hover);
+        let mut painter = ui.painter().clone();
         painter.rect_filled(rect, radius, colors.ground);
+        if !is_enabled && matches!(self.look, Look::Filled | Look::OnArt) {
+            // It pales together with its ground.
+            let page = theme.background;
+            colors.text = page.lerp_to_gamma(colors.text, painter.opacity());
+            painter.set_opacity(1.0);
+        }
+        let painter = &painter;
         focus_line(painter, &response);
         let left = if label.is_empty() {
             rect.center().x - icon / 2.0
@@ -295,6 +310,19 @@ pub fn button(ui: &mut Ui, look: Look, symbol: Option<Icon>, label: &str) -> Res
     Button::new(label).look(look).with(symbol).show(ui)
 }
 
+/// Above a page's title: a word that leads back to the page it's a part of.
+pub fn back_word(ui: &mut Ui, label: &str) -> bool {
+    let size = vec2(ui.available_width(), 28.0);
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    // The arrow starts where the page does.
+    let rect = rect.translate(vec2(-10.0, 0.0));
+    let button = Button::new(label).look(Look::Quiet).size(Size::Tiny);
+    let show = |ui: &mut Ui| button.with(Icon::ArrowLeft).show(ui).clicked();
+    let is_clicked = inside(ui, "back", rect, show);
+    ui.add_space(12.0);
+    is_clicked
+}
+
 /// What the keyboard is on: a line around it, a little off it.
 pub fn focus_line(painter: &Painter, response: &Response) {
     if response.has_focus() {
@@ -319,11 +347,6 @@ pub fn bar_button(ui: &mut Ui, symbol: Icon, tooltip: &str, has_ground: bool) ->
     let theme = Theme::of(ui.ctx());
     let ground = if has_ground { 0.08 } else { 0.0 };
     paint_icon_button(ui, symbol, 18.0, tooltip, theme.text, [ground, 0.65])
-}
-
-/// The same on a video, whatever the theme.
-pub fn video_button(ui: &mut Ui, symbol: Icon, size: f32, tooltip: &str) -> Response {
-    paint_icon_button(ui, symbol, size, tooltip, Color32::WHITE, [0.1, 0.75])
 }
 
 fn paint_icon_button(

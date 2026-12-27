@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use egui::{
-    Align, Color32, CursorIcon, Direction, Galley, Layout, Rect, Response, RichText, Role, Sense,
-    Shape, Ui, Vec2, WidgetInfo, pos2, vec2,
+    Align, Color32, CursorIcon, Direction, Galley, Layout, Rect, Response, Role, Sense, Shape, Ui,
+    Vec2, WidgetInfo, pos2, vec2,
 };
 use lucide_icons::Icon;
 
@@ -14,8 +14,7 @@ use super::holiday;
 use super::plugins;
 use super::theme::{self, Theme};
 use super::widgets::{
-    BAR_HEIGHT, Button, Count, Hint, Item, Size, bar_button, menu, open_mark, page_margin,
-    paint_icon, spinner,
+    BAR_HEIGHT, Button, Count, Item, Size, bar_button, menu, open_mark, page_margin, paint_icon,
 };
 use super::{account, bell, themes};
 use crate::settings::Holiday;
@@ -173,7 +172,6 @@ impl Bar<'_> {
                 }
                 bell::show(ui, cx);
                 themes::show(ui, cx);
-                scan_status(ui, cx);
                 plugins::icons(ui, cx, self.route, middle.right());
             });
         });
@@ -258,18 +256,4 @@ fn page_link(ui: &mut Ui, name: &str, count: usize, is_open: bool, room: f32) ->
     word.rect = space.shrink2(vec2(12.0, 0.0));
     open_mark(ui, &word, is_open, space.bottom() - 2.0);
     response.on_hover_cursor(CursorIcon::PointingHand)
-}
-
-/// While the library is being scanned: how far it is.
-fn scan_status(ui: &mut Ui, cx: &Cx<'_>) {
-    if let Some(progress) = cx.backend.scan_progress() {
-        let theme = Theme::of(ui.ctx());
-        let text = match progress.total {
-            0 => "Scanning".to_owned(),
-            total => format!("Scanning {}/{total}", progress.done),
-        };
-        ui.label(RichText::new(text).size(12.0).color(theme.muted));
-        spinner(ui, 14.0).hint(&progress.message);
-        ui.add_space(6.0);
-    }
 }

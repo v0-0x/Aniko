@@ -9,7 +9,7 @@ use egui::{
 };
 use lucide_icons::Icon;
 
-use super::paint::{ease, paint_icon, paint_in_line, paint_line, paint_waiting};
+use super::paint::{ease, paint_icon, paint_in_line, paint_waiting};
 use crate::ui::theme::{self, RADIUS, Theme};
 
 /// How long something takes to arrive, and how much later the next one does.
@@ -504,16 +504,6 @@ pub fn seen_rows(ui: &mut Ui, height: f32, count: usize, mut show: impl FnMut(&m
     }
 }
 
-/// What something is and more about it, on two lines in the middle of `rect`.
-pub fn name_and_facts(ui: &Ui, rect: Rect, name: &str, facts: &str, color: Color32) {
-    let theme = Theme::of(ui.ctx());
-    let (painter, width) = (ui.painter(), rect.width());
-    let at = pos2(rect.left(), rect.center().y - 21.0);
-    paint_line(painter, at, name, theme::medium(14.0), theme.text, width);
-    let at = at + vec2(0.0, 22.0);
-    paint_line(painter, at, facts, theme::sans(12.5), color, width);
-}
-
 /// Lines of words in the middle of `rect`, each as high as said, with so much
 /// room `below` them. Gives where that is.
 pub fn words_in_middle(ui: &Ui, rect: Rect, lines: &[(Arc<Galley>, f32)], below: f32) -> Rect {
@@ -593,4 +583,13 @@ pub fn rows(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
         ui.spacing_mut().item_spacing.y = 0.0;
         add(ui);
     });
+}
+
+/// Things in a row that's no higher than they are, or `height`.
+pub fn low_row<R>(ui: &mut Ui, height: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
+    ui.scope(|ui| {
+        ui.spacing_mut().interact_size.y = height;
+        ui.horizontal(add).inner
+    })
+    .inner
 }

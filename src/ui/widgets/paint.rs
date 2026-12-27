@@ -107,7 +107,7 @@ pub fn paint_in_line(
 ) -> Rect {
     let galley = fit_text(painter, text, font, color, width, 1);
     let rect = Rect::from_min_size(at, vec2(galley.size().x, height));
-    let at = at + vec2(0.0, ((height - galley.size().y) / 2.0).floor());
+    let at = at + vec2(0.0, line_shift(&galley, height));
     painter.galley(at, galley, color);
     rect
 }
@@ -135,6 +135,17 @@ pub fn paint_ending(painter: &Painter, at: Pos2, text: &str, font: FontId, color
     let rect = Rect::from_min_size(at, galley.size());
     painter.galley(at, galley, color);
     rect
+}
+
+/// How far text goes down to stand on whole pixels in the middle of a line as
+/// high as `height`.
+pub fn line_shift(galley: &Galley, height: f32) -> f32 {
+    let glyph = galley.rows.first().and_then(|row| row.glyphs.first());
+    glyph.map_or(0.0, |glyph| {
+        let ascent = glyph.font_ascent.round();
+        let descent = (glyph.font_height - glyph.font_ascent).round();
+        ((height - ascent - descent) / 2.0).floor() + ascent - glyph.pos.y
+    })
 }
 
 /// Paints a picture so that it fills `rect`, cut off where its shape differs.

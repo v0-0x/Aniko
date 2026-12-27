@@ -32,6 +32,10 @@ pub struct Entry {
     pub website: String,
     /// The scan of its code for malware.
     pub permalink: String,
+    /// How many scanners object to it, like "0/62".
+    pub flags: String,
+    /// Those who made Seanime made it too.
+    pub official: bool,
     pub working_tag: bool,
     pub broken_tag: bool,
     pub deprecated_tag: bool,

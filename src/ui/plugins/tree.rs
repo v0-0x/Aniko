@@ -1,22 +1,24 @@
-//! Drawing what a plugin's tray holds, with Sabiko's own widgets, and telling
+//! Drawing what a plugin's tray holds, with the app's own widgets, and telling
 //! the plugin what's done with them.
 
 mod fields;
 
 use egui::{
-    Align, Color32, CursorIcon, Frame, Id, Label, Layout, PopupCloseBehavior, Rect, Response,
-    RichText, ScrollArea, Sense, Shape as Drawing, Stroke, Ui, Vec2, vec2,
+    Align, Color32, CursorIcon, Frame, Id, Layout, Rect, Response, ScrollArea, Sense,
+    Shape as Drawing, Stroke, StrokeKind, Ui, Vec2, vec2,
 };
-use lucide_icons::Icon;
 use serde_json::{Value, json};
 
 use super::web::Shape;
-use crate::extensions::plugins::{Event, Intent, Length, Node, Part, Place, Plugin, Style};
+use crate::extensions::plugins::{
+    ButtonLook, ButtonSize, Event, FieldKind, Intent, Length, Node, Part, Place, Plugin, Style,
+};
 use crate::images::extension_url;
 use crate::ui::cx::Cx;
 use crate::ui::theme::{self, Theme, rgb};
 use crate::ui::widgets::{
-    Hint, Look, button, dialog, menu, menu_item, menu_label, muted, paint_picture, tab,
+    self, Hint, Look, Size, dialog, dialog_buttons, dialog_note, menu, menu_item, menu_label,
+    menu_line, paint_picture, small_popover, words, words_in_row,
 };
 
 /// What takes the rest of a row has at least this width.
@@ -115,24 +117,28 @@ impl Tree<'_> {
                     });
                 }
             }
-            Part::Text(text) => show_text(ui, text, style),
-            Part::Button {
-                label,
-                intent,
-                is_disabled,
-                is_loading,
+            Part::Text(text) => drop(show_text(ui, text, style)),
+            Part::Button { .. } => drop(self.button(ui, cx, node)),
+            Part::Link {
+                items,
+                url,
                 click,
+                is_underlined,
             } => {
-                let is_free = !is_disabled && !is_loading;
-                let pressed = ui.add_enabled_ui(is_free, |ui| {
-                    show_button(ui, cx, label, *intent, *is_loading, style).clicked()
-                });
-                if pressed.inner {
-                    self.tell(click, json!({}));
-                }
-            }
-            Part::Link { items, url, click } => {
                 let link = self.trigger(ui, cx, items, id);
+                if *is_underlined {
+                    let strength = if link.hovered() { 1.0 } else { 0.4 };
+                    let color = Theme::of(ui.ctx()).text.gamma_multiply(strength);
+                    // Below its only line, or the last one.
+                    let rect = link.rect;
+                    let below = if rect.height() < 40.0 {
+                        rect.center().y + 10.0
+                    } else {
+                        rect.bottom()
+                    };
+                    let (sides, y) = (rect.x_range(), below - 0.5);
+                    ui.painter().hline(sides, y, Stroke::new(1.0, color));
+                }
                 if link.hint(url).clicked() {
                     self.tell(click, json!({}));
                     super::open_url(ui.ctx(), url);
@@ -156,23 +162,20 @@ impl Tree<'_> {
             }
             Part::Field(field) => self.field(ui, field, style, id),
             Part::Modal { .. } => self.modal(ui, cx, &node.part, id),
-            Part::Popover { trigger, items } => {
-                let is_menu = |item: &Node| {
-                    let part = &item.part;
-                    matches!(
-                        part,
-                        Part::MenuItem { .. } | Part::MenuLabel(_) | Part::Separator
-                    )
-                };
-                let behavior = if items.iter().any(is_menu) {
-                    PopupCloseBehavior::CloseOnClick
-                } else {
-                    PopupCloseBehavior::CloseOnClickOutside
-                };
+            Part::Popover {
+                trigger,
+                items,
+                is_menu,
+            } => {
                 let trigger = self.trigger(ui, cx, trigger, id);
-                menu(&trigger).close_behavior(behavior).show(|ui| {
+                let id = id.with("popover");
+                if *is_menu {
+                    menu(&trigger).show(|ui| self.each(ui, cx, items, 0.0, id));
+                    return;
+                }
+                small_popover(&trigger).show(|ui| {
                     ui.set_max_width(360.0);
-                    self.column(ui, cx, items, 4.0, id.with("popover"));
+                    self.column(ui, cx, items, 8.0, id);
                 });
             }
             Part::MenuItem {
@@ -180,7 +183,7 @@ impl Tree<'_> {
                 is_disabled,
                 click,
             } => {
-                let label = words(item);
+                let label = said(item);
                 if ui
                     .add_enabled_ui(!is_disabled, |ui| menu_item(ui, None, &label))
                     .inner
@@ -189,7 +192,7 @@ impl Tree<'_> {
                 }
             }
             Part::MenuLabel(text) => menu_label(ui, text),
-            Part::Separator => drop(ui.separator()),
+            Part::Separator => menu_line(ui),
             Part::Tabs { first, items } => {
                 let open = ui.data(|d| d.get_temp(id)).unwrap_or_else(|| first.clone());
                 self.tabs.push((id, open));
@@ -199,7 +202,10 @@ impl Tree<'_> {
             Part::Tab { value, item } => {
                 let around = self.tabs.last();
                 let is_open = around.is_some_and(|(_, open)| open == value);
-                if tab(ui, is_open, &words(item), None)
+                let label = said(item);
+                let look = if is_open { Look::Chosen } else { Look::Quiet };
+                let tab = widgets::Button::new(&label).look(look).size(Size::Small);
+                if tab.show(ui).clicked()
                     && let Some((tabs, _)) = around
                 {
                     ui.data_mut(|d| d.insert_temp(*tabs, value.clone()));
@@ -217,7 +223,11 @@ impl Tree<'_> {
                     is_alone: true,
                 };
                 let key = id.short_debug_format();
-                cx.plugins.web(ui, self.plugin, &key, html, shape);
+                let page = ui.scope(|ui| cx.plugins.web(ui, self.plugin, &key, html, shape));
+                let line = Theme::of(ui.ctx()).line();
+                let rect = page.response.rect;
+                ui.painter()
+                    .rect_stroke(rect, 10.0, line, StrokeKind::Outside);
             }
         }
     }
@@ -248,7 +258,10 @@ impl Tree<'_> {
         let grows = |item: &Node| {
             item.style.is_growing || matches!(item.style.width, Some(Length::Share(_)))
         };
+        // Those that are lower are in its middle.
+        let height = items.iter().map(least_height).fold(0.0, f32::max);
         if place == Place::Start && !items.iter().any(grows) {
+            ui.spacing_mut().interact_size.y = height;
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = Vec2::splat(gap);
                 for (index, item) in items.iter().enumerate() {
@@ -257,15 +270,20 @@ impl Tree<'_> {
             });
             return;
         }
+        ui.spacing_mut().interact_size.y = height;
         self.filled_row(ui, cx, items, gap, place, id);
     }
 
     /// Something in a row, which goes to the next line if it doesn't fit.
     fn in_row(&mut self, ui: &mut Ui, cx: &mut Cx<'_>, item: &Node, id: Id) {
-        if matches!(
-            item.part,
-            Part::Text(_) | Part::Button { .. } | Part::Badge(..)
-        ) {
+        let is_words = match &item.part {
+            Part::Text(_) | Part::Button { .. } | Part::Badge(..) => true,
+            Part::Link { items, .. } => {
+                matches!(&items[..], [item] if matches!(item.part, Part::Text(_)))
+            }
+            _ => false,
+        };
+        if is_words {
             return self.node(ui, cx, item, id);
         }
         // How wide it is, is known once it was drawn.
@@ -291,7 +309,7 @@ impl Tree<'_> {
     ) {
         // How wide each is with all the room it wants, while it says the same.
         let known = id.with("widths");
-        let said = Id::unique(words(items));
+        let said = Id::unique(said(items));
         let widths = ui
             .data(|d| d.get_temp::<(Id, Vec<f32>)>(known))
             .filter(|(of, widths)| *of == said && widths.len() == items.len())
@@ -349,13 +367,41 @@ impl Tree<'_> {
 
     /// Something that can be pressed as a whole, whatever is in it.
     fn trigger(&mut self, ui: &mut Ui, cx: &mut Cx<'_>, items: &[Node], id: Id) -> Response {
+        let click = Sense::click();
+        match items {
+            [item] if matches!(item.part, Part::Button { .. }) => return self.button(ui, cx, item),
+            [
+                Node {
+                    part: Part::Text(text),
+                    style,
+                },
+            ] => {
+                let pressed = show_text(ui, text, style).interact(click);
+                return pressed.on_hover_cursor(CursorIcon::PointingHand);
+            }
+            _ => {}
+        }
         let shown = ui.scope(|ui| {
             for (index, item) in items.iter().enumerate() {
                 self.node(ui, cx, item, id.with(index));
             }
         });
-        let pressed = ui.interact(shown.response.rect, id.with("press"), Sense::click());
+        let pressed = ui.interact(shown.response.rect, id.with("press"), click);
         pressed.on_hover_cursor(CursorIcon::PointingHand)
+    }
+
+    fn button(&self, ui: &mut Ui, cx: &mut Cx<'_>, node: &Node) -> Response {
+        let (is_free, click) = match &node.part {
+            Part::Button {
+                is_disabled, click, ..
+            } => (!is_disabled, click.as_str()),
+            _ => (false, ""),
+        };
+        let shown = ui.add_enabled_ui(is_free, |ui| show_button(ui, cx, node));
+        if shown.inner.clicked() {
+            self.tell(click, json!({}));
+        }
+        shown.inner
     }
 
     fn modal(&mut self, ui: &mut Ui, cx: &mut Cx<'_>, part: &Part, id: Id) {
@@ -383,15 +429,18 @@ impl Tree<'_> {
         open |= self.trigger(ui, cx, trigger, id).clicked();
         if open {
             let name = id.short_debug_format();
-            let shown = dialog(ui.ctx(), &name, title, 480.0, |ui| {
+            let shown = dialog(ui.ctx(), &name, title, 510.0, |ui| {
                 if !text.is_empty() {
-                    muted(ui, text);
+                    dialog_note(ui, text);
                 }
-                ui.add_space(8.0);
                 self.column(ui, cx, items, 12.0, id.with("items"));
                 if !footer.is_empty() {
-                    ui.add_space(12.0);
-                    self.row(ui, cx, footer, 8.0, Place::Start, id.with("footer"));
+                    dialog_buttons(ui, |ui| {
+                        // From the right.
+                        for (index, item) in footer.iter().enumerate().rev() {
+                            self.node(ui, cx, item, id.with(("footer", index)));
+                        }
+                    });
                 }
             });
             open = !shown.should_close();
@@ -428,30 +477,43 @@ fn color([r, g, b, a]: [u8; 4]) -> Color32 {
     Color32::from_rgba_unmultiplied(r, g, b, a)
 }
 
-fn intent_color(theme: Theme, intent: Intent) -> Color32 {
-    match intent {
-        Intent::Plain => theme.ink(0.75),
-        Intent::Primary => theme.accent,
-        Intent::Good => theme.good(),
-        Intent::Warning => rgb(0xd9_96_1a),
-        Intent::Bad => theme.bad(),
-        Intent::Info => rgb(0x5b_9f_e8),
+/// What something in a row takes at least.
+fn least_height(item: &Node) -> f32 {
+    let highest = |items: &[Node]| items.iter().map(least_height).fold(0.0, f32::max);
+    if let Some(height) = item.style.height {
+        return height;
+    }
+    match &item.part {
+        Part::Text(_) => line_height(&item.style),
+        Part::Badge(..) => 20.0,
+        Part::Button { size, .. } => measures(*size).1[0],
+        Part::Field(field) if matches!(field.kind, FieldKind::Checkbox | FieldKind::Switch) => 20.0,
+        Part::Tooltip(item, _) => least_height(item),
+        Part::Link { items, .. }
+        | Part::Modal { trigger: items, .. }
+        | Part::Popover { trigger: items, .. } => highest(items),
+        _ => 0.0,
     }
 }
 
 /// All that's written in some components.
-fn words(items: &[Node]) -> String {
+fn said(items: &[Node]) -> String {
     let words = items.iter().map(|item| match &item.part {
         Part::Text(text) | Part::Badge(text, _) | Part::Button { label: text, .. } => text.clone(),
-        Part::Group { items, .. } | Part::Link { items, .. } => words(items),
-        Part::Tooltip(item, _) => words(std::slice::from_ref(item)),
+        Part::Group { items, .. } | Part::Link { items, .. } => said(items),
+        Part::Tooltip(item, _) => said(std::slice::from_ref(item)),
         _ => String::new(),
     });
     let words: Vec<_> = words.filter(|words| !words.is_empty()).collect();
     words.join(" ")
 }
 
-fn show_text(ui: &mut Ui, text: &str, style: &Style) {
+fn line_height(style: &Style) -> f32 {
+    let lines = if style.is_airy { 1.625 } else { 20.0 / 14.0 };
+    style.size.unwrap_or(14.0) * lines
+}
+
+fn show_text(ui: &mut Ui, text: &str, style: &Style) -> Response {
     let theme = Theme::of(ui.ctx());
     let size = style.size.unwrap_or(14.0);
     let font = if style.is_bold {
@@ -464,52 +526,79 @@ fn show_text(ui: &mut Ui, text: &str, style: &Style) {
     } else {
         theme.text
     };
-    let text = RichText::new(text).font(font);
-    let label = Label::new(text.color(style.color.map_or(plain, color))).wrap();
+    let color = style.color.map_or(plain, color);
     let align = match style.place {
         Place::Center => Align::Center,
         Place::End => Align::Max,
-        Place::Start | Place::Between => return drop(ui.add(label)),
+        Place::Start | Place::Between if ui.layout().is_horizontal() => {
+            return words_in_row(ui, text, font, color, line_height(style));
+        }
+        Place::Start | Place::Between => {
+            return words(ui, text, font, color, line_height(style));
+        }
     };
-    ui.with_layout(Layout::top_down(align), |ui| ui.add(label));
+    ui.with_layout(Layout::top_down(align), |ui| {
+        words(ui, text, font, color, line_height(style))
+    })
+    .inner
 }
 
-fn show_button(
-    ui: &mut Ui,
-    cx: &mut Cx<'_>,
-    label: &str,
-    intent: Intent,
-    is_loading: bool,
-    style: &Style,
-) -> Response {
-    let symbol = is_loading.then_some(Icon::LoaderCircle);
+/// A button's size here, with its height, the room beside its words and how
+/// large they are.
+fn measures(size: ButtonSize) -> (Size, [f32; 3]) {
+    match size {
+        ButtonSize::Small => (Size::Tiny, [28.0, 10.0, 12.0]),
+        ButtonSize::Usual => (Size::Small, [32.0, 12.0, 13.0]),
+        ButtonSize::Large => (Size::Usual, [36.0, 16.0, 13.0]),
+    }
+}
+
+fn show_button(ui: &mut Ui, cx: &mut Cx<'_>, node: &Node) -> Response {
+    let Part::Button {
+        label,
+        intent,
+        look,
+        size,
+        is_loading,
+        ..
+    } = &node.part
+    else {
+        return ui.response();
+    };
+    let style = &node.style;
+    let (size, [least, beside, letters]) = measures(*size);
     let has_look = style.background.is_some()
         || style.picture.is_some()
         || style.color.is_some()
         || style.width.is_some()
         || style.height.is_some()
-        || matches!(intent, Intent::Bad | Intent::Good | Intent::Warning);
-    if !has_look {
-        let look = if intent == Intent::Primary {
-            Look::Filled
-        } else {
-            Look::Word
+        || style.has_border
+        || *intent == Intent::Good;
+    if !has_look || *is_loading {
+        let look = match look {
+            _ if *intent == Intent::Bad => Look::Danger,
+            ButtonLook::Filled => Look::Filled,
+            ButtonLook::White => Look::OnArt,
+            ButtonLook::Word => Look::Word,
+            ButtonLook::Quiet => Look::Quiet,
         };
-        return button(ui, look, symbol, label);
+        let button = widgets::Button::new(label).look(look).size(size);
+        return button.loading(*is_loading).show(ui);
     }
 
     let theme = Theme::of(ui.ctx());
     let text_color = match (style.color, style.background) {
         (Some(ink), _) => color(ink),
         (None, Some(ground)) if ground[3] > 128 => Theme::on(color(ground)),
-        _ => intent_color(theme, intent),
+        _ if *intent == Intent::Good => theme.good(),
+        _ => theme.text.gamma_multiply(0.85),
     };
-    let font = theme::medium(style.size.unwrap_or(13.0));
+    let font = theme::medium(style.size.unwrap_or(letters));
     let text = ui
         .painter()
         .layout_no_wrap(label.to_owned(), font, text_color);
-    let natural = text.size().x + 22.0;
-    let height = style.height.unwrap_or(36.0).max(text.size().y);
+    let natural = text.size().x + 2.0 * beside;
+    let height = style.height.unwrap_or(least).max(text.size().y);
     let size = vec2(width(ui, style).unwrap_or(natural), height);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), label));
@@ -525,7 +614,7 @@ fn show_button(
     }
     if style.has_border || response.has_focus() {
         let line = Stroke::new(1.0, theme.ink(if response.has_focus() { 0.8 } else { 0.2 }));
-        painter.rect_stroke(rect, radius, line, egui::StrokeKind::Inside);
+        painter.rect_stroke(rect, radius, line, StrokeKind::Inside);
     }
     painter.galley(rect.center() - text.size() / 2.0, text, text_color);
     response.on_hover_cursor(CursorIcon::PointingHand)
@@ -560,45 +649,50 @@ fn show_picture(
     }
 }
 
+/// A word in the color of what it means.
 fn show_badge(ui: &mut Ui, text: &str, intent: Intent) {
     let theme = Theme::of(ui.ctx());
-    let ink = intent_color(theme, intent);
-    let text = ui
-        .painter()
-        .layout_no_wrap(text.to_owned(), theme::medium(11.0), ink);
-    let (rect, _) = ui.allocate_exact_size(text.size() + vec2(12.0, 6.0), Sense::hover());
-    let painter = ui.painter();
-    painter.rect_filled(rect, theme::RADIUS, ink.gamma_multiply(0.14));
-    painter.galley(rect.center() - text.size() / 2.0, text, ink);
+    let color = match intent {
+        Intent::Plain => theme.muted,
+        Intent::Primary => theme.accent_word(),
+        Intent::Good => theme.good(),
+        Intent::Warning => theme.warning(),
+        Intent::Bad => theme.bad(),
+        Intent::Info => theme.info(),
+    };
+    let font = theme::medium(12.0);
+    if ui.layout().is_horizontal() {
+        words_in_row(ui, text, font, color, 20.0);
+    } else {
+        words(ui, text, font, color, 20.0);
+    }
 }
 
-/// What's said, along a line in the colour of what it means.
+/// What's said, with a line around it in the color of what it means.
 fn show_alert(ui: &mut Ui, title: &str, text: &str, intent: Intent) {
     let theme = Theme::of(ui.ctx());
-    let margin = egui::Margin {
-        left: 14,
-        ..egui::Margin::same(4)
+    let line = match intent {
+        Intent::Good => 0x34_d3_99,
+        Intent::Warning => 0xfb_bf_24,
+        Intent::Bad => 0xfb_71_85,
+        Intent::Plain | Intent::Primary | Intent::Info => 0x38_bd_f8,
     };
-    let shown = Frame::new().inner_margin(margin).show(ui, |ui| {
+    let frame = Frame::new()
+        .inner_margin(egui::Margin::symmetric(16, 12))
+        .stroke(Stroke::new(1.0, rgb(line).gamma_multiply(0.45)))
+        .corner_radius(10);
+    frame.show(ui, |ui| {
         ui.vertical(|ui| {
+            ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = 2.0;
             if !title.is_empty() {
-                ui.label(RichText::new(title).font(theme::medium(14.0)));
+                words(ui, title, theme::bold(14.0), theme.text, 20.0);
             }
             if !text.is_empty() {
-                muted(ui, text);
+                words(ui, text, theme::sans(14.0), theme.muted, 20.0);
             }
         });
     });
-    let rect = shown.response.rect;
-    let line = Rect::from_min_size(rect.min, vec2(2.0, rect.height()));
-    let intent = if intent == Intent::Plain {
-        Intent::Info
-    } else {
-        intent
-    };
-    let painter = ui.painter();
-    painter.rect_filled(line, 1.0, intent_color(theme, intent));
 }
 
 /// The picture behind something, once it's there.

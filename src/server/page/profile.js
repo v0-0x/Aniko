@@ -288,7 +288,7 @@ export async function profile(root, [name], asked) {
     const facts = [all.since > 0 && `On AniList since ${since}`, !all.isOwn && all.isFollower && "Follows you"];
     const names = [
       ["activity", "Activity"],
-      ["favorites", "Favorites"],
+      ["favorites", "Favourites"],
       ["following", "Following", all.following && all.following.count],
       ["followers", "Followers", all.followers && all.followers.count],
     ];

@@ -14,8 +14,8 @@ pub use local::LocalEntry;
 pub use post::plain_post;
 pub use service::{AniList, Discover};
 pub use social::{
-    Activity, ActivityPage, Addition, Feed, Likes, People, Profile, User, activity_address,
-    character_address, user_address,
+    Activity, ActivityPage, Addition, Character, Feed, Likes, People, Profile, User,
+    activity_address, character_address, user_address,
 };
 pub use types::{
     AiringEpisode, CharacterEdge, Collection, EntryUpdate, FuzzyDate, Linked, ListEntry, Media,
