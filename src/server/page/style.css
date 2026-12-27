@@ -1955,6 +1955,13 @@ button.piece:focus-visible {
   color: var(--muted);
 }
 
+.lock .where {
+  margin-top: 16px;
+  color: var(--faint);
+  font-size: 12px;
+  line-height: 18px;
+}
+
 .lock .with-sign {
   margin-top: 24px;
 }

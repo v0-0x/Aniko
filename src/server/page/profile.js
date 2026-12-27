@@ -107,7 +107,7 @@ function feed(user) {
     }
   };
   more();
-  return el("div.feed", null, list, end);
+  return el("div", null, list, end);
 }
 
 // --- next to it ------------------------------------------------------------------------
