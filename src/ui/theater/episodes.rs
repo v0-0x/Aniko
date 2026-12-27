@@ -346,10 +346,10 @@ fn show_list(
         .id_salt(("episodes", shown))
         .auto_shrink(false);
     if !is_scrolled {
-        // With the one that's playing in the middle of the whole panel.
+        // With the one that's playing a little above the middle.
         let middle = (at % AT_ONCE) as f32 * row + EPISODE / 2.0;
         let above = if ranges > 1 { HEAD + RANGES } else { HEAD };
-        let offset = middle - (ui.available_height() - above) / 2.0;
+        let offset = middle - (ui.available_height() / 2.0 - above);
         area = area.vertical_scroll_offset(offset.max(0.0));
     }
     let mut chosen = None;

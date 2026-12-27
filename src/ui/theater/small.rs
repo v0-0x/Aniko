@@ -200,7 +200,6 @@ impl Theater {
         if cx.settings.playback.stats && self.view == View::Floating {
             self.show_stats(ui, rect, true);
         }
-        self.marks.show(ui, rect, true);
         if self.is_waiting() {
             self.show_waiting(ui, rect, cx, true);
         }
@@ -211,6 +210,7 @@ impl Theater {
             theater.small_top(ui, rect, cx, radius);
             theater.bottom(ui, rect, cx, true, radius);
         });
+        self.marks.show(ui, rect, true);
     }
 
     /// What plays, and the ways out of the small video.
@@ -291,6 +291,8 @@ fn edge_at(rect: Rect, at: Pos2) -> Option<(ResizeDirection, CursorIcon)> {
 
 #[cfg(test)]
 mod tests {
+    use egui::pos2;
+
     use super::*;
 
     #[test]

@@ -84,7 +84,6 @@ impl Theater {
         if cx.settings.playback.stats {
             self.show_stats(ui, rect, false);
         }
-        self.marks.show(ui, rect, false);
         if self.is_waiting() {
             self.show_waiting(ui, rect, cx, false);
         }
@@ -92,6 +91,7 @@ impl Theater {
             theater.top(ui, rect, cx);
             theater.bottom(ui, rect, cx, false, 0.0);
         });
+        self.marks.show(ui, rect, false);
         self.offers(ui, rect, cx, false);
         self.show_resumed(ui, rect);
         self.show_failure(ui, rect, cx, false);

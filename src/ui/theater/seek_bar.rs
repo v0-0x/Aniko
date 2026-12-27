@@ -162,7 +162,7 @@ fn paint_time(ui: &Ui, center: Pos2, part: Option<&str>, time: f64) {
     for words in part.into_iter().chain([time]) {
         // Also seen on a white scene.
         for below in [1.0, 2.0] {
-            let shadow = Color32::from_black_alpha(130);
+            let shadow = Color32::from_black_alpha(80);
             painter.galley_with_override_text_color(at + vec2(0.0, below), words.clone(), shadow);
         }
         let width = words.size().x;
@@ -178,7 +178,6 @@ fn paint_preview(ui: &Ui, picture: Option<&TextureHandle>, at: Pos2) {
     let size = vec2(PREVIEW, PREVIEW * shape.y / shape.x.max(1.0));
     let rect = Align2::CENTER_BOTTOM.anchor_size(at, size);
     let painter = ui.painter();
-    painter.add(ui.visuals().popup_shadow.as_shape(rect, 8.0));
     painter.rect_filled(rect, 8.0, Color32::from_black_alpha(204));
     if let Some(picture) = picture {
         Image::from_texture((picture.id(), size))

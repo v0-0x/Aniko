@@ -7,7 +7,7 @@ use lucide_icons::Icon;
 
 use super::buttons::{Control, Sign, white};
 use super::show::{share_at, torrent_status};
-use super::{Theater, is_fullscreen, toggle_fullscreen};
+use super::{Theater, Trouble, is_fullscreen, toggle_fullscreen};
 use crate::player::Play;
 use crate::ui::cx::Cx;
 use crate::ui::theme;
@@ -161,7 +161,8 @@ impl Theater {
 
     /// Play or pause, and 10 seconds back and forward.
     fn transport(&mut self, ui: &mut Ui, is_small: bool) {
-        let is_paused = self.player.as_ref().is_none_or(|p| p.state().paused);
+        let is_paused = matches!(self.trouble, Some(Trouble::Failed { .. }))
+            || self.player.as_ref().is_none_or(|p| p.state().paused);
         let (symbol, label) = if is_paused {
             (Icon::Play, "Play (k)")
         } else {
