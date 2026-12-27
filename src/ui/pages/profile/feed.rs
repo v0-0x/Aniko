@@ -2,9 +2,10 @@
 
 use std::sync::Arc;
 
-use egui::text::{LayoutJob, TextFormat, TextWrapping};
+use egui::text::{LayoutJob, TextFormat};
 use egui::{
-    Align, CursorIcon, Label, Layout, RichText, Role, Sense, Ui, UiBuilder, Vec2, WidgetInfo, vec2,
+    Color32, CursorIcon, Galley, Id, Pos2, Rect, Role, Sense, Stroke, Ui, Vec2, WidgetInfo, pos2,
+    vec2,
 };
 use lucide_icons::Icon;
 
@@ -17,11 +18,36 @@ use crate::jobs::{Fetch, Task};
 use crate::ui::cx::{Cx, Route};
 use crate::ui::theme::{self, Theme};
 use crate::ui::widgets::{
-    Hint, Look, button, context_menu, empty, failed, link, loading, menu_item, paint_icon,
-    paint_picture,
+    Button, Look, Size, context_menu, empty, failed, inside, line_shift, menu_item, paint_icon,
+    paint_in_line, paint_picture, paint_solid, paint_waiting,
 };
 use crate::util::Result;
-use crate::util::format::{ago, count};
+use crate::util::format::ago;
+
+/// What an entry says, laid out.
+struct Words {
+    galley: Arc<Galley>,
+    /// How high each line is.
+    line: f32,
+    /// There's a word below it to see all of it, or less.
+    is_long: bool,
+}
+
+impl Words {
+    /// The line below with who it was, and how far below it is.
+    const FACTS: f32 = 20.0;
+    const ABOVE_FACTS: f32 = 2.0;
+
+    /// How high the lines are together, in parts of a point too.
+    fn lines(&self) -> f32 {
+        self.galley.rows.len() as f32 * self.line
+    }
+
+    fn height(&self) -> f32 {
+        let more = if self.is_long { 32.0 } else { 0.0 };
+        self.lines() + more + Self::ABOVE_FACTS + Self::FACTS
+    }
+}
 
 /// From how many characters on a post is cut off.
 const LONG: usize = 400;
@@ -86,45 +112,52 @@ impl FeedView {
         self.poll(cx, feed);
         if self.items.is_empty() {
             if self.more.is_loading() && self.more.error().is_none() {
-                return loading(ui);
+                return places(ui);
             }
             if let Some(why) = self.more.error().map(ToString::to_string) {
-                let title = "The activity didn't load";
+                let title = "Couldn't load the activity";
                 if failed(ui, title, &why, self.more.is_loading()) {
                     self.load(cx, feed, 1);
                 }
                 return;
             }
         }
-        ui.spacing_mut().item_spacing.y = 0.0;
         for item in &mut self.items {
             item.show(ui, cx, self.has_names);
         }
         let has_more = self.more.get().is_some_and(|page| page.has_more);
         if self.items.is_empty() && !has_more {
             let text = if self.has_names {
-                "Follow people on AniList to see what they watch."
+                "Follow people on AniList."
             } else {
                 ""
             };
             return empty(ui, Icon::UsersRound, "Nothing here yet", text);
         }
         if has_more {
-            ui.add_space(14.0);
+            ui.add_space(12.0);
             let is_loading = self.more.is_loading();
-            let label = match (is_loading, self.more.error()) {
-                (true, _) => "Loading",
-                (false, Some(_)) => "That didn't load. Try again",
-                (false, None) => "Show more",
+            let label = if !is_loading && self.more.error().is_some() {
+                "Couldn't load more. Try again"
+            } else {
+                "Show more"
             };
-            let show = |ui: &mut Ui| button(ui, Look::Word, None, label).clicked();
-            let clicked = ui
-                .vertical_centered(|ui| ui.add_enabled_ui(!is_loading, show).inner)
-                .inner;
-            if clicked {
+            let more = Button::new(label).loading(is_loading);
+            let is_clicked = ui.vertical_centered(|ui| more.show(ui).clicked()).inner;
+            if is_clicked {
                 self.load(cx, feed, self.page + 1);
             }
         }
+    }
+}
+
+/// Where the first ones will be.
+fn places(ui: &mut Ui) {
+    for _ in 0..5 {
+        let size = vec2(ui.available_width(), 72.0);
+        let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+        paint_waiting(ui, rect, 8.0);
+        ui.add_space(8.0);
     }
 }
 
@@ -186,169 +219,243 @@ impl Item {
     }
 
     fn show(&mut self, ui: &mut Ui, cx: &mut Cx<'_>, has_name: bool) {
+        const EDGE: f32 = 12.0;
+        const BESIDE: f32 = 14.0;
         let theme = Theme::of(ui.ctx());
-        let builder = UiBuilder::new()
-            .id_salt(self.activity.id)
-            .sense(Sense::click());
-        let row = ui.scope_builder(builder, |ui| {
-            ui.add_space(12.0);
-            ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = 14.0;
-                self.picture(ui, cx, has_name);
-                ui.vertical(|ui| {
-                    ui.set_width((ui.available_width() - 76.0).max(100.0));
-                    self.words(ui, cx, has_name);
-                });
-                ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-                    self.heart(ui, cx);
-                });
-            });
-            ui.add_space(12.0);
-        });
-        let rect = row.response.rect;
-        ui.painter()
-            .hline(rect.x_range(), rect.bottom(), theme.line());
-        context_menu(&row.response).show(|ui| self.menu(ui, cx, has_name));
+        let id = ui.scope_id().with(self.activity.id);
+        let picture = match self.activity.media {
+            Some(_) => vec2(44.0, 64.0),
+            None => Vec2::splat(44.0),
+        };
+        let likes = self.likes(ui);
+        let heart = likes.as_ref().map_or(0.0, |likes| likes.size().x + 6.0) + 36.0;
+        let available = ui.available_width();
+        let width = available - picture.x - heart - 2.0 * BESIDE;
+        let words = self.words(ui, cx, id, width);
+        let height = picture.y.max(words.height()) + 2.0 * EDGE;
+        let size = vec2(available, height + 1.0);
+        let (rect, row) = ui.allocate_exact_size(size, Sense::click());
+        if !ui.is_rect_visible(rect) {
+            return;
+        }
+        let line = rect.bottom() - 0.5;
+        ui.painter().hline(rect.x_range(), line, theme.line());
+        let middle = rect.top() + height / 2.0;
+
+        // A cover is in the middle, someone's picture beside a post's start.
+        let top = match self.activity.media {
+            Some(_) => middle - picture.y / 2.0,
+            None => rect.top() + EDGE,
+        };
+        let place = Rect::from_min_size(pos2(rect.left(), top), picture);
+        self.picture(ui, cx, id, place, has_name);
+        let at = pos2(place.right() + BESIDE, middle - words.height() / 2.0);
+        let place = Rect::from_min_size(at, vec2(width, words.height()));
+        self.show_words(ui, cx, id, place, words, has_name);
+        let at = pos2(rect.right() - heart, middle - 18.0);
+        let heart = Rect::from_min_size(at, vec2(heart, 36.0));
+        self.heart(ui, cx, id, heart, likes);
+        context_menu(&row).show(|ui| self.menu(ui, cx, has_name));
     }
 
     /// The anime's cover, or whose post it is.
-    fn picture(&self, ui: &mut Ui, cx: &mut Cx<'_>, has_name: bool) {
+    fn picture(&self, ui: &mut Ui, cx: &mut Cx<'_>, id: Id, rect: Rect, has_name: bool) {
         let theme = Theme::of(ui.ctx());
         let user = &self.activity.user;
-        let (size, picture, round, label) = match &self.activity.media {
-            Some(media) => {
-                let label = cx.title(media).to_owned();
-                (vec2(44.0, 64.0), media.cover(), 4.0, label)
-            }
-            None => (
-                Vec2::splat(44.0),
-                &*user.avatar.large,
-                22.0,
-                user.name.clone(),
-            ),
+        let (picture, corners, label) = match &self.activity.media {
+            Some(media) => (media.cover(), 8.0, cx.title(media).to_owned()),
+            None => (&*user.avatar.large, 22.0, user.name.clone()),
         };
-        let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-        response.widget_info(|| WidgetInfo::labeled(Role::Link, true, &label));
-        ui.painter().rect_filled(rect, round, theme.surface);
         if self.activity.media.is_none() && !has_name {
-            let center = rect.center();
-            paint_icon(
-                ui.painter(),
-                center,
-                Icon::MessageSquareText,
-                18.0,
-                theme.muted,
-            );
+            let painter = ui.painter();
+            painter.circle_filled(rect.center(), corners, theme.ink(0.06));
+            let symbol = Icon::MessageSquareText;
+            paint_icon(painter, rect.center(), symbol, 18.0, theme.muted);
             return;
         }
-        paint_picture(ui, cx.images, picture, rect, round, 1.0);
+        let response = ui.interact(rect, id.with("picture"), Sense::click());
+        response.widget_info(|| WidgetInfo::labeled(Role::Link, true, &label));
+        ui.painter().rect_filled(rect, corners, theme.surface);
+        paint_picture(ui, cx.images, picture, rect, corners, 1.0);
         if response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-            self.open(cx);
+            match &self.activity.media {
+                Some(media) => cx.open_media(media),
+                None => cx.open(Route::Profile(Some(user.name.clone()))),
+            }
         }
     }
 
-    fn open(&self, cx: &mut Cx<'_>) {
-        match &self.activity.media {
-            Some(media) => cx.open_media(media),
-            None => cx.open(Route::Profile(Some(self.activity.user.name.clone()))),
-        }
-    }
-
-    fn words(&mut self, ui: &mut Ui, cx: &mut Cx<'_>, has_name: bool) {
+    /// What was done, or the post, laid out in `width`.
+    fn words(&self, ui: &Ui, cx: &Cx<'_>, id: Id, width: f32) -> Words {
+        const POST_LINES: usize = 6;
         let theme = Theme::of(ui.ctx());
-        ui.spacing_mut().item_spacing.y = 4.0;
-        if let Some(media) = &self.activity.media {
-            let mut job = LayoutJob::default();
+        let pale = theme.text.gamma_multiply(0.85);
+        let format = |font, color, line| TextFormat {
+            line_height: Some(line),
+            ..TextFormat::simple(font, color)
+        };
+        let mut job = LayoutJob::default();
+        job.wrap.max_width = width;
+        let (line, is_long) = if let Some(media) = &self.activity.media {
+            let line = 22.0;
             let what = format!("{} ", self.activity.sentence());
-            let format = TextFormat::simple(theme::sans(14.0), theme.muted);
-            job.append(&what, 0.0, format);
-            let format = TextFormat::simple(theme::medium(14.0), theme.text);
+            job.append(&what, 0.0, format(theme::sans(16.0), pale, line));
+            let title = ui.ctx().read_response(id.with("words"));
+            let mut format = format(theme::medium(16.0), theme.text, line);
+            if title.is_some_and(|title| title.hovered()) {
+                format.underline = Stroke::new(1.0, theme.text);
+            }
             job.append(cx.title(media), 0.0, format);
             job.wrap.max_rows = 2;
-            let words = ui.add(Label::new(job).sense(Sense::click()));
-            if words.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-                self.open(cx);
-            }
+            (line, false)
         } else {
-            let format = TextFormat::simple(theme::sans(14.0), theme.text);
-            let mut job = LayoutJob::single_section(self.text.clone(), format);
+            let line = 14.5 * 1.625;
+            job.append(&self.text, 0.0, format(theme::sans(14.5), pale, line));
             if !self.is_expanded {
-                job.wrap = TextWrapping {
-                    max_rows: 6,
-                    ..job.wrap
-                };
+                job.wrap.max_rows = POST_LINES;
             }
-            ui.add(Label::new(job));
+            (line, self.text.chars().count() > LONG)
+        };
+        Words {
+            galley: ui.painter().layout_job(job),
+            line,
+            is_long,
+        }
+    }
+
+    /// Shows them from the corner of `place` on, as wide as it is, and who
+    /// it was below them.
+    fn show_words(
+        &mut self,
+        ui: &mut Ui,
+        cx: &mut Cx<'_>,
+        id: Id,
+        place: Rect,
+        words: Words,
+        has_name: bool,
+    ) {
+        const MORE: f32 = 28.0;
+        let theme = Theme::of(ui.ctx());
+        let mut at = place.min;
+        let down = line_shift(&words.galley, words.line);
+        let size = words.galley.size();
+        let galley = Arc::clone(&words.galley);
+        ui.painter()
+            .galley(at + vec2(0.0, down), galley, theme.text);
+        if let Some(media) = &self.activity.media {
+            let rect = Rect::from_min_size(at, size);
+            let link = ui.interact(rect, id.with("words"), Sense::click());
+            if link.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                cx.open_media(media);
+            }
+        }
+        at.y += words.lines();
+        if words.is_long {
             let label = if self.is_expanded {
                 "Show less"
             } else {
                 "Read more"
             };
-            let word = RichText::new(label).size(13.0).color(theme.muted);
-            if self.text.chars().count() > LONG && link(ui, word) {
-                self.is_expanded = !self.is_expanded;
-            }
+            // Its words start where the others do.
+            let start = at + vec2(-12.0, 2.0);
+            let rect = Rect::from_min_size(start, vec2(place.width(), 32.0));
+            let more = Button::new(label).look(Look::Quiet).size(Size::Small);
+            let is_clicked = inside(ui, id.with("more"), rect, |ui| more.show(ui).clicked());
+            self.is_expanded ^= is_clicked;
+            at.y += 4.0 + MORE;
         }
-        // Who, when, and the replies, which are on AniList.
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 6.0;
-            let faint = |text: &str| RichText::new(text).size(12.5).color(theme.faint);
-            if has_name {
-                let user = &self.activity.user;
-                if self.activity.media.is_some() {
-                    let (rect, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
-                    ui.painter().rect_filled(rect, 8.0, theme.surface);
-                    paint_picture(ui, cx.images, &user.avatar.large, rect, 8.0, 1.0);
-                }
-                if link(ui, faint(&user.name).color(theme.muted)) {
-                    cx.open(Route::Profile(Some(user.name.clone())));
-                }
-                ui.label(faint("·"));
-            }
-            ui.label(faint(&ago(self.activity.created_at)));
-            if self.activity.reply_count > 0 {
-                ui.label(faint("·"));
-                let replies = match self.activity.reply_count {
-                    1 => "1 reply".to_owned(),
-                    n => format!("{n} replies"),
-                };
-                if link(ui, faint(&replies)) {
-                    open_address(ui, activity_address(self.activity.id));
-                }
-            }
-        });
+        at.y += Words::ABOVE_FACTS;
+        self.facts(ui, cx, id, place.with_min_y(at.y), has_name);
     }
 
-    fn heart(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
+    /// Who, when, and the replies, which are on AniList.
+    fn facts(&self, ui: &mut Ui, cx: &mut Cx<'_>, id: Id, place: Rect, has_name: bool) {
+        const GAP: f32 = 6.0;
+        const FACE: f32 = 16.0;
         let theme = Theme::of(ui.ctx());
-        let (rect, response) = ui.allocate_exact_size(vec2(58.0, 34.0), Sense::click());
+        let mut at = place.min;
+        let say = |ui: &Ui, at: &mut Pos2, text: &str, color, link: Option<&str>| {
+            let font = theme::sans(14.0);
+            let width = place.right() - at.x;
+            let painter = ui.painter();
+            let id = id.with(link);
+            let before = link.and_then(|_| ui.ctx().read_response(id));
+            let is_lit = before.is_some_and(|before| before.hovered());
+            let color = if is_lit { theme.text } else { color };
+            let rect = paint_in_line(painter, *at, Words::FACTS, text, font, color, width);
+            at.x = rect.right() + GAP;
+            if is_lit {
+                let line = Stroke::new(1.0, color);
+                painter.hline(rect.x_range(), rect.bottom() - 2.0, line);
+            }
+            link.is_some_and(|_| {
+                let link = ui.interact(rect, id, Sense::click());
+                link.widget_info(|| WidgetInfo::labeled(Role::Link, true, text));
+                link.on_hover_cursor(CursorIcon::PointingHand).clicked()
+            })
+        };
+        if has_name {
+            let user = &self.activity.user;
+            if self.activity.media.is_some() {
+                let face = Rect::from_min_size(at + vec2(0.0, 2.0), Vec2::splat(FACE));
+                ui.painter()
+                    .circle_filled(face.center(), FACE / 2.0, theme.surface);
+                paint_picture(ui, cx.images, &user.avatar.large, face, FACE / 2.0, 1.0);
+                at.x += FACE + GAP;
+            }
+            if say(ui, &mut at, &user.name, theme.muted, Some("name")) {
+                cx.open(Route::Profile(Some(user.name.clone())));
+            }
+            say(ui, &mut at, "·", theme.faint, None);
+        }
+        let when = ago(self.activity.created_at);
+        say(ui, &mut at, &when, theme.muted, None);
+        if self.activity.reply_count > 0 {
+            say(ui, &mut at, "·", theme.faint, None);
+            let replies = match self.activity.reply_count {
+                1 => "1 reply".to_owned(),
+                n => format!("{n} replies"),
+            };
+            if say(ui, &mut at, &replies, theme.muted, Some("replies")) {
+                open_address(ui, activity_address(self.activity.id));
+            }
+        }
+    }
+
+    /// How many like it, if someone does.
+    fn likes(&self, ui: &Ui) -> Option<Arc<Galley>> {
+        let count = self.activity.like_count;
+        let lay_out = |text| {
+            let font = theme::sans(13.0);
+            ui.painter()
+                .layout_no_wrap(text, font, Color32::PLACEHOLDER)
+        };
+        (count > 0).then(|| lay_out(count.to_string()))
+    }
+
+    fn heart(&mut self, ui: &Ui, cx: &Cx<'_>, id: Id, rect: Rect, likes: Option<Arc<Galley>>) {
+        const EDGE: f32 = 10.0;
+        const ICON: f32 = 16.0;
+        let theme = Theme::of(ui.ctx());
+        let response = ui.interact(rect, id.with("heart"), Sense::click());
         let is_liked = self.activity.is_liked;
         let label = self.like_label();
         response.widget_info(|| WidgetInfo::selected(Role::Button, true, is_liked, label));
-        let color = if is_liked {
-            theme.accent
-        } else if response.hovered() || response.has_focus() {
-            theme.text
-        } else {
-            theme.faint
-        };
+        let hover = ui.ctx().animate_bool(response.id, response.hovered());
         let painter = ui.painter();
-        let at = rect.left_center() + vec2(14.0, 0.0);
-        paint_icon(painter, at, Icon::Heart, 16.0, color);
-        if self.activity.like_count > 0 {
-            let text = self.activity.like_count.to_string();
-            let at = at + vec2(14.0, 0.0);
-            painter.text(
-                at,
-                egui::Align2::LEFT_CENTER,
-                text,
-                theme::sans(13.0),
-                color,
-            );
+        painter.rect_filled(rect, rect.height() / 2.0, theme.ink(0.07 * hover));
+        let (color, paint) = if is_liked {
+            (theme.text, paint_solid as fn(&_, _, _, _, _))
+        } else {
+            (theme.muted, paint_icon as fn(&_, _, _, _, _))
+        };
+        let at = rect.left_center() + vec2(EDGE + ICON / 2.0, 0.0);
+        paint(painter, at, Icon::Heart, ICON, color);
+        if let Some(likes) = likes {
+            let at = rect.left_center() + vec2(EDGE + ICON + 6.0, -likes.size().y / 2.0);
+            painter.galley(at, likes, color);
         }
-        let response = response.on_hover_cursor(CursorIcon::PointingHand);
-        let likes = count(self.activity.like_count, "like");
-        if response.hint(format!("{label} · {likes}")).clicked() {
+        if response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
             self.like(cx);
         }
     }

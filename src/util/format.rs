@@ -49,21 +49,19 @@ pub fn speed(bytes: i64) -> String {
     }
 }
 
-/// `3 hours ago`: when something was.
+/// `3h ago`: when something was. After a month, its date.
 pub fn ago(unix: i64) -> String {
     let seconds = crate::util::unix_now() - unix;
-    let units = [
-        (365 * 86_400, "year"),
-        (30 * 86_400, "month"),
-        (86_400, "day"),
-        (3600, "hour"),
-        (60, "minute"),
-    ];
-    let fits = |(length, _): &&(i64, &str)| seconds >= *length;
-    units.iter().find(fits).map_or_else(
-        || "just now".to_owned(),
-        |(length, name)| format!("{} ago", count((seconds / length) as usize, name)),
-    )
+    match seconds {
+        ..60 => "just now".to_owned(),
+        60..3600 => format!("{}m ago", seconds / 60),
+        3600..86_400 => format!("{}h ago", seconds / 3600),
+        86_400..2_592_000 => format!("{}d ago", seconds / 86_400),
+        _ => Local
+            .timestamp_opt(unix, 0)
+            .single()
+            .map_or_else(String::new, |t| t.format("%-m/%-d/%Y").to_string()),
+    }
 }
 
 /// The same in a letter: `5m`, `2h`, `3d`, `4w`.

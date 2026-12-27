@@ -94,6 +94,23 @@ pub fn line_shift(galley: &Galley, height: f32) -> f32 {
     })
 }
 
+/// Where something will be once it's there: it pales and comes back.
+pub fn paint_waiting(ui: &Ui, rect: Rect, radius: impl Into<CornerRadius>) {
+    const TIME: f64 = 1.6;
+    if !ui.is_rect_visible(rect) {
+        return;
+    }
+    let mut strength = 1.0;
+    if ui.style().animation_time > 0.0 {
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(33));
+        let share = ui.input(|i| i.time % TIME / TIME) as f32;
+        strength -= 0.225 * (1.0 - (TAU * share).cos());
+    }
+    let color = Theme::of(ui.ctx()).surface.gamma_multiply(strength);
+    ui.painter().rect_filled(rect, radius, color);
+}
+
 /// Paints a picture so that it fills `rect`, cut off where its shape differs.
 pub fn paint_picture(
     ui: &Ui,
@@ -138,13 +155,17 @@ pub fn backdrop(ui: &Ui, images: &mut Images, url: &str, rect: Rect, strength: f
             [ground(from), ground(to)],
         ));
     };
-    let middle = rect.center().y;
+    let (middle, bottom) = (rect.center().y, rect.bottom() - rect.height() * 0.2);
     // A little past the edge: a sliver of picture would show there.
     let lower = Rect::from_min_max(pos2(rect.left(), middle), rect.max + vec2(0.0, 1.0));
-    fade(rect.with_max_y(middle), Direction::TopDown, 0.05, 0.5);
-    fade(lower, Direction::TopDown, 0.5, 1.0);
-    let left = rect.with_max_x(rect.left() + rect.width() * 0.6);
-    fade(left, Direction::LeftToRight, 0.85, 0.0);
+    // The picture itself ends softly too.
+    fade(lower.with_min_y(bottom), Direction::TopDown, 0.0, 1.0);
+    fade(rect.with_max_y(middle), Direction::TopDown, 0.1, 0.75);
+    fade(lower, Direction::TopDown, 0.75, 1.0);
+    let center = rect.center().x;
+    let sideways = Direction::LeftToRight;
+    fade(rect.with_max_x(center), sideways, 0.9, 0.3);
+    fade(rect.with_min_x(center), sideways, 0.3, 0.0);
 }
 
 /// How much of something is done, 0 to 1.

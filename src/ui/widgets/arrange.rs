@@ -57,28 +57,39 @@ pub fn grid(
     count: usize,
     min_width: f32,
     height: impl Fn(f32) -> f32,
+    show: impl FnMut(&mut Ui, usize, Rect),
+) {
+    grid_apart(ui, count, min_width, vec2(16.0, 24.0), height, show);
+}
+
+/// The same with this much space between them.
+pub fn grid_apart(
+    ui: &mut Ui,
+    count: usize,
+    min_width: f32,
+    gap: Vec2,
+    height: impl Fn(f32) -> f32,
     mut show: impl FnMut(&mut Ui, usize, Rect),
 ) {
-    const GAP: Vec2 = vec2(16.0, 24.0);
     if count == 0 {
         return;
     }
     let available = ui.available_width();
-    let columns = (((available + GAP.x) / (min_width + GAP.x)) as usize).max(1);
-    let width = (available - GAP.x * (columns - 1) as f32) / columns as f32;
+    let columns = (((available + gap.x) / (min_width + gap.x)) as usize).max(1);
+    let width = (available - gap.x * (columns - 1) as f32) / columns as f32;
     let height = height(width);
     let rows = count.div_ceil(columns);
-    let total = vec2(available, rows as f32 * (height + GAP.y) - GAP.y);
+    let total = vec2(available, rows as f32 * (height + gap.y) - gap.y);
     let (area, _) = ui.allocate_exact_size(total, Sense::hover());
 
     let arrival = Arrival::of(ui, "grid");
     let seen = ui.clip_rect();
-    let row_at = |y: f32| ((y - area.top()) / (height + GAP.y)).max(0.0) as usize;
+    let row_at = |y: f32| ((y - area.top()) / (height + gap.y)).max(0.0) as usize;
     let first = row_at(seen.top());
     let last = (row_at(seen.bottom()) + 1).min(rows);
     for index in first * columns..(last * columns).min(count) {
         let cell = vec2((index % columns) as f32, (index / columns) as f32);
-        let at = area.min + cell * (vec2(width, height) + GAP);
+        let at = area.min + cell * (vec2(width, height) + gap);
         let rect = Rect::from_min_size(at, vec2(width, height));
         arrival.show(ui, index, rect, |ui, rect| show(ui, index, rect));
     }

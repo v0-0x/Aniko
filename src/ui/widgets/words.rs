@@ -1,5 +1,6 @@
 //! Titles, notes, and what's there instead of nothing.
 
+use egui::text::LayoutJob;
 use egui::{
     Align, Color32, CursorIcon, FontId, Label, Layout, Rect, Response, RichText, Role, Sense,
     Stroke, Ui, WidgetInfo, vec2,
@@ -107,6 +108,27 @@ pub fn words(
         ui.painter()
             .galley_with_override_text_color(at, galley, color);
     }
+    response
+}
+
+/// Words in a row, which stay together: all of them go to the next line if
+/// they don't fit.
+pub fn words_in_row(
+    ui: &mut Ui,
+    text: &str,
+    font: FontId,
+    color: Color32,
+    height: f32,
+) -> Response {
+    let mut job = LayoutJob::simple(text.to_owned(), font, color, ui.max_rect().width());
+    for section in &mut job.sections {
+        section.format.line_height = Some(height);
+    }
+    let galley = ui.painter().layout_job(job);
+    let (rect, response) = ui.allocate_exact_size(galley.size(), Sense::hover());
+    response.widget_info(|| WidgetInfo::labeled(Role::Label, ui.is_enabled(), text));
+    let at = rect.min + vec2(0.0, line_shift(&galley, height));
+    ui.painter().galley(at, galley, color);
     response
 }
 

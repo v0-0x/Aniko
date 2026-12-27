@@ -3,9 +3,8 @@
 
 mod fields;
 
-use egui::text::LayoutJob;
 use egui::{
-    Align, Color32, CursorIcon, FontId, Frame, Id, Layout, Rect, Response, ScrollArea, Sense,
+    Align, Color32, CursorIcon, Frame, Id, Layout, Rect, Response, ScrollArea, Sense,
     Shape as Drawing, Stroke, StrokeKind, Ui, Vec2, vec2,
 };
 use serde_json::{Value, json};
@@ -18,8 +17,8 @@ use crate::images::extension_url;
 use crate::ui::cx::Cx;
 use crate::ui::theme::{self, Theme, rgb};
 use crate::ui::widgets::{
-    self, Hint, Look, Size, dialog, dialog_buttons, dialog_note, line_shift, menu, menu_item,
-    menu_label, menu_line, paint_picture, small_popover, words,
+    self, Hint, Look, Size, dialog, dialog_buttons, dialog_note, menu, menu_item, menu_label,
+    menu_line, paint_picture, small_popover, words, words_in_row,
 };
 
 /// What takes the rest of a row has at least this width.
@@ -667,21 +666,6 @@ fn show_badge(ui: &mut Ui, text: &str, intent: Intent) {
     } else {
         words(ui, text, font, color, 20.0);
     }
-}
-
-/// Words in a row, which stay together: all of them go to the next line if
-/// they don't fit.
-fn words_in_row(ui: &mut Ui, text: &str, font: FontId, color: Color32, height: f32) -> Response {
-    let mut job = LayoutJob::simple(text.to_owned(), font, color, ui.max_rect().width());
-    for section in &mut job.sections {
-        section.format.line_height = Some(height);
-    }
-    let galley = ui.painter().layout_job(job);
-    let (rect, response) = ui.allocate_exact_size(galley.size(), Sense::hover());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, ui.is_enabled(), text));
-    let at = rect.min + vec2(0.0, line_shift(&galley, height));
-    ui.painter().galley(at, galley, color);
-    response
 }
 
 /// What's said, with a line around it in the color of what it means.
