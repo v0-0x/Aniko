@@ -338,7 +338,11 @@ pub fn empty(ui: &mut Ui, symbol: impl Into<Option<Icon>>, title: &str, text: &s
         ui.spacing_mut().item_spacing.y = 8.0;
         ui.add_space(56.0);
         if let Some(symbol) = symbol.into() {
-            ui.label(icon(symbol, 28.0).color(theme.faint));
+            ui.label(
+                icon(symbol, 28.0)
+                    .font(theme::fine_icons(28.0))
+                    .color(theme.faint),
+            );
             ui.add_space(4.0);
         }
         words(ui, title, theme::bold(15.0), theme.text, 22.5);
