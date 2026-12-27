@@ -54,7 +54,7 @@ function dress(box, style, isWhole) {
     maxHeight: px(style.maxHeight),
     overflowY: style.maxHeight != null ? "auto" : "",
     padding: style.padding ? px(style.padding) : "",
-    border: style.hasBorder ? "1px solid var(--line)" : "",
+    border: style.hasBorder ? "1px solid var(--thin)" : "",
   });
   if (style.picture && isWeb(style.picture)) {
     Object.assign(box.style, { backgroundImage: `url("${address(style.picture)}")`, backgroundSize: "cover", backgroundPosition: "center" });
@@ -144,7 +144,7 @@ const PARTS = {
   },
   button: (of, style, path, drawing) => {
     const props = {
-      class: "is-" + of.intent,
+      class: "small is-" + of.intent,
       disabled: of.isDisabled || of.isLoading,
       onclick: (e) => {
         e.stopPropagation();
@@ -169,7 +169,7 @@ const PARTS = {
     if (of.height != null || style.height != null) box.style.height = px(of.height == null ? style.height : of.height);
     return box;
   },
-  badge: ([text, intent], style) => dress(el("span.plugin-badge", { class: "is-" + intent }, text), style, true),
+  badge: ([text, intent], style) => dress(el("span.badge", { class: "is-" + intent }, text), style, true),
   alert: (of, style) => dress(el("div.said", { class: "is-" + (of.intent === "plain" ? "info" : of.intent) }, of.title && el("strong", null, of.title), of.text && el("p", null, of.text)), style),
   tooltip: ([item, text], style, path, drawing) => {
     const inside = node(item, path + "/item", drawing);
@@ -211,7 +211,7 @@ const PARTS = {
     const around = tabs[tabs.length - 1];
     if (!around) return null;
     const isOpen = around.shown === of.value;
-    return word(null, words(of.item), () => around.choose(of.value), { class: isOpen ? "tab on" : "tab", "aria-pressed": String(isOpen) });
+    return word(null, words(of.item), () => around.choose(of.value), { class: isOpen ? "small tab on" : "small tab", "aria-pressed": String(isOpen) });
   },
   tabContent: (of, style, path, drawing) => {
     const around = drawing.tabs[drawing.tabs.length - 1];

@@ -51,7 +51,6 @@
   --hue: 237, 237, 237;
   --ease: cubic-bezier(0.2, 0, 0, 1);
   --mono: Mono, ui-monospace, Menlo, Consolas, monospace;
-  --line: var(--thin);
   --side: 24px;
   --bar: 64px;
   --phone: 0px;
