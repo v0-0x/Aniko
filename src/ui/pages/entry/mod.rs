@@ -131,6 +131,11 @@ impl EntryPage {
             self.start(cx, false);
         }
         let mut is_new = self.media.poll();
+        // AniList knows some episodes' names too.
+        if is_new && self.episodes.get().is_none() {
+            let named = episodes::known(&cx.backend.db, self.id);
+            named.into_iter().for_each(|known| self.episodes.set(known));
+        }
         is_new |= self.episodes.poll();
         self.find_filler(cx);
         is_new |= self.filler.poll();

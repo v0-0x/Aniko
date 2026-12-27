@@ -190,6 +190,7 @@ impl Client {
                         tags {{ name rank isMediaSpoiler }}
                         rankings {{ rank context season year }}
                         trailer {{ id site thumbnail }}
+                        streamingEpisodes {{ title thumbnail }}
                         studios(isMain: true) {{ nodes {{ name }} }}
                         relations {{ edges {{ relationType(version: 2) node {{ {MEDIA_FIELDS} }} }} }}
                         recommendations(perPage: 14, sort: RATING_DESC) {{

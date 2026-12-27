@@ -1,14 +1,17 @@
-//! What each episode is called and looks like, from ani.zip.
+//! What each episode is called and looks like, from ani.zip, or AniList
+//! for those it doesn't name.
 
 use std::collections::BTreeMap;
+use std::sync::LazyLock;
 use std::time::Duration;
 
+use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::anilist::MediaId;
+use crate::anilist::{Media, MediaId};
 use crate::db::Db;
-use crate::util::text::first_non_empty;
+use crate::util::text::{first_non_empty, regex};
 use crate::util::{Result, http};
 
 const HOUR: Duration = Duration::from_secs(3600);
@@ -52,22 +55,77 @@ impl Episodes {
             .filter(|k| k.parse::<i32>().is_ok())
             .count()
     }
+
+    /// Those of AniList's streaming sites, which have names and pictures only.
+    fn streamed(media: &Media) -> Self {
+        static TITLE: LazyLock<Regex> = LazyLock::new(|| regex(r"^Episode (\d+)\s*[-:–]\s*(.+)$"));
+        let episodes = media.streaming_episodes.iter().filter_map(|episode| {
+            let parts = TITLE.captures(&episode.title)?;
+            let number: i32 = parts[1].parse().ok()?;
+            let info = EpisodeInfo {
+                title: parts[2].trim().to_owned(),
+                image: episode.thumbnail.clone(),
+                ..EpisodeInfo::default()
+            };
+            Some((number.to_string(), info))
+        });
+        Self {
+            episodes: episodes.collect(),
+            ..Self::default()
+        }
+    }
+
+    /// With the names and pictures it lacks from `other`.
+    fn filled_from(mut self, other: Self) -> Self {
+        for (number, theirs) in other.episodes {
+            let ours = self.episodes.entry(number).or_default();
+            if ours.title.is_empty() {
+                ours.title = theirs.title;
+            }
+            if ours.image.is_empty() {
+                ours.image = theirs.image;
+            }
+        }
+        self
+    }
 }
 
 fn cache_key(id: MediaId) -> String {
     format!("anizip:{id}")
 }
 
+fn named_key(id: MediaId) -> String {
+    format!("anilist-episodes:{id}")
+}
+
+/// Keeps what AniList calls an anime's episodes.
+pub fn keep_named(db: &Db, media: &Media) {
+    let named = Episodes::streamed(media);
+    if !named.episodes.is_empty() {
+        db.cache(&named_key(media.id), &named, WEEK);
+    }
+}
+
+fn with_named(db: &Db, id: MediaId, episodes: Episodes) -> Episodes {
+    match db.cached_stale(&named_key(id)) {
+        Some(named) => episodes.filled_from(named),
+        None => episodes,
+    }
+}
+
 /// What's known here, without asking ani.zip.
 pub fn known(db: &Db, id: MediaId) -> Option<Episodes> {
-    db.cached_stale(&cache_key(id))
+    match db.cached_stale(&cache_key(id)) {
+        Some(episodes) => Some(with_named(db, id, episodes)),
+        None => db.cached_stale(&named_key(id)),
+    }
 }
 
 /// Fetches an anime's episodes, unless what's known is recent.
 pub fn fetch(db: &Db, id: MediaId) -> Result<Episodes> {
     let key = cache_key(id);
     if let Some(episodes) = db.cached(&key) {
-        return Ok(episodes);
+        return Ok(with_named(db, id, episodes));
     }
     let missed = format!("anizip-miss:{id}");
     if db.cached::<bool>(&missed).is_some() {
@@ -86,7 +144,7 @@ pub fn fetch(db: &Db, id: MediaId) -> Result<Episodes> {
     // One that's still airing gets new episodes all the time.
     let complete = episodes.episode_count > 0 && episodes.count() >= episodes.episode_count;
     db.cache(&key, &episodes, if complete { WEEK } else { 6 * HOUR });
-    Ok(episodes)
+    Ok(with_named(db, id, episodes))
 }
 
 #[derive(Default, Deserialize)]
@@ -177,5 +235,38 @@ mod tests {
         );
         assert_eq!(episodes.get(2).unwrap().image, "https://i/2.jpg");
         assert!(episodes.get(3).is_none());
+    }
+
+    #[test]
+    fn takes_missing_names_from_anilist() {
+        let db = Db::in_memory();
+        let media: Media = serde_json::from_value(serde_json::json!({
+            "id": 7,
+            "streamingEpisodes": [
+                {"title": "Episode 2 - Theirs", "thumbnail": "https://i/2.jpg"},
+                {"title": "Episode 1 - The Journey's End", "thumbnail": null},
+                {"title": "Trailer"}
+            ]
+        }))
+        .unwrap();
+        keep_named(&db, &media);
+        let named = known(&db, 7).unwrap();
+        assert_eq!(named.count(), 2);
+        assert_eq!(named.get(1).unwrap().title, "The Journey's End");
+
+        let two = EpisodeInfo {
+            title: "Ours".to_owned(),
+            ..EpisodeInfo::default()
+        };
+        let ours = Episodes {
+            episodes: BTreeMap::from([("2".to_owned(), two)]),
+            ..Episodes::default()
+        };
+        db.cache(&cache_key(7), &ours, WEEK);
+        let second = known(&db, 7).unwrap().get(2).unwrap().clone();
+        assert_eq!(
+            (second.title.as_str(), second.image.as_str()),
+            ("Ours", "https://i/2.jpg")
+        );
     }
 }

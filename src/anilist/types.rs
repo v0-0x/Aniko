@@ -164,6 +164,16 @@ pub struct Ranking {
     pub year: Option<i32>,
 }
 
+/// An episode at a streaming site, titled like "Episode 5 - Phantoms".
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StreamingEpisode {
+    #[serde(deserialize_with = "or_default")]
+    pub title: String,
+    #[serde(deserialize_with = "or_default")]
+    pub thumbnail: String,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Trailer {
@@ -283,6 +293,8 @@ pub struct Media {
     #[serde(deserialize_with = "or_default")]
     pub rankings: Vec<Ranking>,
     pub trailer: Option<Trailer>,
+    #[serde(deserialize_with = "or_default")]
+    pub streaming_episodes: Vec<StreamingEpisode>,
 }
 
 impl Media {
@@ -386,6 +398,7 @@ impl Media {
             relations: Edges::default(),
             recommendations: Nodes::default(),
             characters: Edges::default(),
+            streaming_episodes: Vec::new(),
             ..self.clone()
         }
     }

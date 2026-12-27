@@ -49,7 +49,7 @@ pub const RELEASES: &[Release] = &[
             },
             Change {
                 title: "Your other computers and your TV",
-                text: "Share your library with other Anikos and Anikos at home, and watch, download and upload across them. Your history, lists and playlists stay in step. Each device gets only what you turn on, with parental controls if you like.",
+                text: "Share your library with other Anikos at home, and watch, download and upload across them. Your history, lists and playlists stay in step. Each device gets only what you turn on, with parental controls if you like.",
                 page: Some(Route::SettingsAt(Section::Devices)),
             },
             Change {

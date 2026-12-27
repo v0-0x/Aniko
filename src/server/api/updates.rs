@@ -52,6 +52,7 @@ fn address(route: &Route) -> Option<String> {
         ToolsTab::Ignored => "ignored",
     };
     let page = match route {
+        Route::Home => "",
         Route::Search => "search",
         Route::SearchManga => "search?type=MANGA",
         Route::Discover => "discover",

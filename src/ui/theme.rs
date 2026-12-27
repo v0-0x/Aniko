@@ -300,7 +300,7 @@ fn closer(font: &[u8]) -> Vec<u8> {
     let mut font = font.to_vec();
     let word = |font: &[u8], at: usize| u16::from_be_bytes([font[at], font[at + 1]]);
     let table = |font: &[u8], name: &[u8]| {
-        let entries = font[12..].chunks_exact(16);
+        let entries = font[12..].as_chunks::<16>().0.iter();
         let count = usize::from(word(font, 4));
         let entry = entries.take(count).find(|entry| entry.starts_with(name))?;
         let offset: [u8; 4] = entry[8..12].try_into().ok()?;

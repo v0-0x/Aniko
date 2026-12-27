@@ -22,6 +22,7 @@ use super::types::{
     Status, Viewer,
 };
 use crate::db::{Db, to_json};
+use crate::episodes;
 use crate::removed::{Kept, changed_after};
 use crate::util::format::anime_season;
 use crate::util::{Error, Result, unix_now};
@@ -630,6 +631,7 @@ impl AniList {
             Ok(media) => {
                 self.db.cache(&detail_key(id), &media, 12 * HOUR);
                 self.db.cache(&lite_key(id), &media.lite(), DAY);
+                episodes::keep_named(&self.db, &media);
                 self.allowed_page(Arc::new(media), true)
             }
             Err(e) => self.known_details(id).ok_or_else(|| e.into()),
