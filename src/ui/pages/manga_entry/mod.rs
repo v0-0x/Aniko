@@ -103,7 +103,7 @@ impl MangaEntryPage {
 }
 
 /// What's asked for on the page.
-enum Act {
+pub enum Act {
     Read(Start),
     Download(Chapter),
     Cancel(Job),

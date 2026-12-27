@@ -187,9 +187,8 @@ pub fn empty(ui: &mut Ui, symbol: impl Into<Option<Icon>>, title: &str, text: &s
         ui.add_space(56.0);
         if let Some(symbol) = symbol.into() {
             ui.label(icon(symbol, 28.0).color(theme.faint));
-            ui.add_space(4.0);
         }
-        words(ui, title, theme::bold(15.0), theme.text, 22.5);
+        words(ui, title, theme::bold(15.0), theme.text, 23.0);
         if !text.is_empty() {
             ui.scope(|ui| {
                 ui.set_max_width(448.0);
