@@ -46,6 +46,7 @@ impl FilesTab {
         ui: &mut egui::Ui,
         cx: &mut Cx<'_>,
         view: &EntryView,
+        lacks_titles: bool,
         order: &mut Order,
     ) -> Option<Leave> {
         let here: Vec<i32> = view
@@ -99,6 +100,12 @@ impl FilesTab {
             grid_apart(ui, others.len(), WIDTH, GAPS, height, |ui, i, rect| {
                 extra_card(ui, cx, media, &others[i], rect);
             });
+        }
+        if lacks_titles {
+            let text = "Episode titles and pictures couldn't be loaded from ani.zip just now. The episodes still play; Aniko tries again next time.";
+            let faint = Theme::of(ui.ctx()).faint;
+            ui.add_space(GAPS.y);
+            words(ui, text, theme::sans(12.0), faint, 16.0);
         }
         order.show(ui, cx, media.id, GAPS.y);
         leave

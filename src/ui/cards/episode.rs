@@ -19,7 +19,6 @@ use crate::views::{EpisodeView, Tag};
 const SHAPE: f32 = 9.0 / 16.0;
 
 /// What was watched: its check, and the button on its picture.
-const CHECK: Color32 = Color32::from_rgb(0x34, 0xd3, 0x99);
 const GREEN: Color32 = Color32::from_rgb(0x10, 0xb9, 0x81);
 
 /// What was done with an episode's card.
@@ -263,7 +262,13 @@ fn words(ui: &Ui, frame: &Frame, words: &Words<'_>) {
     let mut at = frame.below() + vec2(0.0, 2.0);
     if words.is_watched {
         let center = at + vec2(7.0, 8.0);
-        paint_icon(painter, center, Icon::Check, 14.0, CHECK);
+        paint_icon(
+            painter,
+            center,
+            Icon::Check,
+            14.0,
+            theme.word(0x04_78_57, 0x34_d3_99),
+        );
         at.x += 20.0;
     }
     let font = theme::medium(13.5);

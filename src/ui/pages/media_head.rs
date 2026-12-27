@@ -263,7 +263,7 @@ fn facts(ui: &mut egui::Ui, media: &Media) {
     if let Some(score) = media.mean_score.or(media.average_score) {
         let color = match score {
             80.. => theme.word(0x04_78_57, 0x34_d3_99),
-            65..80 => theme.word(0x4d_7c_0f, 0xbe_f2_64),
+            65..80 => theme.word(0x4d_7c0f, 0xbe_f264),
             50..65 => theme.warning(),
             _ => theme.word(0xbe_12_3c, 0xfb_71_85),
         };

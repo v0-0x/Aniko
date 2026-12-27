@@ -197,12 +197,15 @@ impl EntryPage {
                 self.tab = Some(tab);
             }
             ui.add_space(17.0);
+            let lacks_titles = self.episodes.error().is_some();
             match tab {
-                Tab::Library => match self.files.show(ui, cx, view, &mut self.order) {
-                    Some(Leave::Online) => self.tab = Some(Tab::Online),
-                    Some(Leave::Torrents(episode)) => self.find_torrent(episode),
-                    None => {}
-                },
+                Tab::Library => {
+                    match self.files.show(ui, cx, view, lacks_titles, &mut self.order) {
+                        Some(Leave::Online) => self.tab = Some(Tab::Online),
+                        Some(Leave::Torrents(episode)) => self.find_torrent(episode),
+                        None => {}
+                    }
+                }
                 Tab::Online => self.online.show(ui, cx, view),
                 Tab::Torrents => self.torrents.show(ui, cx, view),
                 Tab::Details => details::show(ui, cx, &view.media, &mut self.order),

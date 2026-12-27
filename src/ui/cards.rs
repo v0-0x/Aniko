@@ -353,7 +353,7 @@ fn poster_labels(ui: &Ui, frame: &Frame, media: &Media, mine: Mine<'_>) {
         let at = frame.picture.left_bottom() + vec2(INSET, -INSET);
         badge(painter, Align2::LEFT_BOTTOM, at, None, &text);
     }
-    if let Some(score) = media.average_score
+    if let Some(score) = media.mean_score.or(media.average_score)
         && frame.lift > 0.5
     {
         let at = frame.picture.right_top() + vec2(-44.0, INSET);

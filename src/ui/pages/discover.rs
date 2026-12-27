@@ -366,14 +366,6 @@ fn featured_words(ui: &mut Ui, cx: &mut Cx<'_>, media: &Media, place: usize) {
     ui.label(place.color(theme.ink(0.65)));
 }
 
-/// A titled row of anime or manga, unless it's empty.
-pub fn media_row(ui: &mut Ui, cx: &mut Cx<'_>, name: &str, media: &[Arc<Media>]) {
-    if media.iter().any(|media| is_shown(media, cx)) {
-        heading(ui, name, None);
-        posters(ui, cx, name, media);
-    }
-}
-
 /// Whether the user doesn't mind seeing it.
 fn is_shown(media: &Media, cx: &Cx<'_>) -> bool {
     !(media.is_adult && cx.settings.ui.hide_adult)
