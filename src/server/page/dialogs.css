@@ -491,3 +491,104 @@
 .folders-from > .symbol {
   margin-left: 8px;
 }
+
+/* --- extensions --------------------------------------------------------------------------- */
+
+.fields.close > * + * {
+  margin-top: 16px;
+}
+
+.points {
+  margin-top: 8px;
+}
+
+.dialog .point {
+  display: flex;
+  align-items: flex-start;
+  padding: 4px 0;
+  color: var(--text);
+}
+
+.dialog .point.warning {
+  color: var(--warning);
+}
+
+.point .icon {
+  margin: 2px 10px 0 0;
+}
+
+.point small {
+  display: block;
+  margin-top: 4px;
+  color: var(--faint);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.dialog .remarks > p {
+  margin-top: 12px;
+  color: var(--faint);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.logged {
+  max-height: 60vh;
+  padding: 12px 0;
+  overflow: auto;
+  border: solid var(--thin);
+  border-width: 1px 0;
+  font: 12px/19.5px var(--mono);
+}
+
+.dialog .logged > p {
+  color: rgba(var(--ink), 0.8);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.logged small {
+  color: var(--faint);
+  font-size: inherit;
+}
+
+.dialog .logged > .is-error {
+  color: var(--bad);
+}
+
+.dialog .logged > .is-warn {
+  color: var(--warning);
+}
+
+.dialog .no-output {
+  padding: 32px 0;
+  color: var(--faint);
+  text-align: center;
+}
+
+/* Fields in a panel below a button. */
+.popover-form {
+  width: 350px;
+  max-width: calc(100vw - 26px);
+  padding: 12px;
+}
+
+.popover-form > *,
+.popover-form > .asked {
+  margin: 0;
+}
+
+.popover-form > label + label,
+.popover-form > label + .asked {
+  margin-top: 16px;
+}
+
+.popover-form .select {
+  width: 100%;
+}
+
+.popover-form .apart {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}

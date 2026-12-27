@@ -259,6 +259,16 @@ static FILES: LazyLock<BTreeMap<&str, File>> = LazyLock::new(|| {
             "extensions.js",
             SCRIPT,
             include_bytes!("page/extensions.js"),
+        (
+            "extensiondialogs.js",
+            SCRIPT,
+            include_bytes!("page/extensiondialogs.js"),
+        ),
+        (
+            "marketplace.js",
+            SCRIPT,
+            include_bytes!("page/marketplace.js"),
+        ),
         ),
         ("plugins.js", SCRIPT, include_bytes!("page/plugins.js")),
         ("tree.js", SCRIPT, include_bytes!("page/tree.js")),

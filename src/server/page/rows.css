@@ -25,6 +25,8 @@
 .group > p {
   position: relative;
   top: 1px;
+  display: flex;
+  align-items: center;
   margin-bottom: 4px;
   color: var(--muted);
   font-size: 12px;
@@ -283,5 +285,187 @@
 
   .rows.tall .picture {
     margin-right: 12px;
+  }
+}
+
+/* --- extensions --------------------------------------------------------------------------- */
+
+.title.tight > .buttons > * {
+  margin-right: 4px;
+}
+
+.title.tight > .buttons > :last-child {
+  margin-right: 0;
+}
+
+.title.tight .choices > * {
+  margin: 0 4px 0 0;
+}
+
+.group > p > .icon {
+  width: 14px;
+  margin-right: 8px;
+  font-size: 14px;
+}
+
+.rows.extensions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-gap: 0 32px;
+}
+
+.extensions .face-of {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin-right: 12px;
+  border-radius: 8px;
+  background: rgba(var(--veil), 0.06);
+  color: var(--muted);
+  overflow: hidden;
+}
+
+.face-of > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.face-of > .icon {
+  width: 20px;
+  font-size: 20px;
+}
+
+.extensions .pale {
+  opacity: 0.6;
+}
+
+.rows.extensions small.whole {
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.rows.extensions small.warning,
+.rows.extensions em.warning {
+  color: var(--warning);
+}
+
+.rows.extensions .badge {
+  height: 20px;
+  margin: 0;
+}
+
+.lacks {
+  display: flex;
+  flex-wrap: wrap;
+  margin-top: 1px;
+}
+
+.lacks > * + * {
+  margin-left: 12px;
+}
+
+.lacks .icon {
+  width: 12px;
+  margin-right: 4px;
+  font-size: 12px;
+}
+
+.extensions .acts {
+  align-items: center;
+  margin-left: 12px;
+}
+
+.extensions .acts > .switch {
+  margin: 0 8px 0 0;
+}
+
+.extensions .acts > .badge {
+  padding: 0 4px;
+}
+
+.extensions .acts > .badge > .icon {
+  margin-right: 6px;
+}
+
+.view-only {
+  margin-bottom: 24px;
+  padding-left: 12px;
+  border-left: 1px solid var(--strong);
+  color: var(--muted);
+}
+
+.market-controls {
+  display: flex;
+  align-items: center;
+  margin-bottom: 24px;
+}
+
+.market-controls > .with-sign {
+  flex: 1;
+  max-width: 320px;
+}
+
+.market-controls > .select {
+  width: 208px;
+  margin: 0 8px;
+}
+
+@media (min-width: 1024px) {
+  .rows.extensions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1536px) {
+  .rows.extensions {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 639px) {
+  .title.tight > .buttons {
+    margin-top: 12px;
+  }
+
+  .market-controls {
+    flex-wrap: wrap;
+  }
+
+  .market-controls > .with-sign {
+    flex: 0 0 100%;
+    max-width: none;
+    margin-bottom: 8px;
+  }
+
+  .market-controls > .select {
+    flex: 1;
+    margin-left: 0;
+  }
+
+  .rows.extensions em {
+    white-space: nowrap;
+  }
+
+  .extensions .acts > .badge > span {
+    display: none;
+  }
+
+  .extensions .acts > .word {
+    width: 40px;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  .extensions .acts > .word > .icon {
+    margin-right: 16px;
+  }
+
+  .extensions .acts > .badge > .icon {
+    margin: 0;
   }
 }
