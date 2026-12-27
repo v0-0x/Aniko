@@ -14,7 +14,7 @@ use super::holiday;
 use super::plugins;
 use super::theme::{self, Theme};
 use super::widgets::{
-    BAR_HEIGHT, Button, Count, Item, PAGE_MARGIN, Size, bar_button, menu, open_mark, paint_icon,
+    BAR_HEIGHT, Button, Count, Item, Size, bar_button, menu, open_mark, page_margin, paint_icon,
 };
 use super::{account, bell, themes};
 use crate::settings::Holiday;
@@ -94,12 +94,7 @@ impl Bar<'_> {
         self.paint_ground(ui, rect);
         // What's on the page below isn't clicked through the bar.
         ui.interact(rect, ui.scope_id().with("bar"), Sense::click());
-        let side = match rect.width() {
-            1280.0.. => PAGE_MARGIN,
-            768.0.. => 32.0,
-            _ => 24.0,
-        };
-        let content = rect.shrink2(vec2(side, 0.0));
+        let content = rect.shrink2(vec2(page_margin(ui.ctx()), 0.0));
 
         let mut back = false;
         ui.scope_builder(egui::UiBuilder::new().max_rect(content), |ui| {

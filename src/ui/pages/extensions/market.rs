@@ -10,7 +10,7 @@ use super::{ExtensionsPage, Sort};
 use crate::backend::Backend;
 use crate::extensions::{self, Entry, Extension, Kind};
 use crate::jobs::Fetch;
-use crate::ui::charts::card;
+use crate::ui::charts::{card, is_wide};
 use crate::ui::cx::Cx;
 use crate::ui::theme::{self, Theme};
 use crate::ui::widgets::{
@@ -335,7 +335,7 @@ fn show_places(ui: &mut Ui) {
     const COUNT: usize = 12;
     const SIZE: Vec2 = vec2(0.0, 72.0);
     const GAP: f32 = 8.0;
-    let columns = if ui.available_width() < 944.0 { 1 } else { 2 };
+    let columns = if is_wide(ui) { 2 } else { 1 };
     let available = ui.available_width();
     let width = (available - GAP * (columns - 1) as f32) / columns as f32;
     let rows = COUNT.div_ceil(columns) as f32;

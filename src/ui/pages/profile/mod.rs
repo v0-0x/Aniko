@@ -19,7 +19,7 @@ use crate::backend::NoticeKind;
 use crate::jobs::{Fetch, Task};
 use crate::ui::cx::{Action, Cx, Page};
 use crate::ui::widgets::{
-    BAR_HEIGHT, Look, PAGE_MARGIN, backdrop, button, chips, empty, failed, page_title,
+    BAR_HEIGHT, Look, backdrop, button, chips, empty, failed, page_margin, page_title,
     paint_waiting, tabs,
 };
 use crate::util::Result;
@@ -131,8 +131,8 @@ impl Page for ProfilePage {
         }
         let above = if has_banner { 64.0 } else { 32.0 };
         let margin = Margin {
-            left: PAGE_MARGIN as i8,
-            right: PAGE_MARGIN as i8,
+            left: page_margin(ui.ctx()) as i8,
+            right: page_margin(ui.ctx()) as i8,
             top: 0,
             bottom: 96,
         };
@@ -195,7 +195,7 @@ impl ProfilePage {
         const SIDE: f32 = 320.0;
         const GAP: f32 = 32.0;
         let place = ui.available_rect_before_wrap();
-        if place.width() < 1200.0 {
+        if ui.ctx().content_rect().width() < 1280.0 {
             self.feed(ui, cx, profile);
             ui.add_space(GAP);
             return side::show(ui, cx, profile);

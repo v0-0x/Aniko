@@ -64,7 +64,7 @@ pub fn in_columns(
 
 /// Whether there's room for two parts of a page beside each other.
 pub fn is_wide(ui: &Ui) -> bool {
-    ui.available_width() >= 944.0
+    ui.ctx().content_rect().width() >= 1024.0
 }
 
 /// A bar of a chart by month.

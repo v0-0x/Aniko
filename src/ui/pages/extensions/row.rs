@@ -47,9 +47,9 @@ pub fn columns(
     const GAP: f32 = 32.0;
     let line = Theme::of(ui.ctx()).line();
     let available = ui.available_width();
-    let columns = match available {
-        ..944.0 => 1,
-        944.0..1456.0 => 2,
+    let columns = match ui.ctx().content_rect().width() {
+        ..1024.0 => 1,
+        1024.0..1536.0 => 2,
         _ => 3,
     };
     let width = (available - GAP * (columns - 1) as f32) / columns as f32;
