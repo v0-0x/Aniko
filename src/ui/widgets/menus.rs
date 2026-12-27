@@ -8,7 +8,7 @@ use egui::{
 };
 use lucide_icons::Icon;
 
-use super::paint::{paint_fine_icon, paint_icon};
+use super::paint::{fit_text, paint_fine_icon, paint_icon};
 use crate::ui::theme::{self, RADIUS, Theme};
 
 /// What's below a button once it was clicked, its right side below the
@@ -97,7 +97,6 @@ impl<'a> Item<'a> {
         } else {
             theme.text
         };
-        let text = painter.layout_no_wrap(self.label.to_owned(), theme::sans(13.0), color);
         let note = painter.layout_no_wrap(self.note.to_owned(), theme::sans(12.0), theme.faint);
         let icon_width = self.symbol.map_or(0.0, |_| ICON + GAP);
         let end_width = if self.is_on { 14.0 + GAP } else { 0.0 }
@@ -106,6 +105,8 @@ impl<'a> Item<'a> {
             } else {
                 note.size().x + GAP
             };
+        let room = ui.available_width() - icon_width - end_width - 2.0 * GAP;
+        let text = fit_text(painter, self.label, theme::sans(13.0), color, room, 1);
         let width = text.size().x + icon_width + end_width + 2.0 * GAP;
         let (rect, response) =
             ui.allocate_at_least(vec2(width.max(198.0), self.height), Sense::click());
@@ -193,7 +194,7 @@ pub fn menu_label(ui: &mut Ui, text: &str) {
     let margin = Margin {
         left: 10,
         right: 10,
-        top: 6,
+        top: 7,
         bottom: 4,
     };
     Frame::new().inner_margin(margin).show(ui, |ui| {

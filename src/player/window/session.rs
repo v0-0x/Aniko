@@ -1,5 +1,6 @@
 //! What's playing, and everything that can be done with it.
 
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
@@ -13,6 +14,7 @@ use crate::aniskip::{self, Skip, SkipKind};
 use crate::backend::Backend;
 use crate::history;
 use crate::jobs::Task;
+use crate::paths;
 use crate::player::Source;
 use crate::player::recovery::{Cause, Stop};
 use crate::player::request::Request;
@@ -21,11 +23,23 @@ use crate::player::tracks::{
     self, SubChoice, Track, TrackKind, delay_key, header_list, read_tracks,
 };
 use crate::settings::{SubtitleBackground, SubtitlePosition, SubtitleStyle};
+use crate::theme;
 use crate::torrents::stream;
 use crate::util::Result;
 
 /// A stream over this long before its end, in seconds, isn't over.
 const EARLY: f64 = 20.0;
+
+/// The folder with the font of subtitles, which mpv reads from a file.
+fn own_fonts() -> Result<String> {
+    let folder = paths::cache_dir().join("fonts");
+    let font = folder.join("Inter.ttf");
+    if !font.exists() {
+        fs::create_dir_all(&folder)?;
+        fs::write(&font, theme::INTER)?;
+    }
+    Ok(folder.to_string_lossy().into_owned())
+}
 
 /// How playing something ended by itself.
 #[derive(Debug, Clone, PartialEq)]
@@ -137,6 +151,10 @@ impl Player {
         } else {
             "no"
         };
+        let fonts = own_fonts().unwrap_or_else(|e| {
+            crate::log!("subtitles: {e}");
+            String::new()
+        });
         let options = [
             ("vo", "libmpv"),
             ("hwdec", hardware),
@@ -157,6 +175,10 @@ impl Player {
             // Subtitle files next to the video, named like it.
             ("sub-auto", "fuzzy"),
             ("sub-font-provider", "auto"),
+            // The window's own, for those that name none.
+            ("sub-font", "Inter"),
+            ("sub-bold", "yes"),
+            ("sub-fonts-dir", &fonts),
             // Enough to jump back and forth in a stream without waiting.
             ("cache", "auto"),
             ("demuxer-max-bytes", "128MiB"),
@@ -365,24 +387,41 @@ impl Player {
         self.mpv.set_number("panscan", filled);
     }
 
-    /// Has subtitles look like that, and out of the way of the controls while
-    /// `raised`. Those with a look of their own keep it.
-    pub fn style_subtitles(&self, style: SubtitleStyle, raised: bool) {
-        self.mpv.set_number("sub-scale", style.size.scale());
-        let (ground, border) = match style.background {
-            SubtitleBackground::None => ("#00000000", "outline-and-shadow"),
-            SubtitleBackground::Box => ("#8C000000", "background-box"),
-            SubtitleBackground::Solid => ("#EB000000", "background-box"),
-        };
-        self.mpv.set("sub-back-color", ground);
-        // Before mpv 0.39 there's no such option, and the ground is enough.
-        self.mpv.set("sub-border-style", border);
+    /// Has subtitles look like that in a picture of that size, `covered` from
+    /// its bottom by the controls. Those with a look of their own keep it.
+    pub fn style_subtitles(&self, style: SubtitleStyle, size: egui::Vec2, covered: f32) {
+        /// mpv's sizes are for a picture this high.
+        const HEIGHT: f32 = 720.0;
+        /// A font's size there is its height, from the highest to the lowest.
+        const TALL: f32 = 1.21;
+        const LINE: f32 = 1.35;
+        let letters = (size.x * 0.024).clamp(16.0, 34.0);
+        let line = letters * LINE * style.size.scale() as f32;
         let lowest = match style.position {
-            SubtitlePosition::Bottom => 100.0,
-            SubtitlePosition::Raised => 90.0,
+            SubtitlePosition::Bottom => line,
+            SubtitlePosition::Raised => 3.0 * line,
         };
-        self.mpv
-            .set_number("sub-pos", if raised { lowest - 13.0 } else { lowest });
+        // Whole lines, so that it doesn't look like another place.
+        let above = lowest.max((covered / line).floor() * line) + 0.1 * line;
+        let scale = HEIGHT / size.y.max(1.0);
+        let mpv = &self.mpv;
+        mpv.set_number("sub-scale", style.size.scale());
+        mpv.set_number("sub-font-size", f64::from(letters * TALL * scale));
+        // Also those with a place of their own go out of the way.
+        let lifted = 100.0 * covered / size.y.max(1.0);
+        mpv.set_number("sub-pos", f64::from(100.0 - lifted));
+        let margin = ((above - covered) * scale).max(0.0);
+        // Only whole ones.
+        mpv.set("sub-margin-y", &format!("{margin:.0}"));
+        let (ground, border, outline) = match style.background {
+            SubtitleBackground::None => ("#00000000", "outline-and-shadow", 2.5),
+            SubtitleBackground::Box => ("#8C000000", "background-box", 0.0),
+            SubtitleBackground::Solid => ("#EB000000", "background-box", 0.0),
+        };
+        mpv.set("sub-back-color", ground);
+        // Before mpv 0.39 there's no such option, and the ground is enough.
+        mpv.set("sub-border-style", border);
+        mpv.set_number("sub-border-size", outline);
     }
 
     /// Shows subtitles from a file of the user's own.

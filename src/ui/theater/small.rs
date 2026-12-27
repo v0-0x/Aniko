@@ -2,24 +2,30 @@
 //! corner, or in a window of its own that stays above all others.
 
 use egui::{
-    Align, Area, Color32, Context, CursorIcon, Id, Layout, Order, PointerState, Pos2, Rect,
-    ResizeDirection, Sense, Ui, UiBuilder, Vec2, ViewportBuilder, ViewportCommand, ViewportId,
-    pos2, vec2,
+    Area, Color32, Context, CursorIcon, Id, Order, PointerState, Pos2, Rect, ResizeDirection,
+    Response, Role, Sense, Stroke, StrokeKind, Ui, Vec2, ViewportBuilder, ViewportCommand,
+    ViewportId, WidgetInfo, vec2,
 };
 use lucide_icons::Icon;
 use serde::{Deserialize, Serialize};
 
-use super::show::{paint_video, spinner};
+use super::buttons::{Sign, white};
+use super::controls::shade;
+use super::show::paint_video;
 use super::{Theater, View, leave_fullscreen};
 use crate::db::Db;
 use crate::ui::cx::Cx;
 use crate::ui::theme::{self, Theme};
-use crate::ui::widgets::{Look, button, paint_line, video_button};
+use crate::ui::widgets::{Hint, fit_text, focus_line};
 
 const KEY: &str = "player-window";
 /// Desktops that lay out windows have rules for what browsers call this.
 const TITLE: &str = "Picture-in-Picture";
 const CORNER: Vec2 = vec2(384.0, 216.0);
+/// How much of it the controls are over.
+const CONTROLS: f32 = 48.0;
+/// How round it is in the corner.
+const ROUND: f32 = 10.0;
 const FLOATING: Vec2 = vec2(480.0, 270.0);
 const SMALLEST: Vec2 = vec2(320.0, 180.0);
 /// From the edges of the screen, at first.
@@ -105,15 +111,13 @@ impl Theater {
             .fixed_pos(rect.min);
         area.show(ui.ctx(), |ui| {
             let (_, response) = ui.allocate_exact_size(CORNER, Sense::click());
-            let line = Theme::of(ui.ctx()).ink(0.25);
-            ui.painter().rect_filled(rect.expand(1.0), 7.0, line);
-            paint_video(ui, rect, picture, 6.0);
-            if self.is_waiting() {
-                spinner(ui, rect);
-            }
-            if ui.rect_contains_pointer(rect) {
-                self.small_controls(ui, rect, cx);
-            }
+            let shadow = ui.visuals().popup_shadow.as_shape(rect, ROUND);
+            ui.painter().add(shadow);
+            paint_video(ui, rect, picture, ROUND);
+            self.over_small(ui, &response, cx, ROUND);
+            let line = Stroke::new(1.0, Theme::of(ui.ctx()).strong);
+            let painter = ui.painter();
+            painter.rect_stroke(rect, ROUND, line, StrokeKind::Outside);
             if response.clicked() {
                 self.view = View::Full;
             }
@@ -185,90 +189,84 @@ impl Theater {
         if video.clicked() {
             self.toggle_pause(ui);
         }
+        self.over_small(ui, &video, cx, 0.0);
+        self.offers(ui, rect, cx, true);
+    }
+
+    /// What's on the small video, whose corners are so round.
+    fn over_small(&mut self, ui: &mut Ui, video: &Response, cx: &mut Cx<'_>, radius: f32) {
+        let rect = video.rect;
+        // There's no room for them in the corner.
+        if cx.settings.playback.stats && self.view == View::Floating {
+            self.show_stats(ui, rect, true);
+        }
         if self.is_waiting() {
-            spinner(ui, rect);
+            self.show_waiting(ui, rect, cx, true);
         }
-        let is_pointed = ui.input(|i| i.pointer.has_pointer());
-        if is_pointed || self.trouble.is_some() {
-            self.small_controls(ui, rect, cx);
-        }
-        self.offer_next(ui, rect, cx);
-        self.marks.show(ui, rect);
-        self.style_subtitles(cx, false);
+        self.show_failure(ui, rect, cx, true);
+        let is_shown = self.are_controls_shown(ui, video);
+        self.style_subtitles(cx, rect.size(), if is_shown { CONTROLS } else { 0.0 });
+        self.controls(ui, rect, is_shown, |theater, ui| {
+            theater.small_top(ui, rect, cx, radius);
+            theater.bottom(ui, rect, cx, true, radius);
+        });
+        self.marks.show(ui, rect, true);
     }
 
-    /// Over the small video, while the pointer is on it.
-    fn small_controls(&mut self, ui: &mut Ui, rect: Rect, cx: &mut Cx<'_>) {
-        let is_floating = self.view == View::Floating;
-        let radius = if is_floating { 0.0 } else { 6.0 };
-        let dim = Color32::from_black_alpha(120);
-        ui.painter().rect_filled(rect, radius, dim);
-        let top = rect.shrink(8.0).with_max_y(rect.top() + 46.0);
-        ui.scope_builder(UiBuilder::new().max_rect(top), |ui| {
-            ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-                if video_button(ui, Icon::X, 18.0, "Close").clicked() {
-                    self.close(ui.ctx());
-                }
-                if video_button(ui, Icon::Maximize2, 16.0, "Back to the video").clicked() {
-                    self.enlarge(ui.ctx());
-                }
-                let label = "In a window of its own (p)";
-                if !is_floating && video_button(ui, Icon::PictureInPicture2, 16.0, label).clicked()
-                {
-                    self.float(ui.ctx(), cx);
-                }
-                self.small_title(ui, cx);
-            });
-        });
-        let middle = Rect::from_center_size(rect.center(), vec2(150.0, 46.0));
-        ui.scope_builder(UiBuilder::new().max_rect(middle), |ui| {
-            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                self.transport(ui, 22.0);
-            });
-        });
-        let bar = Rect::from_min_max(
-            pos2(rect.left() + 14.0, rect.bottom() - 28.0),
-            pos2(rect.right() - 14.0, rect.bottom() - 8.0),
-        );
-        self.seek_bar(ui, bar, cx);
-    }
-
-    fn small_title(&self, ui: &Ui, cx: &Cx<'_>) {
-        let Some(request) = self.request() else {
-            return;
+    /// What plays, and the ways out of the small video.
+    fn small_top(&mut self, ui: &mut Ui, video: Rect, cx: &Cx<'_>, radius: f32) {
+        let steps = [(video.top(), 0.8), (video.top() + 72.0, 0.0)];
+        shade(ui, video, radius, &steps);
+        let mut at = video.right_top() + vec2(-12.0 - 16.0, 8.0 + 16.0);
+        let mut button = |symbol, label| {
+            let is_clicked = round_button(ui, at, symbol, label);
+            at.x -= 32.0 + 6.0;
+            is_clicked
         };
-        let name = match &request.media {
+        let closes = button(Icon::X, "Close");
+        let enlarges = button(Icon::Maximize2, "Back to Aniko (p)");
+        let floats =
+            self.view != View::Floating && button(Icon::PictureInPicture2, "Picture in picture");
+        let left = video.left() + 12.0;
+        let width = at.x + 16.0 - left;
+        let font = theme::semibold(13.0);
+        let name = self.small_title(cx);
+        let name = fit_text(ui.painter(), &name, font, Color32::WHITE, width, 1);
+        let place = Pos2::new(left, at.y - name.size().y / 2.0);
+        ui.painter().galley(place, name, Color32::WHITE);
+        if closes {
+            self.close(ui.ctx());
+        } else if enlarges {
+            self.enlarge(ui.ctx());
+        } else if floats {
+            self.float(ui.ctx(), cx);
+        }
+    }
+
+    fn small_title(&self, cx: &Cx<'_>) -> String {
+        let Some(request) = self.request() else {
+            return String::new();
+        };
+        match &request.media {
             Some(media) if request.episode > 0 => {
-                format!("{} · Episode {}", cx.title(media), request.episode)
+                format!("{} — Episode {}", cx.title(media), request.episode)
             }
             _ => request.title.clone(),
-        };
-        let rect = ui.available_rect_before_wrap();
-        let at = rect.min + vec2(6.0, 8.0);
-        let width = rect.width() - 12.0;
-        let font = theme::medium(13.0);
-        paint_line(ui.painter(), at, &name, font, Color32::WHITE, width);
+        }
     }
+}
 
-    /// Skipping what plays now, or going on to what comes next.
-    fn offer_next(&mut self, ui: &mut Ui, rect: Rect, cx: &Cx<'_>) {
-        let next = self.next_to_offer(&cx.settings.playback).cloned();
-        let Some(next) = next else {
-            return self.skip_button(ui, rect.with_min_x(rect.left()), 0.0, false);
-        };
-        let row = Rect::from_min_max(
-            pos2(rect.left() + 14.0, rect.bottom() - 76.0),
-            pos2(rect.right() - 14.0, rect.bottom() - 36.0),
-        );
-        ui.scope_builder(UiBuilder::new().max_rect(row), |ui| {
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let symbol = Some(Icon::SkipForward);
-                if button(ui, Look::OnArt, symbol, "Next episode").clicked() {
-                    self.start(ui.ctx(), cx.backend, next.play, None);
-                }
-            });
-        });
-    }
+fn round_button(ui: &Ui, center: Pos2, symbol: Icon, label: &str) -> bool {
+    let rect = Rect::from_center_size(center, vec2(32.0, 32.0));
+    let response = ui.interact(rect, ui.scope_id().with(label), Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
+    let hover = ui.ctx().animate_bool(response.id, response.hovered());
+    let painter = ui.painter();
+    painter.circle_filled(center, 16.0, white(0.1 + 0.1 * hover));
+    focus_line(painter, &response);
+    Sign::Line(symbol).paint(painter, center, 16.0, Color32::WHITE);
+    let response = response.on_hover_cursor(CursorIcon::PointingHand);
+    response.hint(label).clicked()
 }
 
 /// The edge or corner a point is on, and the pointer that shows it.
@@ -293,6 +291,8 @@ fn edge_at(rect: Rect, at: Pos2) -> Option<(ResizeDirection, CursorIcon)> {
 
 #[cfg(test)]
 mod tests {
+    use egui::pos2;
+
     use super::*;
 
     #[test]

@@ -3,27 +3,31 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use egui::{PopupCloseBehavior, Ui};
+use egui::{
+    Align2, Color32, CursorIcon, PopupCloseBehavior, Rect, RectAlign, Role, Sense, Ui, WidgetInfo,
+    vec2,
+};
 use lucide_icons::Icon;
 
+use super::buttons::Control;
 use super::{Sleep, Theater};
 use crate::library::{SUBTITLE_EXTENSIONS, is_subtitles};
 use crate::online::{self, ANI_CLI, Via};
 use crate::player::{Fit, Play, Request, TrackKind};
 use crate::settings::{StreamMode, SubtitleSize};
 use crate::ui::cx::Cx;
-use crate::ui::widgets::{
-    Look, button, menu, menu_choice, menu_item, menu_label, menu_line, scrolled_at, video_button,
-};
+use crate::ui::theme::{self, RADIUS, Theme};
+use crate::ui::widgets::{Item, menu, menu_choice, menu_item, menu_label, menu_line, scrolled_at};
 
-const SPEEDS: [(f64, &str); 7] = [
-    (0.5, "0.5"),
-    (0.75, "0.75"),
-    (1.0, "1"),
-    (1.25, "1.25"),
-    (1.5, "1.5"),
-    (1.75, "1.75"),
-    (2.0, "2"),
+/// How wide what's in a menu is.
+const WIDTH: f32 = 246.0;
+/// The keyboard has those between them.
+const SPEEDS: [(f64, &str); 5] = [
+    (0.75, "0.75×"),
+    (1.0, "1×"),
+    (1.25, "1.25×"),
+    (1.5, "1.5×"),
+    (2.0, "2×"),
 ];
 const FITS: [(Fit, &str); 3] = [
     (Fit::Whole, "Whole"),
@@ -45,9 +49,14 @@ const QUALITIES: [(&str, &str); 4] = [
     ("480", "480p"),
 ];
 /// In minutes.
-const SLEEP_AFTER: [(u64, &str); 3] = [(15, "15 min"), (30, "30 min"), (60, "1 h")];
+const SLEEP_AFTER: [(u64, &str); 4] = [(0, "Off"), (15, "15m"), (30, "30m"), (60, "1h")];
 /// How the sound and subtitles are moved, in seconds.
-const STEPS: [f64; 4] = [-0.5, -0.1, 0.1, 0.5];
+const STEPS: [(f64, &str); 4] = [
+    (-0.5, "−0.5s"),
+    (-0.1, "−0.1s"),
+    (0.1, "+0.1s"),
+    (0.5, "+0.5s"),
+];
 
 /// What was chosen in the menu of how it plays.
 enum Choice {
@@ -72,30 +81,37 @@ impl Theater {
         }
     }
 
-    pub(super) fn tracks_menu(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
-        let Some(player) = &mut self.player else {
-            return;
+    pub(super) fn tracks_menu(&mut self, ui: &mut Ui, cx: &Cx<'_>, is_small: bool) {
+        let state = self.player.as_ref().map(|player| player.state());
+        let tracks = state.map_or(&[][..], |state| &state.tracks);
+        let of_kind = |kind| tracks.iter().filter(move |t| t.kind == kind);
+        let has_audio = of_kind(TrackKind::Audio).count() > 1;
+        let shows_subtitles = state.is_some_and(|state| state.shows_subtitles());
+        let label = if has_audio {
+            "Subtitles and audio"
+        } else {
+            "Subtitles"
         };
-        let opener = video_button(ui, Icon::Captions, 20.0, "Subtitles and audio");
-        let state = player.state();
-        let shows_subtitles = state.shows_subtitles();
-        let (subtitle_delay, audio_delay) = (state.subtitle_delay, state.audio_delay);
+        let button = Control::icon(Icon::Captions, label).small(is_small);
+        let opener = button.on(shows_subtitles).show(ui);
+        let (subtitle_delay, audio_delay) =
+            state.map_or((0.0, 0.0), |s| (s.subtitle_delay, s.audio_delay));
         let mut settings = cx.settings.clone();
         let mut chosen = None;
         let mut delays = (subtitle_delay, audio_delay);
         let mut wants_file = false;
-        lasting_menu(&opener, ui, |ui| {
-            let of_kind = |kind| state.tracks.iter().filter(move |t| t.kind == kind);
-            menu_label(ui, "Audio");
-            for track in of_kind(TrackKind::Audio) {
-                if menu_choice(ui, track.selected, &track.label()) {
-                    chosen = Some((TrackKind::Audio, Some(track.id)));
+        lasting_menu(&opener, ui, 500.0, |ui| {
+            if has_audio {
+                menu_label(ui, "Audio");
+                for track in of_kind(TrackKind::Audio) {
+                    if menu_choice(ui, track.selected, &track.label()) {
+                        chosen = Some((TrackKind::Audio, Some(track.id)));
+                    }
                 }
+                menu_line(ui);
             }
-            delays.1 = timing(ui, "Audio timing", audio_delay);
-            menu_line(ui);
             menu_label(ui, "Subtitles");
-            if menu_choice(ui, !shows_subtitles, "Off (c)") {
+            if menu_choice(ui, !shows_subtitles, "Off") {
                 chosen = Some((TrackKind::Sub, None));
             }
             for track in of_kind(TrackKind::Sub) {
@@ -103,15 +119,23 @@ impl Theater {
                     chosen = Some((TrackKind::Sub, Some(track.id)));
                 }
             }
-            wants_file = menu_item(ui, Icon::FolderOpen, "Load a file…");
+            wants_file = menu_item(ui, None, "Load file…");
             if shows_subtitles {
-                delays.0 = timing(ui, "Subtitle timing (z, x)", subtitle_delay);
+                menu_line(ui);
+                delays.0 = timing(ui, "Timing", subtitle_delay);
                 let size = &mut settings.playback.subtitles.size;
                 if let Some(chosen) = chips(ui, "Size", &SIZES, Some(*size)) {
                     *size = chosen;
                 }
             }
+            if of_kind(TrackKind::Audio).next().is_some() {
+                menu_line(ui);
+                delays.1 = timing(ui, "Audio timing", audio_delay);
+            }
         });
+        let Some(player) = &mut self.player else {
+            return;
+        };
         if delays.0 != subtitle_delay {
             player.delay_subtitles(delays.0);
         }
@@ -134,7 +158,7 @@ impl Theater {
     }
 
     pub(super) fn settings_menu(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
-        let opener = video_button(ui, Icon::Settings, 20.0, "Speed, source and more");
+        let opener = Control::icon(Icon::SlidersHorizontal, "Settings").show(ui);
         let request = self.request().cloned();
         let Some(player) = &mut self.player else {
             return;
@@ -142,36 +166,38 @@ impl Theater {
         let mut settings = cx.settings.clone();
         let mut choice = None;
         let mut sleep = self.sleep;
-        lasting_menu(&opener, ui, |ui| {
+        lasting_menu(&opener, ui, 500.0, |ui| {
             let speed = player.state().speed;
             if let Some(speed) = chips(ui, "Speed", &SPEEDS, Some(speed)) {
                 player.set_speed(speed);
             }
-            let fit = player.state().fit;
-            if let Some(fit) = chips(ui, "Picture", &FITS, Some(fit)) {
-                player.set_fit(fit);
-            }
-            sleep_chips(ui, &mut sleep);
             if let Some(request) = &request {
                 choice = source_choices(ui, cx, request);
             }
             menu_line(ui);
-            if menu_item(ui, Icon::SkipBack, "Start over (0)") {
+            if menu_item(ui, Icon::SkipBack, "Start over") {
                 choice = Some(Choice::StartOver);
             }
-            if menu_item(ui, Icon::Camera, "Screenshot (Shift+S)") {
-                choice = Some(Choice::Screenshot);
-            }
-            if menu_item(ui, Icon::ExternalLink, "Go on in mpv") {
+            if menu_item(ui, Icon::MonitorPlay, "Continue in mpv") {
                 choice = Some(Choice::Outside);
             }
+            if menu_item(ui, Icon::Camera, "Screenshot") {
+                choice = Some(Choice::Screenshot);
+            }
             let playback = &mut settings.playback;
-            if menu_choice(ui, playback.volume_boost, "Volume up to 300%") {
-                playback.volume_boost ^= true;
+            let switch = |ui: &mut Ui, symbol, label, is_on: &mut bool| {
+                *is_on ^= Item::new(label).with(symbol).on(*is_on).show(ui);
+            };
+            let boost = &mut playback.volume_boost;
+            switch(ui, Icon::Volume2, "Volume boost", boost);
+            switch(ui, Icon::ChartNoAxesColumn, "Stats", &mut playback.stats);
+            menu_line(ui);
+            let fit = player.state().fit;
+            if let Some(fit) = chips(ui, "Picture", &FITS, Some(fit)) {
+                player.set_fit(fit);
             }
-            if menu_choice(ui, playback.stats, "Stats (i)") {
-                playback.stats ^= true;
-            }
+            menu_line(ui);
+            sleep_choices(ui, &mut sleep);
         });
         self.sleep = sleep;
         if settings != *cx.settings {
@@ -240,6 +266,7 @@ fn source_choices(ui: &mut Ui, cx: &Cx<'_>, request: &Request) -> Option<Choice>
         return None;
     }
     let via = &request.via;
+    menu_line(ui);
     if let Some(mode) = chips(ui, "Language", &MODES, Some(via.mode)) {
         choice = Some(Choice::Via(Via {
             mode,
@@ -278,47 +305,43 @@ fn source_choices(ui: &mut Ui, cx: &Cx<'_>, request: &Request) -> Option<Choice>
 }
 
 /// When it's to pause by itself.
-fn sleep_chips(ui: &mut Ui, sleep: &mut Option<Sleep>) {
+fn sleep_choices(ui: &mut Ui, sleep: &mut Option<Sleep>) {
     let label = match sleep {
         Some(Sleep::At(time)) => {
             let left = time.saturating_duration_since(Instant::now());
-            format!("Sleep timer: {} min left", left.as_secs().div_ceil(60))
+            format!("Sleep timer: {}m left", left.as_secs().div_ceil(60))
         }
         _ => "Sleep timer".to_owned(),
     };
-    menu_label(ui, &label);
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 0.0;
-        if chip(ui, sleep.is_none(), "Off") {
-            *sleep = None;
+    let now = sleep.is_none().then_some(0);
+    match chips(ui, &label, &SLEEP_AFTER, now) {
+        None => {}
+        Some(0) => *sleep = None,
+        Some(minutes) => {
+            let time = Instant::now() + Duration::from_secs(minutes * 60);
+            *sleep = Some(Sleep::At(time));
         }
-        if chip(ui, *sleep == Some(Sleep::AfterThis), "After this") {
-            *sleep = Some(Sleep::AfterThis);
-        }
-        for (minutes, name) in SLEEP_AFTER {
-            if chip(ui, false, name) {
-                *sleep = Some(Sleep::At(
-                    Instant::now() + Duration::from_secs(minutes * 60),
-                ));
-            }
-        }
-    });
+    }
+    if menu_choice(ui, *sleep == Some(Sleep::AfterThis), "After this one") {
+        *sleep = Some(Sleep::AfterThis);
+    }
 }
 
-/// A menu that stays open while things are set in it.
-fn lasting_menu(opener: &egui::Response, ui: &Ui, add: impl FnOnce(&mut Ui)) {
-    let height = ui.ctx().content_rect().height() - 170.0;
-    let popup = menu(opener).close_behavior(PopupCloseBehavior::CloseOnClickOutside);
+/// A menu above its button that stays open while things are set in it, at most
+/// so high.
+fn lasting_menu(opener: &egui::Response, ui: &Ui, height: f32, add: impl FnOnce(&mut Ui)) {
+    let room = opener.rect.top() - ui.ctx().content_rect().top();
+    // It stays off the button and the window's edge, and has edges itself.
+    let height = height.min(room - 24.0).max(80.0);
+    let popup = menu(opener)
+        .align(RectAlign::TOP_END)
+        .close_behavior(PopupCloseBehavior::CloseOnClickOutside);
     popup.show(|ui| {
+        ui.set_width(WIDTH);
         // So that it shows there's more.
         ui.spacing_mut().scroll.dormant_handle_opacity = 0.4;
         scrolled_at(height).show(ui, add);
     });
-}
-
-fn chip(ui: &mut Ui, is_on: bool, name: &str) -> bool {
-    let look = if is_on { Look::Chosen } else { Look::Word };
-    button(ui, look, None, name).clicked()
 }
 
 /// A few to choose from, side by side. Gives another one that was chosen.
@@ -328,38 +351,79 @@ fn chips<T: PartialEq + Copy>(
     options: &[(T, &str)],
     now: Option<T>,
 ) -> Option<T> {
-    let mut chosen = None;
+    const GAP: f32 = 4.0;
     menu_label(ui, label);
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 0.0;
-        for (value, name) in options {
-            let is_on = now == Some(*value);
-            if chip(ui, is_on, name) && !is_on {
-                chosen = Some(*value);
-            }
+    let size = vec2(ui.available_width(), 32.0);
+    let (row, _) = ui.allocate_exact_size(size, Sense::hover());
+    let count = options.len() as f32;
+    let width = (row.width() - GAP * (count - 1.0)) / count;
+    let mut chosen = None;
+    for (index, (value, name)) in options.iter().enumerate() {
+        let left = row.left() + (width + GAP) * index as f32;
+        let rect = row.with_min_x(left).with_max_x(left + width);
+        if chip(ui, rect, now == Some(*value), label, name) {
+            chosen = Some(*value);
         }
-    });
-    chosen
+    }
+    chosen.filter(|chosen| now != Some(*chosen))
+}
+
+/// One of them; `of` is what they're all about.
+fn chip(ui: &Ui, rect: Rect, is_on: bool, of: &str, name: &str) -> bool {
+    // The time that's left is in what they're about, too.
+    let of = of.split(':').next().unwrap_or(of);
+    let response = ui.interact(rect, ui.scope_id().with((of, name)), Sense::click());
+    response.widget_info(|| WidgetInfo::selected(Role::Button, true, is_on, name));
+    let theme = Theme::of(ui.ctx());
+    let is_lit = response.hovered() || response.has_focus();
+    let (ground, ink) = match (is_on, is_lit) {
+        (true, false) => (Color32::WHITE, Color32::BLACK),
+        (true, true) => (Color32::WHITE.gamma_multiply(0.9), Color32::BLACK),
+        (false, is_lit) => (theme.ink(if is_lit { 0.09 } else { 0.06 }), theme.text),
+    };
+    let painter = ui.painter();
+    painter.rect_filled(rect, RADIUS, ground);
+    let font = theme::sans(12.0);
+    painter.text(rect.center(), Align2::CENTER_CENTER, name, font, ink);
+    response.on_hover_cursor(CursorIcon::PointingHand).clicked()
+}
+
+/// How far something is moved, in words.
+pub(super) fn delay_text(delay: f64) -> String {
+    match delay {
+        d if d.abs() < 0.05 => "0s".to_owned(),
+        d if d > 0.0 => format!("+{d:.1}s"),
+        d => format!("−{:.1}s", d.abs()),
+    }
 }
 
 /// Moves something against the picture. Gives the delay there's to be.
 fn timing(ui: &mut Ui, label: &str, delay: f64) -> f64 {
-    let label = match delay {
-        0.0 => label.to_owned(),
-        _ => format!("{label}: {delay:+.1} s"),
-    };
-    let mut wanted = delay;
-    menu_label(ui, &label);
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 0.0;
-        for step in STEPS {
-            if chip(ui, false, &format!("{step:+}")) {
-                wanted += step;
-            }
+    let is_moved = delay.abs() >= 0.05;
+    let said = format!("{label}: {}", delay_text(delay));
+    let by = chips(ui, &said, &STEPS, None);
+    // It stays open: there's more to try.
+    if is_moved && lasting_item(ui, label, "Reset timing") {
+        return 0.0;
+    }
+    delay + by.unwrap_or_default()
+}
+
+/// A line of a menu that leaves it open.
+fn lasting_item(ui: &mut Ui, of: &str, label: &str) -> bool {
+    ui.push_id(of, |ui| {
+        let size = vec2(ui.available_width(), 32.0);
+        let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+        response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
+        let theme = Theme::of(ui.ctx());
+        let painter = ui.painter();
+        if response.hovered() || response.has_focus() {
+            painter.rect_filled(rect, RADIUS, theme.ink(0.09));
         }
-        if delay != 0.0 && chip(ui, false, "Reset") {
-            wanted = 0.0;
-        }
-    });
-    wanted
+        let at = rect.left_center() + vec2(10.0, 0.0);
+        let font = theme::sans(13.0);
+        painter.text(at, Align2::LEFT_CENTER, label, font, theme.text);
+        response.on_hover_cursor(CursorIcon::PointingHand).clicked()
+    })
+    .inner
 }

@@ -65,6 +65,35 @@ pub fn paint_line(
     rect
 }
 
+/// Paints a time whose digits are all as wide, so that nothing moves as it
+/// runs, and returns how wide it is. `None` only measures it.
+pub fn paint_digits(
+    painter: &Painter,
+    left_center: Option<Pos2>,
+    time: &str,
+    font: &FontId,
+    color: Color32,
+) -> f32 {
+    let lay = |letter: char| painter.layout_no_wrap(letter.to_string(), font.clone(), color);
+    let digit = lay('0').size().x;
+    let mut width = 0.0;
+    for letter in time.chars() {
+        let text = lay(letter);
+        let size = text.size();
+        let room = if letter.is_ascii_digit() {
+            digit
+        } else {
+            size.x
+        };
+        if let Some(at) = left_center {
+            let at = at + vec2(width + (room - size.x) / 2.0, -size.y / 2.0);
+            painter.galley(at, text, color);
+        }
+        width += room;
+    }
+    width
+}
+
 /// Paints a picture so that it fills `rect`, cut off where its shape differs.
 pub fn paint_picture(
     ui: &Ui,

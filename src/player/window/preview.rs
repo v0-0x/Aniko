@@ -40,6 +40,13 @@ impl Previews {
         }
     }
 
+    /// Whether there are pictures of this video: not once a few weren't made.
+    pub fn can_be(&self) -> bool {
+        const FAILURES: usize = 3;
+        let failed = self.pictures.iter().filter(|(_, made)| made.is_none());
+        self.ffmpeg.is_some() && failed.count() < FAILURES
+    }
+
     /// The picture at a time, or the closest one there is while it's made.
     pub fn at(
         &mut self,
