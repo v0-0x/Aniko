@@ -137,7 +137,13 @@ function more(look, choose) {
 export async function home(root) {
   const look = Object.assign({ order: "activity", isHere: false }, JSON.parse(localStorage.getItem(LOOK) || "{}"));
   let genre = null;
-  const [newer, programs, notes] = [updateBanner(), missingPrograms(), deviceNotes()];
+  const programs = missingPrograms();
+  const above = el("div.above-art.none", null, updateBanner(), deviceNotes());
+  const looking = el("p.card.looking", { hidden: true });
+  above.append(looking);
+  // What's in it comes and goes by itself.
+  const settle = () => above.classList.toggle("none", !above.innerText.trim());
+  new MutationObserver(settle).observe(above, { childList: true, subtree: true });
 
   const show = async () => {
     const { rows, unknown } = await api("home" + query({ order: look.order }));
@@ -183,21 +189,18 @@ export async function home(root) {
       state.status.canSync && syncButton(),
       iconButton("moreVertical", "Show, sort and more", more(look, choose)),
     );
-    const looking = unknown === 1 ? "1 anime in your library is" : `${unknown} anime in your library are`;
+    looking.hidden = !unknown;
+    fill(looking, unknown > 0 && [icon("refresh"), `${unknown} ${unknown === 1 ? "anime in your library is" : "anime in your library are"} still being looked up on AniList.`]);
     fill(
       root,
-      top,
-      tools,
-      top && el("div.cluster.glass.bell-cluster", null, bell()),
+      above,
+      el("div.art-and-tools", null, top, tools, top && el("div.cluster.glass.bell-cluster", null, bell())),
       el(
         "div.content",
         { class: top ? "over" : "" },
         !top && !isEmpty && el("h1", null, "Home"),
         slot("after-home-screen-toolbar"),
-        newer,
-        notes,
         isEmpty && welcome(),
-        unknown > 0 && el("p.card.looking", null, icon("refresh"), `${looking} still being looked up on AniList.`),
         programs,
         parts,
         slot("home-screen-bottom"),

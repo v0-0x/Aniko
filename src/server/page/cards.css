@@ -789,15 +789,20 @@
   margin-left: 6px;
 }
 
-.page > .cluster {
+.page > .cluster,
+.art-and-tools > .cluster {
   position: absolute;
   z-index: 3;
   top: calc(var(--bar) + 12px);
   right: var(--side);
 }
 
-.page > .bell-cluster {
+.art-and-tools > .bell-cluster {
   display: none;
+}
+
+.art-and-tools {
+  position: relative;
 }
 
 /* What's over the end of the art. */
@@ -972,7 +977,8 @@ section > h2:first-child {
     bottom: auto;
   }
 
-  .page > .cluster {
+  .page > .cluster,
+  .art-and-tools > .cluster {
     top: 16px;
     right: 16px;
   }
@@ -982,7 +988,7 @@ section > h2:first-child {
     left: 16px;
   }
 
-  .page > .bell-cluster {
+  .art-and-tools > .bell-cluster {
     right: auto;
     left: 16px;
     display: flex;

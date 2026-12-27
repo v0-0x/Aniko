@@ -87,6 +87,7 @@ async fn notes(State(backend): Of, Extension(caller): Extension<Caller>) -> Answ
             let (title, text) = note.text(device);
             json!({
                 "id": device.id,
+                "name": device.name,
                 "title": title,
                 "text": text,
                 "isTv": device.platform == "android",

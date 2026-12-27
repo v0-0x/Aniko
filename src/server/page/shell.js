@@ -9,6 +9,11 @@ export const app = window.SabikoApp || null;
 /** Whether the app plays videos itself, behind the page. */
 export const hasOwnPlayer = Boolean(app && app.hasVideo());
 
+const SYSTEMS = { linux: "Linux", macos: "macOS", windows: "Windows", android: "Android" };
+
+/** What Aniko runs on, and whether this page is on the same computer. */
+export const whereabouts = () => `${SYSTEMS[state.app.system] || state.app.system} · ${app ? "App" : state.app.isHere ? "Web UI" : "LAN"}`;
+
 /** The page is laid out this wide on a TV, in its own pixels. */
 const WIDTHS = [[1600, "Smallest"], [1440, "Small"], [1280, "Normal"], [1100, "Large"], [960, "Largest"]];
 const NORMAL = 1280;

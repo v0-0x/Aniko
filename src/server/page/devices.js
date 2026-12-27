@@ -1,11 +1,12 @@
 // The other computers and TVs at home: what Home says about them, and what
-// each gets, which is only decided at the computer Sabiko runs on.
+// each gets, which is only decided at the computer Aniko runs on.
 
 import {
-  api, attempt, chip, confirm, el, field, fill, heading, icon, iconButton, select, state, timeOfDay,
-  toast, toggle, word,
+  api, attempt, chip, confirm, el, field, fill, filled, icon, iconButton, select, state, timeOfDay, toast,
+  toggle, word,
 } from "./ui.js";
 import { redraw, whileShown } from "./live.js";
+import { group, line, pickOf, stack } from "./settingparts.js";
 import { controlsHere, parentalControls } from "./parental.js";
 import { upload } from "./upload.js";
 import { app } from "./shell.js";
@@ -24,14 +25,14 @@ export function deviceNotes() {
   const box = el("div");
   const update = async () => {
     const notes = await api("sharing/notes");
-    redraw(box, notes.length > 0 && el("div.lines.rows.notes", null, notes.map((note) => line(note, update))));
+    redraw(box, notes.map((note) => noteLine(note, update)));
   };
   update().catch(() => {});
   whileShown(box, update, AGAIN * 2);
   return box;
 }
 
-function line(note, update) {
+function noteLine(note, update) {
   const answer = (isYes) => async () => {
     await attempt(async () => {
       const done = await ask(note.id, "answer", { question: note.question, isYes });
@@ -39,19 +40,28 @@ function line(note, update) {
     });
     update();
   };
+  const small = { class: "small" };
   const putAway = () => attempt(() => api(`sharing/devices/${encodeURIComponent(note.id)}/note`, undefined, "DELETE")).then(update);
-  const symbol = note.question ? (note.isTv ? "tv" : "devices") : note.isVersion ? "raise" : "moon";
+  // One that's asleep is a line, what's to be decided a box.
+  if (!note.question && !note.isVersion) {
+    return el(
+      "p.asleep",
+      null,
+      icon("moon"),
+      el("span", null, el("strong", null, note.title), ` · ${note.text}`),
+      note.canWake && word(null, `Wake ${note.name}`, () => wake(note).then(update), small),
+    );
+  }
   return el(
-    "div.line",
+    "div.home-note",
     null,
-    icon(symbol),
-    el("span", null, el("strong", null, note.title), el("em", null, note.text)),
-    note.canWake && word(null, "Wake it", () => wake(note).then(update)),
+    icon(note.isVersion ? "raise" : note.isTv ? "tv" : "devices"),
+    el("div", null, el("strong", null, note.title), el("p", null, note.text)),
     note.question && [
-      word("check", note.question === "share" ? "Share my library" : "Use it", answer(true)),
-      word(null, "Not now", answer(false)),
+      word(null, "Not now", answer(false), { class: "small quiet" }),
+      filled(null, note.question === "share" ? "Share my library" : "Use it", answer(true), small),
     ],
-    note.isVersion && word(null, "OK", putAway),
+    note.isVersion && word(null, "OK", putAway, { class: "small quiet" }),
   );
 }
 
@@ -69,7 +79,7 @@ export function syncButton() {
 
 export function devices(make) {
   const { isHere } = make;
-  const [parts, list] = [el("div"), el("div")];
+  const [parts, list] = [el("div.rows-in"), el("div.rows-in")];
   let [found, drawn] = [null, ""];
   /** What the settings around the list depend on. */
   const facts = () => {
@@ -89,61 +99,55 @@ export function devices(make) {
   return parts;
 }
 
+const ABOUT =
+  "Watch the libraries of Aniko on your other computers at home, and share yours. Watching updates the list of the computer you watch on.";
+
 /** Everything but the list, which is in the middle of it. */
 function around(make, found, list, update) {
   const { controls } = found;
   const here = controls && controlsHere(controls, update);
+  const name = "Library sharing";
   if (!make.isHere) {
-    return [here, found.isOn ? list : el("p.note", null, "Library sharing is turned on at the computer Aniko runs on.")];
+    return group(name, ABOUT, here, found.isOn ? list : el("p.row-note", null, "Library sharing is turned on at the computer Aniko runs on."));
   }
-  const { onOff, line, now, redraw: save } = make;
-  const isShared = toggle(now("sharing", "enabled"), "Library sharing", (enabled) => save({ sharing: { enabled } }));
+  const { onOff, now, redraw: save } = make;
+  const isShared = toggle(now("sharing", "enabled"), name, (enabled) => save({ sharing: { enabled } }));
   // It stays on while someone keeps things away here.
-  isShared.querySelector("input").disabled = Boolean(controls);
+  isShared.firstChild.disabled = Boolean(controls);
+  const awake = found.isKeptAwake ? "Staying awake now. Another device is playing from it." : "While another device plays from it, and for 15 minutes after.";
   return [
-    here,
-    line("Library sharing", "Watch the libraries of your other computers with Aniko, and let them and your TV watch this one. Turn it on on each.", isShared),
-    found.isOn && [settings(make, found), list, goesTo(make, found), byAddress(line, update)],
-    !app && heading("While other devices watch"),
-    !app && onOff(
-      "sharing",
-      "keepAwake",
-      "Keep this computer awake",
-      found.isKeptAwake ? "Staying awake: another device plays from it, or just did." : "While another device plays from it, and for 15 minutes after.",
-    ),
+    group(name, ABOUT, here, line(name, "Turn it on on both computers.", isShared), found.isOn && [settings(make, found), list, goesTo(make, found), byAddress(update)]),
+    !app && group("While other devices watch", null, onOff("sharing", "keepAwake", "Keep this computer awake", awake)),
   ];
 }
 
-function settings({ onOff, typed, now }, found) {
+function settings({ onOff, typed }, found) {
   const synced = found.listsSynced;
-  const lists = !now("sharing", "syncLists")
-    ? "Off, each device's list, watch order and playlists stay as they are."
-    : "What you remove on one is removed on all. " +
-      (synced ? `Last synced with ${synced.with} at ${timeOfDay(synced.at)}.` : "Not synced yet: waiting for the hub.");
+  const lists = "What you remove on one device is removed on all. Turning this off leaves each device's list as it is.";
+  const when = synced ? ` Last synced with ${synced.with} at ${timeOfDay(synced.at)}.` : "";
   return [
-    typed("sharing", "name", "Name on the network", "What the other devices call this one.", { placeholder: now("sharing", "name") ? "This computer's name" : found.name }),
-    onOff("sharing", "autoSync", "Sync what you watched by itself", "When a device you share with is back on the network. The button on Home does it at once."),
+    typed("sharing", "name", "Name on the network", "Shown to the other Aniko apps.", { placeholder: found.name || "This computer's name" }),
+    onOff("sharing", "autoSync", "Sync watch history by itself", "When a paired device comes back on the network. Sync on Home does it at once."),
     found.devices.some((one) => one.isHub) && [
       onOff("sharing", "syncPrefs", "Same theme on all my devices", "Colors, look and player settings, on devices using your AniList account."),
-      onOff("sharing", "syncLists", "Same list and watch order on all my devices (experimental)", lists, true),
+      onOff("sharing", "syncLists", "Same list and watch order on all my devices (experimental)", lists + when, true),
     ],
   ];
 }
 
 /** Where what's downloaded from here goes. */
-function goesTo({ line, change }, { devices: all, downloadTo: chosen }) {
+function goesTo({ change }, { devices: all, downloadTo: chosen }) {
   const hosts = all.filter((one) => one.takesDownloads || one.id === chosen).map((one) => [one.id, one.name]);
   if (!hosts.length && !chosen) return null;
   if (!hosts.length) hosts.push([chosen, "A device that's gone"]);
-  const [name, text, none] = app
-    ? ["Downloads go to", "Episodes and torrents. That computer also plays torrents for this device.", "Nowhere"]
-    : ["Downloads from this computer go to", "Episodes, torrents and what the auto downloader takes.", "This computer"];
+  const none = app ? "Nowhere" : "This device";
+  const text = app ? "That computer also plays torrents for this device." : null;
   const choose = (id) => change("sharing", "downloadTo", id);
-  return line(name, text, select([["", none]].concat(hosts), chosen, choose));
+  return line("Downloads from this device go to", text, pickOf(192, [["", none]].concat(hosts), chosen, choose));
 }
 
-function byAddress(line, update) {
-  const address = field("192.168.1.20:43211", "", null, { class: "narrow", "aria-label": "Address" });
+function byAddress(update) {
+  const address = field("192.168.1.20:43211", "", null, { "aria-label": "Address" });
   const add = async () => {
     if (!address.value.trim()) return;
     button.disabled = true;
@@ -153,22 +157,29 @@ function byAddress(line, update) {
     address.value = "";
     update();
   };
-  const button = word("plus", "Add", add);
+  const button = word(null, "Add", add);
   address.addEventListener("keydown", (e) => e.key === "Enter" && add());
-  return line("Add by address", "For devices that don't find each other. The other one shows its address in these settings.", el("span.buttons", null, address, button));
+  const text = "For computers that don't find each other. The address is in the other computer's settings.";
+  return stack("Add by address", text, el("div.with-button", null, address, button));
 }
 
 function theList(found, isHere, update) {
   const { devices: all, addresses } = found;
-  const refresh = word("refresh", "Refresh", () => attempt(() => api("sharing/refresh", null)).then(update));
+  const refresh = word("refresh", "Refresh", () => attempt(() => api("sharing/refresh", null)).then(update), { class: "small quiet" });
   const none = found.isFindable
-    ? "Looking for other devices. Turn on library sharing there too."
-    : "Another program uses the network port that devices find each other by. Add them by their address.";
+    ? "Looking for Aniko apps… Turn on library sharing on the other computer too."
+    : "Another program uses the network port. Add the others by address below.";
+  const about = isHere
+    ? ["Turn on ", el("b", null, "Share my library"), " for those that may watch this computer's anime."]
+    : ["What each of them gets is decided at the computer Aniko runs on."];
   return [
-    heading("Devices on this network", all.length || null, refresh),
-    el("p", null, addresses.length ? `This computer is at ${addresses.join(", ")}.` : "This computer isn't on a network."),
-    all.length ? all.map((one) => device(one, found, isHere, update)) : el("p", null, none),
-    !isHere && all.length > 0 && el("p.note", null, "What each of them gets is decided at the computer Aniko runs on."),
+    el(
+      "div.setting.on-network",
+      null,
+      el("div", null, el("strong", null, "Aniko apps on this network"), el("p", null, about, addresses.length > 0 && ` This computer is at ${addresses.join(", ")}.`)),
+      refresh,
+    ),
+    all.length ? all.map((one) => device(one, found, isHere, update)) : el("p.row-note.quiet", null, none),
   ];
 }
 
@@ -176,81 +187,92 @@ function theList(found, isHere, update) {
 function device(one, found, isHere, update) {
   const act = (path, body, said) => () => attempt(() => ask(one.id, path, body), said).then(update);
   const remove = () =>
-    confirm(`Remove ${one.name}?`, "What it was given is taken back. It's found again once it's on the network.", "Remove", () =>
+    confirm(`Remove ${one.name} from the list?`, "What it was given is taken back. It shows up again when it's back on the network.", "Remove", () =>
       attempt(() => api("sharing/devices/" + encodeURIComponent(one.id), undefined, "DELETE")).then(update),
     );
+  const quiet = { class: "small quiet" };
+  const share = toggle(one.isAllowed, `Share my library with ${one.name}`, (isOn) => act("", { what: "library", isGiven: isOn })());
   return el(
-    "section.device",
+    "div.setting.device",
     null,
     el(
-      "div.line",
+      "div.device-head",
       null,
-      el("i.lamp", { class: one.isOnline ? "on" : "", title: one.isOnline ? "On" : "Off or away" }),
-      el("span", null, el("strong", null, one.name), el("em", null, one.facts)),
-      one.isWaking && el("em", null, "Waking…"),
-      !one.isWaking && !one.isOnline && one.canWake && word("moon", "Wake", () => wake(one).then(update)),
-      isHere && [
-        one.offers && word(null, "Use its library", act("answer", { question: "use", isYes: true })),
-        one.takesDownloads && word("upload", "Upload", () => upload(one.id)),
-        !one.isOnline && iconButton("close", "Remove", remove),
-      ],
+      el(
+        "div",
+        null,
+        el("strong", null, el("i.lamp", { class: one.isOnline ? "on" : "", title: one.isOnline ? "On" : "Off or away" }), one.name, one.isHub && el("span.badge.on", null, "mediaserver")),
+        el("p", null, one.facts),
+        one.versionNote && el("p.warning", null, one.versionNote),
+      ),
+      el(
+        "div.set",
+        null,
+        isHere && one.takesDownloads && word("upload", "Upload", () => upload(one.id), quiet),
+        isHere && one.offers && word(null, "Use its library", act("answer", { question: "use", isYes: true }), quiet),
+        !one.isOnline && one.canWake && word("moon", one.isWaking ? "Waking…" : "Wake", () => wake(one).then(update), { class: "small quiet", disabled: one.isWaking }),
+        isHere && !one.isHub && [el("small", null, "Share my library"), share],
+        isHere && !one.isOnline && iconButton("close", `Remove ${one.name}`, remove, { class: "small" }),
+      ),
     ),
-    one.versionNote && el("p.note", null, one.versionNote),
-    isHere && el("div.given", null, one.isHub ? hub(one, found, act) : given(one, act, update), account(one, act)),
+    isHere && [one.isHub ? hub(one, found, act) : one.isAllowed && given(one, act, update), account(one, act)],
   );
 }
 
-const setting = (name, text, ...control) =>
-  el("div.setting", null, el("div", null, el("strong", null, name), el("p", null, text)), control);
+/** Something that goes with a device. */
+const part = (name, text, control) => el("div.part", null, el("div", null, el("strong", null, name), el("p", null, text)), control);
 
-/** What a device gets. */
+/** What a device gets with the library. */
 function given(one, act, update) {
-  const grant = (what, isGiven, name, text) => setting(name, text, toggle(isGiven, name, (isOn) => act("", { what, isGiven: isOn })()));
-  return [
-    grant("library", one.isAllowed, "Share my library", "It can watch what's in it."),
-    one.isAllowed && [
-      grant("account", one.mayUseAccount, "Share my AniList account", "What it watches updates your list and progress."),
-      grant("downloads", one.mayDownload, "Let it download here", "Its downloads, torrents and uploads go to this computer's library."),
-      setting(
-        "Parental controls",
-        "Block 18+ anime, genres or titles, and see what it watched.",
-        el("span.buttons", null, one.hasRules && el("em.good", null, "On"), word("shield", one.hasRules ? "Change" : "Set up", () => parentalControls(one, update))),
-      ),
-    ],
-  ];
+  const grant = (what, isGiven, name, text) => part(name, text, toggle(isGiven, name, (isOn) => act("", { what, isGiven: isOn })()));
+  return el(
+    "div.given",
+    null,
+    grant("account", one.mayUseAccount, "Share my AniList account", "What it watches updates your list and progress."),
+    grant("downloads", one.mayDownload, "Let it download here", "Its downloads, torrents and uploads go to this computer's library."),
+    part(
+      ["Parental controls", one.hasRules && el("span.badge.good", null, "On")],
+      "Block 18+ anime, genres or titles, and see what it watched.",
+      word("shield", one.hasRules ? "Change" : "Set up", () => parentalControls(one, update), { class: "small" }),
+    ),
+  );
 }
 
 /** The AniList account a device lends. */
 function account(one, act) {
   if (!one.shares || !one.sharesAccount) return null;
-  return one.isAccountUsed
-    ? setting(`Using the AniList account ${one.name} shares`, "Your list and progress here are that account's.", word(null, "Stop using it", act("account", { isUsed: false })))
-    : setting(
-        `${one.name} shares its AniList account with you`,
-        "Use it here instead of this computer's own login.",
-        word(null, "Use it", act("account", { isUsed: true }, `Using ${one.name}'s AniList account`)),
-      );
+  const { name, isHub, isAccountUsed: isUsed } = one;
+  const title = isUsed
+    ? isHub ? `Using the AniList login ${name} gives this device` : `Using ${name}'s AniList account`
+    : isHub ? `${name} gives this device an AniList login` : `${name} shares its AniList account with you`;
+  const text = isUsed ? "Your list and progress here are that account's." : "Use it here instead of this device's own login.";
+  const button = isUsed
+    ? word(null, "Stop using it", act("account", { isUsed: false }), { class: "small quiet" })
+    : filled(null, "Use it", act("account", { isUsed: true }), { class: "small" });
+  return el("div.given", null, part(title, text, button));
 }
 
 function hub(one, { isLoggedIn }, act) {
+  const note = (...text) => el("div.given", null, el("p", null, text));
   if (!one.shares) {
-    const text =
-      one.address && one.isOnline
-        ? `On its dashboard (http://${one.address}), turn on Devices › this device › Share the library.`
-        : "It's off or away.";
-    return el("p.note", null, text);
+    return one.address && one.isOnline
+      ? note(`On its dashboard (http://${one.address}), turn on Devices › this device › Share the library.`)
+      : note(`${one.name} is off or away.`);
   }
-  if (!isLoggedIn) return el("p.note", null, "Keeps this computer in step with others on the same AniList account.");
+  if (!isLoggedIn) return note("Keeps this device in sync with others on the same AniList account.");
   const send = async (e) => {
     const button = e.currentTarget;
     button.disabled = true;
     await attempt(async () => toast(await ask(one.id, "send"), false, true));
     button.disabled = false;
   };
-  return [
-    setting("Send it everything from this computer", "Your AniList login, theme, player settings and what you watched.", word(null, "Send", send)),
-    setting("Give it my AniList login", "It can then log in the devices you choose on its dashboard, like a TV.", word(null, "Give", act("login", null, `${one.name} has your AniList login`))),
-  ];
+  const small = { class: "small" };
+  return el(
+    "div.given",
+    null,
+    part("Send it everything from this device", "Your AniList login, theme, player settings and watch positions.", filled(null, "Send", send, small)),
+    part("Give it my AniList login", "Lets it log in devices you choose on its dashboard, like a TV.", word(null, "Give", act("login", null, `${one.name} has your AniList login`), small)),
+  );
 }
 
 // --- in the library ----------------------------------------------------------------------------

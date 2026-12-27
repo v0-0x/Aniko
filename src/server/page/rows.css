@@ -456,13 +456,12 @@
   }
 
   .extensions .acts > .word {
-    width: 40px;
-    overflow: hidden;
-    white-space: nowrap;
+    font-size: 0;
   }
 
   .extensions .acts > .word > .icon {
-    margin-right: 16px;
+    margin: 0;
+    font-size: 16px;
   }
 
   .extensions .acts > .badge > .icon {

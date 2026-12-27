@@ -1,11 +1,10 @@
-// Newer versions of Sabiko, and what's new in this one. They're installed
+// Newer versions of Aniko, and what's new in this one. They're installed
 // from the computer it runs on only.
 
-import {
-  ago, api, attempt, dialog, el, fill, filled, heading, icon, iconButton, plural, state, word,
-} from "./ui.js";
-import { copy, waitForRestart } from "./system.js";
-import { app } from "./shell.js";
+import { ago, api, attempt, dialog, el, fill, filled, icon, plural, state, word } from "./ui.js";
+import { group, line } from "./settingparts.js";
+import { commandLine, waitForRestart } from "./system.js";
+import { app, whereabouts } from "./shell.js";
 
 /** How often it's asked how an update goes on, in milliseconds. */
 const EVERY = 1500;
@@ -16,50 +15,58 @@ const SEEN = "news-seen";
 
 /** What a newer version is, and what there's to do about it. */
 function panel(all, isOnHome, look) {
-  const { stage, latest } = all;
+  const { stage, latest, isInstalling } = all;
+  const isReady = stage === "ready";
+  const isWaiting = isReady && (all.command || app);
   const title = {
     idle: `Aniko ${latest.name} is available`,
-    ready: all.command || app ? `Aniko ${latest.name} is ready to install` : `Aniko ${latest.name} is installed`,
+    ready: isWaiting ? `Aniko ${latest.name} is ready to install` : `Aniko ${latest.name} is installed`,
     failed: "Aniko couldn't be updated",
   }[stage] || `Updating to Aniko ${latest.name}`;
   const since = all.changeCount > 0 && `${plural(all.changeCount, "change")} since your version`;
-  const text = stage !== "idle" ? all.message : (all.canInstall !== false && since) || all.how;
+  const { isHere } = state.app;
+  const texts = stage !== "idle" ? [all.message] : [since, isHere ? !all.canInstall && all.how : "It's installed on the computer Aniko runs on."];
+  const small = { class: "small" };
   const install = () => attempt(() => api("updates/install", null)).then(look);
   const restart = async () => {
     if (await attempt(() => api("updates/restart", null))) waitForRestart();
   };
   const later = () => attempt(() => api("updates/later", null)).then(look);
   const button = {
-    idle: all.canInstall && filled("download", "Update", install),
-    failed: all.canInstall && filled("refresh", "Try again", install),
-    ready: app ? filled("download", "Install", () => app.install()) : filled("refresh", "Restart Aniko", restart),
+    idle: all.canInstall && filled("download", "Update", install, small),
+    failed: all.canInstall && filled("retry", "Retry", install, small),
+    ready: app ? filled("download", "Install", () => app.install(), small) : filled("refresh", "Restart Aniko", restart, small),
   }[stage];
-  const { isHere } = state.app;
+  const sign = { idle: icon("raise"), failed: icon("alert"), ready: icon(isWaiting ? "download" : "check") }[stage] || el("i.spinner");
+  const hasNews = stage === "idle" && (all.changes.length > 0 || all.note);
   const left = all.changeCount - all.changes.length;
+  const log = all.log || [];
+  const news = hasNews && el("div.more-of-it", { hidden: true }, all.note && el("p", null, all.note), el("ul", null, all.changes.map((change) => el("li", null, change))), left > 0 && el("small", null, `and ${plural(left, "more change")}`));
+  const turn = (e) => {
+    news.hidden = !news.hidden;
+    e.currentTarget.classList.toggle("open", !news.hidden);
+  };
   return el(
-    "div.update",
-    null,
+    "div.card.update",
+    { class: stage === "failed" ? "failed" : isReady && !isWaiting ? "installed" : "" },
     el(
-      "div.line",
+      "div.update-head",
       null,
-      el("span", null, el("strong", null, title), el("em", null, text || (!isHere && "It's installed on the computer Aniko runs on."))),
-      all.isInstalling ? el("i.spinner") : isHere && button,
-      isHere && isOnHome && !all.isInstalling && word(null, "Later", later),
-    ),
-    all.isInstalling && el("span.progress", null, el("u", { style: { width: (all.progress || 0) * 100 + "%" } })),
-    all.isInstalling && all.log && all.log.length > 0 && el("p.note", null, all.log[all.log.length - 1]),
-    all.command && el("p.command", null, el("code", null, all.command), iconButton("copy", "Copy", () => copy(all.command))),
-    stage === "idle" &&
-      (all.changes.length > 0 || all.note) &&
+      sign,
+      el("div", null, el("strong", null, title), texts.map((text) => text && el("p", null, text))),
       el(
-        "details",
+        "span.buttons",
         null,
-        el("summary", null, "What's new in it"),
-        all.note && el("p.note", null, all.note),
-        el("ul", null, all.changes.map((change) => el("li", null, change))),
-        left > 0 && el("p.note", null, `and ${left} more`),
+        hasNews && el("button.word.small.opens", { onclick: turn }, "What's new", icon("chevronDown")),
+        isHere && !isInstalling && button,
+        isHere && isOnHome && !isInstalling && word(null, "Later", later, { class: "small quiet" }),
       ),
-    stage === "failed" && all.log && all.log.length > 0 && el("details", null, el("summary", null, "What the programs printed"), el("pre.log", null, all.log.join("\n"))),
+    ),
+    isInstalling &&
+      el("div.more-of-it", null, el("span.progress", null, el("u", { style: { width: (all.progress || 0) * 100 + "%" } })), log.length > 0 && el("small.printed", null, log[log.length - 1])),
+    all.command && el("div.more-of-it", null, commandLine(all.command)),
+    news,
+    stage === "failed" && log.length > 0 && el("details.more-of-it", null, el("summary", null, "Output"), el("pre.log", null, log.join("\n"))),
   );
 }
 
@@ -87,31 +94,51 @@ export function updateBanner() {
   });
 }
 
+/** Where things stand, as a word in its tone and what's to say about it. */
+function standing(all) {
+  const name = all.latest && all.latest.name;
+  if (all.isChecking) return ["", "Checking…"];
+  if (all.isInstalling) return ["on", `Updating to ${name}`, all.message];
+  if (all.stage === "ready") return ["good", `${name} installed`, all.message];
+  if (all.isAvailable) return ["on", `${name} available`, all.canInstall === false && all.how];
+  if (all.latest) return ["good", "Up to date", all.note];
+  if (all.error) return ["warning", "Couldn't check"];
+  return ["", "Not checked yet", "Checked after Aniko starts, then every 6 hours."];
+}
+
 export function updates(make) {
-  const [build, checked, found, check, more] = [el("span"), el("span"), el("strong", null, "Updates"), el("span"), el("div")];
+  const [build, newer, found] = [el("code"), el("div"), el("div.rows-in")];
   const box = el(
     "div",
     null,
-    make.line(`Aniko ${state.app.version}`, build, word("sparkles", "What's new", () => showNews())),
-    make.isHere && make.onOff("updates", "beta", "Beta versions", "Each new version first, as soon as it's made. They can have rough edges."),
-    el("div.setting", null, el("div", null, found, el("p", null, checked)), check),
-    more,
+    group(
+      "Aniko",
+      null,
+      line("Version", whereabouts(), el("span", null, state.app.version), build),
+      line("What's new", null, word(null, "Show", () => showNews(), { class: "small quiet" })),
+    ),
+    newer,
+    group(
+      "Updates",
+      "New versions are offered here and on Home.",
+      make.isHere && make.onOff("updates", "beta", "Beta updates", "Get each new version first, before the stable release. Betas can have rough edges."),
+      found,
+    ),
   );
   return followed(box, (all, look) => {
-    build.textContent = all.commit ? `Built from ${all.commit}.` : "Not built as a package.";
-    checked.textContent = all.checkedAt ? `Last looked for ${ago(all.checkedAt)}, then every 6 hours.` : "Looked for after Aniko starts, then every 6 hours.";
-    const text = all.latest ? (all.isAvailable ? "There's a newer version" : "Aniko is up to date") : all.error ? "Updates couldn't be looked for" : "Updates";
-    found.textContent = all.isChecking ? "Looking for updates" : text;
-    const ask = () => {
-      attempt(() => api("updates/check", null)).then(look);
-      fill(check, el("i.spinner"));
-    };
-    fill(check, all.isChecking ? el("i.spinner") : make.isHere && word("refresh", "Check for updates", ask));
+    build.textContent = all.commit || "";
+    build.hidden = !all.commit;
+    const isNews = all.latest && (all.isAvailable || all.stage !== "idle");
+    fill(newer, isNews && panel(all, false, look));
+    const [tone, says, text] = standing(all);
+    const check = () => attempt(() => api("updates/check", null)).then(look);
+    const when = all.checkedAt ? `${ago(all.checkedAt)}. Checked every 6 hours.` : "Never";
     fill(
-      more,
-      all.error ? [el("p.bad", null, all.error.what), el("p.note", null, all.error.hint)] : all.note && el("p.note", null, all.note),
-      all.latest && (all.isAvailable || all.stage !== "idle") && panel(all, false, look),
-      all.latest && all.latest.page && el("a.word", { href: all.latest.page, target: "_blank", rel: "noopener" }, icon("open"), "The newest version on GitHub"),
+      found,
+      line("Status", text, el("span.badge", { class: tone }, says)),
+      all.latest && line("Newest version", null, el("a", { href: all.latest.page, target: "_blank", rel: "noopener" }, all.latest.name)),
+      line("Last check", all.isChecking ? "Checking now…" : when, make.isHere && word("refresh", "Check for updates", check, { class: "small", disabled: all.isChecking })),
+      all.error && el("div.row-note", null, el("p.bad", null, all.error.what), el("p", null, all.error.hint)),
     );
   });
 }
@@ -126,14 +153,15 @@ async function showNews(seen) {
     const releases = all.filter((one) => one.id > (seen || 0));
     localStorage.setItem(SEEN, all[0].id);
     if (!releases.length) return;
-    dialog("What's new in Aniko", (box, close) => {
+    const make = (body, close) => {
       const change = ({ title, text, page }) =>
-        el("div.change", null, page ? el("a", { href: "#/" + page, onclick: close }, title) : el("strong", null, title), el("p", null, text));
-      box.append(
-        el("div.scroll", null, releases.map((one) => [heading(one.title), one.changes.map(change)])),
+        el("li", null, page ? el("a", { href: "#/" + page, onclick: close }, title) : el("strong", null, title), el("p", null, text));
+      body.append(
+        el("div.releases", null, releases.map((one) => el("section", null, el("h3", null, icon("sparkles"), one.title), el("ul", null, one.changes.map(change))))),
         el("footer", null, filled(null, "Got it", close)),
       );
-    });
+    };
+    dialog("What's new in Aniko", make, null, 640);
   });
 }
 

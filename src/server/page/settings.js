@@ -1,18 +1,45 @@
 // Settings. A change is saved as it's made. Another device doesn't get those
 // about how this computer is set up.
 
-import { api, attempt, choices, el, empty, field, fill, heading, select, state, tabs, toggle } from "./ui.js";
-import { SECTIONS } from "./sections.js";
-import { app } from "./shell.js";
+import { api, attempt, el, empty, field, fill, icon, select, signed, state } from "./ui.js";
+import { refill } from "./live.js";
+import { whereabouts } from "./shell.js";
+import { pageOf, pages } from "./sections.js";
+import { maker } from "./settingparts.js";
 
-/** A setting: its name and what it does at the left, how it's set at the right. */
-export const line = (name, text, ...control) =>
-  el("div.setting", null, el("div", null, el("strong", null, name), text && el("p", null, text)), control);
+/** What a text is compared by. */
+const fold = (text) => text.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
+const wordsOf = (text) => fold(text).split(/[^a-z0-9]+/).filter(Boolean);
+
+/** Whether each of the words begins one in a text. */
+function matches(words, ...texts) {
+  const found = wordsOf(texts.join(" "));
+  return words.every((word) => found.some((one) => one.startsWith(word)));
+}
+
+/** Leaves only what has the words; all of a group or a part that's named so. */
+function sift(section, part, words) {
+  const groups = Array.from(section.querySelectorAll(".settings-group"));
+  const named = groups.filter((group) => {
+    const names = Array.from(group.children).filter((one) => !one.classList.contains("settings-rows"));
+    return matches(words, ...names.map((one) => one.textContent));
+  });
+  const rows = Array.from(section.querySelectorAll(".settings-rows > *, .rows-in > *")).filter((row) => !row.matches(".rows-in, .settings-group"));
+  const isRow = (row) => row.classList.contains("setting");
+  const isMeant = (row) => named.some((group) => group.contains(row)) || (isRow(row) && matches(words, row.textContent, row.dataset.words || ""));
+  const some = rows.filter(isMeant);
+  const all = !some.some(isRow) && matches(words, part.name, part.about, part.words) ? rows : some;
+  rows.forEach((row) => row.classList.toggle("sifted", !all.includes(row)));
+  groups.forEach((group) => group.classList.toggle("sifted", !group.querySelector(".setting:not(.sifted)")));
+  section.classList.toggle("sifted", !all.length);
+  return all.length > 0;
+}
 
 export async function settings(root, params, asked) {
   let all = await api("settings");
-  let tab = asked.get("tab") || "library";
-  let lookedFor = "";
+  const known = pages();
+  let { page, part } = pageOf(known, asked.get("tab"));
+  let lookedFor = [];
   const { isHere } = state.app;
 
   /** Saves changes like `{ ui: { theme } }`. */
@@ -24,87 +51,104 @@ export async function settings(root, params, asked) {
     else show();
     return isDone;
   };
-  const change = (section, key, value) => save({ [section]: { [key]: value } });
-  const now = (section, key) => all.settings[section][key];
-  const as = (section, key, read) => (value) => change(section, key, read ? read(value) : value);
-
-  /** What the sections are made with. */
-  const make = {
+  const make = maker({
     isHere,
-    get all() {
-      return all;
-    },
-    now,
+    get: () => all,
     save,
-    change,
-    line,
-    /** The same, and what depends on it is drawn again. */
+    opened: new Set(),
     redraw: async (changes) => {
       if (await save(changes)) {
         all = await api("settings");
         show();
       }
     },
-    /** `again` when others depend on it. */
-    onOff: (section, key, name, text, again) =>
-      line(name, text, toggle(now(section, key), name, (value) => (again ? make.redraw({ [section]: { [key]: value } }) : change(section, key, value)))),
-    one: (section, key, name, text, options) => line(name, text, choices(options, now(section, key), as(section, key))),
-    pick: (section, key, name, text, options, again) =>
-      line(name, text, select(options, now(section, key), (value) => (again ? make.redraw({ [section]: { [key]: value } }) : change(section, key, value)))),
-    typed: (section, key, name, text, props, read) =>
-      line(name, text, field(name, now(section, key), as(section, key, read), Object.assign({ class: "narrow", placeholder: "" }, props))),
-    number: (section, key, name, text, min, max) =>
-      line(name, text, field(name, now(section, key), as(section, key, Number), { type: "number", min, max, class: "short" })),
-    /** From 0 to 1, shown as a share of a hundred. */
-    share: (section, key, name, text, min, max) => {
-      const shown = el("b.share", null, Math.round(now(section, key) * 100) + "%");
-      const range = el("input", { type: "range", min, max, value: Math.round(now(section, key) * 100), "aria-label": name });
-      range.addEventListener("input", () => (shown.textContent = range.value + "%"));
-      range.addEventListener("change", () => change(section, key, range.value / 100));
-      return line(name, text, el("span.range", null, range, shown));
-    },
-  };
+  });
 
-  const names = SECTIONS.filter((section) => (isHere || !section.isHere) && !(app && section.isComputers));
-  const panel = el("div.panel");
-  const nav = el("div");
+  const panel = el("div.settings-panel");
+  const nav = el("nav", { "aria-label": "Settings sections" });
+  const menu = el("div.settings-menu");
+  const search = field("Search settings", "", null, { type: "search" });
 
-  /** The settings that have all of the words, by section. */
-  const found = (words) => {
-    const parts = names.map(({ name, about, show }) => {
-      const has = (text) => words.every((word) => text.toLowerCase().includes(word));
-      const lines = Array.from(el("div", null, show(make)).querySelectorAll(".setting"));
-      const fits = has(`${name} ${about || ""}`) ? lines : lines.filter((line) => has(line.textContent));
-      return fits.length > 0 && [heading(name), fits];
-    });
-    return parts.some(Boolean) ? parts : empty("search", "No such setting", "Try fewer words.");
-  };
-  const show = () => {
-    const words = lookedFor.toLowerCase().split(/\s+/).filter(Boolean);
-    const section = names.find((one) => one.id === tab) || names[0];
-    const choose = (chosen) => {
-      tab = chosen;
-      history.replaceState(null, "", "#/settings?tab=" + tab);
-      dispatchEvent(new Event("moved"));
-      show();
-    };
-    fill(nav, !words.length && tabs(names.map((one) => [one.id, one.name]), section.id, choose));
-    fill(panel, words.length ? found(words) : section.show(make));
-  };
-  const search = field("Find a setting", "", null, { class: "narrow", type: "search" });
-  search.addEventListener("input", () => {
-    lookedFor = search.value;
+  const open = (id) => {
+    ({ page, part } = pageOf(known, id));
+    lookedFor = [];
+    search.value = "";
+    history.replaceState(null, "", "#/settings?tab=" + id);
+    dispatchEvent(new Event("moved"));
     show();
+  };
+
+  /** Every part, with only the settings that have the words. */
+  const found = () => {
+    const parts = [].concat(...known.map((one) => one.parts));
+    const none = empty("search", "No settings match", "Try other words, or pick a section on the left.");
+    const sections = parts.map((one) =>
+      el(
+        "section.found-part",
+        null,
+        el("button", { onclick: () => open(one.id) }, icon(one.icon), el("span", null, one.name), icon("chevronRight")),
+        one.show(make),
+      ),
+    );
+    const siftAll = () => {
+      const found = sections.map((section, i) => sift(section, parts[i], lookedFor));
+      none.hidden = found.some(Boolean);
+    };
+    const box = el("div", null, sections, none);
+    siftAll();
+    // Some of them come once they're looked up.
+    new MutationObserver(siftAll).observe(box, { childList: true, subtree: true });
+    return box;
+  };
+  const shownPart = (one, i) =>
+    el(
+      "section.settings-part",
+      { "data-part": one.id },
+      page.parts.length > 1 &&
+        one.name !== page.name &&
+        !one.isTitled && [el("h3.part-name", null, icon(one.icon), one.name), el("p.part-about", null, one.about)],
+      one.show(make),
+    );
+  const show = () => {
+    const link = (one) =>
+      el("button", { class: one === page && !lookedFor.length ? "on" : "", "aria-current": one === page && !lookedFor.length ? "page" : null, onclick: () => open(one.id) }, icon(one.icon), el("span", null, one.name));
+    refill(nav, known.map(link));
+    fill(menu, select(known.map((one) => [one.id, one.name]), page.id, open));
+    refill(
+      panel,
+      !isHere && el("p.only-there", null, "Folders, programs and the network are set up on the computer Aniko runs on."),
+      lookedFor.length ? found() : [el("header", null, el("h2", null, page.name), el("p", null, page.about)), page.parts.map(shownPart)],
+    );
+    if (!part) return;
+    const at = panel.querySelector(`[data-part="${part}"]`);
+    part = null;
+    if (at) requestAnimationFrame(() => at.scrollIntoView({ block: "start" }));
+  };
+  search.addEventListener("input", () => {
+    lookedFor = wordsOf(search.value);
+    show();
+  });
+  search.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || !search.value) return;
+    e.stopPropagation();
+    open(page.id);
   });
   fill(
     root,
     el(
       "div.content.settings",
       null,
-      el("div.title", null, el("h1", null, "Settings"), search),
-      nav,
+      el(
+        "aside",
+        null,
+        el("h1", null, "Settings"),
+        signed("search", search),
+        menu,
+        nav,
+        el("p.about-app", null, `Aniko ${state.app.version} · ${whereabouts()}`),
+        el("p.about-app", null, "Made by simo :)"),
+      ),
       panel,
-      !isHere && el("p.note", null, "Folders, programs and the network are set up on the computer Aniko runs on."),
     ),
   );
   show();
