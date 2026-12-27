@@ -131,7 +131,7 @@ html.native .player {
   font-size: 20px;
 }
 
-.player .symbol > svg {
+.player .symbol > svg.icon {
   width: 24px;
   height: 24px;
 }
@@ -1080,7 +1080,7 @@ html.native .player {
   background: rgba(0, 0, 0, 0.4);
 }
 
-.thumbs > .huge > svg {
+.player .huge > svg.icon {
   width: 32px;
   height: 32px;
 }
