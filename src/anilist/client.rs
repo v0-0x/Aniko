@@ -57,7 +57,7 @@ pub(super) const MEDIA_FIELDS: &str = "
     title { romaji english native userPreferred }
     synonyms
     coverImage { extraLarge large color }
-    bannerImage genres averageScore popularity
+    bannerImage genres averageScore meanScore popularity
     startDate { year month day }
     nextAiringEpisode { airingAt episode }";
 

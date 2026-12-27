@@ -12,7 +12,7 @@ use serde_json::Value;
 use crate::anilist::{Media, MediaId};
 use crate::db::Db;
 use crate::util::text::{first_non_empty, regex};
-use crate::util::{Result, http};
+use crate::util::{Error, Result, http};
 
 const HOUR: Duration = Duration::from_secs(3600);
 const WEEK: Duration = Duration::from_secs(7 * 24 * 3600);
@@ -129,7 +129,8 @@ pub fn fetch(db: &Db, id: MediaId) -> Result<Episodes> {
     }
     let missed = format!("anizip-miss:{id}");
     if db.cached::<bool>(&missed).is_some() {
-        return Ok(known(db, id).unwrap_or_default());
+        let error = || Error("ani.zip couldn't be reached a moment ago.".to_owned());
+        return known(db, id).ok_or_else(error);
     }
     let raw = match http::get_json::<RawAnime>(&format!(
         "https://api.ani.zip/mappings?anilist_id={id}"

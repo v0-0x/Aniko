@@ -109,9 +109,11 @@ pub struct Button<'a> {
     radius: Option<u8>,
     width: Option<f32>,
     icon: f32,
-    /// Other letters and another gap than its size has.
+    /// Other letters than its size has.
     letters: Option<f32>,
-    gap: Option<f32>,
+    /// Its padding and its gap.
+    space: Option<(f32, f32)>,
+    icon_color: Option<Color32>,
 }
 
 impl<'a> Button<'a> {
@@ -129,7 +131,8 @@ impl<'a> Button<'a> {
             width: None,
             icon: 16.0,
             letters: None,
-            gap: None,
+            space: None,
+            icon_color: None,
         }
     }
 
@@ -187,10 +190,15 @@ impl<'a> Button<'a> {
         Self { letters, ..self }
     }
 
-    /// With this much between its icon and its label.
-    pub fn tight(self, gap: f32) -> Self {
-        let gap = Some(gap);
-        Self { gap, ..self }
+    /// With this much at its sides, and between its icon and its label.
+    pub fn spaced(self, padding: f32, gap: f32) -> Self {
+        let space = Some((padding, gap));
+        Self { space, ..self }
+    }
+
+    pub fn icon_color(self, color: Color32) -> Self {
+        let icon_color = Some(color);
+        Self { icon_color, ..self }
     }
 
     /// While it's at it, it turns instead of being clicked.
@@ -215,7 +223,8 @@ impl<'a> Button<'a> {
             radius,
         } = self.size.measures();
         let radius = self.radius.unwrap_or(radius);
-        let (font, gap) = (self.letters.unwrap_or(font), self.gap.unwrap_or(gap));
+        let font = self.letters.unwrap_or(font);
+        let (padding, gap) = self.space.unwrap_or((padding, gap));
         let has_icon = self.symbol.is_some() || self.is_loading;
         let label = if self.is_icon { "" } else { self.label };
         let text = ui.painter().layout_no_wrap(
@@ -261,7 +270,8 @@ impl<'a> Button<'a> {
             } else {
                 paint_icon
             };
-            paint(painter, center, symbol, icon, colors.text);
+            let color = self.icon_color.unwrap_or(colors.text);
+            paint(painter, center, symbol, icon, color);
         }
         if let Some(symbol) = self.after {
             let at = rect.center() + vec2(natural / 2.0 - padding - icon / 2.0, 0.0);

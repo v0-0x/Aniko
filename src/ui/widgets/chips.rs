@@ -3,7 +3,7 @@
 use egui::{Color32, CursorIcon, Rect, Response, Role, Sense, Ui, WidgetInfo, pos2, vec2};
 use lucide_icons::Icon;
 
-use super::buttons::focus_line;
+use super::buttons::{Size, focus_line};
 use super::paint::paint_icon;
 use crate::ui::theme::{self, RADIUS, Theme};
 
@@ -28,8 +28,14 @@ pub fn chips<T: PartialEq + Clone>(
 fn chips_of<'a, T: PartialEq + Clone + 'a>(
     ui: &mut Ui,
     chosen: &mut T,
-    options: impl Iterator<Item = (&'a T, &'a str, Option<usize>)>,
+    options: impl DoubleEndedIterator<Item = (&'a T, &'a str, Option<usize>)>,
 ) -> bool {
+    // In the same order in a row that starts from the right.
+    let options: Vec<_> = if ui.layout().prefer_right_to_left() {
+        options.rev().collect()
+    } else {
+        options.collect()
+    };
     let mut changed = false;
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
@@ -46,43 +52,96 @@ fn chips_of<'a, T: PartialEq + Clone + 'a>(
 
 /// One of them.
 pub fn chip(ui: &mut Ui, is_on: bool, name: &str, count: Option<usize>) -> Response {
-    chip_of(ui, is_on, name, count, 12.0)
+    let chip = Chip {
+        count,
+        ..Chip::new(name)
+    };
+    chip.show(ui, is_on)
 }
 
 /// The same with a little more around it, for what a whole page is about.
 pub fn wide_chip(ui: &mut Ui, is_on: bool, name: &str) -> bool {
-    chip_of(ui, is_on, name, None, 14.0).clicked() && !is_on
+    let chip = Chip {
+        padding: Some(14.0),
+        ..Chip::new(name)
+    };
+    chip.show(ui, is_on).clicked() && !is_on
 }
 
-fn chip_of(ui: &mut Ui, is_on: bool, name: &str, count: Option<usize>, padding: f32) -> Response {
-    let theme = Theme::of(ui.ctx());
-    let lay_out = |text: String, font| {
-        ui.painter()
-            .layout_no_wrap(text, font, Color32::PLACEHOLDER)
-    };
-    let text = lay_out(name.to_owned(), theme::medium(13.0));
-    let count = count.map(|n| lay_out(n.to_string(), theme::medium(10.0)));
-    let count_width = count.as_ref().map_or(0.0, |count| count.size().x + 6.0);
-    let size = vec2(text.size().x + count_width + 2.0 * padding, 32.0);
-    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-    response.widget_info(|| WidgetInfo::selected(Role::Button, true, is_on, name));
-    let hover = ui.ctx().animate_bool(response.id, response.hovered());
-    let ground = if is_on { 0.12 } else { 0.08 * hover };
-    let painter = ui.painter();
-    painter.rect_filled(rect, RADIUS, theme.ink(ground));
-    focus_line(painter, &response);
-    let color = if is_on {
-        theme.text
-    } else {
-        theme.muted.lerp_to_gamma(theme.text, hover)
-    };
-    let at = pos2(rect.left() + padding, rect.center().y);
-    if let Some(count) = count {
-        let at = at + vec2(text.size().x + 6.0, -count.size().y / 2.0);
-        painter.galley(at, count, if is_on { theme.muted } else { theme.faint });
+/// One of them, with everything it can have.
+pub struct Chip<'a> {
+    name: &'a str,
+    symbol: Option<Icon>,
+    count: Option<usize>,
+    size: Size,
+    padding: Option<f32>,
+}
+
+impl<'a> Chip<'a> {
+    pub fn new(name: &'a str) -> Self {
+        Self {
+            name,
+            symbol: None,
+            count: None,
+            size: Size::Small,
+            padding: None,
+        }
     }
-    painter.galley(at - vec2(0.0, text.size().y / 2.0), text, color);
-    response.on_hover_cursor(CursorIcon::PointingHand)
+
+    pub fn with(self, symbol: Icon) -> Self {
+        let symbol = Some(symbol);
+        Self { symbol, ..self }
+    }
+
+    pub fn size(self, size: Size) -> Self {
+        Self { size, ..self }
+    }
+
+    pub fn show(self, ui: &mut Ui, is_on: bool) -> Response {
+        const ICON: f32 = 14.0;
+        const GAP: f32 = 6.0;
+        let theme = Theme::of(ui.ctx());
+        let (height, padding, font) = match self.size {
+            Size::Tiny => (28.0, 10.0, 12.0),
+            Size::Small => (32.0, 12.0, 13.0),
+            Size::Usual | Size::Large => (36.0, 12.0, 13.0),
+        };
+        let padding = self.padding.unwrap_or(padding);
+        let lay_out = |text: String, font| {
+            ui.painter()
+                .layout_no_wrap(text, font, Color32::PLACEHOLDER)
+        };
+        let text = lay_out(self.name.to_owned(), theme::medium(font));
+        let count = self
+            .count
+            .map(|n| lay_out(n.to_string(), theme::medium(10.0)));
+        let count_width = count.as_ref().map_or(0.0, |count| count.size().x + GAP);
+        let icon_width = self.symbol.map_or(0.0, |_| ICON + GAP);
+        let width = icon_width + text.size().x + count_width + 2.0 * padding;
+        let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
+        response.widget_info(|| WidgetInfo::selected(Role::Button, true, is_on, self.name));
+        let hover = ui.ctx().animate_bool(response.id, response.hovered());
+        let ground = if is_on { 0.12 } else { 0.08 * hover };
+        let painter = ui.painter();
+        painter.rect_filled(rect, RADIUS, theme.ink(ground));
+        focus_line(painter, &response);
+        let color = if is_on {
+            theme.text
+        } else {
+            theme.muted.lerp_to_gamma(theme.text, hover)
+        };
+        let mut at = pos2(rect.left() + padding, rect.center().y);
+        if let Some(symbol) = self.symbol {
+            paint_icon(painter, at + vec2(ICON / 2.0, 0.0), symbol, ICON, color);
+            at.x += icon_width;
+        }
+        if let Some(count) = count {
+            let at = at + vec2(text.size().x + GAP, -count.size().y / 2.0);
+            painter.galley(at, count, if is_on { theme.muted } else { theme.faint });
+        }
+        painter.galley(at - vec2(0.0, text.size().y / 2.0), text, color);
+        response.on_hover_cursor(CursorIcon::PointingHand)
+    }
 }
 
 /// A page's sections: words on a line, the open one underlined.
@@ -124,7 +183,7 @@ fn tab_of(
         .painter()
         .layout_no_wrap(label.to_owned(), font, Color32::PLACEHOLDER);
     let count = count.map(|n| {
-        let font = theme::sans(11.0);
+        let font = theme::sans(14.0);
         ui.painter()
             .layout_no_wrap(n.to_string(), font, theme.faint)
     });

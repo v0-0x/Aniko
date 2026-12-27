@@ -296,7 +296,7 @@ fn own_folder(files: &Index, id: MediaId, library: &[PathBuf]) -> Option<PathBuf
 
 /// The qualities to choose from, as ani-cli calls them, and their names.
 pub const QUALITIES: [(&str, &str); 5] = [
-    ("best", "Best"),
+    ("best", "Best available"),
     ("1080", "1080p"),
     ("720", "720p"),
     ("480", "480p"),

@@ -403,13 +403,13 @@ impl EntryView {
         let files = || self.episodes.iter().filter_map(|e| e.file.as_ref());
         let hosts: BTreeSet<_> = files().filter_map(|f| f.host.as_ref()).collect();
         if hosts.is_empty() {
-            return "here".to_owned();
+            return "downloaded".to_owned();
         }
         let hosts: Vec<_> = hosts.into_iter().map(|h| h.name.as_str()).collect();
         let hosts = hosts.join(", ");
         match files().any(|f| f.host.is_none()) {
-            true => format!("here · some on {hosts}"),
-            false => format!("on {hosts}"),
+            true => format!("downloaded · some on {hosts}"),
+            false => format!("available · on {hosts}"),
         }
     }
 }

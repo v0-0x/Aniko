@@ -1,8 +1,8 @@
 //! Something to answer or to look at before going on, over everything else.
 
 use egui::{
-    Align, CornerRadius, Frame, Id, Layout, Margin, Modal, ModalResponse, Rect, ScrollArea, Stroke,
-    Ui, UiBuilder, Vec2, vec2,
+    Align, Color32, CornerRadius, Frame, Id, Layout, Margin, Modal, ModalResponse, Rect,
+    ScrollArea, Stroke, Ui, UiBuilder, Vec2, vec2,
 };
 use lucide_icons::Icon;
 
@@ -37,9 +37,14 @@ pub fn dialog(
             top: SIDE as i8,
             bottom: AT_BUTTONS as i8,
         });
+    // The page fades towards its own ground.
+    let behind = match theme.is_light {
+        true => Color32::from_white_alpha(BEHIND.a()),
+        false => BEHIND,
+    };
     Modal::new(Id::unique(name))
         .frame(frame)
-        .backdrop_color(BEHIND)
+        .backdrop_color(behind)
         .show(ui, |ui| {
             ui.set_width(width);
             let corner = ui.max_rect().right_top() + vec2(8.0, -4.0);

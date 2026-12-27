@@ -10,6 +10,11 @@ use crate::shelf::main_folder;
 use crate::util::format::count;
 use crate::util::process;
 
+/// Whether this computer has files of an anime.
+pub fn has_own_files(cx: &Cx<'_>, id: MediaId) -> bool {
+    cx.backend.files().own(id).next().is_some()
+}
+
 /// The part of an anime's menu that's about its files here.
 pub fn files_menu(ui: &mut egui::Ui, cx: &mut Cx<'_>, id: MediaId) {
     let index = cx.backend.files();
@@ -17,19 +22,20 @@ pub fn files_menu(ui: &mut egui::Ui, cx: &mut Cx<'_>, id: MediaId) {
     if files.is_empty() {
         return;
     }
-    menu_line(ui);
-    menu_label(ui, &format!("{} here", count(files.len(), "file")));
-    if menu_item(ui, Icon::FolderOpen, "Open folder") {
-        open_folder(cx, id);
+    let label = format!("{} on this computer", count(files.len(), "file"));
+    menu_label(ui, &label);
+    if menu_item(ui, Icon::EyeOff, "Ignore its files") {
+        cx.backend.ignore_files(files.clone());
     }
-    if menu_item(ui, Icon::Link2, "Match to another anime…") {
-        cx.actions.push(Action::MatchFiles(files.clone()));
-    }
-    if menu_item(ui, Icon::Link2Off, "Unmatch its files") {
+    if menu_item(ui, Icon::Link2Off, "Unmatch files") {
         cx.backend.unmatch_files(files.clone());
     }
-    if menu_item(ui, Icon::EyeOff, "Ignore its files") {
-        cx.backend.ignore_files(files);
+    if menu_item(ui, Icon::Link2, "Match to another anime…") {
+        cx.actions.push(Action::MatchFiles(files));
+    }
+    menu_line(ui);
+    if menu_item(ui, Icon::FolderOpen, "Open folder") {
+        open_folder(cx, id);
     }
 }
 

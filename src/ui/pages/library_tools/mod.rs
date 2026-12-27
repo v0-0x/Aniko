@@ -19,7 +19,7 @@ use unmatched::Unmatched;
 
 use super::content;
 use crate::ui::cx::{Cx, Page, ToolsTab};
-use crate::ui::widgets::{Hint, Look, button, page_title_with, tabs};
+use crate::ui::widgets::{Button, icon_button, page_title_with, tabs};
 
 pub struct LibraryToolsPage {
     tab: ToolsTab,
@@ -47,12 +47,13 @@ impl Page for LibraryToolsPage {
     fn show(&mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>) {
         content(ui, |ui| {
             page_title_with(ui, "Library tools", |ui| scan_buttons(ui, cx));
+            ui.add_space(18.0);
             let index = cx.backend.files();
             if let Some(mine) = cx.mine {
                 self.missing.update(&mine.shelf);
             }
             let options = [
-                (ToolsTab::Folders, "Folders and matches", None),
+                (ToolsTab::Folders, "Folders & matches", None),
                 (
                     ToolsTab::Unmatched,
                     "Unmatched",
@@ -68,7 +69,7 @@ impl Page for LibraryToolsPage {
                 (ToolsTab::Ignored, "Ignored", Some(index.ignored.len())),
             ];
             tabs(ui, &mut self.tab, &options);
-            ui.add_space(16.0);
+            ui.add_space(17.0);
             match self.tab {
                 ToolsTab::Folders => self.folders.show(ui, cx),
                 ToolsTab::Unmatched => self.unmatched.show(ui, cx, &index),
@@ -82,21 +83,15 @@ impl Page for LibraryToolsPage {
 }
 
 fn scan_buttons(ui: &mut egui::Ui, cx: &Cx<'_>) {
-    let progress = cx.backend.scan_progress();
-    let can_scan = progress.is_none() && !cx.settings.library.folders.is_empty();
+    ui.spacing_mut().item_spacing.x = 4.0;
+    let is_scanning = cx.backend.scan_progress().is_some();
+    let can_scan = !is_scanning && !cx.settings.library.folders.is_empty();
     ui.add_enabled_ui(can_scan, |ui| {
-        let label = "Match everything again";
-        let again = button(ui, Look::Word, Some(Icon::RefreshCw), label);
-        if again.hint("What you matched by hand stays").clicked() {
+        if icon_button(ui, Icon::RefreshCw, "Re-match everything").clicked() {
             cx.backend.scan(true);
         }
-        let label = if progress.is_some() {
-            "Scanning…"
-        } else {
-            "Scan"
-        };
-        let scan = button(ui, Look::Word, Some(Icon::FolderSync), label);
-        if scan.hint("Look for new files").clicked() {
+        let scan = Button::icon(Icon::FolderSync, "Scan for new files");
+        if scan.loading(is_scanning).show(ui).clicked() {
             cx.backend.scan(false);
         }
     });

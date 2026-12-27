@@ -384,15 +384,6 @@ fn genre_link(ui: &mut Ui, genre: &str) -> Response {
     response.on_hover_cursor(CursorIcon::PointingHand)
 }
 
-/// A titled row of anime or manga, unless it's empty.
-pub fn media_row(ui: &mut Ui, cx: &mut Cx<'_>, name: &str, media: &[Arc<Media>]) {
-    if media.iter().any(|media| is_shown(media, cx)) {
-        heading(ui, name, None);
-        posters(ui, cx, name, media);
-        ui.add_space(26.0);
-    }
-}
-
 /// Whether the user doesn't mind seeing it.
 fn is_shown(media: &Media, cx: &Cx<'_>) -> bool {
     !(media.is_adult && cx.settings.ui.hide_adult)

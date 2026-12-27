@@ -1,21 +1,26 @@
 //! What's written in, chosen or switched on: a line to write on, a menu of
 //! choices, a slot with a knob.
 
+use std::ops::RangeInclusive;
+
 use egui::text::{CCursor, CCursorRange};
 use egui::{
-    Align2, Color32, CursorIcon, Margin, Popup, Rect, Response, RichText, Role, Sense, Stroke,
-    StrokeKind, TextEdit, Ui, Vec2, ViewportCommand, WidgetInfo, pos2, vec2,
+    Align2, Color32, CursorIcon, Margin, Painter, Popup, Rect, Response, RichText, Role, Sense,
+    Stroke, StrokeKind, TextEdit, Ui, Vec2, ViewportCommand, WidgetInfo, pos2, vec2,
 };
 use lucide_icons::Icon;
 
+use super::arrange::inside;
 use super::buttons::focus_line;
 use super::menus::{menu, menu_choice, menu_item};
-use super::paint::{fit_text, paint_icon};
+use super::paint::{fit_text, paint_icon, paint_middle};
 use super::words::words;
 use crate::ui::theme::{self, Theme, rgb};
 
 /// How tall a line to write on is.
 const HEIGHT: f32 = 36.0;
+/// And what's in a row of a list.
+const SMALL_HEIGHT: f32 = 32.0;
 
 /// Something to write in or choose from, with what it's called above it and
 /// more about it below.
@@ -247,8 +252,48 @@ pub fn dropdown_of<T: PartialEq + Clone, S: AsRef<str>>(
     paint_icon(painter, at, Icon::ChevronDown, 16.0, theme.faint);
     let response = response.on_hover_cursor(CursorIcon::PointingHand);
 
+    choose_from(&response, width, chosen, options)
+}
+
+/// The same with a box around it, smaller: for one in every row of a list.
+pub fn small_dropdown<T: PartialEq + Clone>(
+    ui: &mut Ui,
+    id: &str,
+    width: f32,
+    chosen: &mut T,
+    options: &[(T, &str)],
+) -> bool {
+    let theme = Theme::of(ui.ctx());
+    let name = options.iter().find(|(option, _)| option == chosen);
+    let name = name.map_or("", |(_, name)| name);
+    let (rect, _) = ui.allocate_exact_size(vec2(width, SMALL_HEIGHT), Sense::hover());
+    let response = ui.interact(rect, ui.scope_id().with(id), Sense::click());
+    let is_enabled = ui.is_enabled();
+    response.widget_info(|| WidgetInfo::labeled(Role::ComboBox, is_enabled, name));
+    let painter = ui.painter();
+    paint_box(painter, rect, theme);
+    let at = rect.left_center() + vec2(12.0, 0.0);
+    let font = theme::sans(12.0);
+    paint_middle(painter, at, name, font, theme.text, width - 32.0);
+    let at = rect.right_center() - vec2(13.0, 0.0);
+    paint_icon(painter, at, Icon::ChevronDown, 12.0, theme.text);
+    let response = response.on_hover_cursor(CursorIcon::PointingHand);
+    choose_from(&response, width, chosen, options)
+}
+
+fn paint_box(painter: &Painter, rect: Rect, theme: Theme) {
+    painter.rect(rect, 8.0, theme.surface, theme.line(), StrokeKind::Inside);
+}
+
+/// The menu of a dropdown. Says whether another one is chosen now.
+fn choose_from<T: PartialEq + Clone, S: AsRef<str>>(
+    opener: &Response,
+    width: f32,
+    chosen: &mut T,
+    options: &[(T, S)],
+) -> bool {
     let mut changed = false;
-    menu(&response).show(|ui| {
+    menu(opener).show(|ui| {
         let height = ui.ctx().content_rect().height() * 0.5;
         egui::ScrollArea::vertical()
             .max_height(height)
@@ -264,6 +309,105 @@ pub fn dropdown_of<T: PartialEq + Clone, S: AsRef<str>>(
             });
     });
     changed
+}
+
+/// A number to write or to step up and down.
+pub struct NumberField<'a> {
+    id: &'a str,
+    width: f32,
+    range: RangeInclusive<i32>,
+    /// Said before it, faintly.
+    label: &'a str,
+    /// Smaller, with a box around it.
+    is_small: bool,
+}
+
+impl<'a> NumberField<'a> {
+    pub fn new(id: &'a str, width: f32, range: RangeInclusive<i32>) -> Self {
+        Self {
+            id,
+            width,
+            range,
+            label: "",
+            is_small: false,
+        }
+    }
+
+    pub fn label(self, label: &'a str) -> Self {
+        Self { label, ..self }
+    }
+
+    pub fn small(self) -> Self {
+        let is_small = true;
+        Self { is_small, ..self }
+    }
+
+    /// Says whether it's another number now: once it's written, not while.
+    pub fn show(self, ui: &mut Ui, value: &mut i32) -> bool {
+        const STEPS: f32 = 16.0;
+        let theme = Theme::of(ui.ctx());
+        let (height, font, left) = match self.is_small {
+            true => (SMALL_HEIGHT, 12.0, 9.0),
+            false if self.label.is_empty() => (HEIGHT, 14.0, 2.0),
+            false => (HEIGHT, 14.0, 28.0),
+        };
+        let (rect, whole) = ui.allocate_exact_size(vec2(self.width, height), Sense::hover());
+        let id = ui.scope_id().with(self.id);
+        let is_writing = ui.memory(|m| m.has_focus(id));
+        let kept: Option<String> = ui.data(|d| d.get_temp(id));
+        let kept = kept.filter(|_| is_writing);
+        let mut text = kept.unwrap_or_else(|| value.to_string());
+        if self.is_small {
+            paint_box(ui.painter(), rect, theme);
+        }
+        let at = rect.left_center() + vec2(2.0, 1.5);
+        let label_font = theme::sans(12.0);
+        paint_middle(ui.painter(), at, self.label, label_font, theme.faint, 24.0);
+
+        let mut space = rect.shrink2(vec2(0.0, 1.0));
+        space.min.x += left;
+        space.max.x -= STEPS + 4.0;
+        let response = inside(ui, id.with("text"), space, |ui| {
+            let field = TextEdit::singleline(&mut text)
+                .id(id)
+                .font(theme::sans(font))
+                .margin(Margin::ZERO)
+                .align(Align2::LEFT_CENTER)
+                .min_size(space.size())
+                .frame(egui::Frame::NONE)
+                .desired_width(space.width());
+            ui.add(field)
+        });
+        if !self.is_small {
+            line_below(ui, &whole, response.has_focus());
+        }
+        let has_minus = *self.range.start() < 0;
+        text.retain(|c| c.is_ascii_digit() || has_minus && c == '-');
+        let is_kept = response.lost_focus() && !ui.input(|i| i.key_pressed(egui::Key::Escape));
+        let written = text.parse::<i32>().ok().filter(|_| is_kept);
+        ui.data_mut(|d| d.insert_temp(id, text));
+
+        let mut stepped = None;
+        for (symbol, up, by) in [(Icon::ChevronUp, -1.0, 1), (Icon::ChevronDown, 1.0, -1)] {
+            let center = rect.right_center() + vec2(-STEPS / 2.0 - 3.0, up * 4.5);
+            let space = Rect::from_center_size(center, vec2(STEPS, 9.0));
+            let step = ui.interact(space, id.with(by), Sense::click());
+            let color = if step.hovered() {
+                theme.text
+            } else {
+                theme.faint
+            };
+            paint_icon(ui.painter(), center, symbol, 10.0, color);
+            if step.clicked() {
+                stepped = Some(value.saturating_add(by));
+            }
+        }
+        let new = stepped.or(written);
+        let new = new.map(|new| new.clamp(*self.range.start(), *self.range.end()));
+        let new = new.filter(|new| new != value);
+        *value = new.unwrap_or(*value);
+        new.is_some()
+    }
 }
 
 /// Something that's on or off: a slot with a knob in it.
@@ -330,11 +474,22 @@ pub fn check_box(ui: &mut Ui, rect: Rect, is_on: bool, label: &str) -> bool {
     let square = Rect::from_center_size(rect.center(), Vec2::splat(16.0));
     let painter = ui.painter();
     if is_on {
-        painter.rect_filled(square, 4.0, theme.accent);
+        painter.rect_filled(square, 2.5, theme.accent);
         paint_icon(painter, square.center(), Icon::Check, 12.0, theme.on_accent);
     } else {
-        let line = Stroke::new(1.0, theme.ink(if response.hovered() { 0.6 } else { 0.3 }));
-        painter.rect_stroke(square, 4.0, line, StrokeKind::Inside);
+        let (ground, line) = if theme.is_light {
+            (Color32::WHITE, 0x76_76_76)
+        } else {
+            (rgb(0x3b_3b_3b), 0x85_85_85)
+        };
+        let line = rgb(line).lerp_to_gamma(theme.text, if response.hovered() { 0.3 } else { 0.0 });
+        painter.rect(
+            square,
+            2.5,
+            ground,
+            Stroke::new(1.0, line),
+            StrokeKind::Inside,
+        );
     }
     response.on_hover_cursor(CursorIcon::PointingHand).clicked()
 }

@@ -4,13 +4,13 @@ use std::sync::Arc;
 
 use egui::scroll_area::ScrollBarVisibility;
 use egui::{
-    Color32, CursorIcon, Direction, Galley, Pos2, Rect, Response, Role, Sense, Shape, Stroke,
-    StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2,
+    Color32, CursorIcon, Direction, Frame, Galley, Pos2, Rect, Response, Role, Sense, Shape,
+    Stroke, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2,
 };
 use lucide_icons::Icon;
 
-use super::paint::{ease, paint_icon, paint_in_line, paint_line};
-use crate::ui::theme::{self, Theme};
+use super::paint::{ease, paint_icon, paint_in_line, paint_line, paint_waiting};
+use crate::ui::theme::{self, RADIUS, Theme};
 
 /// How long something takes to arrive, and how much later the next one does.
 const ARRIVES: f64 = 0.3;
@@ -106,6 +106,54 @@ enum Arrows {
     /// On the pictures there, whenever there are more: they're as wide as a
     /// screen for their height.
     OnPictures,
+}
+
+/// Where posters will be, while they're being looked up: their shapes, coming
+/// and going softly.
+pub fn waiting_posters(ui: &mut Ui, width: f32) {
+    const HOW_MANY: usize = 12;
+    let height = |width: f32| width * 1.5 + 24.0;
+    grid(ui, HOW_MANY, width, height, |ui, _, rect| {
+        paint_waiting(ui, rect.with_max_y(rect.bottom() - 24.0), RADIUS);
+        let mut words = rect.with_min_y(rect.bottom() - 14.0);
+        words.set_width(rect.width() * 0.75);
+        paint_waiting(ui, words, 4);
+    });
+}
+
+/// Words with something at the other end of their row, `width` wide: below
+/// them where there's no room for both. `end` starts at the right.
+pub fn with_end<R>(
+    ui: &mut Ui,
+    width: f32,
+    start: impl FnOnce(&mut Ui),
+    end: impl FnOnce(&mut Ui) -> R,
+) -> R {
+    const HEIGHT: f32 = 36.0;
+    const GAP: f32 = 12.0;
+    let area = ui.available_rect_before_wrap();
+    // Those that are lower than a field are in its middle.
+    let words = area.with_min_y(area.top() + 2.0);
+    let words = inside(ui, "start", words, |ui| {
+        start(ui);
+        ui.min_rect()
+    });
+    let is_beside = words.right() + GAP + width <= area.right() && words.height() <= HEIGHT;
+    let top = if is_beside {
+        area.top()
+    } else {
+        words.bottom() + GAP
+    };
+    let at = pos2(area.right() - width, top);
+    let rect = Rect::from_min_size(at, vec2(width, HEIGHT));
+    let layout = egui::Layout::right_to_left(egui::Align::Center);
+    let builder = UiBuilder::new()
+        .id_salt("end")
+        .max_rect(rect)
+        .layout(layout);
+    let shown = end(&mut ui.new_child(builder));
+    ui.advance_cursor_after_rect(Rect::from_min_max(area.min, rect.max));
+    shown
 }
 
 /// A row of equally large things. Arrows at its ends move it sideways: they're
@@ -354,6 +402,58 @@ pub fn inside<R>(
     let layout = egui::Layout::top_down(egui::Align::Min);
     let builder = UiBuilder::new().id_salt(id).max_rect(rect).layout(layout);
     add(&mut ui.new_child(builder))
+}
+
+/// Things next to each other, all together in the middle of the page.
+pub fn in_middle(ui: &mut Ui, id: impl egui::AsIdSalt, add: impl FnOnce(&mut Ui)) {
+    let id = ui.scope_id().with(id);
+    // Their width is known once they're there.
+    let width: f32 = ui.data(|d| d.get_temp(id)).unwrap_or_default();
+    ui.horizontal(|ui| {
+        ui.add_space(((ui.available_width() - width) / 2.0).max(0.0));
+        let shown = ui.horizontal(add).response.rect.width();
+        if (shown - width).abs() > 0.5 {
+            ui.data_mut(|d| d.insert_temp(id, shown));
+            ui.ctx().request_discard("its middle is known now");
+        }
+    });
+}
+
+/// Buttons and words at the right of `rect`, the last of them first. Gives
+/// where the first of them starts.
+pub fn at_end(ui: &mut Ui, rect: Rect, add: impl FnOnce(&mut Ui)) -> f32 {
+    let layout = egui::Layout::right_to_left(egui::Align::Center);
+    let builder = UiBuilder::new()
+        .id_salt("end")
+        .max_rect(rect)
+        .layout(layout);
+    let mut end = ui.new_child(builder);
+    add(&mut end);
+    end.min_rect().left().min(rect.right())
+}
+
+/// Rows as in [`seen_rows`], with a line around all of them and between them.
+pub fn framed_rows(ui: &mut Ui, height: f32, count: usize, mut show: impl FnMut(&mut Ui, usize)) {
+    let line = Theme::of(ui.ctx()).line();
+    framed(ui, |ui| {
+        // The line below each is part of its height.
+        seen_rows(ui, height, count, |ui, index| {
+            let rect = ui.max_rect();
+            if index + 1 < count {
+                ui.painter()
+                    .hline(rect.x_range(), rect.bottom() - 0.5, line);
+            }
+            show(ui, index);
+        });
+        ui.add_space(-1.0 - ui.spacing().item_spacing.y);
+    });
+}
+
+/// Things that belong together, with a line around them.
+pub fn framed<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let line = Theme::of(ui.ctx()).line();
+    let frame = Frame::new().stroke(line).corner_radius(12);
+    frame.show(ui, add).inner
 }
 
 /// A row on a hairline with its buttons at the right, the last of them first.

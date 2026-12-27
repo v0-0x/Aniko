@@ -11,6 +11,8 @@ pub struct Listed {
     pub folder: Folder,
     /// With how many of its files, the most first.
     pub matches: Vec<(MediaId, String, usize)>,
+    /// That of the only anime it's matched to.
+    pub cover: String,
 }
 
 impl Listed {
@@ -21,8 +23,17 @@ impl Listed {
             Some(media) => media.title(language).to_owned(),
             None => format!("AniList {id}"),
         };
-        let matches = folder.matches().into_iter();
+        let matches = folder.matches();
+        let cover = match matches.as_slice() {
+            [(id, _)] => {
+                let media = backend.anilist.known_media(*id);
+                media.map_or(String::new(), |media| media.cover().to_owned())
+            }
+            _ => String::new(),
+        };
+        let matches = matches.into_iter();
         Self {
+            cover,
             matches: matches.map(|(id, n)| (id, title(id), n)).collect(),
             folder,
         }

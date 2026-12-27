@@ -34,6 +34,8 @@ fn menu_style(style: &mut Style) {
 pub struct Item<'a> {
     label: &'a str,
     symbol: Option<Icon>,
+    /// Whether there's a tick instead of the icon, or only room for one.
+    tick: Option<bool>,
     /// Whether it's the one chosen of several.
     is_on: bool,
     /// What's at its end, faintly.
@@ -49,6 +51,7 @@ impl<'a> Item<'a> {
         Self {
             label,
             symbol: None,
+            tick: None,
             is_on: false,
             note: "",
             count: 0,
@@ -60,6 +63,12 @@ impl<'a> Item<'a> {
     pub fn with(self, symbol: impl Into<Option<Icon>>) -> Self {
         let symbol = symbol.into();
         Self { symbol, ..self }
+    }
+
+    /// One of several choices, with the check at its start.
+    pub fn ticked(self, is_on: bool) -> Self {
+        let tick = Some(is_on);
+        Self { tick, ..self }
     }
 
     pub fn on(self, is_on: bool) -> Self {
@@ -98,7 +107,8 @@ impl<'a> Item<'a> {
             theme.text
         };
         let note = painter.layout_no_wrap(self.note.to_owned(), theme::sans(12.0), theme.faint);
-        let icon_width = self.symbol.map_or(0.0, |_| ICON + GAP);
+        let has_icon = self.symbol.is_some() || self.tick.is_some();
+        let icon_width = if has_icon { ICON + GAP } else { 0.0 };
         let end_width = if self.is_on { 14.0 + GAP } else { 0.0 }
             + if self.note.is_empty() {
                 0.0
@@ -111,14 +121,16 @@ impl<'a> Item<'a> {
         let (rect, response) =
             ui.allocate_at_least(vec2(width.max(198.0), self.height), Sense::click());
         response.widget_info(|| {
-            WidgetInfo::selected(Role::Button, true, self.is_on, self.label.to_owned())
+            let is_on = self.is_on || self.tick == Some(true);
+            WidgetInfo::selected(Role::Button, true, is_on, self.label.to_owned())
         });
         let painter = ui.painter();
         if response.hovered() || response.has_focus() {
             painter.rect_filled(rect, RADIUS, theme.ink(0.09));
         }
         let at = rect.left_center() + vec2(GAP, 0.0);
-        if let Some(symbol) = self.symbol {
+        let tick = self.tick.filter(|is_on| *is_on).map(|_| Icon::Check);
+        if let Some(symbol) = self.symbol.or(tick) {
             let center = at + vec2(ICON / 2.0, 0.0);
             paint_fine_icon(painter, center, symbol, ICON, theme.muted);
         }

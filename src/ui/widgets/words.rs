@@ -8,7 +8,7 @@ use egui::{
 use lucide_icons::Icon;
 
 use super::buttons::Button;
-use super::paint::{fit_text, icon, paint_in_line, spinner};
+use super::paint::{fit_text, icon, paint_icon, paint_in_line, spinner};
 use crate::ui::theme::{self, Theme};
 
 /// How tall buttons and fields in a row are, and a page's title.
@@ -97,6 +97,27 @@ pub fn group_name(ui: &mut Ui, text: &str) {
 /// A section's title, with a hairline to the end of its row.
 pub fn heading(ui: &mut Ui, text: &str, count: Option<usize>) {
     heading_note(ui, text, &count.map_or(String::new(), |n| n.to_string()));
+}
+
+/// A section's title without the hairline, and a few words about it right
+/// after it.
+pub fn plain_heading(ui: &mut Ui, text: &str, note: &str) {
+    const HEIGHT: f32 = 28.0;
+    let theme = Theme::of(ui.ctx());
+    let size = vec2(ui.available_width(), HEIGHT);
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let painter = ui.painter();
+    let title = painter.layout_no_wrap(text.to_owned(), theme::bold(20.0), theme.text);
+    let note = painter.layout_no_wrap(note.to_owned(), theme::sans(14.0), theme.faint);
+    let title_at = rect.min + vec2(0.0, ((HEIGHT - title.size().y) / 2.0).floor());
+    // On the same line to stand on.
+    let down = ((title.size().y - note.size().y) * 0.8).floor();
+    painter.galley(
+        title_at + vec2(title.size().x + 8.0, down),
+        note,
+        theme.faint,
+    );
+    painter.galley(title_at, title, theme.text);
 }
 
 /// How tall a section's title is, and how far its hairline is off the bottom.
@@ -249,6 +270,12 @@ pub fn muted(ui: &mut Ui, text: impl Into<String>) -> Response {
     ui.label(RichText::new(text).size(13.0).color(theme.muted))
 }
 
+/// A word or two about something, small and in their own color.
+pub fn note_word(ui: &mut Ui, text: &str, color: Color32) -> Response {
+    let text = RichText::new(text).font(theme::medium(12.0)).color(color);
+    ui.add(egui::Label::new(text).sense(Sense::click()))
+}
+
 /// What there is instead of nothing.
 pub fn empty(ui: &mut Ui, symbol: impl Into<Option<Icon>>, title: &str, text: &str) {
     let theme = Theme::of(ui.ctx());
@@ -295,6 +322,50 @@ pub fn link(ui: &mut Ui, text: RichText) -> bool {
         ui.painter().hline(rect.x_range(), rect.bottom(), line);
     }
     response.on_hover_cursor(CursorIcon::PointingHand).clicked()
+}
+
+/// Words already painted at `rect`, underlined under the pointer. Says whether
+/// they were clicked.
+pub fn underlined_link(ui: &Ui, id: impl egui::AsIdSalt, rect: Rect, color: Color32) -> bool {
+    let link = ui.interact(rect, ui.scope_id().with(id), Sense::click());
+    if link.hovered() {
+        let line = Stroke::new(1.0, color);
+        let y = rect.bottom() - 1.0;
+        ui.painter().hline(rect.x_range(), y, line);
+    }
+    link.on_hover_cursor(CursorIcon::PointingHand).clicked()
+}
+
+/// A word that does something when it's clicked, brighter under the pointer.
+pub fn word_link(ui: &mut Ui, text: &str, font: FontId, color: Color32) -> Response {
+    let painter = ui.painter();
+    let words = painter.layout_no_wrap(text.to_owned(), font, Color32::PLACEHOLDER);
+    let (rect, response) = ui.allocate_exact_size(words.size(), Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(Role::Link, true, text));
+    let is_lit = response.hovered() || response.has_focus();
+    let hover = ui.ctx().animate_bool(response.id, is_lit);
+    let color = color.lerp_to_gamma(Theme::of(ui.ctx()).text, hover);
+    ui.painter().galley(rect.min, words, color);
+    response.on_hover_cursor(CursorIcon::PointingHand)
+}
+
+/// A word with an icon before it, in a color of its own.
+pub fn icon_link(ui: &mut Ui, symbol: Icon, text: &str, color: Color32) -> Response {
+    const ICON: f32 = 16.0;
+    const GAP: f32 = 6.0;
+    let painter = ui.painter();
+    let words = painter.layout_no_wrap(text.to_owned(), theme::sans(14.0), color);
+    let size = vec2(ICON + GAP + words.size().x, 20.0);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(Role::Link, true, text));
+    let hover = ui.ctx().animate_bool(response.id, response.hovered());
+    let color = color.lerp_to_gamma(Theme::of(ui.ctx()).text, 0.4 * hover);
+    let painter = ui.painter();
+    let middle = rect.left_center();
+    paint_icon(painter, middle + vec2(ICON / 2.0, 0.0), symbol, ICON, color);
+    let at = middle + vec2(ICON + GAP, -words.size().y / 2.0);
+    painter.galley_with_override_text_color(at, words, color);
+    response.on_hover_cursor(CursorIcon::PointingHand)
 }
 
 pub fn loading(ui: &mut Ui) {
