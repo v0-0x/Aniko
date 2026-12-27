@@ -184,13 +184,25 @@ pub fn plain_text(html: &str) -> String {
         rest = &rest[start + end + 1..];
     }
     out.push_str(rest);
-    let decoded = unescape(&out);
+    let decoded = without_source(&unescape(&out));
     let lines: Vec<&str> = decoded
         .lines()
         .map(str::trim)
         .filter(|l| !l.is_empty())
         .collect();
     lines.join("\n\n")
+}
+
+/// A description without where it was taken from, "(Source: …)".
+fn without_source(text: &str) -> String {
+    let start = text.to_ascii_lowercase().find("(source:");
+    let Some(start) = start else {
+        return text.to_owned();
+    };
+    match text[start..].find(')') {
+        Some(end) => format!("{}{}", &text[..start], &text[start + end + 1..]),
+        None => text.to_owned(),
+    }
 }
 
 #[cfg(test)]
@@ -223,6 +235,7 @@ mod tests {
             "A quiet town.\n\nThen \"it\" came."
         );
         assert_eq!(plain_text("1 < 2"), "1 < 2");
+        assert_eq!(plain_text("The end.<br><br>(Source: MU)"), "The end.");
     }
 
     #[test]

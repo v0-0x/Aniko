@@ -14,8 +14,8 @@ use crate::ui::library_menu::{has_own_files, open_folder};
 use crate::ui::plugins;
 use crate::ui::theme::{self, Theme};
 use crate::ui::widgets::{
-    BAR_HEIGHT, Button, Hint, Item, Look, PAGE_MARGIN, Size, backdrop, icon_button, menu,
-    menu_choice, menu_item, menu_line, note_word, paint_picture, paragraph, word_link,
+    BAR_HEIGHT, Button, Hint, Item, Look, Size, backdrop, icon_button, menu, menu_choice,
+    menu_item, menu_line, note_word, page_margin, paint_picture, paragraph, word_link,
 };
 use crate::util::format::{count, countdown, plain_text, sentence};
 
@@ -29,8 +29,8 @@ pub fn over_art<R>(
     let art = ui.max_rect().with_max_y(ui.max_rect().top() + 540.0);
     backdrop(ui, cx.images, media.banner(), art, 0.8);
     let margin = egui::Margin {
-        left: PAGE_MARGIN as i8,
-        right: PAGE_MARGIN as i8,
+        left: page_margin(ui.ctx()) as i8,
+        right: page_margin(ui.ctx()) as i8,
         top: BAR_HEIGHT as i8 + 63,
         bottom: 96,
     };
@@ -422,6 +422,7 @@ fn score_editor(ui: &mut egui::Ui, cx: &Cx<'_>, media: &Media, score: f64) {
         const WIDE: f32 = 36.0;
         let mut chosen = None;
         ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+        ui.add_space(3.0);
         for row in [[10, 9, 8, 7, 6], [5, 4, 3, 2, 1]] {
             ui.horizontal(|ui| {
                 for value in row {
@@ -442,6 +443,7 @@ fn score_editor(ui: &mut egui::Ui, cx: &Cx<'_>, media: &Media, score: f64) {
         if clear.wide(WIDE * 5.0 + 16.0).show(ui).clicked() {
             chosen = Some(0.0);
         }
+        ui.add_space(3.0);
         if let Some(score) = chosen {
             cx.backend.update_entry(EntryUpdate {
                 media_id: media.id,
