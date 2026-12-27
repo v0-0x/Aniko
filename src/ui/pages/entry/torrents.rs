@@ -3,25 +3,30 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use egui::{DragValue, Key, vec2};
+use egui::text::{LayoutJob, TextFormat, TextWrapping};
+use egui::{CursorIcon, Key, Rect, RichText, Sense, StrokeKind, Vec2, pos2, vec2};
 use lucide_icons::Icon;
 
 use crate::anilist::Media;
 use crate::backend::Backend;
 use crate::episodes;
 use crate::jobs::{Fetch, Task};
-use crate::player::{Play, TorrentPlay};
+use crate::player::{Once, Play, TorrentPlay};
 use crate::providers::{TorrentQuery, TorrentResult};
-use crate::settings::TorrentClientKind;
+use crate::settings::{Screen, TorrentClientKind};
 use crate::torrents;
 use crate::ui::cx::Cx;
-use crate::ui::theme::Theme;
+use crate::ui::theme::{self, RADIUS, Theme};
 use crate::ui::widgets::{
-    Hint, Look, button, check_box, choices, context_menu, empty, icon_button, line, list_row,
-    loading, menu, menu_choice, menu_item, muted, name_and_facts, rows, switch, text_field,
+    BAR_HEIGHT, Button, Hint, Look, NumberField, Size, at_end, check_box, context_menu,
+    dropdown_of, empty, failed, icon_field, is_unseen, menu, menu_item, paint_middle,
+    paint_waiting, switch,
 };
 use crate::util::format::{ago, file_size};
 use crate::views::EntryView;
+
+/// How high a result is, with the line below it.
+const ROW: f32 = 63.0;
 
 #[derive(Default)]
 pub struct TorrentsTab {
@@ -48,7 +53,8 @@ struct Search {
 enum Act {
     Tick,
     Download,
-    Stream,
+    /// Play it while it downloads.
+    Stream(Option<Once>),
 }
 
 impl TorrentsTab {
@@ -75,7 +81,7 @@ impl TorrentsTab {
         if search.controls(ui) {
             search.start(cx, &view.media);
         }
-        ui.add_space(8.0);
+        ui.add_space(16.0 - ui.spacing().item_spacing.y);
         search.results(ui, cx, &view.media);
     }
 }
@@ -137,32 +143,19 @@ impl Search {
 
     /// What to look for and where. Says whether to.
     fn controls(&mut self, ui: &mut egui::Ui) -> bool {
+        const PROVIDER: f32 = 176.0;
+        const SMALL: f32 = 96.0;
+        const LEAST: f32 = 160.0;
         let mut starts = false;
         ui.horizontal_wrapped(|ui| {
-            let name = match self.provider.as_str() {
-                torrents::ALL => "All providers",
-                id => self.provider_name(id),
-            };
-            let provider = button(ui, Look::Word, Some(Icon::Globe), name);
-            menu(&provider).show(|ui| {
-                let all = (torrents::ALL.to_owned(), "All providers".to_owned());
-                for (id, name) in [&all].into_iter().chain(&self.providers) {
-                    if menu_choice(ui, *id == self.provider, name) {
-                        self.provider.clone_from(id);
-                        starts = true;
-                    }
-                }
-            });
+            let all = format!("All providers ({})", self.providers.len());
+            let mut providers = vec![(torrents::ALL.to_owned(), all)];
+            providers.extend(self.providers.iter().cloned());
+            starts |= dropdown_of(ui, "provider", PROVIDER, &mut self.provider, &providers);
             ui.add_enabled_ui(!self.is_batch, |ui| {
-                ui.label("Episode");
-                let field = DragValue::new(&mut self.episode).range(1..=9999);
-                let field = ui.add(field);
-                starts |= field.drag_stopped() || (field.lost_focus() && !field.dragged());
+                let field = NumberField::new("episode", SMALL, 1..=9999).label("Ep");
+                starts |= field.show(ui, &mut self.episode);
             });
-            ui.add_space(8.0);
-            starts |= switch(ui, &mut self.is_batch).changed();
-            ui.label("Batch");
-            ui.add_space(8.0);
             let resolutions = [
                 ("", "Any"),
                 ("2160", "2160p"),
@@ -171,47 +164,66 @@ impl Search {
                 ("480", "480p"),
             ]
             .map(|(resolution, name)| (resolution.to_owned(), name));
-            starts |= choices(ui, &mut self.resolution, &resolutions);
-        });
-        line(ui, |ui| {
-            let hint = "Or search for something else";
-            let field = text_field(ui, &mut self.text, hint, 360.0);
+            starts |= dropdown_of(ui, "resolution", SMALL, &mut self.resolution, &resolutions);
+            ui.add_space(4.0);
+            starts |= switch(ui, &mut self.is_batch).changed();
+            let batch = RichText::new("Batch").font(theme::sans(14.0));
+            ui.label(batch.color(Theme::of(ui.ctx()).muted));
+            ui.add_space(4.0);
+            let search = 102.0;
+            let width = (ui.available_size_before_wrap().x - search - 8.0).max(LEAST);
+            let field = icon_field(ui, Icon::Search, &mut self.text, "Custom query", width);
             starts |= field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-            starts |= button(ui, Look::Word, Some(Icon::Search), "Search").clicked();
+            let button = Button::new("Search").look(Look::Filled).with(Icon::Search);
+            let button = button.wide(search).loading(self.found.is_loading());
+            starts |= button.show(ui).clicked();
         });
         starts
     }
 
     fn results(&mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>, media: &Arc<Media>) {
+        const BAR: f32 = 50.0;
         let Some(results) = self.found.get() else {
-            return match self.found.error() {
-                Some(e) => {
-                    let title = "Couldn't search for torrents";
-                    empty(ui, Icon::CloudOff, title, &e.to_string());
-                    let again = |ui: &mut egui::Ui| {
-                        button(ui, Look::Word, Some(Icon::RefreshCw), "Try again").clicked()
-                    };
-                    if ui.vertical_centered(again).inner {
-                        self.start(cx, media);
-                    }
+            if let Some(e) = self.found.error() {
+                let title = "Couldn't search for torrents";
+                if failed(ui, title, &e.to_string(), false) {
+                    self.start(cx, media);
                 }
-                None => loading(ui),
-            };
+                return;
+            }
+            let size = vec2(ui.available_width(), 160.0);
+            let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+            return paint_waiting(ui, rect, 12);
         };
         if results.is_empty() {
-            let text = "Try another episode, any resolution, or your own words.";
-            return empty(ui, Icon::Magnet, "No torrents found", text);
+            return empty(ui, Icon::Magnet, "No torrents found", "");
         }
+        ui.spacing_mut().item_spacing.y = 0.0;
         let mut wanted: Vec<TorrentResult> = Vec::new();
-        self.selection(ui, cx, results, &mut wanted);
+        let bar = ui.cursor().with_max_y(ui.cursor().top() + BAR);
+        let has_bar = !self.chosen.is_empty();
+        if has_bar {
+            ui.add_space(BAR + 16.0);
+        }
         let mut acts = Vec::new();
-        rows(ui, |ui| {
-            for (index, result) in results.iter().enumerate() {
-                if let Some(act) = ui.push_id(index, |ui| self.row(ui, result)).inner {
-                    acts.push((act, result.clone()));
-                }
+        let screen = cx.settings.playback.stream_screen;
+        let line = Theme::of(ui.ctx()).line();
+        let top = ui.cursor().top();
+        ui.painter().hline(ui.max_rect().x_range(), top, line);
+        for (index, result) in results.iter().enumerate() {
+            if is_unseen(ui, ROW) {
+                continue;
             }
-        });
+            if let Some(act) = ui.push_id(index, |ui| self.row(ui, result, screen)).inner {
+                acts.push((act, result.clone()));
+            }
+        }
+        if has_bar {
+            // It stays in sight, over the results that went under it.
+            let top = bar.top().max(ui.clip_rect().top() + BAR_HEIGHT + 12.0);
+            let bar = bar.translate(vec2(0.0, top - bar.top()));
+            self.selection(ui, cx, bar, results, &mut wanted);
+        }
         for (act, result) in acts {
             match act {
                 Act::Tick => {
@@ -221,14 +233,14 @@ impl Search {
                     }
                 }
                 Act::Download => wanted.push(result),
-                Act::Stream => {
+                Act::Stream(once) => {
                     let episode = result.episode_number.unwrap_or(self.episode);
                     let episode = if media.is_movie() { 1 } else { episode };
                     let torrent = TorrentPlay {
                         result,
                         episodes: Vec::new(),
                     };
-                    cx.play(Play::Torrent(media.id, episode, Box::new(torrent)));
+                    cx.play_once(Play::Torrent(media.id, episode, Box::new(torrent)), once);
                 }
             }
         }
@@ -244,84 +256,122 @@ impl Search {
         &self,
         ui: &mut egui::Ui,
         cx: &Cx<'_>,
+        rect: Rect,
         results: &[TorrentResult],
         wanted: &mut Vec<TorrentResult>,
     ) {
-        line(ui, |ui| {
-            ui.set_height(36.0);
-            if self.sending.is_some() {
-                ui.spinner();
-                muted(ui, "Sending to the torrent client");
-            } else if !self.chosen.is_empty() {
-                let client = match cx.settings.torrent.default_client {
-                    TorrentClientKind::Transmission => "Transmission",
-                    _ => "qBittorrent",
-                };
-                let label = format!("Send {} to {client}", self.chosen.len());
-                if button(ui, Look::Filled, Some(Icon::Download), &label).clicked() {
-                    let is_chosen = |r: &&TorrentResult| self.chosen.contains(&key(r));
-                    wanted.extend(results.iter().filter(is_chosen).cloned());
-                }
-            } else {
-                muted(ui, format!("{} found", results.len()));
+        let theme = Theme::of(ui.ctx());
+        // What's below it isn't clicked through it.
+        ui.interact(rect, ui.scope_id().with("chosen"), Sense::click());
+        let (painter, line) = (ui.painter(), theme.line());
+        painter.rect(rect, RADIUS, theme.background, line, StrokeKind::Inside);
+        let at = rect.left_center() + vec2(17.0, 0.0);
+        let text = format!("{} selected", self.chosen.len());
+        let font = theme::medium(13.0);
+        paint_middle(painter, at, &text, font, theme.text, rect.width());
+        let client = match cx.settings.torrent.default_client {
+            TorrentClientKind::Transmission => "Transmission",
+            _ => "qBittorrent",
+        };
+        let label = format!("Send to {client}");
+        at_end(ui, rect.shrink2(vec2(9.0, 0.0)), |ui| {
+            let send = Button::new(&label).look(Look::Filled).size(Size::Small);
+            let send = send.with(Icon::ArrowDownToLine);
+            if send.loading(self.sending.is_some()).show(ui).clicked() {
+                let is_chosen = |r: &&TorrentResult| self.chosen.contains(&key(r));
+                wanted.extend(results.iter().filter(is_chosen).cloned());
             }
         });
     }
 
-    fn row(&self, ui: &mut egui::Ui, result: &TorrentResult) -> Option<Act> {
+    fn row(&self, ui: &mut egui::Ui, result: &TorrentResult, screen: Screen) -> Option<Act> {
         let theme = Theme::of(ui.ctx());
         let mut act = None;
         let items = |ui: &mut egui::Ui, act: &mut Option<Act>| {
-            if result.has_magnet() && menu_item(ui, Icon::Play, "Play without downloading") {
-                *act = Some(Act::Stream);
+            if result.has_magnet() {
+                if menu_item(ui, Icon::Play, "Stream") {
+                    *act = Some(Act::Stream(None));
+                }
+                let elsewhere = match screen {
+                    Screen::Here => "Stream in mpv",
+                    Screen::Mpv => "Stream in in-app player",
+                };
+                if menu_item(ui, Icon::MonitorPlay, elsewhere) {
+                    *act = Some(Act::Stream(Some(Once::Elsewhere)));
+                }
             }
-            if menu_item(ui, Icon::Download, "Send to the torrent client") {
-                *act = Some(Act::Download);
-            }
-            if !result.link.is_empty() && menu_item(ui, Icon::ExternalLink, "Open its page") {
+            if !result.link.is_empty() && menu_item(ui, Icon::ExternalLink, "Open page") {
                 ui.ctx().open_url(egui::OpenUrl::new_tab(&result.link));
             }
-            let magnet = torrents::search::magnet_of(result);
-            if result.has_magnet() && menu_item(ui, Icon::Copy, "Copy the magnet link") {
+            if result.has_magnet() && menu_item(ui, Icon::Copy, "Copy magnet") {
+                let magnet = torrents::search::magnet_of(result);
                 ui.ctx().copy_text(magnet);
             }
         };
-        let (row, rect) = list_row(ui, 62.0, 124.0, |ui| {
-            let more = icon_button(ui, Icon::Ellipsis, "More");
-            menu(&more).show(|ui| items(ui, &mut act));
-            if icon_button(ui, Icon::Download, "Send to the torrent client").clicked() {
+        let size = vec2(ui.available_width(), ROW);
+        let (whole, _) = ui.allocate_exact_size(size, Sense::hover());
+        let row = ui.interact(whole, ui.scope_id().with("row"), Sense::click());
+        let is_on = self.chosen.contains(&key(result));
+        let painter = ui.painter();
+        let y = whole.bottom() - 0.5;
+        painter.hline(whole.x_range(), y, theme.line());
+        let rect = whole.with_max_y(whole.bottom() - 1.0);
+        if is_on {
+            let mark = rect.with_max_x(rect.left() + 2.0);
+            painter.rect_filled(mark, 0.0, theme.text);
+        }
+        let end = at_end(ui, rect.shrink2(vec2(12.0, 0.0)), |ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            let more = Button::icon(Icon::Ellipsis, "More").size(Size::Small);
+            menu(&more.show(ui)).show(|ui| items(ui, &mut act));
+            let get = Button::new("Download").size(Size::Small);
+            if get.show(ui).clicked() {
                 act = Some(Act::Download);
             }
-            if result.has_magnet() && icon_button(ui, Icon::Play, "Play it").clicked() {
-                act = Some(Act::Stream);
-            }
         });
-        let tick = rect.with_max_x(rect.left() + 26.0);
-        if check_box(ui, tick, self.chosen.contains(&key(result)), &result.name) {
+        let center = rect.left_center() + vec2(20.0, 0.0);
+        let square = Rect::from_center_size(center, Vec2::splat(28.0));
+        if check_box(ui, square, is_on, &result.name) {
             act = Some(Act::Tick);
         }
-        let text = rect.with_min_x(tick.right() + 14.0);
-        name_and_facts(ui, text, &result.name, &self.facts(result), theme.muted);
-        // How well it's shared, as a dot before the ends of the row.
+        let painter = ui.painter();
+        let at = pos2(center.x + 20.0, rect.center().y - 9.0);
+        let width = end - 12.0 - at.x;
+        let (name, font) = (&result.name, theme::medium(14.0));
+        paint_middle(painter, at, name, font, theme.text, width);
         let color = match result.seeders {
-            20.. => theme.good(),
-            1.. => theme.accent,
-            _ => theme.faint,
+            21.. => theme.good(),
+            1.. => theme.warning(),
+            _ => theme.word(0xbe_12_3c, 0xfd_a4_af),
         };
-        let dot = text.left_center() + vec2(-9.0, 9.0);
-        ui.painter().circle_filled(dot, 2.5, color);
+        let mut job = LayoutJob::default();
+        let small = theme::sans(12.0);
+        for (text, font, color) in [
+            (result.seeders.to_string(), theme::medium(12.0), color),
+            (
+                format!("/{} seeding", result.leechers),
+                small.clone(),
+                theme.faint,
+            ),
+            (self.facts(result), small, theme.muted),
+        ] {
+            job.append(&text, 0.0, TextFormat::simple(font, color));
+        }
+        job.wrap = TextWrapping::truncate_at_width(width);
+        let facts = painter.layout_job(job);
+        let at = at + vec2(0.0, 19.0 - facts.size().y / 2.0);
+        painter.galley(at, facts, theme.muted);
         context_menu(&row).show(|ui| items(ui, &mut act));
+        let row = row.on_hover_cursor(CursorIcon::PointingHand);
         if row.hint(&result.name).clicked() {
             act = Some(Act::Tick);
         }
         act
     }
 
+    /// What it is, each after a dot.
     fn facts(&self, result: &TorrentResult) -> String {
-        let mut facts = vec![format!(
-            "{} seeding, {} getting it",
-            result.seeders, result.leechers
-        )];
+        let mut facts = Vec::new();
         if self.provider == torrents::ALL {
             facts.push(self.provider_name(&result.provider).to_owned());
         }
@@ -329,7 +379,7 @@ impl Search {
         facts.push(result.resolution.clone());
         match result.episode_number {
             _ if result.is_batch => facts.push("Batch".into()),
-            Some(episode) => facts.push(format!("Episode {episode}")),
+            Some(episode) => facts.push(format!("Ep {episode}")),
             None => {}
         }
         let marks = [
@@ -346,7 +396,7 @@ impl Search {
         }
         facts.extend(result.published().map(ago));
         facts.retain(|fact| !fact.is_empty());
-        facts.join(" · ")
+        facts.iter().map(|fact| format!(" · {fact}")).collect()
     }
 }
 

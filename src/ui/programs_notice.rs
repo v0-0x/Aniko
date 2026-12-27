@@ -2,12 +2,14 @@
 
 use std::sync::Arc;
 
-use egui::RichText;
+use egui::{Align, Frame, Layout, Margin, RichText, Stroke};
 use lucide_icons::Icon;
 
 use super::cx::Cx;
-use super::theme::{self, Theme};
-use super::widgets::{Look, button, empty, icon, icon_button, line, muted, progress_line};
+use super::theme::{self, RADIUS, Theme};
+use super::widgets::{
+    Button, Look, Size, button, icon, icon_button, line, muted, progress_line, words,
+};
 use crate::backend::Backend;
 use crate::jobs::Fetch;
 use crate::programs::{self, Program, Progress};
@@ -83,14 +85,32 @@ impl ProgramsNotice {
 
 /// In place of what can't be there without it. Says whether to check again,
 /// also once it's there.
-pub fn needed(ui: &mut egui::Ui, cx: &Cx<'_>, program: &Program, text: &str) -> bool {
-    let title = format!("{} isn't installed", program.name);
-    empty(ui, Icon::Wrench, &title, text);
-    let checks = ui.vertical_centered(|ui| {
-        ui.allocate_ui(egui::vec2(460.0, 40.0), |ui| how_to_get(ui, cx, program));
-        button(ui, Look::Word, Some(Icon::RefreshCw), "Check again").clicked()
-    });
-    checks.inner || program.is_installed(cx.settings)
+pub fn needed(ui: &mut egui::Ui, cx: &Cx<'_>, program: &Program) -> bool {
+    let theme = Theme::of(ui.ctx());
+    let mut checks = false;
+    let line = Stroke::new(1.0, theme.warning().gamma_multiply(0.45));
+    let frame = Frame::new().stroke(line).corner_radius(RADIUS);
+    frame
+        .inner_margin(Margin::symmetric(16, 12))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 16.0;
+                ui.label(icon(Icon::Terminal, 20.0).color(theme.warning()));
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 4.0;
+                    let title = format!("{} isn't installed", program.name);
+                    words(ui, title, theme::medium(14.0), theme.warning_link(), 20.0);
+                    let text = "Install it, or pick another provider.";
+                    words(ui, text, theme::sans(14.0), theme.muted, 20.0);
+                    how_to_get(ui, cx, program);
+                });
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let again = Button::new("Check again").with(Icon::RefreshCw);
+                    checks = again.size(Size::Small).show(ui).clicked();
+                });
+            });
+        });
+    checks || program.is_installed(cx.settings)
 }
 
 /// Installs it here, or has the command for that, or the page that says how.

@@ -3,20 +3,24 @@
 
 use std::sync::Arc;
 
-use egui::{Context, Rect, Sense, vec2};
+use egui::{Color32, Context, CursorIcon, Rect, Role, Sense, StrokeKind, Vec2};
+use egui::{WidgetInfo, pos2, vec2};
 use lucide_icons::Icon;
 
 use super::cx::Cx;
 use super::dialogs::Dialog;
-use super::theme::Theme;
-use super::widgets::{Look, button, check_box, choices, dialog, line, muted, name_and_facts};
+use super::theme::{self, Theme};
+use super::widgets::{
+    Hint, Look, button, check_box, dialog, dialog_buttons, dialog_note, dialog_scrolled,
+    dropdown_of, labeled, paint_in_line, paint_waiting, paragraph,
+};
 use crate::anilist::{Media, MediaId};
 use crate::backend::{Backend, NoticeKind};
 use crate::downloads::{self, QUALITIES, mode_name};
 use crate::jobs::Fetch;
 use crate::languages::{self, Languages};
 use crate::library::Missing;
-use crate::online::{self, Online, Via};
+use crate::online::{self, ANI_CLI, Online, Via};
 use crate::settings::StreamMode;
 use crate::util::format::{count, ranges};
 
@@ -107,42 +111,61 @@ impl Dialog for DownloadMissing {
         }
         let mut is_done = false;
         let title = format!("Download {}", cx.title(&self.media));
-        let shown = dialog(ui, "download missing", &title, 480.0, |ui| {
-            ui.spacing_mut().item_spacing.y = 10.0;
-            muted(ui, "To your library, from where you watch it online.");
-            let modes = [StreamMode::Sub, StreamMode::Dub];
-            let modes = modes.map(|mode| (mode, mode_name(mode)));
-            let modes: Vec<_> = modes
-                .into_iter()
-                .filter(|(mode, _)| languages.has(*mode))
-                .collect();
-            choices(ui, &mut via.mode, &modes);
-            let Missing { gaps, newer } = &self.missing;
-            wanted(ui, &mut self.wants_gaps, "Missing in between", gaps);
-            wanted(ui, &mut self.wants_newer, "Out since your last one", newer);
-            choices(
-                ui,
-                &mut self.quality,
-                &QUALITIES.map(|(q, n)| (q.into(), n)),
-            );
-            let plan = match (self.found.get(), self.found.error()) {
-                (Some(online), _) => {
-                    let plan = self.plan(cx, online);
-                    explain(ui, &plan);
-                    plan
-                }
-                (None, Some(e)) => {
-                    let text = "Choose what it is under Watch online on its page, then try again.";
-                    muted(ui, format!("{e} {text}"));
-                    Plan::default()
-                }
-                (None, None) => {
-                    ui.spinner();
-                    Plan::default()
-                }
+        let shown = dialog(ui, "download missing", &title, 512.0, |ui| {
+            let with = match via.provider.as_str() {
+                ANI_CLI => " with ani-cli",
+                _ => "",
             };
-            line(ui, |ui| {
-                let label = format!("Download {}", count(plan.get.len(), "episode"));
+            dialog_note(ui, &format!("Saved to your library folder{with}."));
+            let mut plan = Plan::default();
+            dialog_scrolled(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 20.0;
+                labeled(ui, "Version", "", |ui| {
+                    versions(ui, &mut via, languages);
+                });
+                labeled(ui, "Episodes", "", |ui| {
+                    ui.spacing_mut().item_spacing.y = 8.0;
+                    let Missing { gaps, newer } = &self.missing;
+                    let missing = match gaps.len() {
+                        1 => "Missing episode",
+                        _ => "Missing episodes",
+                    };
+                    wanted(ui, &mut self.wants_gaps, missing, gaps);
+                    let name = "Aired since your last one";
+                    wanted(ui, &mut self.wants_newer, name, newer);
+                });
+                let qualities = QUALITIES.map(|(quality, name)| (quality.to_owned(), name));
+                let width = ui.available_width();
+                labeled(ui, "Quality", "", |ui| {
+                    dropdown_of(ui, "quality", width, &mut self.quality, &qualities)
+                });
+                match (self.found.get(), self.found.error()) {
+                    (Some(online), _) => {
+                        plan = self.plan(cx, online);
+                        let has_sub = languages.has(StreamMode::Sub);
+                        plan.explain(ui, via.mode, has_sub);
+                    }
+                    (None, Some(e)) => {
+                        let how = adverb(via.mode);
+                        let text = format!(
+                            "Couldn't list this anime {how}: {e} Match it by hand under Watch online on its page, then try again."
+                        );
+                        let color = Theme::of(ui.ctx()).warning_link();
+                        paragraph(ui, &text, theme::sans(13.0), color, 21.0, usize::MAX);
+                    }
+                    (None, None) => {
+                        let size = vec2(width * 2.0 / 3.0, 20.0);
+                        let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+                        paint_waiting(ui, rect, theme::RADIUS);
+                    }
+                }
+            });
+            dialog_buttons(ui, |ui| {
+                let language = mode_name(via.mode).to_lowercase();
+                let label = match plan.get.len() {
+                    0 => "Download".to_owned(),
+                    n => format!("Download {} ({language})", count(n, "episode")),
+                };
                 let go = |ui: &mut egui::Ui| {
                     button(ui, Look::Filled, Some(Icon::Download), &label).clicked()
                 };
@@ -150,6 +173,7 @@ impl Dialog for DownloadMissing {
                     queue(cx.backend, &self.media, &via, &plan.get, &self.quality);
                     is_done = true;
                 }
+                is_done |= button(ui, Look::Quiet, None, "Cancel").clicked();
             });
         });
         if via != before {
@@ -159,33 +183,127 @@ impl Dialog for DownloadMissing {
     }
 }
 
+impl Plan {
+    /// Says it in words.
+    fn explain(&self, ui: &mut egui::Ui, mode: StreamMode, has_sub: bool) {
+        let theme = Theme::of(ui.ctx());
+        let how = match mode {
+            StreamMode::Sub => "with subtitles",
+            StreamMode::Dub => "dubbed",
+        };
+        let mut lines: Vec<(String, Color32)> = Vec::new();
+        if !self.get.is_empty() {
+            let text = format!("{} will be downloaded {how}.", ranges(&self.get));
+            lines.push((text, theme.muted));
+        }
+        if !self.coming.is_empty() {
+            let text = format!("Already downloading: {}.", ranges(&self.coming));
+            lines.push((text, theme.muted));
+        }
+        if !self.not_there.is_empty() {
+            let instead = match mode {
+                StreamMode::Dub if has_sub => "Sub, or torrents",
+                _ => "torrents",
+            };
+            let (missing, how) = (ranges(&self.not_there), adverb(mode));
+            let text = format!("There's no {missing} {how}: try {instead}.");
+            lines.push((text, theme.warning_link()));
+        }
+        if lines.is_empty() {
+            let text = "Pick which episodes to download.".to_owned();
+            lines.push((text, theme.muted));
+        }
+        ui.spacing_mut().item_spacing.y = 4.0;
+        for (text, color) in lines {
+            paragraph(ui, &text, theme::sans(13.0), color, 21.0, usize::MAX);
+        }
+    }
+}
+
+/// How it's watched, as in "episode 3 dubbed".
+fn adverb(mode: StreamMode) -> &'static str {
+    match mode {
+        StreamMode::Sub => "subbed",
+        StreamMode::Dub => "dubbed",
+    }
+}
+
+/// Subtitled or dubbed, next to each other on a ground of their own. One
+/// that isn't there can't be chosen.
+fn versions(ui: &mut egui::Ui, via: &mut Via, languages: Languages) {
+    const PADDING: f32 = 16.0;
+    let theme = Theme::of(ui.ctx());
+    let words = [(StreamMode::Sub, "Sub"), (StreamMode::Dub, "Dub")].map(|(mode, name)| {
+        let font = theme::medium(13.0);
+        let painter = ui.painter();
+        let words = painter.layout_no_wrap(name.to_owned(), font, Color32::PLACEHOLDER);
+        (mode, name, words)
+    });
+    let width = words.iter().map(|(_, _, w)| w.size().x + 2.0 * PADDING);
+    let size = vec2(width.sum::<f32>() + 4.0, 36.0);
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    ui.painter().rect_filled(rect, 8.0, theme.ink(0.04));
+    let mut left = rect.left() + 2.0;
+    for (mode, name, words) in words {
+        let size = vec2(words.size().x + 2.0 * PADDING, 32.0);
+        let space = Rect::from_min_size(pos2(left, rect.top() + 2.0), size);
+        left = space.right();
+        let is_there = languages.has(mode);
+        let is_on = via.mode == mode;
+        let mut choice = ui.interact(space, ui.scope_id().with(name), Sense::click());
+        choice.widget_info(|| WidgetInfo::selected(Role::Button, is_there, is_on, name));
+        let painter = ui.painter();
+        if is_on {
+            painter.rect_filled(space, theme::RADIUS, theme.ink(0.1));
+        }
+        let color = match is_there {
+            false => theme.muted.gamma_multiply(0.4),
+            true if is_on || choice.hovered() => theme.text,
+            true => theme.muted,
+        };
+        let at = space.center() - words.size() / 2.0;
+        painter.galley(at, words, color);
+        if is_there {
+            choice = choice.on_hover_cursor(CursorIcon::PointingHand);
+        } else {
+            let other = match mode {
+                StreamMode::Sub => "dubbed",
+                StreamMode::Dub => "with subtitles",
+            };
+            choice = choice.hint(format!("It's only there {other}"));
+        }
+        if is_there && choice.clicked() {
+            via.mode = mode;
+        }
+    }
+}
+
 /// Some episodes to download, or not.
 fn wanted(ui: &mut egui::Ui, is_on: &mut bool, name: &str, episodes: &[i32]) {
     if episodes.is_empty() {
         return;
     }
     let theme = Theme::of(ui.ctx());
-    let size = vec2(ui.available_width(), 40.0);
+    let size = vec2(ui.available_width(), 58.0);
     let (rect, row) = ui.allocate_exact_size(size, Sense::click());
-    let square = Rect::from_center_size(rect.left_center() + vec2(14.0, 0.0), vec2(28.0, 28.0));
+    let (line, ground) = match (*is_on, row.hovered()) {
+        (true, _) => (theme.ink(0.15), theme.ink(0.05)),
+        (false, true) => (theme.thin, theme.ink(0.03)),
+        (false, false) => (theme.thin, Color32::TRANSPARENT),
+    };
+    let painter = ui.painter();
+    painter.rect(rect, 8.0, ground, (1.0, line), StrokeKind::Inside);
+    let at = pos2(rect.left() + 41.0, rect.top() + 11.0);
+    let (width, font) = (rect.right() - 13.0 - at.x, theme::medium(14.0));
+    paint_in_line(painter, at, 20.0, name, font, theme.text, width);
+    let (at, font) = (at + vec2(0.0, 20.0), theme::sans(12.0));
+    let which = ranges(episodes);
+    paint_in_line(painter, at, 16.0, &which, font, theme.muted, width);
+    let center = rect.left_center() + vec2(21.0, 0.0);
+    let square = Rect::from_center_size(center, Vec2::splat(28.0));
+    let row = row.on_hover_cursor(CursorIcon::PointingHand);
     if check_box(ui, square, *is_on, name) || row.clicked() {
         *is_on = !*is_on;
-    }
-    let text = rect.with_min_x(square.right() + 10.0);
-    name_and_facts(ui, text, name, &ranges(episodes), theme.muted);
-}
-
-fn explain(ui: &mut egui::Ui, plan: &Plan) {
-    if !plan.coming.is_empty() {
-        let coming = ranges(&plan.coming);
-        muted(ui, format!("Already on their way: {coming}."));
-    }
-    if !plan.not_there.is_empty() {
-        let not_there = ranges(&plan.not_there);
-        muted(
-            ui,
-            format!("Not there: {not_there}. Look for torrents of them."),
-        );
     }
 }
 

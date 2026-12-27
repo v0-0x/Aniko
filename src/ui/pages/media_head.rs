@@ -408,7 +408,10 @@ fn score_editor(ui: &mut egui::Ui, cx: &Cx<'_>, media: &Media, score: f64) {
     } else {
         "Rate".to_owned()
     };
-    let star = Button::new(&label).size(Size::Large).font(12.0).spaced(16.0, 8.0);
+    let star = Button::new(&label)
+        .size(Size::Large)
+        .font(12.0)
+        .spaced(16.0, 8.0);
     let star = if score > 0.0 {
         star.solid(Icon::Star)
     } else {
