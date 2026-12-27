@@ -196,7 +196,7 @@ impl UploadDialog {
             let (symbol, color) = (Icon::Server, Theme::of(ui.ctx()).faint);
             let rect = file_line(ui, 36.0, (symbol, color), item, 26.0);
             let end =
-                Rect::from_center_size(rect.right_center() - vec2(8.0, 0.0), Vec2::splat(28.0));
+                Rect::from_center_size(rect.right_center() - vec2(8.0, 0.0), Vec2::splat(32.0));
             let drop = |ui: &mut Ui| icon_button(ui, Icon::X, "Remove").clicked();
             if inside(ui, ("remove", index), end, drop) {
                 dropped = Some(index);
@@ -288,6 +288,7 @@ fn list(ui: &mut Ui, files: usize, mut show: impl FnMut(&mut Ui, usize)) {
     ui.add_space(8.0 - ui.spacing().item_spacing.y);
     let height = ui.ctx().content_rect().height() * 0.4;
     scrolled_at(height).show(ui, |ui| {
+        ui.set_width(ui.available_width());
         rows(ui, |ui| {
             for index in 0..files.min(MOST_SHOWN) {
                 show(ui, index);

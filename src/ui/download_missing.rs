@@ -16,7 +16,7 @@ use super::widgets::{
 };
 use crate::anilist::{Media, MediaId};
 use crate::backend::{Backend, NoticeKind};
-use crate::downloads::{self, QUALITIES, mode_name};
+use crate::downloads::{self, QUALITIES};
 use crate::jobs::Fetch;
 use crate::languages::{self, Languages};
 use crate::library::Missing;
@@ -112,9 +112,9 @@ impl Dialog for DownloadMissing {
         let mut is_done = false;
         let title = format!("Download {}", cx.title(&self.media));
         let shown = dialog(ui, "download missing", &title, 512.0, |ui| {
-            let with = match via.provider.as_str() {
-                ANI_CLI => " with ani-cli",
-                _ => "",
+            let (with, who) = match via.provider.as_str() {
+                ANI_CLI => (" with ani-cli", "ani-cli"),
+                _ => ("", "The provider"),
             };
             dialog_note(ui, &format!("Saved to your library folder{with}."));
             let mut plan = Plan::default();
@@ -143,12 +143,12 @@ impl Dialog for DownloadMissing {
                     (Some(online), _) => {
                         plan = self.plan(cx, online);
                         let has_sub = languages.has(StreamMode::Sub);
-                        plan.explain(ui, via.mode, has_sub);
+                        plan.explain(ui, who, via.mode, has_sub);
                     }
                     (None, Some(e)) => {
                         let how = adverb(via.mode);
                         let text = format!(
-                            "Couldn't list this anime {how}: {e} Match it by hand under Watch online on its page, then try again."
+                            "{who} couldn't list this anime {how}: {e} Match it by hand under Watch online on its page, then try again."
                         );
                         let color = Theme::of(ui.ctx()).warning_link();
                         paragraph(ui, &text, theme::sans(13.0), color, 21.0, usize::MAX);
@@ -161,7 +161,7 @@ impl Dialog for DownloadMissing {
                 }
             });
             dialog_buttons(ui, |ui| {
-                let language = mode_name(via.mode).to_lowercase();
+                let language = via.mode.as_str();
                 let label = match plan.get.len() {
                     0 => "Download".to_owned(),
                     n => format!("Download {} ({language})", count(n, "episode")),
@@ -185,7 +185,7 @@ impl Dialog for DownloadMissing {
 
 impl Plan {
     /// Says it in words.
-    fn explain(&self, ui: &mut egui::Ui, mode: StreamMode, has_sub: bool) {
+    fn explain(&self, ui: &mut egui::Ui, who: &str, mode: StreamMode, has_sub: bool) {
         let theme = Theme::of(ui.ctx());
         let how = match mode {
             StreamMode::Sub => "with subtitles",
@@ -206,7 +206,7 @@ impl Plan {
                 _ => "torrents",
             };
             let (missing, how) = (ranges(&self.not_there), adverb(mode));
-            let text = format!("There's no {missing} {how}: try {instead}.");
+            let text = format!("{who} doesn't have {missing} {how}: try {instead}.");
             lines.push((text, theme.warning_link()));
         }
         if lines.is_empty() {

@@ -10,7 +10,7 @@ use super::files::GAPS;
 use crate::anicli::AniCli;
 use crate::anilist::Media;
 use crate::backend::Backend;
-use crate::downloads::{self, QUALITIES};
+use crate::downloads::QUALITIES;
 use crate::jobs::Fetch;
 use crate::languages::{self, Languages};
 use crate::online::{self, ANI_CLI, Choice, Online, Via};
@@ -25,8 +25,8 @@ use crate::ui::theme::{self, Theme};
 use crate::ui::widgets::{
     Button, Chip, Hint, Look, NumberField, Size, at_end, button, dialog, dialog_buttons,
     dialog_note, dropdown_of, empty, failed, grid_apart, icon_field, in_middle, inside, labeled,
-    menu, menu_item, menu_label, menu_line, muted, paint_ending, paint_middle, paint_waiting,
-    scrolled_at,
+    menu, menu_choice, menu_item, menu_label, menu_line, muted, paint_ending, paint_middle,
+    paint_waiting, scrolled_at,
 };
 use crate::util::format::count;
 use crate::views::{EntryView, EpisodeView};
@@ -83,6 +83,8 @@ impl Search {
 enum Asked {
     Refresh,
     Match,
+    /// This one of those that were found.
+    Pick(Choice),
     Download,
 }
 
@@ -230,7 +232,7 @@ impl OnlineTab {
         let notes = self.notes(cx);
         let mut asked = None;
         let end = at_end(ui, rect, |ui| {
-            asked = self.more_menu(ui, &notes, is_there);
+            asked = self.more_menu(ui, via, &notes, is_there);
             let save = Button::icon(Icon::Download, "Download episodes").look(Look::Word);
             let save = |ui: &mut egui::Ui| save.show(ui).clicked();
             if ui.add_enabled_ui(is_there, save).inner {
@@ -280,6 +282,7 @@ impl OnlineTab {
                 });
             }
             Some(Asked::Refresh) => self.find(cx, &view.media, via.clone(), true),
+            Some(Asked::Pick(choice)) => self.pick(cx, &view.media, via, &choice),
             Some(Asked::Match) => self.search = Some(Search::new(cx, &view.media, via)),
             None => {}
         }
@@ -314,7 +317,13 @@ impl OnlineTab {
         notes
     }
 
-    fn more_menu(&self, ui: &mut egui::Ui, notes: &[String], is_there: bool) -> Option<Asked> {
+    fn more_menu(
+        &self,
+        ui: &mut egui::Ui,
+        via: &Via,
+        notes: &[String],
+        is_there: bool,
+    ) -> Option<Asked> {
         let more = Button::icon(Icon::Ellipsis, "More").look(Look::Word);
         let more = more.loading(self.found.is_loading()).show(ui);
         let mut asked = None;
@@ -338,6 +347,22 @@ impl OnlineTab {
             let download = |ui: &mut egui::Ui| menu_item(ui, Icon::Download, "Download episodes");
             if ui.add_enabled_ui(is_there, download).inner {
                 asked = Some(Asked::Download);
+            }
+            let found = self.found.get();
+            let Some(found) = found.filter(|found| !found.choices.is_empty()) else {
+                return;
+            };
+            menu_line(ui);
+            menu_label(ui, &format!("Found by {}", self.provider_name(via)));
+            for choice in &found.choices {
+                let is_on = found.title.as_ref() == Some(&choice.title);
+                let label = match choice.episodes {
+                    0 => choice.title.clone(),
+                    episodes => format!("{} · {episodes} eps", choice.title),
+                };
+                if menu_choice(ui, is_on, &label) {
+                    asked = Some(Asked::Pick(choice.clone()));
+                }
             }
         });
         asked
@@ -385,7 +410,7 @@ impl OnlineTab {
                 }
                 let choices = search.found.get().map_or(&[][..], Vec::as_slice);
                 for (index, choice) in choices.iter().enumerate() {
-                    if choice_row(ui, index, choice, search.via.mode) {
+                    if choice_row(ui, index, choice) {
                         picked = Some(choice.clone());
                     }
                 }
@@ -429,7 +454,7 @@ impl OnlineTab {
         let title = "Download episodes";
         let response = dialog(ui.ctx(), "download episodes", title, 512.0, |ui| {
             const GAP: f32 = 16.0;
-            let language = downloads::mode_name(via.mode).to_lowercase();
+            let language = via.mode.as_str();
             dialog_note(ui, &format!("Saved to your library folder ({language})."));
             let width = (ui.available_width() - GAP) / 2.0;
             ui.horizontal_top(|ui| {
@@ -515,7 +540,7 @@ fn both_modes(ui: &mut egui::Ui, chosen: &mut StreamMode) -> bool {
 }
 
 /// An anime a provider has. Says whether it was picked.
-fn choice_row(ui: &mut egui::Ui, index: usize, choice: &Choice, mode: StreamMode) -> bool {
+fn choice_row(ui: &mut egui::Ui, index: usize, choice: &Choice) -> bool {
     let theme = Theme::of(ui.ctx());
     let size = vec2(ui.available_width(), 44.0);
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
@@ -525,10 +550,10 @@ fn choice_row(ui: &mut egui::Ui, index: usize, choice: &Choice, mode: StreamMode
     if row.hovered() || row.has_focus() {
         painter.rect_filled(rect, 10.0, theme.ink(0.06));
     }
-    let mut facts = downloads::mode_name(mode).to_lowercase();
-    if choice.episodes > 0 {
-        facts = format!("{} eps · {facts}", choice.episodes);
-    }
+    let facts = match choice.episodes {
+        0 => String::new(),
+        episodes => format!("{episodes} eps"),
+    };
     let inner = rect.shrink2(vec2(12.0, 0.0));
     let (at, small) = (inner.right_center(), theme::sans(12.0));
     let facts = paint_ending(painter, at, &facts, small, theme.muted);
