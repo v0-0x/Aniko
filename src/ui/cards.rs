@@ -69,6 +69,10 @@ struct Frame {
     picture: Rect,
     /// How much of that it did, 0 to 1.
     lift: f32,
+    /// How far its buttons are from the picture's corner.
+    corner: f32,
+    /// What's there until the picture is.
+    ground: Color32,
 }
 
 impl Frame {
@@ -88,13 +92,14 @@ impl Frame {
             still,
             picture: still.translate(vec2(0.0, -4.0 * lift)),
             lift,
+            ground: Theme::of(ui.ctx()).on_dark().surface,
+            corner: if shape > 1.0 { INSET - 2.0 } else { INSET },
         }
     }
 
     fn paint_picture(&self, ui: &Ui, cx: &mut Cx<'_>, url: &str, strength: f32) {
-        let theme = Theme::of(ui.ctx());
-        ui.painter()
-            .rect_filled(self.picture, RADIUS, theme.surface);
+        let theme = Theme::of(ui.ctx()).on_dark();
+        ui.painter().rect_filled(self.picture, RADIUS, self.ground);
         paint_picture(ui, cx.images, url, self.picture, RADIUS, strength);
         let line = theme.ink(0.07 + 0.15 * self.lift);
         let line = Stroke::new(1.0, line);
@@ -104,7 +109,7 @@ impl Frame {
 
     /// An episode's number, in place of its picture.
     fn paint_number(&self, ui: &Ui, number: i32) {
-        let theme = Theme::of(ui.ctx());
+        let theme = Theme::of(ui.ctx()).on_dark();
         let ground = self.picture.shrink(1.0);
         ui.painter().rect_filled(ground, RADIUS - 1, theme.raised);
         let (font, color) = (theme::bold(30.0), theme.over_art(0.15));
@@ -160,7 +165,7 @@ impl Frame {
         if self.lift == 0.0 && !is_open {
             return None;
         }
-        let corner = self.picture.right_top() + vec2(2.0 - INSET - nth as f32 * 32.0, INSET - 2.0);
+        let corner = self.picture.right_top() + vec2(-self.corner - nth as f32 * 32.0, self.corner);
         let rect = Align2::RIGHT_TOP.anchor_size(corner, vec2(28.0, 28.0));
         let id = self.response.id.with(label);
         let response = ui.interact(rect, id, Sense::click());
@@ -296,7 +301,9 @@ fn poster(
     rect: Rect,
 ) -> bool {
     let title = cx.title(media).to_owned();
-    let frame = Frame::new(ui, rect, 1.5, media.id, &title);
+    let mut frame = Frame::new(ui, rect, 1.5, media.id, &title);
+    let color = Color32::from_hex(&media.cover_image.color);
+    frame.ground = color.unwrap_or(frame.ground);
     frame.paint_picture(ui, cx, media.cover(), 1.0);
     poster_labels(ui, &frame, media, mine);
     poster_words(ui, &frame, &title, media, mine.entry);
@@ -374,14 +381,7 @@ fn poster_words(ui: &Ui, frame: &Frame, title: &str, media: &Media, entry: Optio
     let at = frame.below();
     let right = frame.still.right() - 2.0;
     let (font, color) = (theme::medium(13.0), theme.ink(0.9 + 0.1 * frame.lift));
-    paint_line(
-        painter,
-        at + vec2(0.0, 1.0),
-        title,
-        font,
-        color,
-        right - at.x,
-    );
+    paint_line(painter, at, title, font, color, right - at.x);
 
     let mut at = at + vec2(0.0, 22.0);
     let mut end = right;
@@ -449,8 +449,11 @@ pub fn status_menu(ui: &mut Ui, cx: &Cx<'_>, media: &Arc<Media>, entry: Option<&
         }
     }
     menu_line(ui);
-    if entry.is_some() && menu_item(ui, Icon::Trash2, "Remove from my list") {
-        cx.backend.move_entry(media, None);
+    if entry.is_some() {
+        if menu_item(ui, Icon::BookmarkX, "Remove from your list") {
+            cx.backend.move_entry(media, None);
+        }
+        menu_line(ui);
     }
     if menu_item(ui, Icon::ExternalLink, "View on AniList") {
         let url = egui::OpenUrl::new_tab(media.address());

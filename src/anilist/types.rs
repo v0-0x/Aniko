@@ -83,6 +83,9 @@ pub struct CoverImage {
     pub extra_large: String,
     #[serde(deserialize_with = "or_default")]
     pub large: String,
+    /// What it's mostly like, as `#e4a15d`.
+    #[serde(deserialize_with = "or_default")]
+    pub color: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

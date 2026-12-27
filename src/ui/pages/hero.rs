@@ -10,7 +10,7 @@ use lucide_icons::Icon;
 use crate::ui::images::Images;
 use crate::ui::theme::{self, Theme};
 use crate::ui::widgets::{
-    BAR_HEIGHT, PAGE_MARGIN, ease, paint_filling, paragraph, paragraph_of, round_arrow,
+    BAR_HEIGHT, ease, page_margin, paint_filling, paragraph, paragraph_of, round_arrow,
 };
 
 /// How round the box of the buttons in its corner is.
@@ -76,8 +76,8 @@ impl Hero {
     /// The words over it, from the bottom up: they come up with the picture.
     pub fn words(&self, ui: &mut Ui, rect: Rect, bottom: f32, add: impl FnOnce(&mut Ui)) {
         let arrived = self.arrived(ui, 0.28);
-        let left = rect.left() + PAGE_MARGIN;
-        let right = (left + WORDS).min(rect.right() - PAGE_MARGIN - 220.0);
+        let left = rect.left() + page_margin(ui.ctx());
+        let right = (left + WORDS).min(rect.right() - page_margin(ui.ctx()) - 220.0);
         let words = Rect::from_min_max(pos2(left, rect.top()), pos2(right, bottom));
         let words = words.translate(vec2(0.0, 6.0 * (1.0 - arrived)));
         let builder = UiBuilder::new()
@@ -117,7 +117,7 @@ fn fade_into_page(ui: &Ui, ground: Color32, rect: Rect) {
 pub fn tools(ui: &mut Ui, rect: Rect, name: &str, gap: f32, add: impl FnOnce(&mut Ui)) {
     const HEIGHT: f32 = 40.0;
     const INSET: f32 = 4.0;
-    let corner = rect.right_top() + vec2(-PAGE_MARGIN, BAR_HEIGHT + BELOW_BAR);
+    let corner = rect.right_top() + vec2(-page_margin(ui.ctx()), BAR_HEIGHT + BELOW_BAR);
     let id = ui.scope_id().with(name);
     let width: f32 = ui.data(|d| d.get_temp(id)).unwrap_or(0.0);
     let ground = Rect::from_min_max(

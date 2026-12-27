@@ -21,8 +21,8 @@ use crate::ui::holiday;
 use crate::ui::plugins;
 use crate::ui::theme::{self, Theme};
 use crate::ui::widgets::{
-    Button, Look, PAGE_MARGIN, button, empty, failed, focus_line, heading, heading_to,
-    heading_with, paint_waiting, row, wide_chip, word_row,
+    Button, Look, below_empty, button, empty, failed, focus_line, heading, heading_to,
+    heading_with, page_margin, paint_waiting, row, wide_chip, word_row,
 };
 use crate::util::Error;
 use crate::util::format::sentence;
@@ -161,8 +161,8 @@ impl Page for DiscoverPage {
             ui.add_space(TOP);
         }
         let margin = egui::Margin {
-            left: PAGE_MARGIN as i8,
-            right: PAGE_MARGIN as i8,
+            left: page_margin(ui.ctx()) as i8,
+            right: page_margin(ui.ctx()) as i8,
             top: 0,
             bottom: 96,
         };
@@ -252,8 +252,7 @@ impl DiscoverPage {
         let why = "AniList returned nothing. Check your connection.";
         empty(ui, Icon::Compass, "Nothing to discover right now", why);
         let again = Button::new("Try again").with(Icon::RefreshCw);
-        let again = again.loading(self.is_loading());
-        if ui.vertical_centered(|ui| again.show(ui)).inner.clicked() {
+        if below_empty(ui, again.loading(self.is_loading())) {
             self.load(cx);
         }
         ui.add_space(APART);
@@ -308,7 +307,7 @@ impl DiscoverPage {
         self.hero
             .words(ui, rect, bottom, |ui| featured_words(ui, cx, media, place));
         if all.len() > 1 {
-            let right = pos2(rect.right() - PAGE_MARGIN, bottom - 16.0);
+            let right = pos2(rect.right() - page_margin(ui.ctx()), bottom - 16.0);
             hero::arrows(ui, &mut self.featured, all.len(), right);
         }
     }

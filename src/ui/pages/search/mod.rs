@@ -162,7 +162,6 @@ impl SearchPage {
             if !cx.settings.manga.enabled {
                 return;
             }
-            ui.spacing_mut().item_spacing.x = 4.0;
             for (kind, name) in [(MediaKind::Manga, "Manga"), (MediaKind::Anime, "Anime")] {
                 if wide_chip(ui, self.query.kind == kind, name) {
                     self.query.kind = kind;
@@ -198,13 +197,14 @@ impl SearchPage {
             constant_of(ui, "sort", 208.0, &mut query.sort, &SORTS);
             let label = match query.detail_count() {
                 0 => "Filters".to_owned(),
-                count => format!("Filters   {count}"),
+                count => format!("Filters    {count}  "),
             };
             let look = if self.shows_filters {
                 Look::Chosen
             } else {
                 Look::Word
             };
+            ui.spacing_mut().item_spacing.x = 4.0;
             if button(ui, look, Some(Icon::SlidersHorizontal), &label).clicked() {
                 self.shows_filters = !self.shows_filters;
             }

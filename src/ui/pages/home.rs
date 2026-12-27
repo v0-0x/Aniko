@@ -21,9 +21,9 @@ use crate::ui::programs_notice::ProgramsNotice;
 use crate::ui::theme::{self, Theme};
 use crate::ui::updates;
 use crate::ui::widgets::{
-    BAR_HEIGHT, Button, Item, Look, PAGE_MARGIN, Size, button, chip, empty, episode_row, grid,
-    inside, menu, menu_label, menu_line, paint_icon, paint_spinner, paint_waiting, paragraph, row,
-    word_row,
+    BAR_HEIGHT, Button, Item, Look, Size, below_empty, button, chip, empty, episode_row, grid,
+    inside, menu, menu_label, menu_line, page_margin, paint_icon, paint_spinner, paint_waiting,
+    paragraph, row, word_row,
 };
 use crate::util::process::open_folder;
 use crate::views::{Card, ContinueItem, Home, Order};
@@ -91,8 +91,8 @@ impl Page for HomePage {
         self.banner(ui, cx, to_continue);
 
         let margin = Margin {
-            left: PAGE_MARGIN as i8,
-            right: PAGE_MARGIN as i8,
+            left: page_margin(ui.ctx()) as i8,
+            right: page_margin(ui.ctx()) as i8,
             top: 0,
             bottom: 56,
         };
@@ -150,7 +150,7 @@ impl HomePage {
     fn notes(&mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>, mine: &Home) {
         ui.add_space(BAR_HEIGHT);
         let top = ui.cursor().top();
-        let margin = Margin::symmetric(PAGE_MARGIN as i8, 0);
+        let margin = Margin::symmetric(page_margin(ui.ctx()) as i8, 0);
         Frame::new().inner_margin(margin).show(ui, |ui| {
             updates::banner(ui, cx);
             devices::notes(ui, cx, &mut self.around);
@@ -213,16 +213,14 @@ impl HomePage {
             (None, _) => "None of the anime in your lists are downloaded yet.".to_owned(),
         };
         empty(ui, Icon::ListFilter, "Nothing matches these filters", &why);
-        ui.vertical_centered(|ui| {
-            if button(ui, Look::Word, Some(Icon::X), "Clear filters").clicked() {
-                self.genre = None;
-                let chosen = Chosen {
-                    only_here: false,
-                    ..chosen
-                };
-                self.choose(cx, chosen);
-            }
-        });
+        if below_empty(ui, Button::new("Clear filters").with(Icon::X)) {
+            self.genre = None;
+            let chosen = Chosen {
+                only_here: false,
+                ..chosen
+            };
+            self.choose(cx, chosen);
+        }
     }
 
     /// What's shown, in which order, and what's to do for all of it.
@@ -319,7 +317,7 @@ impl HomePage {
             }
         });
         if items.len() > 1 {
-            let right = pos2(rect.right() - PAGE_MARGIN, bottom - 16.0);
+            let right = pos2(rect.right() - page_margin(ui.ctx()), bottom - 16.0);
             hero::arrows(ui, &mut self.shown, items.len(), right);
         }
     }
@@ -376,10 +374,10 @@ impl HomePage {
 /// While the user's anime are read: where everything will be.
 fn waiting(ui: &mut egui::Ui) {
     let banner = Hero::allocate(ui);
-    let title = pos2(PAGE_MARGIN, banner.bottom() - WORDS_UP - 44.0);
+    let title = pos2(page_margin(ui.ctx()), banner.bottom() - WORDS_UP - 44.0);
     paint_waiting(ui, Rect::from_min_size(title, vec2(384.0, 44.0)), 8);
     ui.add_space(-OVERLAP);
-    let margin = Margin::symmetric(PAGE_MARGIN as i8, 0);
+    let margin = Margin::symmetric(page_margin(ui.ctx()) as i8, 0);
     Frame::new().inner_margin(margin).show(ui, |ui| {
         let size = vec2(CONTINUE_WIDTH, CONTINUE_WIDTH * 9.0 / 16.0);
         let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), size.y), Sense::hover());

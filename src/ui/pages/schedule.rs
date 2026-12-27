@@ -13,7 +13,7 @@ use crate::ui::cx::{Cx, Page, Route};
 use crate::ui::plugins;
 use crate::ui::theme::{self, Theme};
 use crate::ui::widgets::{
-    Look, button, chip, context_menu, empty, failed, menu_item, menu_line, page_title_with,
+    Button, below_empty, chip, context_menu, empty, failed, menu_item, menu_line, page_title_with,
     paint_line, paint_picture, paint_waiting, paragraph_of,
 };
 use crate::util::format::{countdown, time_of_day};
@@ -111,9 +111,7 @@ impl SchedulePage {
             };
             empty(ui, Icon::CalendarDays, "Nothing scheduled", why);
             if !*shows_all {
-                ui.vertical_centered(|ui| {
-                    *shows_all = button(ui, Look::Word, None, "Show all").clicked();
-                });
+                *shows_all = below_empty(ui, Button::new("Show all"));
             }
         }
         for day in (0..DAYS).map(|n| today + Days::new(n)) {

@@ -69,7 +69,7 @@ impl<'a> Note<'a> {
         frame.show(ui, |ui| {
             ui.spacing_mut().item_spacing = Vec2::ZERO;
             let color = theme.word(0x92_40_0e, 0xfd_e6_8a);
-            self.show_head(ui, (theme::bold(14.0), color, 20.0), buttons);
+            self.show_head(ui, (theme::semibold(14.0), color, 20.0), buttons);
             if let Some(below) = below {
                 show_below(ui, below);
             }
