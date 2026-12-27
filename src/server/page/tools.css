@@ -8,6 +8,10 @@
   font-size: 14px;
 }
 
+.hint b {
+  font-weight: 600;
+}
+
 .hint {
   color: var(--muted);
 }
@@ -495,7 +499,7 @@ label.one-file:hover {
 }
 
 .meter.bad u {
-  background: #ff637e;
+  background: var(--red);
 }
 
 .only-here {

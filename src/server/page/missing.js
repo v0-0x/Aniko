@@ -16,7 +16,7 @@ const episodesOf = (numbers) => (numbers.length === 1 ? "episode" : "episodes");
 function downloadMissing({ media, gaps, newer, coming }) {
   const make = (body, close) => {
     const wants = { gaps: true, newer: true };
-    const [languages, plan] = [el("div.choices"), el("div.plan", { "aria-live": "polite" }, loading())];
+    const [languages, plan] = [el("div.choices.many"), el("div.plan", { "aria-live": "polite" }, loading())];
     let quality = "best";
     let found = null;
     let wanted = [];

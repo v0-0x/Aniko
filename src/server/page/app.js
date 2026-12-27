@@ -459,7 +459,7 @@ function lock() {
     signed("lock", password),
     said,
     el("button.filled", { type: "submit" }, "Unlock"),
-    el("p.where", null, "The password is under Settings › Network & web UI on the computer Aniko runs on."),
+    el("p.where", null, "The password is under Settings › Devices & network on the computer Aniko runs on."),
   );
   form.addEventListener("submit", async (e) => {
     e.preventDefault();

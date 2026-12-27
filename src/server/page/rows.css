@@ -6,6 +6,7 @@
   overflow: hidden;
   color: var(--muted);
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .title > div:first-child {
@@ -102,7 +103,7 @@
 }
 
 .progress.done u {
-  background: #00d492;
+  background: var(--green);
 }
 
 .progress.waits {
@@ -156,11 +157,11 @@
 }
 
 .lamp.on {
-  background: #00d492;
+  background: var(--green);
 }
 
 .lamp.bad {
-  background: #ff637e;
+  background: var(--red);
 }
 
 .title + .choices {
@@ -298,10 +299,6 @@
   margin-right: 0;
 }
 
-.title.tight .choices > * {
-  margin: 0 4px 0 0;
-}
-
 .group > p > .icon {
   width: 14px;
   margin-right: 8px;
@@ -428,10 +425,6 @@
 }
 
 @media (max-width: 639px) {
-  .title.tight > .buttons {
-    margin-top: 12px;
-  }
-
   .market-controls {
     flex-wrap: wrap;
   }

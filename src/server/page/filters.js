@@ -67,12 +67,12 @@ export function panel(all, isManga, asked, change) {
       const isOn = chosen.includes(value);
       return chip(name, isOn, () => change({ [kind]: isOn ? without(chosen, value) : chosen.concat(value) }));
     };
-    return el("div.choices", null, options[kind].map(one));
+    return el("div.choices.many", null, options[kind].map(one));
   };
   const country = () => {
     const chosen = asked().get("country");
     const one = ([value, name]) => chip(name, chosen === value, () => change({ country: chosen === value ? "" : value }));
-    return el("div.choices", null, options.country.map(one));
+    return el("div.choices.many", null, options.country.map(one));
   };
   const one = (kind, options) => select(options, asked().get(kind) || "", (value) => change({ [kind]: value }));
   const number = (kind, hint, label) => {
@@ -100,8 +100,8 @@ export function panel(all, isManga, asked, change) {
     fill(
       tagBox,
       el("div.find-tag", null, signed("search", search), more),
-      names.length ? el("div.choices", null, names.map((name) => one(name, about(name)))) : el("em", null, "No tag called that."),
-      isOpen && Array.from(groups).map(([name, list]) => el("div.tag-group", null, el("p", null, groupName(name)), el("div.choices", null, list.map((tag) => one(tag.name, tag.description))))),
+      names.length ? el("div.choices.many", null, names.map((name) => one(name, about(name)))) : el("em", null, "No tag called that."),
+      isOpen && Array.from(groups).map(([name, list]) => el("div.tag-group", null, el("p", null, groupName(name)), el("div.choices.many", null, list.map((tag) => one(tag.name, tag.description))))),
     );
   };
   search.addEventListener("input", () => {
@@ -117,7 +117,7 @@ export function panel(all, isManga, asked, change) {
     showTags();
     fill(
       box,
-      part("Genres", "Again to leave out", el("div.choices", null, all.genres.map((name) => pick("genre")(name)))),
+      part("Genres", "Again to leave out", el("div.choices.many", null, all.genres.map((name) => pick("genre")(name)))),
       part("Tags", tags && `${tags.length} in all`, tagBox),
       el(
         "div.halves",

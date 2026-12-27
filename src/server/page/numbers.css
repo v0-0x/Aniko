@@ -553,6 +553,10 @@ h1.over-text {
   margin-bottom: 0;
 }
 
+.under-title + .empty {
+  margin-top: 32px;
+}
+
 .under-title {
   margin-top: 4px;
   color: var(--muted);
@@ -611,7 +615,8 @@ h1.over-text {
 }
 
 .of-hub small {
-  margin-top: 4px;
+  margin: 4px 0;
+  white-space: normal;
   color: var(--muted);
   font-size: 12.5px;
   line-height: 19px;

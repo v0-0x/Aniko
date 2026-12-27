@@ -72,7 +72,7 @@ export async function discover(root, params, asked) {
           "section",
           null,
           heading("Genres"),
-          el("div.choices", null, genres.map((genre) => el("a.word.chip", { href: `#/search?${type}genre=${encodeURIComponent(genre)}` }, genre))),
+          el("div.choices.many", null, genres.map((genre) => el("a.word.chip", { href: `#/search?${type}genre=${encodeURIComponent(genre)}` }, genre))),
         ),
       ),
     );

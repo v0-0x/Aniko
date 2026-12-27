@@ -269,7 +269,7 @@ export function continueCard(item, onshow) {
     null,
     card,
     el(
-      "div.on-still",
+      "div.on-still.always",
       null,
       iconButton("info", "Anime page", toPage, { tabindex: "-1" }),
       iconButton("minus", "Remove from Continue watching", hide, { tabindex: "-1" }),

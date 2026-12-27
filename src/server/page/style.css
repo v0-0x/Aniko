@@ -45,6 +45,11 @@
   --bad: #fda4af;
   --warning: #fcd34d;
   --info: #7dd3fc;
+  --green: #00d492;
+  --red: #ff637e;
+  --amber: #ffb900;
+  --blue: #00bcff;
+  --violet: #a684ff;
   --ink: 237, 237, 237;
   --ground: 10, 10, 10;
   --veil: 255, 255, 255;
@@ -75,6 +80,11 @@
   --bad: #fda4af;
   --warning: #fcd34d;
   --info: #7dd3fc;
+  --green: #00d492;
+  --red: #ff637e;
+  --amber: #ffb900;
+  --blue: #00bcff;
+  --violet: #a684ff;
   --ink: 237, 237, 237;
   --ground: 10, 10, 10;
   --veil: 255, 255, 255;
@@ -130,6 +140,11 @@ body {
 }
 
 .light {
+  --green: #047857;
+  --red: #be123c;
+  --amber: #b45309;
+  --blue: #0369a1;
+  --violet: #6d28d9;
   color-scheme: light;
 }
 
@@ -192,6 +207,7 @@ h3 {
 h1 {
   font-size: 28px;
   line-height: 42px;
+  text-wrap: balance;
 }
 
 /* A section's name, a hairline to the end of its row, and what's there. */
@@ -740,19 +756,27 @@ input[type="radio"] {
 
 .choices {
   display: flex;
-  flex-wrap: wrap;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
 .choices > * {
-  margin: 0 4px 4px 0;
+  flex: none;
+  margin-right: 4px;
+}
+
+/* More than a row of them. */
+.choices.many {
+  flex-wrap: wrap;
+}
+
+.choices.many > * {
+  margin-bottom: 4px;
 }
 
 .choices > :last-child {
   margin-right: 0;
-}
-
-.title .choices > * {
-  margin-bottom: 0;
 }
 
 /* The parts of a page, one of them open. */
@@ -766,6 +790,7 @@ input[type="radio"] {
 
 .tabs::-webkit-scrollbar,
 .row::-webkit-scrollbar,
+.choices::-webkit-scrollbar,
 .chips::-webkit-scrollbar {
   display: none;
 }
@@ -1276,6 +1301,11 @@ input[type="radio"] {
   align-items: center;
   justify-content: space-between;
   margin-bottom: 32px;
+  row-gap: 12px;
+}
+
+.title.one-row {
+  flex-wrap: nowrap;
 }
 
 .title > h1 {
@@ -1356,6 +1386,11 @@ input[type="radio"] {
   max-width: 448px;
   margin-top: 8px;
   color: var(--muted);
+}
+
+.empty a {
+  color: var(--text);
+  text-decoration: underline;
 }
 
 .empty button,
@@ -1611,6 +1646,12 @@ input[type="radio"] {
 
 .menu.tall-rows > button {
   height: 36px;
+}
+
+@media (max-width: 767px) {
+  .menu.tall-rows {
+    min-width: 240px;
+  }
 }
 
 /* What's new, below the bell. */

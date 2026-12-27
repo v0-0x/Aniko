@@ -84,7 +84,7 @@ export async function downloads(root) {
         "div.content",
         null,
         el(
-          "header.title",
+          "header.title.one-row",
           null,
           el("div", null, el("h1", null, "Downloads"), el("p", null, host ? `Saved on ${host}` : `Saved to ${folder || "your library"}`)),
           !host && done.length > 0 && iconButton("trash", "Clear finished", clear),

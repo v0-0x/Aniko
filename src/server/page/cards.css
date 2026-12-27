@@ -109,23 +109,23 @@
 
 .poster i.current,
 .poster i.repeating {
-  background: #38bdf8;
+  background: var(--blue);
 }
 
 .poster i.planning {
-  background: #a78bfa;
+  background: var(--violet);
 }
 
 .poster i.completed {
-  background: #34d399;
+  background: var(--green);
 }
 
 .poster i.paused {
-  background: #fbbf24;
+  background: var(--amber);
 }
 
 .poster i.dropped {
-  background: #fb7185;
+  background: var(--red);
 }
 
 /* What's said on a picture. */
@@ -186,7 +186,7 @@
 }
 
 .rated .icon {
-  color: #fcd34d;
+  color: #ffd230;
 }
 
 .how-far {
@@ -368,7 +368,7 @@
 .still .tag {
   top: 14px;
   left: 14px;
-  background: #fbbf24;
+  background: var(--amber);
   color: #0a0a0a;
   font-size: 12px;
   font-weight: 600;
@@ -377,7 +377,7 @@
 }
 
 .still .tag.recap {
-  background: #38bdf8;
+  background: var(--blue);
 }
 
 .episode {
@@ -398,7 +398,7 @@
 
 .episode strong > .icon {
   width: 14px;
-  color: #34d399;
+  color: var(--green);
   font-size: 14px;
 }
 
@@ -494,8 +494,9 @@
   opacity: 1;
 }
 
+/* A finger has no other way to these. The rest is in the menu too. */
 @media (hover: none) {
-  .on-still {
+  .on-still.always {
     opacity: 1;
   }
 }

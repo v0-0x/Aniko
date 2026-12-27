@@ -339,10 +339,6 @@
   margin: 0 12px 0 0;
 }
 
-.which .choices > * {
-  margin-bottom: 0;
-}
-
 .narrowed {
   display: flex;
   align-items: center;
@@ -364,6 +360,7 @@
 }
 
 .summary {
+  margin: -4px 0;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -371,7 +368,7 @@
 }
 
 .summary > * {
-  margin-right: 16px;
+  margin: 4px 16px 4px 0;
 }
 
 .summary > a {
@@ -557,6 +554,7 @@
 
 .day > div {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-gap: 0 32px;
   border-top: 1px solid var(--thin);
 }
@@ -638,7 +636,7 @@
   .narrowed {
     flex: 1;
     min-width: 100%;
-    margin-top: 8px;
+    margin-top: 12px;
   }
 
   .shelved > span {

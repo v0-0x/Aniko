@@ -135,15 +135,11 @@
 }
 
 .facts .fine {
-  color: #bef264;
+  color: #bbf451;
 }
 
 .facts b.good {
-  color: #34d399;
-}
-
-.light .facts b.good {
-  color: var(--good);
+  color: var(--green);
 }
 
 .light .facts .fine {
@@ -810,10 +806,6 @@ h3.part {
 
 .order > header > .grow ~ * {
   margin-left: 8px;
-}
-
-.order > header .choices > * {
-  margin-bottom: 0;
 }
 
 .order > p {

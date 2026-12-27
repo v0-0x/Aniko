@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 use super::Of;
 use super::cards::Cards;
-use crate::anilist::{EntryUpdate, FuzzyDate, Media, MediaId, MediaKind, Status};
+use crate::anilist::{EntryUpdate, FuzzyDate, Media, MediaId, Status};
 use crate::backend::Backend;
 use crate::episodes;
 use crate::filler::{self, Filler};

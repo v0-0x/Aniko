@@ -205,7 +205,7 @@ export async function library(root) {
       empty(
         "drive",
         "Choose your library folder",
-        isHere ? "Pick the folder your anime is in." : "Pick the folder your anime is in on the computer Aniko runs on, under Settings › Local library.",
+        isHere ? "Pick the folder your anime is in." : "Pick the folder your anime is in on the computer Aniko runs on, under Settings › Library.",
         isHere && filled(null, "Choose a folder", () => addLibraryFolder(folders, save)),
       );
     const none = () => empty("drive", "No downloaded anime yet", "Download episodes, or copy video files to your library folder.", word("folderSync", "Scan now", scan));

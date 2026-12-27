@@ -60,7 +60,7 @@ export async function server(root) {
   const update = async () => {
     const hubs = await api("sharing/hubs");
     const none = () => {
-      const settings = el("a", { href: "#/settings?tab=devices" }, "Settings › Other devices");
+      const settings = el("a", { href: "#/settings?tab=devices" }, "Settings › Devices & network");
       return empty("server", "No server yet", ["Add a mediaserver in ", settings, "."]);
     };
     redraw(root, el("div.content", null, el("h1.over-text", null, "Server"), el("p.under-title", null, "The server this device uses."), hubs.length ? hubs.map(hub) : none()));

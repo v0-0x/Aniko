@@ -86,8 +86,8 @@ export async function lists(root, params, asked) {
 
 // --- the schedule ------------------------------------------------------------------------------
 
-/** Today and the week after it. */
-const DAYS = 8;
+/** Yesterday, today and the week after it. */
+const DAYS = 9;
 /** Whether what isn't on the user's list shows too. */
 const SHOWS_ALL = "schedule-all";
 
@@ -115,7 +115,7 @@ export async function schedule(root) {
   const days = Array.from({ length: DAYS + 1 }, (_, n) => {
     const date = new Date();
     date.setHours(0, 0, 0, 0);
-    date.setDate(date.getDate() + n);
+    date.setDate(date.getDate() + n - 1);
     return date;
   });
   const [start, end] = [days[0], days[DAYS]].map((date) => date.getTime() / 1000);
@@ -132,7 +132,7 @@ export async function schedule(root) {
         const [from, to] = [date.getTime() / 1000, days[n + 1].getTime() / 1000];
         const items = shown.filter((one) => one.at >= from && one.at < to);
         const name = date.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
-        return items.length > 0 && el("section.day", null, el("p", null, n === 0 && el("b", null, "Today · "), name), el("div", null, items.map(airingLine)));
+        return items.length > 0 && el("section.day", null, el("p", null, n === 1 && el("b", null, "Today · "), name), el("div", null, items.map(airingLine)));
       });
       const why = showsAll ? "No episodes found." : "Nothing from your list airs this week.";
       const none = empty("calendar", "Nothing scheduled", why, !showsAll && word(null, "Show all", () => choose(true)));

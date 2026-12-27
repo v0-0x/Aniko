@@ -285,5 +285,5 @@ export function whose(hosts, chosen, onchange) {
   const known = options.some(([id]) => id === chosen) ? chosen : "";
   if (options.length > 4) return el("div.controls", null, select(options, known, onchange));
   const sign = (id) => id !== "" && icon(id === "here" ? "drive" : "share");
-  return el("div.choices.whose", null, options.map(([id, name]) => chip([sign(id), name], id === known, () => onchange(id))));
+  return el("div.choices.many.whose", null, options.map(([id, name]) => chip([sign(id), name], id === known, () => onchange(id))));
 }
