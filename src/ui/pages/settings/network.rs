@@ -11,7 +11,7 @@ use qrcodegen::{QrCode, QrCodeEcc};
 
 use super::fields::{Typed, number};
 use super::looking;
-use super::rows::{Row, note, paragraph, setting, setting_below, toggle};
+use super::rows::{Row, careful, note, paragraph, setting, setting_below, toggle};
 use crate::backend::NoticeKind;
 use crate::server::home;
 use crate::settings::{ServerSettings, Settings};
@@ -69,7 +69,7 @@ impl NetworkSection {
                 settings.server.port = u16::try_from(port).unwrap_or(settings.server.port);
             });
             if let Some(trouble) = cx.backend.server.trouble() {
-                note(ui, &trouble, Theme::of(ui.ctx()).warning());
+                note(ui, &trouble, careful(Theme::of(ui.ctx())));
             }
         });
     }
@@ -82,7 +82,8 @@ impl NetworkSection {
                 server.allow_lan = false;
             }
             let open = Button::new("Open").look(Look::Quiet).size(Size::Small);
-            if cx.backend.server.address().is_some() && open.show(ui).clicked() {
+            let is_there = server.web_ui && cx.backend.server.address().is_some();
+            if is_there && open.show(ui).clicked() {
                 ui.ctx().open_url(OpenUrl::new_tab(&here));
             }
         });
@@ -129,7 +130,7 @@ impl NetworkSection {
         ui.add_space(14.0);
         if found.addresses.is_empty() {
             let text = "Can't find this computer's network address. Check that it's connected to your router.";
-            paragraph(ui, text, theme::sans(14.0), theme.warning(), 20.0);
+            paragraph(ui, text, theme::sans(14.0), careful(theme), 20.0);
             ui.add_space(14.0);
             return;
         }

@@ -6,7 +6,7 @@ use lucide_icons::Icon;
 
 use super::fields::Typed;
 use super::looking;
-use super::rows::{Row, note, paragraph, setting, setting_below, toggle};
+use super::rows::{Row, careful, note, paragraph, setting, setting_below, toggle};
 use crate::backend::NoticeKind;
 use crate::jobs::Task;
 use crate::settings::{Settings, SharingSettings};
@@ -137,7 +137,7 @@ impl DevicesSection {
         }
         ui.add_space(14.0);
         let row = Row::new("Aniko apps on this network").help(&help);
-        row.small(ui, |ui| {
+        row.marked("Share my library").strong().small(ui, |ui| {
             let button = Button::new("Refresh").look(Look::Quiet).size(Size::Small);
             if button.with(Icon::RefreshCw).show(ui).clicked() {
                 sharing.refresh();
@@ -153,18 +153,18 @@ impl DevicesSection {
         let mut act = None;
         let facts = device.facts();
         let color = if device.is_online {
-            theme.good()
+            theme::rgb(0x00_d4_92)
         } else {
-            theme.ink(0.25)
+            theme.ink(0.2)
         };
         let row = Row::new(&device.name).help(&facts).dot(color);
-        row.small(ui, |ui| {
+        row.strong().small(ui, |ui| {
             ui.spacing_mut().item_spacing.x = 12.0;
             act = beside(ui, device);
         });
         if let Some(text) = device.version_note() {
             ui.add_space(4.0);
-            paragraph(ui, &text, theme::sans(12.0), theme.warning(), 16.0);
+            paragraph(ui, &text, theme::sans(12.0), careful(theme), 16.0);
         }
         let given = indented(ui, |ui| self.given(ui, cx, device));
         act.or(given)

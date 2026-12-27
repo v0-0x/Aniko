@@ -87,7 +87,6 @@ impl Device {
     fn new(peers: &Peers, peer: &Peer, account_host: Option<&str>, now: Instant) -> Self {
         let known = &peer.known;
         let is_sabiko = peer.version.ends_with("-sabiko");
-        let program = if is_sabiko { "Sabiko" } else { "Aniko" };
         let version = peer.version.trim_end_matches("-sabiko");
         Self {
             id: peer.id.clone(),
@@ -98,7 +97,7 @@ impl Device {
             version: if version.is_empty() {
                 String::new()
             } else {
-                format!("{program} {}", clean_name(version))
+                format!("Aniko {}", clean_name(version))
             },
             platform: known.platform.clone(),
             is_hub: peer.is_hub(),

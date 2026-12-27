@@ -4,7 +4,8 @@
 use std::sync::Arc;
 
 use egui::{
-    Color32, Context, CursorIcon, Frame, Key, Rect, Role, Sense, Ui, Vec2, WidgetInfo, pos2, vec2,
+    Align, Color32, Context, CursorIcon, Frame, Key, Layout, Rect, Role, Sense, Ui, Vec2,
+    WidgetInfo, pos2, vec2,
 };
 use lucide_icons::Icon;
 
@@ -13,9 +14,9 @@ use super::dialogs::Dialog;
 use super::media_picker::{MediaPicker, Picked};
 use super::theme::{self, Theme};
 use super::widgets::{
-    Button, Look, Size, dialog, dialog_buttons, dialog_note, empty, focus_line, inside, line,
-    loading, paint_icon, paint_line, paint_picture, progress_line, scrolled_at, secret_field,
-    switch, tabs, words,
+    Button, Look, Size, dialog, dialog_buttons, dialog_note, dialog_scrolled_at, empty, focus_line,
+    icon_tab, inside, key_field, line, loading, paint_icon, paint_line, paint_picture,
+    progress_line, secret_field, switch, tab, words,
 };
 use crate::anilist::{Media, MediaId};
 use crate::backend::{Backend, NoticeKind};
@@ -79,8 +80,11 @@ impl ParentalHere {
             let is_lifting = self.lifting.is_some();
             let can_lift = !self.pin.trim().is_empty() && !is_lifting;
             let button = Button::new("Lift with the PIN").size(Size::Small);
-            let show = |ui: &mut Ui| button.loading(is_lifting).show(ui);
-            let is_clicked = ui.add_enabled_ui(can_lift, show).inner.clicked();
+            let show = |ui: &mut Ui| button.loading(is_lifting).show(ui).clicked();
+            let at_end = Layout::right_to_left(Align::Center);
+            let is_clicked = ui
+                .with_layout(at_end, |ui| ui.add_enabled_ui(can_lift, show).inner)
+                .inner;
             if can_lift && (is_clicked || is_entered) {
                 let pin = self.pin.clone();
                 self.lifting = Some(cx.backend.attempt(move |b| {
@@ -177,22 +181,14 @@ impl Dialog for ParentalDialog {
                 ui,
                 "What it may watch. The rest is hidden and won't play, also away from home.",
             );
-            let watched = self.known.get().map(|known| known.watched.len());
-            let options = [
-                (Tab::Rules, "What it may watch", None),
-                (Tab::Watched, "What it watched", watched.filter(|n| *n > 0)),
-            ];
             ui.add_space(-4.0);
-            tabs(ui, &mut self.tab, &options);
-            ui.add_space(16.0);
+            self.tabs(ui);
+            ui.add_space(17.0);
             let window = ui.ctx().content_rect().height();
             let height = (window * 0.6).min(window - 300.0).max(120.0);
-            let tab = self.tab;
-            let area = scrolled_at(height).id_salt(tab == Tab::Rules);
-            area.show(ui, |ui| {
-                // The scroll bar is over what's behind it.
-                ui.set_max_width(ui.available_width() - 12.0);
-                match tab {
+            dialog_scrolled_at(ui, height, |ui| {
+                ui.set_max_width(ui.available_width() - 4.0);
+                match self.tab {
                     Tab::Rules => self.rules(ui, cx),
                     Tab::Watched => self.watched(ui, cx),
                 }
@@ -206,6 +202,24 @@ impl Dialog for ParentalDialog {
 }
 
 impl ParentalDialog {
+    fn tabs(&mut self, ui: &mut Ui) {
+        let watched = self.known.get().map(|known| known.watched.len());
+        let row = ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 24.0;
+            let is_open = self.tab == Tab::Rules;
+            if icon_tab(ui, is_open, Icon::ShieldCheck, "What it may watch") {
+                self.tab = Tab::Rules;
+            }
+            let watched = watched.filter(|n| *n > 0);
+            if tab(ui, !is_open, "What it watched", watched) {
+                self.tab = Tab::Watched;
+            }
+        });
+        let y = row.response.rect.bottom();
+        let color = Theme::of(ui.ctx()).line();
+        ui.painter().hline(ui.max_rect().x_range(), y, color);
+    }
+
     fn buttons(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         dialog_buttons(ui, |ui| {
             let is_saving = self.saving.is_some();
@@ -263,6 +277,7 @@ impl ParentalDialog {
         );
         ui.add_space(APART);
         about(ui, "Blocked genres", "Anime with any of these are blocked.");
+        let usual = std::mem::replace(&mut ui.spacing_mut().interact_size.y, 28.0);
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = Vec2::splat(6.0);
             // Hentai is 18+, which has its own switch.
@@ -279,6 +294,7 @@ impl ParentalDialog {
                 }
             }
         });
+        ui.spacing_mut().interact_size.y = usual;
         ui.add_space(APART);
         choice(
             ui,
@@ -322,7 +338,7 @@ impl ParentalDialog {
         about(
             ui,
             "PIN on the device",
-            "Lifts the controls on the device, in its Settings › Devices & network. This computer sets them again while it's reachable.",
+            "Lifts the controls on the device, in its Settings › Other devices. This computer sets them again while it's reachable.",
         );
         if self.had_pin && !self.removes_pin {
             let at = top + vec2(126.0, 2.0);
@@ -344,7 +360,7 @@ impl ParentalDialog {
             let room = if self.had_pin { 130.0 } else { 0.0 };
             let width = ui.available_width() - room;
             ui.add_enabled_ui(!self.removes_pin, |ui| {
-                secret_field(ui, &mut self.pin, hint, width);
+                key_field(ui, &mut self.pin, hint, width);
             });
             let button = Button::new(label).look(Look::Quiet).size(Size::Small);
             if self.had_pin && button.show(ui).clicked() {
@@ -369,8 +385,13 @@ impl ParentalDialog {
             };
             return empty(ui, Icon::ShieldCheck, "Nothing yet", text);
         }
-        for watched in &known.watched {
+        for (index, watched) in known.watched.iter().enumerate() {
+            let top = ui.cursor().top();
             watched_row(ui, cx, watched, known.media.get(&watched.media_id));
+            if index > 0 {
+                let color = Theme::of(ui.ctx()).line();
+                ui.painter().hline(ui.max_rect().x_range(), top, color);
+            }
         }
     }
 }
@@ -430,8 +451,9 @@ fn genre_chip(ui: &mut Ui, genre: &str, is_blocked: bool, goes_along: bool) -> b
     response.widget_info(|| WidgetInfo::selected(Role::CheckBox, !goes_along, is_on, genre));
     let is_lit = !goes_along && (response.hovered() || response.has_focus());
     let painter = ui.painter();
-    if is_lit {
-        painter.rect_filled(rect, theme::RADIUS, theme.ink(0.08));
+    if is_on || is_lit {
+        let ground = theme.ink(if is_on { 0.11 } else { 0.08 });
+        painter.rect_filled(rect, theme::RADIUS, ground);
     }
     let color = match (is_on, is_lit) {
         (true, _) => theme.bad(),
@@ -466,7 +488,6 @@ fn watched_row(ui: &mut Ui, cx: &mut Cx<'_>, watched: &Watched, media: Option<&A
         None => format!("Anime {}", watched.media_id),
     };
     let painter = ui.painter();
-    painter.hline(rect.x_range(), rect.bottom() - 0.5, theme.line());
     let has_progress = watched.duration > 0.0;
     let height = if has_progress { 49.0 } else { 39.0 };
     let words = cover.right_center() + vec2(12.0, -height / 2.0);

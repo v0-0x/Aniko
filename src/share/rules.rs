@@ -121,19 +121,23 @@ impl Rules {
     pub fn in_words(&self) -> String {
         let mut parts = Vec::new();
         if self.only_allowed {
-            parts.push("Only some anime are allowed".to_owned());
+            parts.push("only some anime are allowed".to_owned());
         } else {
             if self.no_adult {
                 parts.push("18+ anime are blocked".to_owned());
             }
             if !self.genres.is_empty() {
-                parts.push(format!("Blocked genres: {}", self.genres.join(", ")));
+                parts.push(format!("blocked genres: {}", self.genres.join(", ")));
             }
         }
         if !self.blocked.is_empty() {
             parts.push(format!("{} anime blocked", self.blocked.len()));
         }
-        parts.join(" · ")
+        let words = parts.join(" · ");
+        match words.split_at_checked(1) {
+            Some((first, rest)) => first.to_uppercase() + rest,
+            None => words,
+        }
     }
 
     /// Whether they depend on more than an anime's id.

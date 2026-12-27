@@ -84,7 +84,6 @@ impl Page for SettingsPage {
         content(ui, |ui| {
             // Rows have their own room between them.
             ui.spacing_mut().item_spacing.y = 0.0;
-            ui.add_space(8.0);
             let window = ui.ctx().content_rect().width();
             let open = SettingsOf::of(self.section);
             let open = self.looked_for.trim().is_empty().then_some(open);

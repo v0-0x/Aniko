@@ -209,8 +209,7 @@ impl Backup {
 
     /// Which app it's from.
     pub fn origin(&self) -> String {
-        let app = if self.sabiko > 0 { "Sabiko" } else { "Aniko" };
-        format!("{app} {}", self.version)
+        format!("Aniko {}", self.version)
     }
 
     /// What's in it, in words.

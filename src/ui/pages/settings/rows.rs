@@ -30,7 +30,18 @@ pub fn words_of(
         line_height: Some(line_height),
         ..TextFormat::simple(font, color)
     };
-    let mut job = LayoutJob::single_section(text.to_owned(), format);
+    lay_out(ui, [(text, format)], width)
+}
+
+fn lay_out<'a>(
+    ui: &Ui,
+    parts: impl IntoIterator<Item = (&'a str, TextFormat)>,
+    width: f32,
+) -> Arc<Galley> {
+    let mut job = LayoutJob::default();
+    for (text, format) in parts {
+        job.append(text, 0.0, format);
+    }
     job.wrap = TextWrapping::wrap_at_width(width.max(NARROWEST));
     ui.painter().layout_job(job)
 }
@@ -47,6 +58,8 @@ pub fn paragraph(ui: &mut Ui, text: &str, font: FontId, color: Color32, line_hei
 pub struct Row<'a> {
     name: &'a str,
     help: &'a str,
+    /// Some of those that stand out.
+    marked: &'a str,
     /// Other words it's found by.
     words: &'a str,
     /// What it's told from others by, where its name changes.
@@ -55,6 +68,8 @@ pub struct Row<'a> {
     badge: Option<(&'a str, Color32)>,
     /// One before its name.
     dot: Option<Color32>,
+    /// Its name stands out though it's small.
+    is_strong: bool,
     /// One of several that go with something: smaller, with no line.
     is_small: bool,
 }
@@ -64,16 +79,23 @@ impl<'a> Row<'a> {
         Self {
             name,
             help: "",
+            marked: "",
             words: "",
             id: None,
             badge: None,
             dot: None,
+            is_strong: false,
             is_small: false,
         }
     }
 
     pub fn help(self, help: &'a str) -> Self {
         Self { help, ..self }
+    }
+
+    /// With what stands out of what it does.
+    pub fn marked(self, marked: &'a str) -> Self {
+        Self { marked, ..self }
     }
 
     pub fn words(self, words: &'a str) -> Self {
@@ -89,6 +111,11 @@ impl<'a> Row<'a> {
         Self { badge, ..self }
     }
 
+    pub fn strong(self) -> Self {
+        let is_strong = true;
+        Self { is_strong, ..self }
+    }
+
     pub fn dot(self, color: Color32) -> Self {
         let dot = Some(color);
         Self { dot, ..self }
@@ -99,7 +126,7 @@ impl<'a> Row<'a> {
         if looking::shows(ui, &[self.name, self.help, self.words]) {
             ui.push_id(self.id.unwrap_or(self.name), |ui| {
                 ui.add_space(PADDING);
-                self.lay_out(ui, add);
+                self.show(ui, add);
                 ui.add_space(PADDING);
             });
         }
@@ -111,7 +138,7 @@ impl<'a> Row<'a> {
             is_small: true,
             ..self
         };
-        ui.push_id(self.id.unwrap_or(self.name), |ui| row.lay_out(ui, add));
+        ui.push_id(self.id.unwrap_or(self.name), |ui| row.show(ui, add));
     }
 
     /// With how it's set below its name, as wide as the page.
@@ -136,14 +163,14 @@ impl<'a> Row<'a> {
         });
     }
 
-    fn lay_out(&self, ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+    fn show(&self, ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
         let theme = Theme::of(ui.ctx());
         let (help_font, help_height, help_color) = if self.is_small {
             (theme::sans(12.0), 16.0, theme.faint)
         } else {
             (theme::sans(12.5), 17.2, theme.muted)
         };
-        let font = if self.is_small && self.dot.is_none() {
+        let font = if self.is_small && !self.is_strong {
             theme::sans(14.0)
         } else {
             theme::medium(14.0)
@@ -164,8 +191,21 @@ impl<'a> Row<'a> {
         let left = if self.dot.is_some() { 16.0 } else { 0.0 };
         let name_width = width - badge_width - left;
         let name = words_of(ui, self.name, font, theme.text, 20.0, name_width);
-        let help = (!self.help.is_empty())
-            .then(|| words_of(ui, self.help, help_font, help_color, help_height, width));
+        let help = (!self.help.is_empty()).then(|| {
+            let plain = TextFormat {
+                line_height: Some(help_height),
+                ..TextFormat::simple(help_font, help_color)
+            };
+            let bold = TextFormat {
+                font_id: theme::semibold(plain.font_id.size),
+                ..plain.clone()
+            };
+            let split = self.help.split_once(self.marked);
+            let (before, after) = split.unwrap_or(("", self.help));
+            let marked = if split.is_some() { self.marked } else { "" };
+            let parts = [(before, plain.clone()), (marked, bold), (after, plain)];
+            lay_out(ui, parts, width)
+        });
         let help_room = help.as_ref().map_or(0.0, |help| help.size().y + 2.0);
         let words_height = name.size().y + help_room;
 
@@ -217,6 +257,11 @@ pub fn toggle(ui: &mut Ui, name: &str, help: &str, on: &mut bool) -> bool {
     let mut is_switched = false;
     setting(ui, name, help, |ui| is_switched = switch(ui, on).changed());
     is_switched
+}
+
+/// The color of a sentence that warns of something.
+pub fn careful(theme: Theme) -> Color32 {
+    theme.word(0x92_40_0e, 0xfd_e6_8a).gamma_multiply(0.8)
 }
 
 /// Words among the rows that aren't a setting.

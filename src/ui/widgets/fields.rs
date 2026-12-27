@@ -94,6 +94,16 @@ pub fn secret_field(ui: &mut Ui, text: &mut String, hint: &str, width: f32) -> R
     show_text_field(ui, field, hint, width, (2, HEIGHT))
 }
 
+/// The same with a key at its start.
+pub fn key_field(ui: &mut Ui, text: &mut String, hint: &str, width: f32) -> Response {
+    let field = TextEdit::singleline(text).password(true);
+    let response = show_text_field(ui, field, hint, width, (28, HEIGHT));
+    let at = response.rect.left_center() + vec2(10.0, 0.0);
+    let color = Theme::of(ui.ctx()).faint;
+    paint_icon(ui.painter(), at, Icon::KeyRound, 16.0, color);
+    response
+}
+
 /// `left` is the room before the text.
 fn show_text_field(
     ui: &mut Ui,
