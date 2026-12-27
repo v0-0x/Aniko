@@ -11,8 +11,8 @@ use egui::{
     vec2,
 };
 
-use crate::theme::INTER;
 pub use crate::theme::{ACCENTS, THEMES, Theme, rgb};
+use crate::theme::{INTER, JETBRAINS_MONO, LUCIDE_FINE};
 
 /// How round the corners of buttons and pictures are.
 pub const RADIUS: u8 = 6;
@@ -224,7 +224,6 @@ pub fn fine_icons(size: f32) -> FontId {
 }
 
 pub fn install_fonts(ui: &egui::Context) {
-    const JETBRAINS_MONO: &[u8] = include_bytes!("../../assets/fonts/JetBrainsMono.ttf");
     let weighing = |weight| FontTweak {
         coords: VariationCoords::new([(b"wght", weight)]),
         ..FontTweak::default()
@@ -263,7 +262,7 @@ pub fn install_fonts(ui: &egui::Context) {
         ),
         (
             "Lucide Fine",
-            include_bytes!("../../assets/fonts/LucideFine.ttf"),
+            LUCIDE_FINE,
             FontTweak::default(),
             FontFamily::Name(FINE_ICONS.into()),
         ),

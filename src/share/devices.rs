@@ -180,7 +180,7 @@ impl Device {
                 self.name
             )),
             Ordering::Greater => Some(format!(
-                "Newer than this one ({here}). Update here in Settings › Updates."
+                "Newer than this one ({here}). Update here in Settings › Updates & about."
             )),
             Ordering::Equal => None,
         }

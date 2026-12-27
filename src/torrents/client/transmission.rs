@@ -65,7 +65,7 @@ impl Transmission {
                     continue;
                 }
                 StatusCode::UNAUTHORIZED => {
-                    let text = "Transmission rejected the username or password. Check them in Settings › Torrents.";
+                    let text = "Transmission rejected the username or password. Check them in Settings › Streaming & torrents.";
                     return Err(Failed::Client(ClientError::Refused(text.into())));
                 }
                 status if !status.is_success() => {

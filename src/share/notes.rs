@@ -119,11 +119,11 @@ impl Sharing {
         Ok(Some(match question {
             Question::Share => {
                 self.grant(b, id, Grant::Library, true)?;
-                format!("Sharing this library with {name}. More in Settings › Devices.")
+                format!("Sharing this library with {name}. More in Settings › Devices & network.")
             }
             Question::Use => {
                 self.accept(b, id)?;
-                format!("Using {name}'s library. More in Settings › Devices.")
+                format!("Using {name}'s library. More in Settings › Devices & network.")
             }
         }))
     }

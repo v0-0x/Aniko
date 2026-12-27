@@ -1,8 +1,8 @@
 // Anime, manga and episodes in rows and grids, and what's done with them.
 
 import {
-  api, attempt, countdown, dialog, el, field, filled, grid, heading, icon, iconButton, menu, offer, onHold,
-  picture, plural, sentence, state, toast, word,
+  api, attempt, clock, countdown, dialog, el, field, filled, filledIcon, grid, heading, icon, iconButton, menu,
+  fill, later, loading, offer, onHold, picture, plural, sentence, signed, state,
 } from "./ui.js";
 
 import { mediaItems } from "./plugins.js";
@@ -18,7 +18,7 @@ export function statusName(status, isManga) {
 }
 
 export function formatName(format) {
-  const names = { TV_SHORT: "TV short", ONE_SHOT: "One shot", NOVEL: "Light novel" };
+  const names = { TV_SHORT: "TV Short", ONE_SHOT: "One Shot", NOVEL: "Light Novel" };
   return names[format] || (/^(TV|OVA|ONA)$/.test(format) ? format : sentence(format));
 }
 
@@ -58,252 +58,366 @@ async function move(media, status) {
   if (isDone) dispatchEvent(new Event("changed"));
 }
 
-/** What a menu has to put something on a list. */
-export function statusItems(media) {
+/** What a menu has to put something on a list, or off it: the last of them. */
+export function statusItems(media, removal) {
   const entry = media.entry;
   const items = STATUSES.map((status) => ({
     label: statusName(status, isManga(media)),
     isOn: Boolean(entry) && entry.status === status,
     act: () => move(media, status),
   }));
-  if (entry) items.push({ icon: "trash", label: "Take off my list", act: () => move(media, null) });
+  const act = () => move(media, null);
+  if (entry) items.push("line", Object.assign({ icon: "bookmarkX", label: "Remove from your list", act }, removal));
   return items;
 }
 
-/** The menu of a card. */
+const listLabel = ({ entry, kind }) => (entry ? `On your list: ${statusName(entry.status, kind === "MANGA")}` : "Not on your list");
+
+/** The menu of a card, with what's only in this one's before it. */
 export function mediaMenu(media, more) {
   return (anchor) => {
-    const items = (more || []).slice();
-    const progress = media.entry ? media.entry.progress : 0;
-    if (!media.count || progress < media.count) {
-      items.push({
-        icon: "check",
-        label: `Mark ${isManga(media) ? "chapter" : "episode"} ${progress + 1} as ${isManga(media) ? "read" : "watched"}`,
-        act: () => finished(media, progress + 1),
-      });
-    }
-    menu(anchor, items.concat([{ heading: media.title }], statusItems(media), mediaItems(media, true)));
+    const { entry } = media;
+    const isPlanned = Boolean(entry) && entry.status === "PLANNING";
+    const progress = entry ? entry.progress : 0;
+    const next = progress + 1;
+    const [unit, done] = isManga(media) ? ["chapter", "read"] : ["episode", "watched"];
+    const items = [
+      { heading: listLabel(media) },
+      {
+        icon: isPlanned ? "bookmarkCheck" : "bookmarkPlus",
+        label: isPlanned ? "In Planning" : entry ? "Move to Planning" : "Add to Planning",
+        isOff: isPlanned,
+        act: () => move(media, "PLANNING"),
+      },
+      { icon: "bookmark", label: "Move to another list…", act: () => menu(anchor, [{ heading: listLabel(media) }].concat(statusItems(media))) },
+      (!media.count || progress < media.count) && { icon: "check", label: `Mark ${unit} ${next} as ${done}`, act: () => finished(media, next) },
+      entry && "line",
+      entry && { icon: "bookmarkX", label: "Remove from your list", act: () => move(media, null) },
+      !state.isTv && "line",
+      !state.isTv && {
+        icon: "open",
+        label: "View on AniList",
+        act: () => window.open(`https://anilist.co/${isManga(media) ? "manga" : "anime"}/${media.id}`, "_blank", "noopener"),
+      },
+    ];
+    menu(anchor, (more || []).concat(items, mediaItems(media, true)));
   };
 }
 
-// --- cards ------------------------------------------------------------------------------
-
-function facts(media) {
-  const entry = media.entry;
-  if (entry && (entry.status === "CURRENT" || entry.status === "REPEATING")) {
-    return `${entry.progress} / ${media.count || "?"}`;
-  }
-  return [formatName(media.format), media.year].filter(Boolean).join(" · ");
+/** The button at a card's corner that opens its menu. */
+function corner(show, props) {
+  const button = iconButton("more", "More", (e) => show(e.currentTarget), Object.assign({ tabindex: state.isTv ? "-1" : null }, props));
+  button.classList.add("corner");
+  return button;
 }
+
+// --- cards ------------------------------------------------------------------------------
 
 /** How many episodes or chapters came that weren't watched or read yet. */
 function newCount(media) {
   if (media.newChapters) return media.newChapters;
   const entry = media.entry;
   if (!entry || entry.status !== "CURRENT" || isManga(media)) return 0;
-  return Math.max(0, media.aired - entry.progress);
+  return media.status === "RELEASING" ? Math.max(0, media.aired - entry.progress) : 0;
 }
 
-export function poster(media, detail) {
-  const count = newCount(media);
+function progressOf({ entry, count, kind }) {
+  if (!entry) return "";
+  if (count > 0) return `${entry.progress}/${count}`;
+  if (!entry.progress) return "";
+  return kind === "MANGA" ? `Ch. ${entry.progress}` : String(entry.progress);
+}
+
+/** With `more`, its menu has these too. */
+export function poster(media, detail, more) {
+  const { entry } = media;
+  const fresh = newCount(media);
   const next = media.next && media.next.at > now() ? media.next : null;
+  const progress = progressOf(media);
+  const facts = detail || [formatName(media.format), !isManga(media) && media.year].filter(Boolean).join(" · ");
   const card = el(
     "a.poster",
-    { href: address(media), title: media.title },
+    { href: address(media) },
     el(
       "span.cover",
       null,
       picture(media.cover),
-      count > 0 && el("b.new", null, String(count)),
-      media.here > 0 && el("i.here", { title: "In your library" }),
-      next && el("small", null, `Ep ${next.episode} in ${countdown(next.at - now())}`),
+      el(
+        "span.signs",
+        null,
+        fresh > 0 && el("b.on-picture.new", null, `${fresh} new`),
+        media.here > 0 && el("b.on-picture", { "aria-label": `${media.here} in your library` }, icon("drive"), String(media.here)),
+      ),
+      media.score > 0 && el("b.on-picture.rated", null, filledIcon("star"), media.score + "%"),
+      next && el("b.on-picture.low", null, `Ep ${next.episode} in ${countdown(next.at - now())}`),
+      entry && entry.progress > 0 && entry.progress < media.count && el("i.how-far", null, el("u", { style: { width: (entry.progress / media.count) * 100 + "%" } })),
     ),
     el("strong", null, media.title),
-    el("em", null, detail || facts(media)),
+    el("em", null, entry && el("i", { class: entry.status.toLowerCase() }), el("span", null, facts), progress && el("b", null, progress)),
   );
-  onHold(card, mediaMenu(media));
-  return card;
+  const show = mediaMenu(media, more);
+  onHold(card, show);
+  return el("div.item", null, card, corner(show));
 }
 
 export function posters(items) {
-  return grid("posters.size-" + ((state.app && state.app.cardSize) || "md"), items, (media) =>
+  return grid("stagger.posters.size-" + ((state.app && state.app.cardSize) || "md"), items, (media) =>
     poster(media),
   );
 }
 
-/** A row that scrolls sideways, with arrows for a mouse. */
-export function row(title, items, make, count) {
-  if (!items.length) return null;
-  const cards = items.map(make);
-  const line = el("div.row", { class: cards[0].classList.contains("episode") ? "wide" : "" }, cards);
-  const by = (way) => () =>
-    line.scrollBy({ left: way * line.clientWidth * 0.85, behavior: "smooth" });
-  const arrows = el(
-    "span.arrows",
-    null,
-    iconButton("chevronLeft", "Back", by(-1), { tabindex: "-1" }),
-    iconButton("chevronRight", "On", by(1), { tabindex: "-1" }),
-  );
-  return el("section", null, title && heading(title, count, arrows), line);
+/** Cards in a row that scrolls sideways, with arrows where there's more. */
+export function strip(cards) {
+  const isWide = cards[0].classList.contains("large");
+  const line = el("div.row.stagger", { class: isWide ? "wide" : "" }, cards);
+  const by = (way) => () => {
+    const step = cards[0].offsetWidth + (isWide ? 20 : 16);
+    line.scrollBy({ left: way * Math.max(step, Math.floor(line.clientWidth / step) * step), behavior: "smooth" });
+  };
+  const arrow = (symbol, name, way) =>
+    el("button.arrow", { class: way < 0 ? "back-arrow" : "on-arrow", "aria-label": name, tabindex: "-1", hidden: true, onclick: by(way) }, icon(symbol));
+  const [back, on] = [arrow("chevronLeft", "Back", -1), arrow("chevronRight", "More", 1)];
+  const look = () => {
+    back.hidden = line.scrollLeft <= 2;
+    on.hidden = line.scrollLeft + line.clientWidth >= line.scrollWidth - 2;
+  };
+  line.addEventListener("scroll", look, { passive: true });
+  line.addEventListener("mouseenter", look);
+  setTimeout(look);
+  return el("div.row-box", { class: isWide ? "wide" : "" }, line, back, on);
 }
 
+/** A row with its title, with `more` at the title's end. */
+export function row(title, items, make, count, more, kind) {
+  if (!items.length) return null;
+  return el("section", { class: kind }, title && heading(title, count, more), strip(items.map(make)));
+}
+
+/** Chips on one line, which scrolls when there are more than fit. */
+export function chips(all) {
+  const line = el("div.chips", null, all);
+  const by = (way) => () => line.scrollBy({ left: way * line.clientWidth * 0.8, behavior: "smooth" });
+  const back = iconButton("chevronLeft", "Back", by(-1), { tabindex: "-1", hidden: true });
+  const on = iconButton("chevronRight", "More", by(1), { tabindex: "-1", hidden: true });
+  const box = el("div.chip-row", null, back, line, on);
+  const look = () => {
+    const isStart = line.scrollLeft <= 2;
+    const isEnd = line.scrollLeft + line.clientWidth >= line.scrollWidth - 2;
+    back.hidden = isStart;
+    on.hidden = isEnd;
+    box.className = `chip-row${isStart ? "" : " more-left"}${isEnd ? "" : " more-right"}`;
+  };
+  line.addEventListener("scroll", look, { passive: true });
+  setTimeout(look);
+  return box;
+}
+
+function progressLine(share) {
+  return share > 0 && el("i.how-far", null, el("u", { style: { width: Math.min(100, share * 100) + "%" } }));
+}
+
+const numbered = (image, number) => (image ? picture(image) : el("span.number", null, String(number)));
+
+/** An episode to go on with. `onshow` is told when it's pointed at. */
 export function continueCard(item, onshow) {
-  const { media, episode } = item;
-  const left = item.left > 0 ? `${Math.ceil(item.left / 60)} min left` : null;
+  const { media, episode, resumeAt, runtime } = item;
+  const play = `/play/episode/${media.id}/${episode}`;
+  const title = item.title || (media.format === "MOVIE" ? media.title : `Episode ${episode}`);
   const card = el(
     "a.episode",
-    { href: `#/play/episode/${media.id}/${episode}` },
+    { href: "#" + play },
     el(
-      "span.still",
+      "span.still.can",
       null,
-      picture(item.image),
-      el("i.go", null, icon("play")),
-      left && el("small", null, left),
-      item.watched > 0 && el("u", { style: { width: item.watched * 100 + "%" } }),
+      numbered(item.image, episode),
+      el("i.go", null, filledIcon("play")),
+      resumeAt > 0 && el("b.on-picture.resume", null, icon("clock"), clock(resumeAt)),
+      progressLine(item.watched),
     ),
-    el("strong", null, `Episode ${episode}`),
-    el("em", null, media.title),
+    el("strong", null, el("span", null, title)),
+    el(
+      "em",
+      null,
+      el("span", null, el("b", null, `Episode ${episode}`), `${media.count > 0 ? ` of ${media.count}` : ""} · ${media.title}`),
+      item.isHere && icon("drive"),
+      runtime > 0 && el("i", null, runtime + "m"),
+    ),
   );
-  if (onshow) card.addEventListener("focus", onshow);
-  if (onshow) card.addEventListener("mouseenter", onshow);
   const hide = async () => {
     const change = (body, method) =>
       attempt(() => api(`anime/${media.id}/hide`, body, method)).then((isDone) => isDone && dispatchEvent(new Event("changed")));
     await change({ number: episode });
-    offer(`${media.title} is hidden from Continue watching`, "Undo", () => change(undefined, "DELETE"));
+    offer("Removed from Continue watching", "Undo", () => change(undefined, "DELETE"));
   };
-  onHold(
+  const toPage = () => (location.hash = address(media));
+  const show = (anchor) =>
+    menu(
+      anchor,
+      [
+        { icon: "play", label: resumeAt > 0 ? "Resume" : "Play", act: () => (location.hash = play) },
+        { icon: "info", label: "Anime page", act: toPage },
+        "line",
+        { icon: "check", label: `Mark episode ${episode} as watched`, act: () => finished(media, episode) },
+        { icon: "bookmark", label: "Move to another list…", act: () => menu(anchor, [{ heading: listLabel(media) }].concat(statusItems(media))) },
+        "line",
+        { icon: "minus", label: "Remove from Continue watching", act: hide },
+      ].concat(mediaItems(media, true)),
+    );
+  onHold(card, show);
+  const box = el(
+    "div.item.large",
+    null,
     card,
-    mediaMenu(media, [
-      { icon: "info", label: "Details", act: () => (location.hash = address(media)) },
-      { icon: "eyeOff", label: "Hide from here", act: hide },
-    ]),
+    el(
+      "div.on-still.always",
+      null,
+      iconButton("info", "Anime page", toPage, { tabindex: "-1" }),
+      iconButton("minus", "Remove from Continue watching", hide, { tabindex: "-1" }),
+    ),
+    iconButton("more", `More for episode ${episode}`, (e) => show(e.currentTarget), { class: "about-it" }),
   );
-  return card;
+  if (onshow) box.addEventListener("focusin", onshow);
+  if (onshow) box.addEventListener("mouseenter", onshow);
+  return box;
 }
 
+/** What's under an episode: how long it is, when it aired, and `facts`. */
+const factsLine = (facts) => el("em", null, el("span", null, facts.filter(Boolean).join(" · ")));
+
 /**
- * An episode. `play` is its address in the page if it can be played, and
- * `more` what else its menu has.
+ * An episode. `address` is where it can be played, if it can; `facts` and
+ * `items` are what else is said of it and in its menu.
  */
-export function episodeCard(media, episode, play, more) {
-  const isHidden = state.app.blursUnwatched && !episode.isWatched;
-  const name = isHidden || !episode.title ? `Episode ${episode.number}` : episode.title;
+export function episodeCard(media, episode, { address, facts, items, onDownload }) {
+  const { number, isWatched, hasAired } = episode;
+  const isMovie = media.format === "MOVIE";
+  const isHidden = state.app.blursUnwatched && !isWatched;
+  const name = isMovie ? media.title : isHidden ? "" : episode.title;
   const tag = { filler: "Filler", recap: "Recap" }[episode.tag];
-  const when = episode.date && !episode.hasAired ? "Airs " + episode.date : episode.date;
-  const length = episode.runtime ? episode.runtime + " min" : null;
+  const mark = () => (isWatched ? update(media, { progress: number - 1 }) : finished(media, number));
   const still = el(
     "span.still",
-    { class: isHidden ? "hidden" : "" },
-    picture(episode.image),
-    play && el("i.go", null, icon("play")),
-    episode.isWatched && el("b.done", { title: "Watched" }, icon("check")),
-    tag && el("small", null, tag),
-    episode.progress > 0 && el("u", { style: { width: episode.progress * 100 + "%" } }),
+    { class: [isHidden && "hidden", isWatched && "watched", address && "can"].filter(Boolean).join(" ") },
+    numbered(episode.image, number),
+    address && el("i.go", null, filledIcon("play")),
+    tag && el("b.on-picture.tag", { class: episode.tag }, tag),
+    progressLine(episode.progress),
   );
   const card = el(
-    play ? "a.episode" : "div.episode",
-    play ? { href: play } : { class: "missing" },
+    address ? "a.episode" : "div.episode",
+    address ? { href: address } : { class: hasAired ? "" : "missing" },
     still,
-    el("strong", null, name),
-    el("em", null, [`Episode ${episode.number}`, length, when].filter(Boolean).join(" · ")),
+    el("strong", null, isWatched && el("i.icon", { "aria-label": "Watched" }, icon("check").textContent), !isMovie && el("em", null, `Ep ${number}`), el("span", null, name)),
+    factsLine([episode.runtime && episode.runtime + "m", episode.date].concat(facts)),
   );
   if (episode.summary && !isHidden) card.title = episode.summary;
-  const items = [
-    episode.isWatched
-      ? {
-          icon: "eyeOff",
-          label: "Not watched",
-          act: () => update(media, { progress: episode.number - 1 }),
-        }
-      : { icon: "check", label: "Watched up to here", act: () => finished(media, episode.number) },
-  ];
-  const show = (anchor) => menu(anchor, items.concat(more || []));
+  const label = isWatched ? "Mark as unwatched" : "Mark as watched";
+  const all = items.concat({ icon: "checks", label: isWatched ? label : `${label} (and everything before)`, act: mark });
+  const show = (anchor) => menu(anchor, all);
   onHold(card, show);
-  const dots = iconButton("more", "More", (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    show(e.currentTarget);
-  });
-  return el("div.item", null, card, dots);
+  return el(
+    "div.item",
+    null,
+    card,
+    (hasAired || address) &&
+      el(
+        "div.on-still",
+        null,
+        iconButton(isWatched ? "checks" : "check", label, mark, { class: isWatched ? "done" : "", tabindex: "-1" }),
+        onDownload && iconButton("download", "Download", onDownload, { tabindex: "-1" }),
+      ),
+    iconButton("more", null, (e) => show(e.currentTarget), { class: "about-it", "aria-label": `More for episode ${number}` }),
+  );
+}
+
+/** A special, an opening or the like. */
+export function extraCard(media, file, facts) {
+  const address = "/play/file/" + encodeURIComponent(file.path);
+  const card = el(
+    "a.episode",
+    { href: "#" + address },
+    el("span.still.can", null, numbered(media.banner || media.cover, 0), el("i.go", null, filledIcon("play"))),
+    el("strong", null, el("span", null, file.name.replace(/\.[^.]+$/, ""))),
+    factsLine([file.isExtra ? "Opening / ending" : "Special"].concat(facts)),
+  );
+  const show = (anchor) => menu(anchor, [{ heading: file.name }, { icon: "play", label: "Play", act: () => (location.hash = address) }]);
+  onHold(card, show);
+  return el("div.item", null, card, iconButton("more", null, (e) => show(e.currentTarget), { class: "about-it", "aria-label": "More" }));
 }
 
 // --- playlists --------------------------------------------------------------------------------
 
 /** Asks for the playlist to put episodes in: `[{ id, episode, provider, mode }]`. */
 export function addToPlaylist(episodes) {
-  dialog("Add to a playlist", async (box, close) => {
-    const list = el("div.lines", null, el("i.spinner"));
-    const name = field("A new playlist", "", null, { maxlength: 100 });
+  const what = episodes.length === 1 ? `Episode ${episodes[0].episode}` : plural(episodes.length, "episode");
+  const make = (box, close) => {
+    const list = el("div.found", null, el("p", null, "Loading…"));
+    const name = field("New playlist", "", null, { maxlength: 100 });
     const finish = async (act, to) => {
-      if (await attempt(act, `Added ${plural(episodes.length, "episode")} to ${to}`)) close();
+      if (await attempt(act, `Added ${what} to ${to}`)) close();
     };
     const create = () => {
       const text = name.value.trim();
       if (text) finish(() => api("playlists", { name: text, episodes }), text);
     };
+    const go = filled("listPlus", "Create", create, { disabled: true });
+    name.addEventListener("input", () => (go.disabled = !name.value.trim()));
     name.addEventListener("keydown", (e) => e.key === "Enter" && create());
-    box.append(list, el("footer", null, name, filled("plus", "Create", create)));
-    try {
-      const all = await api("playlists");
-      list.textContent = "";
-      all.forEach((one) =>
-        list.append(
-          word("playlist", `${one.name} · ${one.items.length}`, () =>
-            finish(() => api(`playlists/${one.id}/items`, episodes), one.name),
-          ),
-        ),
+    box.append(list, el("div.one-row.last", null, name, go));
+    const line = (one) =>
+      el(
+        "button",
+        { onclick: () => finish(() => api(`playlists/${one.id}/items`, episodes), one.name) },
+        icon("playlist"),
+        el("b", null, one.name),
+        el("em", null, plural(one.items.length, "episode")),
       );
-    } catch (e) {
-      list.textContent = "";
-      toast(e.message, true);
-    }
-  });
+    api("playlists").then(
+      (all) => fill(list, all.map(line)),
+      (e) => fill(list, el("p.bad", null, e.message)),
+    );
+  };
+  dialog(["Add to playlist", what], make, null, "narrow");
 }
 
 /** Looks for an anime by its title. `act` gets the one that's chosen. */
 export function pickMedia(title, text, act) {
-  dialog(title, (box, close) => {
-    const list = el("div.lines.tall");
-    const search = async (text) => {
-      list.textContent = "";
-      if (text.trim().length < 2) return;
-      list.append(el("i.spinner"));
+  const make = (body, close) => {
+    const list = el("div.found-media");
+    const line = (media) => {
+      const facts = [formatName(media.format), media.year, media.count && `${media.count} eps`];
+      const choose = () => {
+        close();
+        act(media);
+      };
+      return el(
+        "button",
+        { onclick: choose },
+        picture(media.cover),
+        el("span", null, el("strong", null, media.title), el("em", null, facts.filter(Boolean).join(" · "))),
+        media.entry && el("small", null, "In your list"),
+      );
+    };
+    const search = async (typed) => {
+      const text = typed.trim();
+      fill(list);
+      if (text.length < 2) return;
+      fill(list, loading());
       try {
-        const found = await api("search?q=" + encodeURIComponent(text.trim()));
-        list.textContent = "";
-        if (!found.items.length) list.append(el("p", null, "Nothing found. Try another of its names."));
-        found.items.forEach((media) =>
-          list.append(
-            el(
-              "button.line",
-              {
-                onclick: () => {
-                  close();
-                  act(media);
-                },
-              },
-              picture(media.cover),
-              el(
-                "span",
-                null,
-                el("strong", null, media.title),
-                el(
-                  "em",
-                  null,
-                  [formatName(media.format), media.year, media.count && plural(media.count, "episode")]
-                    .filter(Boolean)
-                    .join(" · "),
-                ),
-              ),
-            ),
-          ),
-        );
+        const { items } = await api("search?q=" + encodeURIComponent(text));
+        if (input.value.trim() !== text) return;
+        // The user's own come first.
+        const own = items.filter((media) => media.entry);
+        const all = own.concat(items.filter((media) => !media.entry));
+        fill(list, all.length ? all.map(line) : el("p", null, "No results"));
       } catch (e) {
-        list.textContent = e.message;
+        fill(list, el("p.bad", null, e.message));
       }
     };
-    box.append(field("Search anime", text, search), list);
+    const input = field("Search AniList…", text, null);
+    input.addEventListener("input", later(() => search(input.value), 300));
+    body.append(signed("search", input), list);
     if (text) search(text);
-  });
+  };
+  dialog(title, make, null, 680);
 }

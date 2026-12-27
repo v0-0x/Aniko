@@ -84,7 +84,9 @@ impl Torrents {
     /// This computer's own.
     pub fn own_client(&self, settings: &Settings) -> Result<Arc<dyn TorrentClient>> {
         let (kind, config) = client::chosen(settings).ok_or_else(|| {
-            Error::new("There's no torrent client yet. Choose one in Settings › Torrents.")
+            Error::new(
+                "There's no torrent client yet. Choose one in Settings › Streaming & torrents.",
+            )
         })?;
         let mut connected = self.client.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(c) = &*connected
@@ -316,7 +318,7 @@ pub fn start_own_client(backend: &Backend) -> Result<()> {
         }
     }
     Err(Error::new(
-        "The torrent client started, but doesn't answer. Is its web interface on, at the address in Settings › Torrents?",
+        "The torrent client started, but doesn't answer. Is its web interface on, at the address in Settings › Streaming & torrents?",
     ))
 }
 
@@ -326,7 +328,7 @@ fn split_command(command: &str) -> Result<(PathBuf, Vec<&str>)> {
     let command = command.trim();
     if command.is_empty() {
         return Err(Error::new(
-            "Say what starts the torrent client in Settings › Torrents.",
+            "Say what starts the torrent client in Settings › Streaming & torrents.",
         ));
     }
     let spaces = command.match_indices(char::is_whitespace).map(|(i, _)| i);

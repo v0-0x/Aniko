@@ -81,7 +81,8 @@ pub struct News {
 }
 
 /// The two lists of news.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum List {
     /// About the user's anime and manga.
     #[default]

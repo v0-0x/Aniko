@@ -236,7 +236,7 @@ impl Sharing {
         let to = &mut settings.sharing.download_to;
         let text = if takes && to != id {
             id.clone_into(to);
-            format!("Your downloads go to {name} now. Settings › Devices changes that.")
+            format!("Your downloads go to {name} now. Settings › Devices & network changes that.")
         } else if !takes && to == id {
             to.clear();
             format!("{name} doesn't take your downloads any more: they're saved here again.")

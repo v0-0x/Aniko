@@ -2,15 +2,16 @@
 // are up to, their favorites, and who follows whom.
 
 import {
-  ago, api, attempt, el, empty, fill, filled, grid, heading, icon, iconButton, loading, menu, onHold,
+  ago, api, attempt, choices, el, empty, fill, filled, filledIcon, grid, icon, iconButton, loading, menu, onHold,
   picture, plural, query, state, tabs, toast, word,
 } from "./ui.js";
 import { address, isManga, mediaMenu, posters } from "./cards.js";
+import { many } from "./charts.js";
+import { overArt } from "./media.js";
 
 /** From how many characters on a post is cut off. */
 const LONG = 400;
 
-const many = (n) => Math.round(n).toLocaleString("en-US");
 const pageOf = (name) => "#/profile/" + encodeURIComponent(name);
 const outside = (url) => window.open(url, "_blank", "noopener");
 
@@ -24,7 +25,7 @@ function heart(one) {
     button.setAttribute("aria-pressed", String(one.isLiked));
     button.title = `${label} · ${plural(one.likes, "like")}`;
     button.classList.toggle("on", one.isLiked);
-    fill(button, icon("heart"), one.likes > 0 && String(one.likes));
+    fill(button, one.isLiked ? filledIcon("heart") : icon("heart"), one.likes > 0 && el("span", null, String(one.likes)));
   };
   let isAsking = false;
   // At once here, and put back if AniList says no.
@@ -48,7 +49,7 @@ function heart(one) {
 function activityLine(one, hasName) {
   const { media, user } = one;
   const to = media ? address(media) : hasName ? pageOf(user.name) : null;
-  const image = media ? picture(media.cover) : hasName ? picture(user.avatar, { class: "round" }) : el("span.picture.round.sign", null, icon("message"));
+  const image = media ? picture(media.cover) : hasName ? picture(user.avatar, { class: "round" }) : el("span.round.sign", null, icon("message"));
   const post = !media && el("p.post", null, one.text);
   if (post && one.text.length > LONG) post.classList.add("cut");
   const more = post && one.text.length > LONG && word(null, "Read more", () => {
@@ -57,15 +58,15 @@ function activityLine(one, hasName) {
   const facts = el(
     "p.about-it",
     null,
-    hasName && [media && picture(user.avatar, { class: "tiny" }), el("a", { href: pageOf(user.name) }, user.name), " · "],
-    ago(one.at),
-    one.replies > 0 && [" · ", el("a", { href: one.address, target: "_blank", rel: "noopener" }, one.replies === 1 ? "1 reply" : `${one.replies} replies`)],
+    hasName && [media && picture(user.avatar, { class: "face" }), el("a", { href: pageOf(user.name) }, user.name)],
+    el("span", null, ago(one.at)),
+    one.replies > 0 && el("a", { href: one.address, target: "_blank", rel: "noopener" }, one.replies === 1 ? "1 reply" : `${one.replies} replies`),
   );
   const line = el(
     "div.activity",
     null,
     to ? el("a", { href: to, tabindex: "-1", "aria-hidden": "true" }, image) : image,
-    el("div", null, media ? el("p", null, el("em", null, one.what + " "), el("a", { href: to }, media.title)) : [post, more], facts),
+    el("div", null, media ? el("p", null, one.what + " ", el("a", { href: to }, media.title)) : [post, more], facts),
     heart(one),
   );
   onHold(line, (anchor) =>
@@ -97,16 +98,16 @@ function feed(user) {
         list.append(activityLine(one, hasName));
       });
       if (!list.children.length && !found.hasMore) {
-        const text = hasName ? "Follow people on AniList to see what they watch." : "";
+        const text = hasName ? "Follow people on AniList." : "";
         fill(end, empty("users", "Nothing here yet", text));
       } else fill(end, found.hasMore && word(null, "Show more", more));
     } catch (e) {
       const again = word("refresh", "Try again", more);
-      fill(end, list.children.length ? again : empty("info", "The activity didn't load", e.message, again));
+      fill(end, list.children.length ? again : empty("info", "Couldn't load the activity", e.message, again));
     }
   };
   more();
-  return el("div.feed", null, list, end);
+  return el("div", null, list, end);
 }
 
 // --- next to it ------------------------------------------------------------------------
@@ -114,14 +115,14 @@ function feed(user) {
 function side(profile) {
   const line = (media, facts, share) => {
     const row = el(
-      "a.line",
+      "a",
       { href: address(media) },
       picture(media.cover),
       el(
         "span",
         null,
         el("strong", null, media.title),
-        el("em", null, facts),
+        el("small", null, facts),
         share != null && el("span.progress", null, el("u", { style: { width: share * 100 + "%" } })),
       ),
     );
@@ -131,7 +132,7 @@ function side(profile) {
   const watching = (media) => {
     const { progress } = media.entry;
     if (!media.count) return line(media, `Episode ${progress}`);
-    return line(media, `Episode ${progress} of ${media.count}`, progress / media.count);
+    return line(media, `Episode ${progress} of ${media.count}`, Math.min(1, progress / media.count));
   };
   const completed = (media) => {
     const { score } = media.entry;
@@ -140,77 +141,66 @@ function side(profile) {
       media.count > 0 && plural(media.count, "episode"),
       score > 0 && `Scored ${score / 10}`,
     ];
-    return line(media, facts.filter(Boolean).join(" · "));
+    return line(media, facts.filter(Boolean).join(" · ") || "Completed");
   };
   const most = Math.max(1, ...profile.genres.map(([, count]) => count));
+  const genre = ([name, count]) =>
+    el(
+      "a",
+      { href: "#/search?genre=" + encodeURIComponent(name) },
+      el("span", null, name),
+      el("i", null, el("u", { style: { width: (count / most) * 100 + "%" } })),
+      el("em", null, many(count)),
+    );
   return el(
     "aside",
     null,
-    profile.isOwn && profile.watching.length > 0 && [heading("Watching now"), profile.watching.map(watching)],
-    profile.isOwn && profile.completed.length > 0 && [
-      heading("Completed", profile.completedCount),
-      profile.completed.map(completed),
-      el("a.word", { href: "#/lists?list=COMPLETED" }, "See all"),
-    ],
-    profile.genres.length > 0 && [
-      heading("Top genres"),
+    profile.isOwn && profile.watching.length > 0 && el("section", null, el("h2", null, "Watching now"), profile.watching.map(watching)),
+    profile.isOwn &&
+      profile.completed.length > 0 &&
       el(
-        "div.bars",
+        "section",
         null,
-        profile.genres.map(([name, count]) =>
-          el(
-            "a",
-            { href: "#/search?genre=" + encodeURIComponent(name) },
-            el("span", null, name),
-            el("i", { style: { width: (count / most) * 100 + "%" } }),
-            el("em", null, many(count)),
-          ),
-        ),
+        el("h2", null, "Completed", el("small", null, many(profile.completedCount)), el("a.word", { href: "#/lists?list=COMPLETED" }, "See all")),
+        profile.completed.map(completed),
       ),
-    ],
+    profile.genres.length > 0 && el("section.genre-bars", null, el("h2", null, "Top genres"), profile.genres.map(genre)),
   );
 }
 
 // --- the other tabs ------------------------------------------------------------------------
 
+const outward = (address) => ({ href: address, target: "_blank", rel: "noopener" });
+
 /** Someone's picture over their name. */
-function tile(name, image, address, kind) {
-  const isOutside = address.startsWith("http");
-  const props = isOutside ? { href: address, target: "_blank", rel: "noopener" } : { href: address };
-  return el("a.person", Object.assign(props, { class: kind }), el("span.square", null, picture(image)), el("strong", null, name));
-}
+const tile = (props, name, image) => el("a", props, el("span.square", null, picture(image)), el("span", null, name));
 
 function favorites({ isOwn, favorites: { anime, manga, characters } }) {
   if (!anime.length && !manga.length && !characters.length) {
     return empty("heart", "No favorites yet", isOwn ? "Add them on AniList." : "");
   }
+  const part = (name, content) => el("section", null, el("h2", null, name), content);
   return [
-    anime.length > 0 && [heading("Anime"), posters(anime)],
-    manga.length > 0 && [heading("Manga"), posters(manga)],
-    characters.length > 0 && [
-      heading("Characters"),
-      el("div.people", null, characters.map((c) => tile(c.name, c.image, c.address, "round"))),
-    ],
+    anime.length > 0 && part("Anime", posters(anime)),
+    manga.length > 0 && part("Manga", posters(manga)),
+    characters.length > 0 && part("Characters", el("div.people.round", null, characters.map((c) => tile(outward(c.address), c.name, c.image)))),
   ];
 }
 
 function people(profile, isFollowing, again) {
   const all = isFollowing ? profile.following : profile.followers;
   if (!all) {
-    const title = isFollowing ? "Who they follow didn't load" : "Who follows them didn't load";
-    return empty("info", title, "AniList didn't answer just now.", word("refresh", "Try again", again));
+    const own = isFollowing ? "who you follow" : "your followers";
+    const others = isFollowing ? `who ${profile.name} follows` : `${profile.name}'s followers`;
+    return empty("info", `Couldn't load ${profile.isOwn ? own : others}`, "AniList didn't answer just now.", word("refresh", "Try again", again));
   }
   if (!all.first.length) return empty("users", isFollowing ? "Not following anyone yet" : "No followers yet", "");
-  const rest = all.count - all.first.length;
+  const rest = all.hasMore ? 0 : all.count - all.first.length;
   const list = isFollowing ? "following" : "followers";
   return [
-    grid("people", all.first, (user) => tile(user.name, user.avatar, pageOf(user.name))),
+    grid("people", all.first, (user) => tile({ href: pageOf(user.name) }, user.name, user.avatar)),
     (rest > 0 || all.hasMore) &&
-      el(
-        "a.word",
-        { href: `${profile.address}/${list}`, target: "_blank", rel: "noopener" },
-        rest > 0 ? `And ${many(rest)} more on AniList` : "And more on AniList",
-      ),
+      el("p.the-rest", null, rest > 0 ? `And ${many(rest)} more ` : "And more ", el("a", outward(`${profile.address}/${list}`), "on AniList"), "."),
   ];
 }
 
@@ -219,8 +209,7 @@ function people(profile, isFollowing, again) {
 export async function profile(root, [name], asked) {
   if (!state.app.viewer) {
     const login = filled("login", "Log in", () => dispatchEvent(new Event("login")));
-    const text = "Then you see your profile here, and what the people you follow watch.";
-    fill(root, el("div.content", null, el("h1", null, "Profile"), empty("users", "Log in with AniList", text, login)));
+        fill(root, el("div.content", null, el("h1", null, "Profile"), empty("users", "Log in with AniList", "", login)));
     // Once logged in it's another page.
     return { update: async () => state.app.viewer && dispatchEvent(new Event("hashchange")) };
   }
@@ -252,9 +241,9 @@ export async function profile(root, [name], asked) {
     show();
   };
 
+  const count = (people) => people && many(people.count) + (people.hasMore ? "+" : "");
   const totals = () => {
     const days = all.minutes / 1440;
-    const count = (people) => many(people.count) + (people.hasMore ? "+" : "");
     const numbers = [
       all.following && [count(all.following), "following", "following"],
       all.followers && [count(all.followers), all.followers.count === 1 ? "follower" : "followers", "followers"],
@@ -265,7 +254,7 @@ export async function profile(root, [name], asked) {
       all.chapters > 0 && [many(all.chapters), "chapters read"],
     ].filter(Boolean);
     return el(
-      "p.facts",
+      "p.totals",
       null,
       numbers.map(([number, what, to]) =>
         el("span", null, el("b", null, number), " ", to ? el("button", { onclick: () => choose(to) }, what) : what),
@@ -276,7 +265,7 @@ export async function profile(root, [name], asked) {
     const id = all.isOwn && !showsOwn ? null : all.id;
     const key = id == null ? "followed" : "own";
     feeds[key] = feeds[key] || feed(id);
-    const whose = all.isOwn && tabs([[false, "People you follow"], [true, "You"]], showsOwn, (chosen) => {
+    const whose = all.isOwn && choices([[false, "People you follow"], [true, "You"]], showsOwn, (chosen) => {
       showsOwn = chosen;
       show();
     });
@@ -286,11 +275,13 @@ export async function profile(root, [name], asked) {
   const show = () => {
     const since = new Date(all.since * 1000).toLocaleDateString("en-US", { month: "long", year: "numeric" });
     const facts = [all.since > 0 && `On AniList since ${since}`, !all.isOwn && all.isFollower && "Follows you"];
+    // A phone has no room for them, and they're above.
+    const inTab = (people) => (matchMedia("(max-width: 639px)").matches ? null : count(people));
     const names = [
       ["activity", "Activity"],
       ["favorites", "Favourites"],
-      ["following", "Following", all.following && all.following.count],
-      ["followers", "Followers", all.followers && all.followers.count],
+      ["following", "Following", inTab(all.following)],
+      ["followers", "Followers", inTab(all.followers)],
     ];
     const head = el(
       "div.who",
@@ -301,7 +292,7 @@ export async function profile(root, [name], asked) {
         "span.buttons",
         null,
         !all.isOwn &&
-          (all.isFollowed ? word("userCheck", "Following", follow) : filled("userPlus", "Follow", follow)),
+          (all.isFollowed ? word("userCheck", "Following", follow, { class: "quiet" }) : filled("userPlus", "Follow", follow)),
         iconButton("refresh", "Refresh", again),
         iconButton("open", "Open on AniList", () => outside(all.address)),
       ),
@@ -313,10 +304,10 @@ export async function profile(root, [name], asked) {
       followers: () => people(all, false, again),
     };
     const panel = el("div.panel", null, (parts[tab] || activity)());
-    const content = [head, totals(), tabs(names, tab, choose), panel];
-    if (all.banner) fill(root, picture(all.banner, { class: "art tall" }), el("div.content.on-art.high", null, content));
-    else fill(root, el("div.content", null, content));
+    overArt(root, all.banner, [head, totals()], tabs(names, tab, choose), panel);
+    root.firstChild.classList.add("short");
+    root.children[1].classList.toggle("bare", !all.banner);
   };
   show();
-  return { isArt: Boolean(all.banner), title: all.name };
+  return { title: all.name };
 }

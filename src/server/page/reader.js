@@ -1,10 +1,16 @@
 // Reading a manga: pages side by side like the book, one by one, or as one
 // long strip.
 
-import { api, attempt, el, fill, iconButton, loading, menu, query, state } from "./ui.js";
+import { api, attempt, el, fill, icon, iconButton, loading, menu, query, state } from "./ui.js";
 
 /** How many pages tell whether a chapter comes in strips. */
 const SAMPLE = 6;
+
+/** The ways of showing them, each with its sign. */
+const MODES = [["double", "Two pages", "book"], ["paged", "Single page", "page"], ["long-strip", "Long strip", "strip"]];
+
+/** A page's shape until it's known. */
+const USUAL = 0.7;
 
 // --- pairs ----------------------------------------------------------------------
 
@@ -93,72 +99,69 @@ export async function reader(root, [id, provider, chapterId]) {
   const shifted = {};
 
   const stage = el("div.leaves");
-  const title = el("span.title");
-  const count = el("span.count");
+  const title = el("button.reader-title", { title: "Chapters", type: "button", onclick: (e) => contents(e) });
+  const count = el("span.sheets");
   const line = el("u");
   const bar = el("header.reader-bar");
-  const box = el("div.reader", null, stage, bar, el("div.reader-line", null, line));
+  const left = el("button.turn", { type: "button", onclick: () => turnPage(direction === "rtl") }, icon("chevronLeft"));
+  const right = el("button.turn.right", { type: "button", onclick: () => turnPage(direction !== "rtl") }, icon("chevronRight"));
+  const box = el("div.reader.on-dark", null, stage, bar, left, right, el("div.reader-line", null, line));
   fill(root, box);
 
   const chapter = () => chapters[at.chapter];
-  const name = (c) => {
-    const isInTitle = c.chapter && c.title && c.title.includes(c.chapter);
-    return [!isInTitle && c.chapter && `Chapter ${c.chapter}`, c.title].filter(Boolean).join(" · ") || "Special";
-  };
+  const name = (c) => c.title || (c.chapter ? `Chapter ${c.chapter}` : "Special");
 
   // --- the buttons ---
 
   let hiding = 0;
+  let isOverBar = false;
   const showBar = (stays) => {
     box.classList.add("active");
     clearTimeout(hiding);
-    if (!stays) hiding = setTimeout(() => box.classList.remove("active"), 2600);
+    if (!stays) hiding = setTimeout(() => isOverBar || box.classList.remove("active"), 2500);
   };
+  bar.addEventListener("mouseenter", () => (isOverBar = true));
+  bar.addEventListener("mouseleave", () => (isOverBar = false));
   const setting = (key, value) => {
     state.app.manga[key === "readingMode" ? "mode" : key] = value;
     attempt(() => api("settings", { manga: { [key]: value } }));
   };
+  const isTall = () => innerHeight > innerWidth;
   const choose = (e) => {
-    const modes = [["double", "Two pages", "book"], ["paged", "Single page", "pages"], ["long-strip", "Long strip", "strip"]];
+    const isLong = box.classList.contains("long");
+    const pick = (key, value, label, isOn, set) => ({
+      label,
+      isOn,
+      act: () => {
+        set();
+        setting(key, value);
+        show();
+      },
+    });
+    const pairs = {
+      label: "Shift pairs by one page",
+      isOn: Boolean(shifted[chapter().id]),
+      act: () => {
+        shifted[chapter().id] = !shifted[chapter().id];
+        show();
+      },
+    };
     menu(
       e.currentTarget,
-      [{ heading: "Pages" }]
+      [{ heading: "Reading mode" }]
+        .concat(MODES.map(([value, label]) => pick("readingMode", value, label, mode === value, () => (mode = value))))
+        .concat(isLong ? [] : ["line", { heading: "Reading direction" }])
         .concat(
-          modes.map(([value, label]) => ({
-            label,
-            isOn: mode === value,
-            act: () => {
-              mode = value;
-              setting("readingMode", value);
-              show();
-            },
-          })),
+          isLong
+            ? []
+            : [["rtl", "Right to left (manga)"], ["ltr", "Left to right"]].map(([value, label]) =>
+                pick("direction", value, label, direction === value, () => (direction = value)),
+              ),
         )
-        .concat([{ heading: "Direction" }])
-        .concat(
-          [["rtl", "Right to left"], ["ltr", "Left to right"]].map(([value, label]) => ({
-            label,
-            isOn: direction === value,
-            act: () => {
-              direction = value;
-              setting("direction", value);
-              show();
-            },
-          })),
-        )
-        .concat([
-          mode === "double" && !isStrip && {
-            label: "Pair the pages the other way",
-            isOn: Boolean(shifted[chapter().id]),
-            act: () => {
-              shifted[chapter().id] = !shifted[chapter().id];
-              show();
-            },
-          },
-          { heading: "Size" },
-          { icon: "plus", label: "Larger", act: () => zoomTo(zoom + 0.1) },
-          { icon: "minus", label: "Smaller", act: () => zoomTo(zoom - 0.1) },
-        ]),
+        .concat(mode !== "double" ? [] : ["line", isTall() ? el("p", null, "One page at a time in a tall window") : pairs]),
+      null,
+      false,
+      "on-dark",
     );
   };
   const contents = (e) =>
@@ -167,29 +170,36 @@ export async function reader(root, [id, provider, chapterId]) {
       chapters
         .map((c, i) => ({ label: name(c), isOn: i === at.chapter, act: () => openChapter({ chapter: i, page: 0 }) }))
         .reverse(),
+      null,
+      true,
+      "on-dark",
     );
   const zoomTo = (to) => {
-    zoom = Math.min(1, Math.max(0.5, Math.round(to * 10) / 10));
+    zoom = Math.min(1, Math.max(0.5, Math.round(to * 100) / 100));
     localStorage.setItem("reader-zoom", zoom);
     box.style.setProperty("--zoom", zoom);
+    percent.textContent = `${Math.round(zoom * 100)}%`;
+    smaller.disabled = zoom <= 0.5;
+    larger.disabled = zoom >= 1;
   };
   const fullscreen = () => {
     if (document.fullscreenElement) document.exitFullscreen();
     else if (box.requestFullscreen) box.requestFullscreen().catch(() => {});
   };
-  fill(
-    bar,
-    iconButton("back", "Back", () => history.back()),
-    title,
-    count,
-    el("span.grow"),
-    iconButton("previous", "Previous chapter", () => goBack(0)),
-    iconButton("next", "Next chapter", () => goOn()),
-    iconButton("list", "Chapters", contents),
-    iconButton("settings", "How it's shown", choose),
-    document.fullscreenEnabled && iconButton("fullscreen", "Full screen", fullscreen),
-  );
+  const smaller = iconButton("zoomOut", "Zoom out (−)", () => zoomTo(zoom - 0.05));
+  const larger = iconButton("zoomIn", "Zoom in (+)", () => zoomTo(zoom + 0.05));
+  const percent = el("button.percent", { title: "Fit (0)", onclick: () => zoomTo(1) });
+  const how = iconButton("book", "Reading mode", choose);
+  const whole = iconButton("fullscreen", "Full screen (F)", fullscreen);
+  const previous = iconButton("first", "Previous chapter", () => goBack(0));
+  const next = iconButton("last", "Next chapter", () => goOn());
+  fill(bar, iconButton("back", "Back", () => history.back()), title, count, smaller, percent, larger, how, document.fullscreenEnabled && whole, previous, next);
   zoomTo(zoom);
+  const onFullscreen = () => {
+    const isWhole = Boolean(document.fullscreenElement);
+    fill(whole, icon(isWhole ? "windowed" : "fullscreen"));
+    whole.title = isWhole ? "Exit full screen (F)" : "Full screen (F)";
+  };
 
   // --- chapters ---
 
@@ -198,10 +208,14 @@ export async function reader(root, [id, provider, chapterId]) {
     at = to;
     isRead = false;
     saved = null;
-    title.textContent = name(chapter());
     count.textContent = "";
+    previous.disabled = at.chapter === 0;
+    next.disabled = at.chapter === chapters.length - 1;
     sheets.forEach((s) => s.image && (s.image.src = ""));
+    fill(title, el("strong", null, name(chapter())));
     fill(stage, loading());
+    left.hidden = true;
+    right.hidden = true;
     showBar();
     const ask = { provider: reading.provider, chapter: chapter().id };
     try {
@@ -252,9 +266,10 @@ export async function reader(root, [id, provider, chapterId]) {
 
   // --- where reading is ---
 
-  const keepPlace = (page, isAtEnd) => {
-    count.textContent = `${page + 1} / ${sheets.length}`;
-    line.style.width = ((page + 1) / sheets.length) * 100 + "%";
+  const keepPlace = (shown, isAtEnd) => {
+    const page = shown[0];
+    count.textContent = `${shown.map((p) => p + 1).join("–")} / ${sheets.length}`;
+    line.style.width = ((shown[shown.length - 1] + 1) / sheets.length) * 100 + "%";
     const isNew = saved !== page;
     if (!isNew && (!isAtEnd || isRead)) return;
     saved = page;
@@ -274,7 +289,7 @@ export async function reader(root, [id, provider, chapterId]) {
 
   const spreads = () => {
     const pages = sheets.map((_, i) => i).filter((i) => !(sheets[i].look && sheets[i].look.isBanner));
-    if (mode !== "double" || innerHeight > innerWidth) return pages.map((p) => [p]);
+    if (mode !== "double" || isTall()) return pages.map((p) => [p]);
     return pairUp(pages, (p) => sheets[p].look, direction === "rtl", shifted[chapter().id]);
   };
 
@@ -285,6 +300,8 @@ export async function reader(root, [id, provider, chapterId]) {
     const isLong = isStrip || mode === "long-strip";
     box.classList.toggle("long", isLong);
     box.classList.toggle("rtl", direction === "rtl" && !isLong);
+    fill(how, icon(MODES.find(([value]) => value === mode)[2]));
+    fill(title, el("strong", null, name(chapter())), isLong && mode !== "long-strip" && el("small", null, "Shown as one long strip"));
     if (isLong) showStrip();
     else showSpread();
   };
@@ -306,9 +323,21 @@ export async function reader(root, [id, provider, chapterId]) {
           if (wasUnknown && isStill && mode === "double" && JSON.stringify(spreads()) !== JSON.stringify(all)) showSpread();
         });
       });
-    fill(stage, pages.map((p) => el("span.leaf", { class: sheets[p].look ? "" : "wait" }, sheets[p].image)));
-    pages.forEach((p, i) => load(sheets[p]).then(() => stage.children[i] && stage.children[i].classList.remove("wait")));
-    keepPlace(spread[0], index === all.length - 1);
+    const shape = (p) => (sheets[p].look ? sheets[p].look.ratio : USUAL);
+    const wide = pages.reduce((sum, p) => sum + shape(p), 0);
+    pages.forEach((p) => {
+      sheets[p].image.style.width = (shape(p) / wide) * 100 + "%";
+      load(sheets[p]);
+    });
+    fill(stage, el("div.spread", { class: pages.length > 1 ? "of-two" : "" }, pages.map((p) => sheets[p].image)));
+    const isFirst = index === 0 && at.chapter === 0;
+    const isLast = index === all.length - 1 && at.chapter === chapters.length - 1;
+    const isRtl = direction === "rtl";
+    left.hidden = isRtl ? isLast : isFirst;
+    right.hidden = isRtl ? isFirst : isLast;
+    left.setAttribute("aria-label", isRtl ? "Next page" : "Previous page");
+    right.setAttribute("aria-label", isRtl ? "Previous page" : "Next page");
+    keepPlace(spread, index === all.length - 1);
     // A phone's memory doesn't hold a whole volume.
     sheets.forEach((sheet, p) => {
       if (sheet.image && (p < spread[0] - 6 || p > spread[0] + 12) && p >= SAMPLE) {
@@ -334,14 +363,8 @@ export async function reader(root, [id, provider, chapterId]) {
       if (sheet.look) box.style.minHeight = "0";
       return box;
     });
-    const end = el(
-      "footer",
-      null,
-      at.chapter + 1 < chapters.length
-        ? el("button.filled", { onclick: goOn }, "Next: " + name(chapters[at.chapter + 1]))
-        : el("p", null, "That's the last chapter there is."),
-    );
-    fill(stage, places, end);
+    const more = at.chapter + 1 < chapters.length && el("button.next-chapter", { onclick: goOn }, "Next chapter");
+    fill(stage, places, more);
     const start = places[at.page];
     watch = new IntersectionObserver(
       (seen) =>
@@ -366,7 +389,7 @@ export async function reader(root, [id, provider, chapterId]) {
     const last = places[places.length - 1];
     const isAtEnd = last && !last.classList.contains("wait") && last.offsetTop + last.offsetHeight <= stage.scrollTop + stage.clientHeight + 40;
     at.page = page;
-    keepPlace(page, Boolean(isAtEnd));
+    keepPlace([page], Boolean(isAtEnd));
   };
   stage.addEventListener("scroll", onScroll, { passive: true });
 
@@ -392,7 +415,7 @@ export async function reader(root, [id, provider, chapterId]) {
     if (wasSwiped || e.target.closest("button")) return;
     const x = e.clientX / innerWidth;
     const isLong = box.classList.contains("long");
-    if (isLong || (x > 0.35 && x < 0.65)) {
+    if (isLong || (x > 0.4 && x < 0.6)) {
       if (box.classList.contains("active")) box.classList.remove("active");
       else showBar();
       return;
@@ -411,7 +434,13 @@ export async function reader(root, [id, provider, chapterId]) {
       e.preventDefault();
       e.stopImmediatePropagation();
     };
-    if (e.key === "Escape" || e.key === "Backspace") {
+    if (e.key === "f" || e.key === "F") {
+      done();
+      fullscreen();
+    } else if ("-+=0".includes(e.key)) {
+      done();
+      zoomTo(e.key === "0" ? 1 : zoom + (e.key === "-" ? -0.05 : 0.05));
+    } else if (e.key === "Escape" || e.key === "Backspace") {
       done();
       if (isInBar) document.activeElement.blur();
       else history.back();
@@ -450,6 +479,7 @@ export async function reader(root, [id, provider, chapterId]) {
   const onResize = () => !box.classList.contains("long") && sheets.length && showSpread();
   addEventListener("keydown", onKey, true);
   addEventListener("resize", onResize);
+  document.addEventListener("fullscreenchange", onFullscreen);
   openChapter(at);
   return {
     leave: () => {
@@ -458,6 +488,7 @@ export async function reader(root, [id, provider, chapterId]) {
       clearTimeout(hiding);
       removeEventListener("keydown", onKey, true);
       removeEventListener("resize", onResize);
+      document.removeEventListener("fullscreenchange", onFullscreen);
       if (document.fullscreenElement) document.exitFullscreen();
     },
   };

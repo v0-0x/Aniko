@@ -1,10 +1,11 @@
 // Which anime files are of: matching them by hand, and taking that back.
 
 import {
-  api, attempt, choices, dialog, el, empty, field, fill, filled, grid, loading, offer, picture, plural,
-  query, toast, word,
+  api, attempt, dialog, el, field, fill, filled, grid, icon, loading, offer, picture, plural, query,
+  toast, word,
 } from "./ui.js";
 import { formatName, pickMedia } from "./cards.js";
+import { filterField, fits, tick } from "./foldertools.js";
 
 const paths = (files) => files.map((file) => file.path);
 
@@ -29,63 +30,76 @@ export async function ignore(files) {
 export function match(files, done) {
   const named = files.find((file) => file.title);
   const again = () => match(files, done);
-  pickMedia(`Match ${plural(files.length, "file")} to…`, named ? named.title : "", (media) => check(files, media, done, again));
+  const title = [`Match ${plural(files.length, "file")} to…`, "Later scans keep this match."];
+  pickMedia(title, named ? named.title : "", (media) => check(files, media, done, again));
 }
 
 /** Asks which of the library's folders have an anime's files. */
 export function addFiles(media, done) {
-  dialog(`Add files to ${media.title}`, async (box, close) => {
-    const body = el("div", null, loading());
-    box.append(body);
-    const chosen = new Set();
+  const make = async (body, close) => {
+    fill(body, loading());
+    let folders;
     try {
-      const folders = await api("tools/folders" + query({ id: media.id }));
-      if (!folders.length) return fill(body, empty("folder", "Nothing to add", "Every folder's files are of this anime already."));
-      const next = filled("link", "Next", async () => {
-        next.disabled = true;
-        await attempt(async () => {
-          const files = await api("tools/look", { folders: Array.from(chosen) });
-          close();
-          check(files, media, done);
-        });
-        next.disabled = false;
-      }, { disabled: true });
-      const line = (folder) => {
-        const input = el("input", { type: "checkbox", "aria-label": folder.name, disabled: !folder.isUsable });
-        input.addEventListener("change", () => {
-          if (input.checked) chosen.add(folder.path);
-          else chosen.delete(folder.path);
-          next.disabled = !chosen.size;
-        });
-        return el(
-          "div.line",
-          { class: folder.isUsable ? "" : "past" },
-          el("label", null, input, el("span", null, el("strong", null, folder.name), el("em", null, folder.isUsable ? folder.facts : folder.problem))),
-        );
-      };
-      const list = el("div.lines.tall");
-      const filter = field("Filter by name", "", null);
-      const show = () => {
-        const text = filter.value.trim().toLowerCase();
-        fill(list, grid("lines", folders.filter((folder) => folder.name.toLowerCase().includes(text)), line));
-      };
-      filter.addEventListener("input", show);
-      show();
-      fill(body, el("p", null, "The likeliest come first."), filter, list, el("footer", null, next, word(null, "Cancel", close)));
+      folders = await api("tools/folders" + query({ id: media.id }));
     } catch (e) {
-      fill(body, el("p.bad", null, e.message));
+      return fill(body, el("p.bad", null, e.message));
     }
-  });
+    const chosen = new Set();
+    const list = el("div.pick-folders");
+    const next = filled("link", "Continue", async () => {
+      next.disabled = true;
+      await attempt(async () => {
+        const files = await api("tools/look", { folders: Array.from(chosen) });
+        close();
+        check(files, media, done);
+      });
+      next.disabled = false;
+    });
+    const showNext = () => {
+      const files = folders.filter((folder) => chosen.has(folder.path)).reduce((all, folder) => all + folder.files + folder.new, 0);
+      next.lastChild.textContent = `Continue with ${plural(files, "file")}`;
+      next.disabled = !files;
+    };
+    const about = (folder) => {
+      if (!folder.isUsable) return folder.problem || "Nothing in it can be played";
+      if (!folder.files) return `${plural(folder.new, "video")} · not scanned yet`;
+      return `${plural(folder.files, "file")} · ${folder.matches.map((one) => one.title).join(", ") || "unmatched"}`;
+    };
+    const line = (folder) =>
+      el(
+        "label",
+        { class: folder.isUsable ? "" : "no", title: folder.path },
+        tick(chosen, folder.path, folder.name, showNext, { disabled: !folder.isUsable }),
+        icon(folder.isUsable ? "folderPlain" : "alert"),
+        el("span", null, el("strong", null, folder.name), el("small", null, about(folder))),
+        folder.files > 0 && folder.new > 0 && el("span.badge.info", null, `${folder.new} new`),
+      );
+    const filter = { text: "" };
+    const show = () => {
+      const shown = folders.filter((folder) => fits(filter, folder.name, folder.title));
+      const none = filter.text.trim() ? `No folder matches “${filter.text.trim()}”.` : "No other folders in your library.";
+      fill(list, shown.length ? grid("some", shown, line) : el("p.no-folder", null, none));
+    };
+    show();
+    showNext();
+    fill(body, filterField("Filter folders…", filter, show), list, el("div.end-of-it", null, next));
+  };
+  dialog([`Add files to ${media.title}`, "Pick the folders that hold this anime."], make, null, 720);
 }
+
+const NUMBERINGS = [
+  ["names", "From the file names"],
+  ["shifted", "Shift the numbers"],
+  ["inOrder", "1, 2, 3… in file-name order"],
+];
 
 /** Shows which episodes files would be of `media`, to put that right first. */
 function check(files, media, done, again) {
-  dialog("Check the episodes", (box, close) => {
-    const kinds = [["names", "As their names say"], ["shifted", "Shifted"], ["inOrder", "1, 2, 3… in order"]];
+  const make = (body, close) => {
     const facts = [formatName(media.format), media.year, media.count > 0 && plural(media.count, "episode")];
-    const controls = el("div.controls");
-    const warning = el("p.accent");
-    const list = el("div.lines.tall.numbers", null, loading());
+    const ways = el("div");
+    const warning = el("p.warning");
+    const list = el("div.numbers", null, loading());
     let numbering = null;
     let asked = 0;
 
@@ -102,19 +116,23 @@ function check(files, media, done, again) {
       changed();
     };
     const go = filled("link", `Match ${plural(files.length, "file")}`, finish, { disabled: true });
-    const kindOf = () => (typeof numbering === "string" ? numbering : "shifted");
-    const showControls = () => {
-      const by = field("By", kindOf() === "shifted" ? numbering.shifted : 0, null, { type: "number", min: -9999, max: 9999, class: "short" });
-      by.addEventListener("input", () => look({ shifted: Math.round(Number(by.value)) || 0 }));
-      fill(
-        controls,
-        choices(kinds, kindOf(), (kind) => {
+    const showWays = () => {
+      const now = typeof numbering === "string" ? numbering : "shifted";
+      const way = ([kind, name]) => {
+        const isOn = kind === now;
+        const input = el("input", { type: "radio", name: "numbering", checked: isOn });
+        input.addEventListener("change", () => {
           look(kind === "shifted" ? { shifted: 0 } : kind);
-          showControls();
-        }),
-        kindOf() === "shifted" && [el("span", null, "by"), by],
-      );
+          showWays();
+        });
+        const by = isOn && kind === "shifted" && field(null, numbering.shifted, null, { type: "number", min: -9999, max: 9999, "aria-label": "By how many" });
+        if (by) by.addEventListener("input", () => look({ shifted: Math.round(Number(by.value)) || 0 }));
+        return el("label.boxed", { class: isOn ? "on" : "" }, input, el("span", null, name), by && el("span.by", null, "by", by));
+      };
+      fill(ways, NUMBERINGS.map(way));
     };
+    const line = (file) => el("div.line", null, el("span", { title: file.name }, file.name), icon("arrowRight"), el("b", { class: file.isAbove ? "warning" : "" }, file.number));
+    /** Asks which episodes they'd be, and with `null` also how to number them. */
     const look = async (asks) => {
       const mine = (asked += 1);
       numbering = asks;
@@ -123,35 +141,28 @@ function check(files, media, done, again) {
         if (mine !== asked) return;
         const isFirst = !numbering;
         numbering = found.numbering;
-        if (isFirst) showControls();
+        if (isFirst) showWays();
         const above = found.files.filter((file) => file.isAbove).length;
-        const has = above === 1 ? "has" : "have";
-        warning.textContent = above > 0 ? `${plural(above, "file")} ${has} a number above ${found.last}, the last episode. Shift them down?` : "";
-        fill(list, grid("lines", found.files, (file) => el("div.line", null, el("span", null, el("em", null, file.name)), el("em", { class: file.isAbove ? "bad" : "good" }, file.number))));
+        warning.textContent = above ? `${above} ${above === 1 ? "file gets" : "files get"} an episode number above ${found.last}. Shift the numbers down if needed.` : "";
+        fill(list, grid("some", found.files, line));
         go.disabled = false;
       } catch (e) {
         if (mine === asked) fill(list, el("p.bad", null, e.message));
       }
     };
-    box.classList.add("wide");
-    box.append(
-      el("div.line", null, picture(media.cover), el("span", null, el("strong", null, media.title), el("em", null, facts.filter(Boolean).join(" · ")))),
-      controls,
-      warning,
+    const back = () => {
+      close();
+      again();
+    };
+    body.append(
+      el("div.match-target", null, picture(media.cover), el("div", null, el("strong", null, media.title), el("p", null, facts.filter(Boolean).join(" · ")))),
+      el("div.numbering", null, el("b", null, "Episode numbers"), ways, warning),
       list,
-      el(
-        "footer",
-        null,
-        go,
-        again &&
-          word(null, "Choose another anime", () => {
-            close();
-            again();
-          }),
-      ),
+      el("footer", null, go, again ? word(null, "Pick another anime", back, { class: "quiet" }) : ""),
     );
     look(null);
-  });
+  };
+  dialog(["Confirm match", "Check the episode numbers before saving."], make, null, 720);
 }
 
 /** The files of an anime, or `null` once it's said why there are none. */

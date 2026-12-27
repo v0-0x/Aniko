@@ -75,7 +75,7 @@ impl Dialog for UploadDialog {
             );
             ui.spacing_mut().item_spacing.y = 16.0;
             if cx.backend.sharing.takers().is_empty() {
-                let text = "No server takes files from this device yet. On the server, in Settings › Other devices, turn on Let it download here for this device.";
+                let text = "No server takes files from this device yet. On the server, in Settings › Devices & network, turn on Let it download here for this device.";
                 let color = Theme::of(ui.ctx()).muted;
                 paragraph(ui, text, theme::sans(14.0), color, 22.75, usize::MAX);
             } else {
@@ -134,7 +134,7 @@ impl UploadDialog {
             (_, Some(e)) => (e.to_string(), theme.bad()),
             (None, None) => ("…".to_owned(), theme.muted),
             (Some(folders), _) if folders.folders.is_empty() && !folders.manga => {
-                let text = "Set its library folder in its Settings › Local library.";
+                let text = "Set its library folder in its Settings › Library.";
                 (text.to_owned(), theme.warning())
             }
             (Some(folders), _) => {

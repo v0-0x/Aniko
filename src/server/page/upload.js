@@ -1,7 +1,7 @@
-// Sending files of the computer Sabiko runs on to another one's library.
+// Sending files of the computer Aniko runs on to another one's library.
 
 import {
-  api, attempt, dialog, el, fill, filled, heading, icon, iconButton, plural, query, select, size, word,
+  api, asked, attempt, dialog, el, fill, filled, icon, iconButton, plural, query, select, size, word,
 } from "./ui.js";
 import { chooseFiles } from "./folders.js";
 import { redraw, whileShown } from "./live.js";
@@ -17,10 +17,9 @@ const bar = (share) => el("span.progress", null, el("u", { style: { width: share
 
 /** To the computer `host`, or the first that takes files. */
 export function upload(host) {
-  dialog("Upload to a library", async (box, close) => {
-    box.classList.add("wide");
-    const [to, chosen, list, foot] = [el("div.controls"), el("div.controls"), el("div"), el("footer")];
-    box.append(el("p", null, "Episodes with their subtitles, or downloaded manga. What's cut short goes on where it stopped."), to, chosen, list, foot);
+  dialog(["Upload to a server", "Send episodes with their subtitles, or downloaded manga, to its library."], async (box, close) => {
+    const [to, chosen, list, foot] = [el("div.two"), el("div.pair"), el("div"), el("footer")];
+    box.append(el("div.fields.close", null, to, chosen, list), foot);
     let [now, folders, folder, items, trouble] = [null, null, "0", [], ""];
 
     const look = async () => {
@@ -57,39 +56,36 @@ export function upload(host) {
         show();
       };
       const into = trouble
-        ? el("em.bad", null, trouble)
+        ? el("small.bad", null, trouble)
         : !folders
-          ? el("i.spinner")
+          ? el("small", null, "…")
           : folders.length
             ? select(folders, folder, (id) => {
                 folder = id;
                 show();
-              })
-            : el("em", null, "Add a library folder there first");
-      return [el("span", null, "To"), select(hosts, host, choose, { disabled: now.isRunning }), el("span", null, "into"), into];
+              }, { disabled: now.isRunning })
+            : el("small.warning", null, "Set its library folder in its Settings › Library.");
+      return [asked("To", select(hosts, host, choose, { disabled: now.isRunning })), asked("Into", into)];
     };
+    const small = { class: "small" };
     const ways = () => [
-      word("plus", "Add files or a folder", () => chooseFiles("What should be sent?", add)),
-      folder === MANGA && word("book", "All my downloaded manga", () => add([])),
+      word("filePlus", "Add files or a folder", () => chooseFiles("What should be sent?", add), small),
+      folder === MANGA && word("book", "All my downloaded manga", () => add([]), small),
       items.length > 0 &&
         word(null, "Clear", () => {
           items = [];
           show();
-        }),
+        }, { class: "small quiet" }),
     ];
     const toSend = () => {
-      const line = (item) => {
+      const drawn = (item) => {
         const drop = () => {
           items = items.filter((other) => other !== item);
           show();
         };
-        return el("div.line", null, el("span", null, el("strong", null, item.to), el("em", null, size(item.size))), iconButton("close", "Leave it out", drop));
+        return line(item, "waiting", null, iconButton("close", `Remove ${item.to}`, drop));
       };
-      return items.length > 0 && [
-        heading(`${size(sum(items, (one) => one.size))} to send`, items.length),
-        el("div.lines.tall", null, items.slice(0, MOST).map(line)),
-        leftOut(items.length),
-      ];
+      return items.length > 0 && listed(items, 0, items.slice(0, MOST).map(drawn));
     };
     const start = () => {
       const failed = now.files.filter((file) => file.state === "failed");
@@ -104,9 +100,9 @@ export function upload(host) {
       fill(chosen, !now.isRunning && ways());
       const showsSent = now.isRunning || (!items.length && now.files.length > 0);
       fill(list, showsSent ? sent(now.files) : toSend());
-      const stop = word("close", "Stop", () => attempt(() => api("uploads", undefined, "DELETE")).then(update));
+      const stop = word(null, "Stop", () => attempt(() => api("uploads", undefined, "DELETE")).then(update));
       // What's being sent goes on without this dialog.
-      fill(foot, now.isRunning ? stop : start(), word(null, "Close", close));
+      fill(foot, now.isRunning ? stop : [start(), word(null, "Close", close, { class: "quiet" })]);
     };
     const update = async () => {
       const was = now && now.isRunning;
@@ -120,38 +116,41 @@ export function upload(host) {
     show();
     if (host) look();
     whileShown(list, update, 1);
-  });
+  }, null, 640);
 }
 
-const leftOut = (count) => count > MOST && el("p", null, `And ${count - MOST} more`);
+/** A file, with how it's going. */
+function line(file, state, share, ...more) {
+  const symbol = { done: "done", wasThere: "done", failed: "alert" }[state] || "server";
+  const said = { wasThere: "Already there", failed: file.error }[state];
+  return el(
+    "div",
+    { class: state },
+    icon(symbol),
+    el("span", null, el("strong", null, file.to), said && el("small", null, said), share != null && bar(share)),
+    el("em", null, size(file.size)),
+    more,
+  );
+}
+
+/** What's sent, with how much of it is there. */
+const listed = (files, have, lines) => {
+  const all = sum(files, (file) => file.size);
+  const share = all > 0 ? have / all : 0;
+  return el(
+    "div.sent",
+    null,
+    el("p", null, el("span", null, `${plural(files.length, "file")} · ${size(all)}`), `${Math.floor(share * 100)}%`),
+    bar(share),
+    el("div", null, lines, files.length > MOST && el("p", null, `And ${files.length - MOST} more`)),
+  );
+};
 
 /** How sending goes, as a whole and file by file. */
 function sent(files) {
-  const [all, have] = [sum(files, (file) => file.size), sum(files, (file) => file.have)];
-  const share = all > 0 ? have / all : 1;
   // What's going on first.
   const order = ["sending", "failed", "waiting", "done", "wasThere"];
   const sorted = files.slice().sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state));
-  const line = (file) => {
-    const facts = {
-      waiting: size(file.size),
-      sending: `${Math.floor((100 * file.have) / (file.size || 1))}% of ${size(file.size)}`,
-      done: size(file.size),
-      wasThere: "Already there",
-      failed: file.error,
-    }[file.state];
-    const symbol = { sending: "upload", failed: "alert", waiting: "more" }[file.state] || "check";
-    return el(
-      "div.line",
-      null,
-      icon(symbol),
-      el("span", null, el("strong", null, file.to), el("em", { class: file.state === "failed" ? "bad" : "" }, facts)),
-    );
-  };
-  return [
-    el("p", null, `${plural(files.length, "file")} · ${size(have)} of ${size(all)} · ${Math.floor(share * 100)}%`),
-    bar(share),
-    el("div.lines.tall.notes", null, sorted.slice(0, MOST).map(line)),
-    leftOut(files.length),
-  ];
+  const lines = sorted.slice(0, MOST).map((file) => line(file, file.state, file.state === "sending" ? file.have / (file.size || 1) : null));
+  return listed(files, sum(files, (file) => file.have), lines);
 }

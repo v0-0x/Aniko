@@ -249,7 +249,7 @@ function openTray(plugin, id) {
       if (now) drawTree(inside, now.tree, teller(plugin.id), memory);
     },
   };
-  const bar = document.querySelector(".bar .tools");
+  const bar = document.querySelector(".bar .end");
   tray = { plugin: plugin.id, id, close: () => {} };
   view.draw();
   tray.close = menu(bar, [box], () => {

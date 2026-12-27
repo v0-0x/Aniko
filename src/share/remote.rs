@@ -78,8 +78,8 @@ impl OthersAniCli {
     fn ask(&self, what: &str, wish: &AniCliWish) -> Result<AniCliAnswer> {
         let missing = || {
             Error::new(
-                "ani-cli isn't installed. Install it, or set its path in Settings › Watching \
-                 online.",
+                "ani-cli isn't installed. Install it, or set its path in Settings › Streaming \
+                 & torrents.",
             )
         };
         let b = self.0.upgrade().ok_or_else(missing)?;
@@ -310,7 +310,7 @@ impl Sharing {
         match peer.filter(|p| p.known.shares && p.known.takes_downloads && self.is_on()) {
             Some(peer) => Target::of(peer).map(Some),
             None => Err(Error(format!(
-                "{} doesn't take your downloads any more. Settings › Devices says where they go.",
+                "{} doesn't take your downloads any more. Settings › Devices & network says where they go.",
                 peer.map_or("That computer", Peer::name)
             ))),
         }

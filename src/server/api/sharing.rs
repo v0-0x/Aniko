@@ -87,6 +87,7 @@ async fn notes(State(backend): Of, Extension(caller): Extension<Caller>) -> Answ
             let (title, text) = note.text(device);
             json!({
                 "id": device.id,
+                "name": device.name,
                 "title": title,
                 "text": text,
                 "isTv": device.platform == "android",
@@ -122,7 +123,8 @@ async fn hubs(State(backend): Of) -> Answer<Json<Value>> {
             json!({
                 "name": name.unwrap_or(&hub.name),
                 "isOnline": hub.is_online,
-                "about": status.map(|s| format!("Online · {} · {}", s.version, s.about())),
+                "version": status.map(|s| &s.version),
+                "computer": status.map(|s| s.computer()),
                 "tiles": status.map(|s| s.tiles()),
                 "disks": disks.collect::<Vec<_>>(),
             })

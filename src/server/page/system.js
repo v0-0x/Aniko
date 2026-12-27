@@ -1,10 +1,7 @@
-// The computer Sabiko runs on: the programs there, and what's kept on its
-// disk.
+// The computer Aniko runs on: the programs there, and Aniko as one of them.
 
-import {
-  ago, api, attempt, confirm, dialog, el, fill, filled, heading, icon, iconButton, plural, query, size, state,
-  toast, toggle, word,
-} from "./ui.js";
+import { api, attempt, dialog, el, fill, filled, icon, iconButton, loading, query, state, toast, toggle, word } from "./ui.js";
+import { group, line } from "./settingparts.js";
 
 // --- the computer -----------------------------------------------------------------
 
@@ -27,21 +24,25 @@ export async function copy(text) {
     await navigator.clipboard.writeText(text);
     toast("Copied");
   } catch (e) {
-    dialog("Copy this", (box) => {
+    dialog("Copy this", (body) => {
       const field = el("textarea.field", { rows: 6, readonly: true });
       field.value = text;
-      box.append(field);
+      body.append(field);
       field.select();
     });
   }
 }
 
-/** Says whether something is there, once that's known. */
-export function badge(isThere) {
+/** A command for a terminal, and a button to copy it. */
+export const commandLine = (command) => el("p.command", null, el("code", null, command), word("copy", "Copy", () => copy(command), { class: "tiny quiet" }));
+
+/** Says whether `name` is there, once that's known, and its version. */
+export function there(name, isThere, version) {
   const sign = el("span.badge");
   isThere.then((is) => {
     sign.classList.add(is ? "good" : "bad");
-    fill(sign, icon(is ? "check" : "close"), is ? "Found" : "Not found");
+    sign.textContent = `${name} ${is ? "found" : "not found"}`;
+    if (version) sign.title = version;
   }, () => {});
   return sign;
 }
@@ -49,7 +50,7 @@ export function badge(isThere) {
 /** Milliseconds between two looks at how far a program is. */
 const PROGRESS = 700;
 
-/** Asks Sabiko to install a program. */
+/** Asks Aniko to install a program. */
 const install = (name) => attempt(() => api("programs/install", { name }));
 
 /**
@@ -69,17 +70,17 @@ export function howToGet(program, done) {
   const draw = ({ command, page, canInstall, progress, name }) => {
     if (progress && !progress.hasFailed) {
       const done = el("u", { style: { width: (progress.done || 0) * 100 + "%" } });
-      fill(box, el("p.note", null, progress.message), el("span.progress", null, done));
+      fill(box, el("p", null, progress.message), el("span.progress", null, done));
       setTimeout(() => look().catch(() => {}), PROGRESS);
     } else if (canInstall) {
       const start = async () => {
         if (await install(name)) attempt(look);
       };
-      fill(box, progress && el("p.bad", null, progress.message), word("download", progress ? "Try again" : "Install", start));
+      fill(box, progress && el("p.bad", null, progress.message), word("download", progress ? "Try again" : "Install", start, { class: "small" }));
     } else if (command) {
-      fill(box, el("p.command", null, el("code", null, command), iconButton("copy", "Copy the command", () => copy(command))));
+      fill(box, commandLine(command));
     } else {
-      fill(box, el("a.word", { href: page, target: "_blank", rel: "noopener" }, icon("open"), "How to install"));
+      fill(box, el("a.word.small", { href: page, target: "_blank", rel: "noopener" }, icon("open"), "How to install"));
     }
   };
   draw(program);
@@ -94,7 +95,8 @@ export function missingPrograms() {
     const all = await api("programs/missing").catch(() => []);
     if (!all.length) return fill(box);
     const names = all.map((one) => one.name).join(" and ");
-    const canInstall = all.length > 1 && all.every((one) => one.canInstall && !one.progress);
+    const running = all.filter((one) => one.progress && !one.progress.hasFailed);
+    const canInstall = !running.length && all.every((one) => one.canInstall && !one.progress);
     const installAll = async () => {
       for (const one of all) await install(one.name);
       look();
@@ -103,56 +105,61 @@ export function missingPrograms() {
     fill(
       box,
       el(
-        "div.controls",
+        "div.home-note.needs",
         null,
-        icon("tools"),
-        el("strong", null, `${names} ${all.length === 1 ? "isn't" : "aren't"} installed`),
-        canInstall && filled("download", "Install missing programs", installAll),
-        word("refresh", "Check again", look),
-        iconButton("close", "Don't show this again", hide),
+        icon("wrench"),
+        el(
+          "div",
+          null,
+          el("strong", null, running.length ? "Installing the programs Aniko uses…" : `Aniko needs ${names}`),
+          all.map((one) => el("div.need", null, el("p", null, `${one.name}: ${one.about}`), howToGet(one, look))),
+        ),
+        canInstall && all.length > 1 && filled("download", "Install", installAll, { class: "small" }),
+        iconButton("close", "Hide", hide, { class: "small" }),
       ),
-      all.map((one) => [el("p.note", null, `${one.name}: ${one.about}`), howToGet(one, look)]),
     );
   };
   look();
   return box;
 }
 
-/** Sabiko as a program of the desktop. */
+/** Aniko as a program of the desktop. */
 export function desktop(make) {
-  const keeps = make.now("desktop", "keepRunning");
   const isMac = state.app.system === "macos";
-  const without = isMac ? "Aniko stays in the Dock: a click opens its window again." : "An icon in the tray opens and quits Aniko.";
-  const text = keeps ? `In the ${isMac ? "Dock" : "tray"}, without its window.` : "With its window, unless it keeps running when closed.";
-  const [start, programs] = [el("span"), el("div")];
+  const keeps = make.now("desktop", "keepRunning");
+  const without = isMac ? "Open it again from the Dock." : "Open or quit from the tray icon.";
+  const text = keeps ? "Starts in the background, without its window." : "Opens its window. Turn on the setting above to start in the background.";
+  const [start, programs] = [el("span"), el("div.rows-in")];
+  const name = "Start Aniko when you log in";
   computer().then((found) => {
     const turn = (isOn) => {
       computer.forget();
       attempt(() => api("computer/autostart", { isOn }));
     };
-    fill(start, toggle(found.startsAtLogin, "Start when I log in", turn));
+    fill(start, toggle(found.startsAtLogin, name, turn));
     fill(
       programs,
-      found.programs.map((one) =>
-        make.line(one.name, one.about, el("span.program", null, badge(Promise.resolve(one.isInstalled)), !one.isInstalled && howToGet(one, () => make.redraw({})))),
-      ),
+      found.programs.map((one) => {
+        const sign = el("span.badge", { class: one.isInstalled ? "good" : "bad" }, one.isInstalled ? "Found" : "Not found");
+        return line(one.name, one.about, !one.isInstalled && howToGet(one, () => make.redraw({})), sign);
+      }),
     );
   }, (e) => fill(programs, el("p.bad", null, e.message)));
   return [
-    make.onOff("desktop", "keepRunning", "Keep running when closed", "Downloads and the auto downloader go on without the window, and so does this page. " + without, true),
-    make.line("Start when I log in", text, start),
-    make.onOff("desktop", "freeWhenLocked", "Free memory while the computer is locked", "After 5 minutes locked. Not while a video plays."),
-    heading("Programs"),
-    el("p.note", null, "What Aniko uses of what's on this computer."),
-    programs,
+    group(
+      "Desktop app",
+      null,
+      make.onOff("desktop", "keepRunning", "Keep running when the window is closed", `Streaming, downloads and the auto downloader keep going. ${without}`, true),
+      line(name, text, start),
+      make.onOff("desktop", "freeWhenLocked", "Free memory while the computer is locked", "After 5 minutes locked. Not while a video plays."),
+    ),
+    group("Programs", null, programs),
   ];
 }
 
-// --- backups ---------------------------------------------------------------------------
-
-/** Waits until Sabiko is there again, and starts the page anew. */
+/** Waits until Aniko is there again, and starts the page anew. */
 export function waitForRestart() {
-  dialog("Aniko starts again", (box) => box.append(el("p", null, "This page comes back by itself."), el("i.spinner")));
+  dialog("Restarting Aniko…", (body) => body.append(el("p", null, "This page reloads when Aniko is back."), loading()));
   const again = async () => {
     try {
       await api("status");
@@ -163,97 +170,4 @@ export function waitForRestart() {
   };
   // It's still the one before at first.
   setTimeout(again, 3000);
-}
-
-/** Shows what's in a backup, before it's put back. */
-async function askToRestore(file) {
-  await attempt(async () => {
-    const backup = JSON.parse(await file.text().catch(() => ""));
-    const found = await api("backup/look", backup);
-    dialog("Put this backup back?", (box, close) => {
-      const restore = async (e) => {
-        e.currentTarget.disabled = true;
-        if (await attempt(() => api("backup/restore", backup))) {
-          close();
-          waitForRestart();
-        } else close();
-      };
-      box.append(
-        el("p", null, `From ${found.origin}, ${ago(found.at)}.`),
-        el("ul", null, found.contents.map((content) => el("li", null, content))),
-        el("p", null, "Aniko starts again after. What's here now is kept too."),
-        el("footer", null, filled(null, "Put it back", restore), word(null, "Cancel", close)),
-      );
-    });
-  });
-}
-
-function backups(make) {
-  let hasLogins = false;
-  const save = () => {
-    const link = el("a", { href: "/api/backup" + (hasLogins ? "?logins=true" : ""), download: "" });
-    document.body.append(link);
-    link.click();
-    link.remove();
-  };
-  const file = el("input", { type: "file", accept: ".json,application/json", hidden: true, "aria-label": "A backup" });
-  file.addEventListener("change", () => {
-    if (file.files.length) askToRestore(file.files[0]);
-    // The same one can be chosen again.
-    file.value = "";
-  });
-  return [
-    make.line(
-      "Make a backup",
-      "Your settings, watch history, list, playlists, extensions and rules in one file. Not your videos.",
-      filled("save", "Save a backup", save),
-    ),
-    make.line(
-      "With your logins",
-      "Your AniList login and the torrent clients' passwords. Keep the file to yourself then.",
-      toggle(false, "With your logins", (isOn) => (hasLogins = isOn)),
-    ),
-    make.line(
-      "Put one back",
-      "One of Aniko's. It's merged with what's here: what you did later stays.",
-      file,
-      word("directory", "Choose a backup…", () => file.click()),
-    ),
-  ];
-}
-
-// --- what's on the disk ---------------------------------------------------------------------
-
-function log(box) {
-  api("log").then((lines) => {
-    if (!lines.length) return fill(box, el("p.note", null, "Nothing went wrong since Aniko started."));
-    const text = el("pre.log", { tabindex: "0" }, lines.join("\n"));
-    fill(box, word("copy", "Copy", () => copy(lines.join("\n"))), text);
-    text.scrollTop = text.scrollHeight;
-  }, (e) => fill(box, el("p.bad", null, e.message)));
-  return box;
-}
-
-export function data(make) {
-  const [answers, pictures, dir] = [el("span", null, "Answers"), el("span", null, "Pictures"), el("em.path")];
-  const count = () =>
-    api("kept").then((kept) => {
-      answers.textContent = plural(kept.answers, "answer");
-      pictures.textContent = `${plural(kept.pictures, "picture")}, ${size(kept.bytes)}`;
-    }, () => {});
-  count();
-  if (make.isHere) computer().then((found) => (dir.textContent = found.dataDir), () => {});
-  const clear = (what, done) => () => attempt(() => api(what, undefined, "DELETE"), done).then(count);
-  const forget = () =>
-    confirm("Clear the watch history?", "What was watched here and where it stopped is gone then. Your list stays as it is.", "Clear all of it", clear("history", "The watch history is empty"));
-  return [
-    make.isHere && backups(make),
-    heading("On the disk"),
-    make.isHere &&
-      make.line("Data folder", "Your list, history, settings and extensions.", dir, word("directory", "Open", () => attempt(() => api("computer/open", {})))),
-    make.line("Watch history", "What was watched here and where it stopped, for Continue watching and Stats. Your list stays as it is.", word("trash", "Clear", forget)),
-    make.line("Cache", [answers, " from AniList and others, to be there at once and offline."], word("trash", "Clear", clear("kept/answers", "The cache is empty"))),
-    make.line("Pictures", [pictures, ": covers, banners and episodes."], word("trash", "Delete", clear("kept/pictures", "The pictures are gone. They come back as they're needed."))),
-    make.isHere && [heading("Log"), log(el("div"))],
-  ];
 }

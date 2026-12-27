@@ -3,20 +3,26 @@
 
 import {
   add, api, attempt, closeAll, closeLast, dialog, el, empty, field, fill, filled, go, icon, iconButton,
-  loading, menu, picture, plural, state, toast, word,
+  asked, loading, menu, most, picture, plural, signed, startTips, state, toast, word,
 } from "./ui.js";
+import { bell } from "./bell.js";
+import { logo } from "./logo.js";
 import { dress, holidayIcon } from "./holiday.js";
 import { chooseLook, lookIcon } from "./themes.js";
 import { home } from "./home.js";
 import { discover } from "./discover.js";
-import { library, lists, schedule } from "./browse.js";
+import { lists, schedule } from "./browse.js";
+import { library } from "./library.js";
 import { search } from "./search.js";
 import { anime } from "./anime.js";
 import { manga, mangaList } from "./manga.js";
 import { reader } from "./reader.js";
-import { downloads, news, playlist, playlists, torrentList } from "./mine.js";
+import { torrentClient } from "./client.js";
+import { downloads } from "./downloads.js";
+import { playlist, playlists } from "./playlists.js";
 import { auto } from "./auto.js";
-import { stats, year } from "./stats.js";
+import { stats } from "./stats.js";
+import { year } from "./year.js";
 import { profile } from "./profile.js";
 import { tools } from "./tools.js";
 import { settings } from "./settings.js";
@@ -42,15 +48,14 @@ const ROUTES = {
   manga: [mangaPage, "manga"],
   read: [reader, "manga"],
   downloads: [downloads, "downloads"],
-  torrents: [torrentList, "torrents"],
+  torrents: [torrentClient, "torrents"],
   playlists: [playlists, "playlists"],
   playlist: [playlist, "playlists"],
-  news: [news, "news"],
   auto: [auto, "auto"],
   stats: [stats, "stats"],
   year: [year, "stats"],
   profile: [profile, "profile"],
-  tools: [tools, "library"],
+  tools: [tools, "tools"],
   extensions: [extensions, "extensions"],
   plugin: [pluginPage, null],
   settings: [settings, "settings"],
@@ -67,38 +72,49 @@ const main = el("main", { tabindex: "-1" });
 let shown = null;
 /** Counts pages: one that took long doesn't come after the next. */
 let visit = 0;
+/** How many pages there are to go back to. */
+let behind = -1;
 const scrolled = {};
 
-// --- the bar ---------------------------------------------------------------------
+// --- the bars --------------------------------------------------------------------
 
+/** The app's pages, the ones of every day first: `[path, name, icon, count]`. */
 function pages() {
-  const has = state.app;
-  const { downloads = 0, torrents = 0, manga = 0, hasServer } = state.status;
+  const { downloads = 0, torrents = 0, unmatched = 0, manga = 0, hasServer } = state.status;
   return [
     ["", "Home", "home"],
     ["search", "Search", "search"],
     ["discover", "Discover", "compass"],
-    ["library", "Library", "folder"],
-    ["lists", "My lists", "list"],
+    ["library", "Local library", "folder"],
+    ["lists", "My lists", "listChecks"],
     ["schedule", "Schedule", "calendar"],
-    has.hasManga && ["manga", "Manga", "book", manga],
+    state.app.hasManga && ["manga", "Manga", "book", manga],
     ["downloads", "Downloads", "download", downloads],
     ["torrents", "Torrents", "magnet", torrents],
+    ["auto", "Auto downloader", "rss"],
+    ["tools", "Library tools", "folderSearch", unmatched],
+    ["extensions", "Extensions", "puzzle"],
     ["playlists", "Playlists", "playlist"],
+    ["stats", "Stats", "chart"],
     hasServer && ["server", "Server", "server"],
   ].filter(Boolean);
 }
 
-function link([path, name, symbol, count], open) {
-  const isOpen = path === open;
-  return el(
-    "a",
-    { href: "#/" + path, class: isOpen ? "on" : "", "aria-current": isOpen ? "page" : null },
-    icon(symbol),
-    el("span", null, name),
-    count > 0 && el("b", null, String(count)),
-  );
-}
+/** How many of them fit in the bar by its width; the rest are under More. */
+const FITS = [[1240, 8], [1080, 6], [860, 4], [0, 3]];
+const fitting = () => FITS.find(([width]) => innerWidth >= width)[1];
+
+const isPhone = () => innerWidth < 640 && !state.isTv;
+
+const count = (number) => number > 0 && el("b.count", null, most(number));
+
+const pageItem = (open) => ([path, label, symbol, number]) => ({
+  icon: symbol,
+  label,
+  count: number,
+  isHere: path === open,
+  act: () => go("/" + path),
+});
 
 /** What the dot on the account is there for. */
 function toSync() {
@@ -114,129 +130,151 @@ async function choose(changes, said) {
   dispatchEvent(new Event("changed"));
 }
 
+function muteItem() {
+  const { mutesNotices } = state.app;
+  const said = mutesNotices ? "Pop-ups on" : "Pop-ups muted. Errors still show.";
+  return { icon: "bellOff", label: "Mute pop-ups", isOn: mutesNotices, act: () => choose({ ui: { muteNotices: !mutesNotices } }, said) };
+}
+
 function account(anchor) {
-  const { viewer, isHere, isOffline, mutesNotices } = state.app;
-  const note = toSync();
-  const items = [{ heading: [viewer ? viewer.name : "Not logged in", note].filter(Boolean).join(" · ") }];
+  const { viewer, isHere, isOffline } = state.app;
+  const items = [{ heading: [viewer ? viewer.name : "Not logged in", toSync()].filter(Boolean).join(" · ") }];
   if (viewer) {
     items.push(
       { icon: "user", label: "Your profile", act: () => go("/profile") },
-      { icon: "refresh", label: "Sync with AniList", act: () => attempt(() => api("anilist/sync", null), "Your lists are up to date") },
-      { icon: "open", label: "Open on AniList", act: () => window.open(viewer.address, "_blank", "noopener") },
+      { icon: "refresh", label: "Sync with AniList", act: () => attempt(() => api("anilist/sync", null), "Synced with AniList") },
+      !state.isTv && { icon: "open", label: "Open on AniList", act: () => window.open(viewer.address, "_blank", "noopener") },
     );
   } else items.push({ icon: "login", label: "Log in with AniList", act: logIn });
-  items.push({
-    label: "Mute pop-ups",
-    isOn: mutesNotices,
-    act: () => choose({ ui: { muteNotices: !mutesNotices } }, mutesNotices ? "Pop-ups on" : "Pop-ups muted. Errors still show."),
-  });
+  items.push("line", muteItem());
   if (isHere) {
-    items.push({
-      label: "Offline mode",
-      isOn: isOffline,
-      act: () => choose({ offline: !isOffline }, isOffline ? "Back online" : "Offline mode: Aniko uses what it has here, and list changes wait."),
-    });
+    const said = isOffline ? "Back online" : "Offline mode: Aniko uses what it has here, and list changes wait";
+    items.push({ icon: "wifiOff", label: "Offline mode", isOn: isOffline, act: () => choose({ offline: !isOffline }, said) });
   }
   if (viewer && isHere) {
     const leave = () =>
-      attempt(() => api("anilist/logout", null)).then(() => dispatchEvent(new Event("changed")));
-    items.push({ icon: "logout", label: "Log out", act: leave });
+      attempt(() => api("anilist/logout", null), "Logged out of AniList").then(() => dispatchEvent(new Event("changed")));
+    items.push("line", { icon: "logout", label: "Log out", isDanger: true, act: leave });
   }
-  items.push(
-    { icon: "chart", label: "Stats", act: () => go("/stats") },
-    { icon: "rss", label: "Auto downloader", act: () => go("/auto") },
-    { icon: "puzzle", label: "Extensions", act: () => go("/extensions") },
-    { icon: "settings", label: "Settings", act: () => go("/settings") },
-  );
   menu(anchor, items);
 }
 
-function bars(open) {
-  const { viewer, newShows, newSystem, holiday } = state.app;
-  const note = toSync();
+function topBar(open) {
+  const { viewer, holiday } = state.app;
   const all = pages();
-  const more = (from) => (e) =>
-    menu(
-      e.currentTarget,
-      all
-        .slice(from)
-        .map(([path, name, symbol, count]) => ({
-          icon: symbol,
-          label: name,
-          detail: count > 0 ? String(count) : null,
-          act: () => go("/" + path),
-        }))
-        .concat([
-          { icon: "rss", label: "Auto downloader", act: () => go("/auto") },
-          { icon: "chart", label: "Stats", act: () => go("/stats") },
-          { icon: "puzzle", label: "Extensions", act: () => go("/extensions") },
-          { icon: "bell", label: "News", detail: newShows + newSystem || null, act: () => go("/news") },
-          { icon: "settings", label: "Settings", act: () => go("/settings") },
-        ]),
-    );
-  const isNew = newShows + newSystem > 0;
-  const face = viewer && viewer.avatar ? picture(viewer.avatar) : icon("login");
-  const isBack = open == null || !all.some((p) => p[0] === open);
-  const top = el(
+  const [shown, rest] = [all.slice(0, fitting()), all.slice(fitting())];
+  const isOn = (path) => (path === open ? "mark-line on" : "mark-line");
+  const link = ([path, name, , number]) =>
+    el("a", { href: "#/" + path, class: isOn(path), "aria-current": path === open ? "page" : null }, name, count(number));
+  const isInRest = rest.some(([path]) => path === open);
+  const showRest = (e) => menu(e.currentTarget, rest.map(pageItem(open)), null, false, "tall-rows");
+  const note = toSync();
+  const face = viewer && viewer.avatar ? picture(viewer.avatar) : el("span", null, icon("user"));
+  return el(
     "header.bar",
     null,
-    el("a.brand", { href: "#/" }, el("b", null, el("img", { src: "logo.png", alt: "" }), holiday && holidayIcon(holiday)), el("span", null, "Aniko")),
-    el("span.back-button", null, isBack && iconButton("back", "Back", () => history.back())),
-    el("nav", null, all.map((p) => link(p, open))),
     el(
-      "span.tools",
+      "div.start",
+      null,
+      el("a.brand", { href: "#/", "aria-label": "Aniko home", tabindex: state.isTv ? "-1" : null }, el("b", null, logo(), holiday && holidayIcon(holiday)), "Aniko"),
+      behind > 0 && !state.isTv && el("span.back-button", null, iconButton("back", "Back", () => history.back())),
+    ),
+    el(
+      "nav",
+      { "aria-label": "Pages" },
+      shown.map(link),
+      el(
+        "button",
+        { class: isInRest ? "mark-line on" : "mark-line", onclick: showRest },
+        "More",
+        count(rest.reduce((sum, [, , , number]) => sum + (number || 0), 0)),
+        icon("chevronDown"),
+      ),
+    ),
+    el(
+      "div.end",
       null,
       barIcons(),
+      el("button.symbol", { title: "Themes", "aria-label": "Themes", onclick: (e) => chooseLook(e.currentTarget) }, lookIcon()),
+      bell(),
       el(
-        "a.symbol",
-        { href: "#/news", title: "News", "aria-label": "News", class: open === "news" ? "on" : "" },
-        icon("bell"),
-        isNew && el("b", null, String(newShows + newSystem)),
-      ),
-      el(
-        "a.symbol",
+        "a.symbol.mark-line",
         { href: "#/settings", title: "Settings", "aria-label": "Settings", class: open === "settings" ? "on" : "" },
         icon("settings"),
       ),
-      el("button.symbol", { title: "Themes", "aria-label": "Themes", onclick: (e) => chooseLook(e.currentTarget) }, lookIcon()),
       el(
         "button.face",
-        { title: note || (viewer ? viewer.name : "Log in"), "aria-label": "Account", onclick: (e) => account(e.currentTarget) },
+        { title: note || null, "aria-label": note ? `Account, ${note}` : "Account", onclick: (e) => account(e.currentTarget) },
         face,
         note && el("i.dot"),
       ),
     ),
   );
-  const isMore = !all.slice(0, 4).some((p) => p[0] === open);
-  const bottom = el(
-    "nav.phone",
-    null,
-    all.slice(0, 4).map((p) => link(p, open)),
-    el("button", { class: isMore ? "on" : "", onclick: more(4) }, icon("menu"), el("span", null, "More")),
-  );
-  return [top, bottom];
 }
 
-/** Draws the bars again, with the keyboard where it was. */
+/** Along the bottom of a phone: the main pages, and the rest under More. */
+function phoneBar(open) {
+  const { viewer } = state.app;
+  const all = pages();
+  const [main, rest] = [all.slice(0, 4), all.slice(4)];
+  const link = ([path, name, symbol]) =>
+    el(
+      "a",
+      { href: "#/" + path, class: path === open ? "on" : "", "aria-current": path === open ? "page" : null },
+      icon(symbol),
+      path === "library" ? "Library" : name,
+    );
+  const showRest = (e) => {
+    const items = rest.map(pageItem(open)).concat([
+      "line",
+      { icon: "palette", label: "Themes", act: () => go("/settings?tab=look") },
+      muteItem(),
+      { icon: "settings", label: "Settings", isHere: open === "settings", act: () => go("/settings") },
+      { icon: "user", label: viewer ? viewer.name : "Log in", isHere: open === "profile", act: () => go(viewer ? "/profile" : "/settings?tab=account") },
+    ]);
+    menu(e.currentTarget, items, null, false, "tall-rows");
+  };
+  const isMore = !main.some(([path]) => path === open);
+  return el(
+    "nav.phone",
+    { "aria-label": "Pages" },
+    main.map(link),
+    el(
+      "button",
+      { class: isMore ? "on" : "", onclick: showRest },
+      icon("more"),
+      "More",
+      rest.some(([, , , number]) => number > 0) && el("i.dot"),
+    ),
+  );
+}
+
+/** Draws the bar again, with the keyboard where it was. */
 function frame() {
   const open = shown && shown.section;
-  const at = document.activeElement;
-  const from = at && at.closest && at.closest("header.bar, nav.phone");
-  const place = from && Array.from(from.querySelectorAll("a, button")).indexOf(at);
-  const [top, bottom] = bars(open);
-  app.querySelectorAll(".bar, .phone").forEach((bar) => bar.remove());
-  app.prepend(top);
-  app.append(bottom);
-  if (from) {
-    const bar = from.classList.contains("bar") ? top : bottom;
-    const next = bar.querySelectorAll("a, button")[place];
-    if (next) next.focus({ preventScroll: true });
-  }
+  const old = app.querySelector(".bar, .phone");
+  const all = (bar) => Array.from(bar.querySelectorAll("a, button"));
+  const place = old ? all(old).indexOf(document.activeElement) : -1;
+  if (old) old.remove();
+  const bar = isPhone() ? phoneBar(open) : topBar(open);
+  if (isPhone()) app.append(bar);
+  else app.prepend(bar);
+  const next = all(bar)[place];
+  if (next) next.focus({ preventScroll: true });
   onScroll();
 }
 
 function onScroll() {
-  document.body.classList.toggle("scrolled", scrollY > 24);
+  document.body.classList.toggle("scrolled", scrollY > 8);
+}
+
+let barKind = null;
+
+/** Another width may have room for more, or be a phone's. */
+function onResize() {
+  const kind = isPhone() ? "phone" : fitting();
+  if (kind !== barKind) frame();
+  barKind = kind;
 }
 
 // --- pages ---------------------------------------------------------------------------
@@ -250,6 +288,10 @@ function read() {
 async function open() {
   const mine = (visit += 1);
   closeAll();
+  // Kept with the browser's history, so going back counts down.
+  const kept = history.state && history.state.behind;
+  if (kept == null) history.replaceState({ behind: behind + 1 }, "");
+  behind = kept == null ? behind + 1 : kept;
   if (shown) {
     scrolled[shown.address] = scrollY;
     if (shown.page && shown.page.leave) shown.page.leave();
@@ -261,7 +303,6 @@ async function open() {
   shown = { section, address: location.hash, page: null };
   const isFull = show === player || show === reader;
   document.body.classList.toggle("full", isFull);
-  document.body.classList.remove("art");
   fill(main, root);
   frame();
   scrollTo(0, 0);
@@ -274,7 +315,6 @@ async function open() {
       return;
     }
     shown.page = page;
-    document.body.classList.toggle("art", Boolean(page.isArt));
     if (before !== location.hash) scrollTo(0, scrolled[location.hash] || 0);
   } catch (e) {
     if (mine !== visit) return;
@@ -340,7 +380,7 @@ async function lookForNews() {
     const differs = (names) => names.some((name) => (before[name] || 0) !== (status[name] || 0));
     // Other computers come and go without anything being changed.
     if ((revision !== null && status.revision !== revision) || differs(["canSync", "canUpload"])) refresh();
-    else if (differs(["downloads", "torrents", "manga", "hasServer"])) frame();
+    else if (differs(["downloads", "torrents", "unmatched", "manga", "hasServer"])) frame();
     revision = status.revision;
   } catch (e) {
     if (e.status === 0) document.body.classList.add("away");
@@ -352,7 +392,11 @@ function showScan(scan) {
   if (!scan) return old && old.remove();
   const of = scan.total ? ` ${scan.done} of ${scan.total}` : "";
   const box = old || document.body.appendChild(el("div.scan"));
-  fill(box, el("i.spinner"), scan.message + of);
+  fill(
+    box,
+    el("div", null, el("i.spinner"), el("span", null, el("strong", null, "Scanning library"), el("em", null, scan.message + of))),
+    scan.total > 0 && el("span.progress", null, el("u", { style: { width: (scan.done / scan.total) * 100 + "%" } })),
+  );
 }
 
 // --- how it looks -----------------------------------------------------------------------
@@ -364,12 +408,13 @@ function look() {
     if (name === "isLight") return;
     style.setProperty("--" + name.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase()), theme[name]);
   });
-  const parts = [1, 3, 5].map((i) => parseInt(theme.text.slice(i, i + 2), 16)).join(",");
-  const ground = [1, 3, 5].map((i) => parseInt(theme.background.slice(i, i + 2), 16)).join(",");
-  style.setProperty("--ink", parts);
-  style.setProperty("--ground", ground);
+  const parts = (color) => [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16)).join(",");
+  style.setProperty("--ink", parts(theme.text));
+  style.setProperty("--ground", parts(theme.background));
+  style.setProperty("--hue", parts(theme.accent));
+  style.setProperty("--veil", theme.isLight ? "0,0,0" : "255,255,255");
   document.body.classList.toggle("light", theme.isLight);
-  document.body.classList.toggle("still", state.app.reducesMotion);
+  document.body.classList.toggle("calm", state.app.reducesMotion);
   document.querySelector("meta[name=theme-color]").content = theme.background;
   dress(state.app.holiday, state.app.holidayMoves);
 }
@@ -378,7 +423,7 @@ function look() {
 
 function logIn() {
   dialog("Log in with AniList", (box, close) => {
-    const code = field("2. Paste it here", "", null, { autocomplete: "off" });
+    const code = field("eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiJ9…", "", null, { autocomplete: "off" });
     const enter = async () => {
       if (!code.value.trim()) return;
       const isIn = await attempt(() => api("anilist/login", { code: code.value }), "Logged in");
@@ -386,12 +431,16 @@ function logIn() {
       close();
       dispatchEvent(new Event("changed"));
     };
+    const send = word(null, "Log in", enter, { disabled: true, class: "whole" });
+    code.addEventListener("input", () => (send.disabled = !code.value.trim()));
     code.addEventListener("keydown", (e) => e.key === "Enter" && enter());
+    const get = el("a.filled.whole", { href: state.app.loginAddress, target: "_blank", rel: "noopener" }, icon("open"), "Open AniList");
     add(box, [
-      el("p", null, "Your lists, progress and scores stay the same everywhere."),
-      el("a.word", { href: state.app.loginAddress, target: "_blank", rel: "noopener" }, icon("open"), "1. Get a code from AniList"),
-      code,
-      el("footer", null, filled(null, "Log in", enter), word(null, "Cancel", close)),
+      el("p", null, "Sync your lists, progress and scores with your AniList account."),
+      el("p.apart", null, "Authorize Aniko on AniList, then paste the token below."),
+      get,
+      asked("Access token", signed("key", code), "Or paste the whole URL you were sent to."),
+      send,
     ]);
   });
 }
@@ -402,14 +451,15 @@ function lock() {
   const said = el("p.said", { role: "alert" });
   const password = field("Password", "", null, { type: "password", autocomplete: "current-password" });
   const form = el(
-    "form",
+    "form.card",
     null,
-    el("img", { src: "logo.png", alt: "" }),
+    logo(),
     el("h1", null, "Aniko"),
-    el("p", null, "The password is under Settings › Network on the computer Aniko runs on."),
-    password,
+    el("p", null, "This server is password protected."),
+    signed("lock", password),
     said,
-    el("button.filled", { type: "submit" }, "Open"),
+    el("button.filled", { type: "submit" }, "Unlock"),
+    el("p.where", null, "The password is under Settings › Devices & network on the computer Aniko runs on."),
   );
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -440,12 +490,15 @@ async function start() {
   }
   look();
   fill(app, main);
+  startTips();
   startRemote();
   startShell();
   addEventListener("hashchange", open);
   addEventListener("changed", refresh);
   addEventListener("app-resumed", refresh);
   addEventListener("plugins", frame);
+  addEventListener("news", frame);
+  addEventListener("resize", onResize);
   addEventListener("moved", () => shown && (shown.address = location.hash));
   addEventListener("scroll", onScroll, { passive: true });
   addEventListener("keydown", (e) => {

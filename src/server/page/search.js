@@ -1,13 +1,14 @@
 // Searching AniList, with everything it can be narrowed to.
 
 import {
-  api, attempt, choices, dialog, el, empty, field, fill, filled, go, heading, iconButton, later,
-  loading, select, sentence, state, toast, word,
+  api, attempt, chip, el, empty, field, fill, go, icon, iconButton, later, loading, select, sentence,
+  signed, state, toast, word,
 } from "./ui.js";
 import { posters } from "./cards.js";
+import { MANY, ONE, chosenWords, choicesFor, panel } from "./filters.js";
 
 const SORTS = [
-  ["", "Best match"],
+  ["", "Best match / trending"],
   ["TRENDING_DESC", "Trending"],
   ["POPULARITY_DESC", "Most popular"],
   ["SCORE_DESC", "Highest rated"],
@@ -16,40 +17,47 @@ const SORTS = [
   ["TITLE_ROMAJI", "By title"],
 ];
 const SEASONS = ["WINTER", "SPRING", "SUMMER", "FALL"];
+/** What's in the address besides the panel's filters. */
+const BESIDES = ["q", "type", "season", "year", "sort"];
+
+/** How long a search stays before it counts as made. */
+const MADE = 2500;
 
 let filters = null;
-let tags = null;
-
-/** The words of an address that can be there more than once. */
-const MANY = ["genre", "xgenre", "tag", "xtag", "format", "status", "source"];
-const ONE = ["q", "type", "season", "year", "sort", "country", "from", "to", "score", "min", "max", "list"];
 
 export async function search(root, params, asked) {
   filters = filters || (await api("filters"));
   /** Counts searches: an answer to an earlier one isn't shown. */
   let turn = 0;
   let remember = 0;
+  let details = null;
   const has = (name) => asked.get(name) || "";
-  const all = (name) => asked.getAll(name);
 
-  const text = field("Search", has("q"), null, { class: "large", type: "search" });
-  const controls = el("div.controls");
-  const kept = el("div.kept");
-  const results = el("div");
-  fill(root, el("div.content", null, text, controls, kept, results));
+  const text = field("Search by title…", has("q"), null, { class: "large", type: "search", "aria-label": "Search by title" });
+  const [kinds, controls, below, results] = [el("div.kinds"), el("div.search-controls"), el("div"), el("div")];
+  fill(
+    root,
+    el(
+      "div.content",
+      null,
+      el("div.title", null, el("h1", null, "Search"), kinds),
+      el("div.search", null, signed("search", text), controls, below),
+      results,
+    ),
+  );
 
   /** The same search with something changed: `""` takes it away. */
   const change = (changes) => {
     const next = new URLSearchParams();
-    ONE.forEach((name) => {
+    BESIDES.concat(ONE).forEach((name) => {
       const value = name in changes ? changes[name] : has(name);
       if (value) next.set(name, value);
     });
-    MANY.forEach((name) => (changes[name] || all(name)).forEach((value) => next.append(name, value)));
+    MANY.forEach((name) => (changes[name] || asked.getAll(name)).forEach((value) => next.append(name, value)));
     if (next.toString() === asked.toString()) return;
     asked = next;
     // Going back leaves the search, not its last letter.
-    history.replaceState(null, "", "#/search?" + next);
+    history.replaceState(history.state, "", "#/search?" + next);
     dispatchEvent(new Event("moved"));
     show();
   };
@@ -66,68 +74,100 @@ export async function search(root, params, asked) {
     const mine = (turn += 1);
     clearTimeout(remember);
     const isManga = has("type") === "MANGA";
-    const single = ["season", "year", "country", "from", "to", "score", "min", "max", "list"];
-    const count = MANY.reduce((n, name) => n + all(name).length, 0) + single.filter(has).length;
-    const isSearching = has("q").trim().length >= 2 || count > 0;
-    text.placeholder = isManga ? "Search manga" : "Search anime";
-    showControls(isManga, count, isSearching || has("sort"));
-    kept.textContent = "";
-    if (!isSearching) {
-      api("searches").then((searches) => mine === turn && showKept(searches), () => {});
+    const count = MANY.concat(ONE).reduce((n, name) => n + asked.getAll(name).length, 0);
+    const isSearching = has("q").trim().length >= 2 || count > 0 || Boolean(has("season") || has("year"));
+    const toKind = (type) => () => {
+      const known = choicesFor(filters, type === "MANGA").format.map(([value]) => value);
+      change({ type, format: asked.getAll("format").filter((value) => known.includes(value)) });
+      if (details) details = panel(filters, type === "MANGA", () => asked, change);
+      if (details) show();
+    };
+    fill(kinds, state.app.hasManga && [["", "Anime"], ["MANGA", "Manga"]].map(([one, name]) => chip(name, has("type") === one, toKind(one))));
+    fill(below);
+    showControls(count, isSearching);
+    if (details) {
+      details.show();
+      fill(below, details.box);
+    } else if (isSearching) {
+      fill(below, chosenWords(filters, isManga, asked, change));
     } else {
-      // It's still there after a moment: that was meant.
-      const query = asked.toString();
-      remember = setTimeout(() => api("searches/recent", { query }).catch(() => {}), 4000);
+      api("searches").then((searches) => mine === turn && showKept(searches), () => {});
     }
-    find(mine, isSearching);
+    // It's still there after a moment: that was meant.
+    const query = asked.toString();
+    if (isSearching) remember = setTimeout(() => api("searches/recent", { query }).catch(() => {}), MADE);
+    find(mine);
   };
 
-  const showControls = (isManga, count, canKeep) => {
+  const showControls = (count, isSearching) => {
     const years = [["", "Any year"]];
-    for (let y = new Date().getFullYear() + 1; y >= filters.firstYear; y -= 1) years.push([String(y), String(y)]);
-    const seasons = [["", "Any season"]].concat(SEASONS.map((s) => [s, sentence(s)]));
-    const clear = {};
-    ONE.concat(MANY).forEach((name) => (clear[name] = MANY.includes(name) ? [] : ""));
-    ["q", "type", "sort"].forEach((name) => delete clear[name]);
+    for (let year = new Date().getFullYear() + 1; year >= filters.firstYear; year -= 1) years.push([String(year), String(year)]);
+    const clear = { season: "", year: "" };
+    ONE.forEach((name) => (clear[name] = ""));
+    MANY.forEach((name) => (clear[name] = []));
+    const by = (options, name) => select(options, has(name), (value) => change({ [name]: value }));
+    const toggle = () => {
+      details = details ? null : panel(filters, has("type") === "MANGA", () => asked, change);
+      show();
+    };
+    const keep = el("span");
     fill(
       controls,
-      choices([["", "Anime"], ["MANGA", "Manga"]], has("type"), (type) => change({ type, format: [] })),
-      word("filter", count ? `Filters · ${count}` : "Filters", () => showFilters({ isManga, has, all, change })),
-      !isManga && select(seasons, has("season"), (season) => change({ season })),
-      select(years, has("year"), (year) => change({ year })),
-      select(SORTS, has("sort"), (sort) => change({ sort })),
-      count > 0 && word("close", "Clear", () => change(clear)),
-      canKeep && word("star", "Save this search", keep),
+      by([["", "Any season"]].concat(SEASONS.map((season) => [season, sentence(season)])), "season"),
+      by(years, "year"),
+      by(SORTS, "sort"),
+      el(
+        "div.buttons",
+        null,
+        word("filter", ["Filters", count > 0 && el("b", null, String(count))], toggle, { class: details ? "on" : "", "aria-expanded": String(Boolean(details)) }),
+        (count > 0 || has("season") || has("year")) && iconButton("close", "Clear filters", () => change(clear)),
+        keep,
+      ),
     );
+    if (!isSearching) return;
+    const query = asked.toString();
+    const showKeep = ({ saved }) => {
+      const isSaved = saved.some((one) => one.query === query);
+      const act = () => attempt(async () => showKeep(await api("searches", { query })));
+      const label = isSaved ? "Remove from saved searches" : "Save this search";
+      if (query === asked.toString()) fill(keep, iconButton(isSaved ? "bookmarkCheck" : "bookmark", label, act, { "aria-pressed": String(isSaved) }));
+    };
+    api("searches").then(showKeep, () => {});
   };
 
-  const keep = () =>
-    attempt(async () => {
-      const before = (await api("searches")).saved.length;
-      const now = (await api("searches", { query: asked.toString() })).saved.length;
-      toast(now > before ? "Saved. It's where the search is empty." : "Not saved any more");
-    });
-
+  /** Before anything is looked for: the searches that are kept. */
   const showKept = (searches) => {
-    const list = (name, items, more) =>
+    const list = (name, items, remove, more) =>
       items.length > 0 &&
       el(
-        "div.controls",
+        "div.kept",
         null,
         el("small", null, name),
-        items.map((s) => word(null, s.name, () => go("/search?" + s.query))),
+        el(
+          "div",
+          null,
+          items.map((one) =>
+            el(
+              "span",
+              null,
+              word(null, one.name, () => go("/search?" + one.query), { class: "small" }),
+              el("button.off", { "aria-label": `Remove ${one.name}`, onclick: () => attempt(async () => showKept(await remove(one))) }, icon("close")),
+            ),
+          ),
+        ),
         more,
       );
-    const forget = async () => showKept(await api("searches/recent", undefined, "DELETE"));
+    const forget = (query) => api("searches/recent" + (query ? "?query=" + encodeURIComponent(query) : ""), undefined, "DELETE");
+    const clear = word(null, "Clear", () => attempt(async () => showKept(await forget())), { class: "small quiet" });
     fill(
-      kept,
-      list("Saved", searches.saved),
-      list("Recent", searches.recent, iconButton("close", "Forget them", forget)),
+      below,
+      list("Saved", searches.saved, (one) => api("searches", { query: one.query })),
+      list("Recent", searches.recent, (one) => forget(one.query), clear),
     );
   };
 
   /** Shows what's found, and more of it at the end of the page. */
-  const find = async (mine, isSearching) => {
+  const find = async (mine) => {
     fill(results, loading());
     const address = asked.toString();
     const more = async (page) => {
@@ -135,21 +175,27 @@ export async function search(root, params, asked) {
       if (mine !== turn) return;
       if (page === 1) results.textContent = "";
       if (page === 1 && !found.items.length) {
-        results.append(empty("search", "Nothing found", "Try another of its names, or fewer filters."));
+        results.append(empty("search", "Nothing found", "Try a different title or fewer filters."));
         return;
       }
-      if (page === 1 && !isSearching) results.append(heading("Trending now"));
       results.append(posters(found.items));
       if (!found.hasMore) return;
-      const next = word("down", "More", () => {
-        next.remove();
-        more(page + 1).catch((e) => toast(e.message, true));
-      }, { class: "more" });
+      const next = el("div.more", null, word(null, "Load more", () => {
+        fill(next, el("i.spinner"));
+        more(page + 1).then(
+          () => next.remove(),
+          (e) => {
+            next.remove();
+            toast(e.message, true);
+          },
+        );
+      }));
       results.append(next);
       const watch = new IntersectionObserver((seen) => {
         if (!seen.some((s) => s.isIntersecting)) return;
         watch.disconnect();
-        if (next.isConnected) next.click();
+        const button = next.querySelector("button");
+        if (button) button.click();
       }, { rootMargin: "800px" });
       watch.observe(next);
     };
@@ -157,7 +203,7 @@ export async function search(root, params, asked) {
       await more(1);
     } catch (e) {
       if (mine !== turn) return;
-      fill(results, empty("info", "Couldn't search", e.message, word("refresh", "Try again", show)));
+      fill(results, empty("cloudOff", "Couldn't search AniList", e.message, word("refresh", "Try again", show)));
     }
   };
 
@@ -170,84 +216,4 @@ export async function search(root, params, asked) {
       clearTimeout(remember);
     },
   };
-}
-
-/** Names that can be wanted, unwanted, or neither. */
-function picks(names, wanted, unwanted, onchange) {
-  return names.map((name) => {
-    const mark = () => (wanted.includes(name) ? "on" : unwanted.includes(name) ? "not" : "");
-    const button = word(null, name, () => {
-      const [was, at] = [mark(), (list) => list.indexOf(name)];
-      if (was === "") wanted.push(name);
-      if (was === "on") {
-        wanted.splice(at(wanted), 1);
-        unwanted.push(name);
-      }
-      if (was === "not") unwanted.splice(at(unwanted), 1);
-      button.className = "word " + mark();
-      onchange();
-    }, { class: mark() });
-    return button;
-  });
-}
-
-function showFilters({ isManga, has, all, change }) {
-  const chosen = {};
-  MANY.forEach((name) => (chosen[name] = all(name)));
-  ["country", "from", "to", "score", "min", "max", "list"].forEach((name) => (chosen[name] = has(name)));
-  dialog("Filters", (box, close) => {
-    box.classList.add("wide");
-    const part = (name, ...more) => el("section", null, el("small", null, name), more);
-    const several = (options, name) =>
-      el("div.choices", null, options.map(([value, label]) => {
-        const button = word(null, label, () => {
-          const at = chosen[name].indexOf(value);
-          if (at < 0) chosen[name].push(value);
-          else chosen[name].splice(at, 1);
-          button.classList.toggle("on", at < 0);
-        }, { class: chosen[name].includes(value) ? "on" : "" });
-        return button;
-      }));
-    const one = (options, name) => choices(options, chosen[name], (value) => (chosen[name] = value));
-    const number = (name, hint) => {
-      const input = field(hint, chosen[name], null, { type: "number", min: 1, class: "short" });
-      input.addEventListener("input", () => (chosen[name] = input.value));
-      return input;
-    };
-    const tagBox = el("div.choices");
-    const showTags = (text) => {
-      const find = text.trim().toLowerCase();
-      const popular = filters.popularTags.concat(chosen.tag, chosen.xtag).filter((t, i, list) => list.indexOf(t) === i);
-      const names = find ? (tags || []).map((t) => t.name).filter((t) => t.toLowerCase().includes(find)).slice(0, 80) : popular;
-      fill(tagBox, picks(names, chosen.tag, chosen.xtag, () => {}));
-    };
-    const findTag = field("Find a tag", "", null, { class: "narrow" });
-    findTag.addEventListener("input", async () => {
-      tags = tags || (await api("tags").catch(() => []));
-      showTags(findTag.value);
-    });
-    showTags("");
-    const unit = isManga ? "chapters" : "episodes";
-    const apply = () => {
-      close();
-      change(chosen);
-    };
-    box.append(
-      el(
-        "div.scroll",
-        null,
-        part("Genres: once for yes, twice for no", el("div.choices", null, picks(filters.genres, chosen.genre, chosen.xgenre, () => {}))),
-        part("Format", several(isManga ? filters.mangaFormats : filters.formats, "format")),
-        part("Status", several(filters.statuses, "status")),
-        part("Years", el("div.controls", null, number("from", "From"), el("span", null, "to"), number("to", "To"))),
-        part("Score at least", one([["", "Any"]].concat(filters.scores.map((s) => [String(s), s + "%"])), "score")),
-        part("How many " + unit, el("div.controls", null, number("min", "At least"), el("span", null, "to"), number("max", "At most"))),
-        part("Country", one([["", "Any"]].concat(filters.countries), "country")),
-        part("Made from", several(filters.sources, "source")),
-        state.app.viewer && part("Your list", one([["", "Any"], ["on", "On my list"], ["off", "Not on my list"]], "list")),
-        part("Tags", findTag, tagBox),
-      ),
-      el("footer", null, filled("search", "Show", apply), word(null, "Cancel", close)),
-    );
-  });
 }

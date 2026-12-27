@@ -192,7 +192,9 @@ fn send(socket: &mut Socket, command: Value) {
 fn run(backend: &Arc<Backend>, request: Request) -> Result<End> {
     let settings = backend.settings();
     let program = find_program(&settings.mpv.path).ok_or_else(|| {
-        Error::new("mpv wasn't found. Install it, or set where it is in Settings › Playback.")
+        Error::new(
+            "mpv wasn't found. Install it, or set where it is in Settings › Players & conversion.",
+        )
     })?;
     let dir = tempfile::Builder::new().prefix("sabiko-mpv").tempdir()?;
     let socket = socket::address(dir.path());

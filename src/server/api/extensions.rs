@@ -44,6 +44,7 @@ fn describe(extension: &extensions::Extension) -> Value {
         "description": manifest.description,
         "kind": manifest.kind,
         "lang": manifest.lang,
+        "language": manifest.language,
         "icon": manifest.icon,
         "website": manifest.website,
         "readme": manifest.readme,

@@ -67,6 +67,11 @@ impl Disk {
 impl Status {
     /// What it runs on and how long it's on, in a line.
     pub fn about(&self) -> String {
+        format!("Online · {} · {}", self.version, self.computer())
+    }
+
+    /// Which computer it runs on, and how long that's on.
+    pub fn computer(&self) -> String {
         let system = &self.system;
         let model = if system.model.is_empty() {
             &system.hostname

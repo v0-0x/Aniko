@@ -15,7 +15,7 @@ use super::cards::Cards;
 use crate::anilist::{AiringEpisode, Media, MediaKind, Status, Tag};
 use crate::backend::Backend;
 use crate::discover::{MANGA, anime_rows, for_row, manga_row, manga_search, picks_address};
-use crate::library::Source;
+use crate::library::{LocalFile, Source};
 use crate::recommended;
 use crate::searches::{Kept, Query};
 use crate::server::reply::{Answer, json};
@@ -131,6 +131,17 @@ fn shelf_of(b: &Backend, all: &Arc<Shelf>, source: &Source) -> Arc<Shelf> {
     Arc::new(Shelf::new(anime, &b.files().of(source)))
 }
 
+fn file(file: &LocalFile) -> Value {
+    json!({
+        "path": file.path,
+        "name": file.name(),
+        "episode": file.episode,
+        "kind": file.kind,
+        "size": file.size,
+        "resolution": file.parsed.resolution,
+    })
+}
+
 async fn library(State(backend): Of, Ask(ask): Ask<Look>) -> Answer<Json<Value>> {
     json(backend, move |b| {
         let look: ShelfLook = serde_json::from_str(&ask.look).unwrap_or_default();
@@ -148,7 +159,15 @@ async fn library(State(backend): Of, Ask(ask): Ask<Look>) -> Answer<Json<Value>>
         let items = shown.into_iter().map(|i| {
             let anime = &shelf.anime[i];
             let mut card = cards.of(&anime.media);
+            // The rows also have the files.
+            let files = if look.is_list { &anime.files[..] } else { &[] };
             card["shelf"] = json!({
+                "episodes": anime.episodes.len(),
+                "ranges": ranges(&anime.episodes),
+                "added": anime.added,
+                "next": anime.next.as_ref().map(file),
+                "files": files.iter().map(file).collect::<Vec<_>>(),
+                "isHere": !anime.dir.as_os_str().is_empty(),
                 "size": anime.size,
                 "unwatched": anime.unwatched,
                 "resolutions": anime.resolutions,
@@ -374,6 +393,16 @@ async fn add_recent(State(backend): Of, Json(search): Json<Search>) -> Answer<Js
     change_kept(backend, move |kept| kept.add_recent(&query, unix_now())).await
 }
 
-async fn clear_recent(State(backend): Of) -> Answer<Json<Value>> {
-    change_kept(backend, |kept| kept.recent.clear()).await
+#[derive(Deserialize)]
+struct Recent {
+    /// Only this one, instead of all.
+    query: Option<String>,
+}
+
+async fn clear_recent(State(backend): Of, Ask(which): Ask<Recent>) -> Answer<Json<Value>> {
+    change_kept(backend, move |kept| match which.query {
+        Some(query) => kept.recent.retain(|r| r.query != query),
+        None => kept.recent.clear(),
+    })
+    .await
 }

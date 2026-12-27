@@ -6,6 +6,8 @@ import { app } from "./shell.js";
 
 const WAYS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 const CAN = "a[href], button, input, [tabindex='0']";
+/** What has another way to it stays out of the remote's. */
+const SKIPS = "[tabindex='-1']";
 /** What TVs send for their back button: Samsung, LG and others. */
 const BACK = [10009, 461];
 
@@ -44,7 +46,7 @@ function distance(from, to, [x, y]) {
 export function move(key, scope) {
   const way = WAYS[key];
   const inside = scope || topmost() || document;
-  const all = Array.from(inside.querySelectorAll(CAN)).filter(canBeSeen);
+  const all = Array.from(inside.querySelectorAll(CAN)).filter((node) => !node.matches(SKIPS) && canBeSeen(node));
   const at = document.activeElement;
   let next = null;
   if (!all.includes(at)) {
@@ -53,7 +55,7 @@ export function move(key, scope) {
       const { top, bottom } = n.getBoundingClientRect();
       return n.closest("main, .menu, .dialog") && bottom > 0 && top < innerHeight;
     });
-    next = own.find((n) => n.classList.contains("filled")) || own[0] || all[0];
+    next = own.find((n) => n.classList.contains("filled")) || own.find((n) => n.matches(".episode, .poster")) || own[0] || all[0];
   } else {
     const from = at.getBoundingClientRect();
     let best = Infinity;
@@ -65,7 +67,7 @@ export function move(key, scope) {
   }
   if (!next) return false;
   next.focus({ preventScroll: true });
-  next.scrollIntoView({ block: "center", inline: "nearest", behavior: document.body.classList.contains("still") ? "auto" : "smooth" });
+  next.scrollIntoView({ block: "center", inline: "nearest", behavior: document.body.classList.contains("calm") ? "auto" : "smooth" });
   return true;
 }
 

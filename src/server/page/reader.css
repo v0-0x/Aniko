@@ -1,0 +1,273 @@
+/* Reading a manga. It stays dark, whatever the theme. */
+
+.full .bar,
+.full .phone {
+  display: none;
+}
+
+.reader {
+  position: fixed;
+  z-index: 5;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  background: #000;
+  color: #fff;
+  --zoom: 1;
+}
+
+.reader:not(.active):not(.long) {
+  cursor: none;
+}
+
+/* Room for the buttons above the pages, and some below. */
+.leaves {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  padding: 56px 16px 24px;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.leaves > .loading {
+  margin: auto;
+}
+
+/* Two pages share it by their shapes, so that both are as tall and against
+   each other. */
+.spread {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(100% * var(--zoom));
+  height: calc(100% * var(--zoom));
+}
+
+.spread > img {
+  height: 100%;
+  object-fit: contain;
+}
+
+.spread.of-two > :first-child {
+  object-position: right;
+}
+
+.spread.of-two > :last-child {
+  object-position: left;
+}
+
+.reader.long .leaves {
+  display: block;
+  overflow-y: auto;
+  padding: 56px 0 0;
+}
+
+.leaf {
+  display: block;
+  width: 100%;
+  max-width: calc(768px * var(--zoom));
+  margin: 0 auto;
+}
+
+.leaf.wait {
+  min-height: 120vh;
+}
+
+.leaf img {
+  display: block;
+  width: 100%;
+}
+
+.next-chapter {
+  display: block;
+  margin: 40px auto;
+  padding: 14px 24px;
+  border-radius: 4px;
+  background: #fff;
+  color: #000;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+}
+
+.next-chapter:hover {
+  opacity: 0.85;
+}
+
+/* --- what's over the pages --- */
+
+.reader-bar {
+  display: flex;
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  right: 0;
+  left: 0;
+  align-items: flex-start;
+  height: calc(64px + env(safe-area-inset-top));
+  padding: calc(10px + env(safe-area-inset-top)) 12px 0;
+  background: linear-gradient(rgba(0, 0, 0, 0.85), transparent);
+}
+
+.reader-bar,
+.turn,
+.reader-line {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.3s;
+}
+
+.active > .reader-bar,
+.active > .turn,
+.active > .reader-line,
+.reader-bar:focus-within {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.reader-bar > .symbol {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.reader-bar > .symbol > .icon {
+  font-size: 18px;
+}
+
+.reader-bar > .symbol:hover,
+.reader-bar > .symbol.open {
+  background: rgba(255, 255, 255, 0.15);
+  color: #fff;
+}
+
+.reader-bar > .symbol:disabled {
+  opacity: 0.3;
+}
+
+.reader-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0 4px;
+  padding: 6px 8px 0;
+  text-align: left;
+}
+
+.reader-title > * {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reader-title > strong {
+  font-weight: 500;
+}
+
+.reader-title > small {
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.sheets,
+.percent {
+  flex: none;
+  color: rgba(255, 255, 255, 0.6);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sheets {
+  padding: 8px 8px 0;
+}
+
+.sheets:not(:empty) {
+  margin-right: 4px;
+}
+
+.percent {
+  min-width: 44px;
+  padding-top: 8px;
+}
+
+.percent:hover {
+  color: #fff;
+}
+
+.turn {
+  display: flex;
+  position: absolute;
+  z-index: 2;
+  top: 50%;
+  left: 12px;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  margin-top: -24px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+}
+
+.turn > .icon {
+  font-size: 24px;
+}
+
+.turn.right {
+  right: 12px;
+  left: auto;
+}
+
+.turn:hover {
+  background: rgba(0, 0, 0, 0.8);
+}
+
+.turn[hidden],
+.long > .turn,
+.long .sheets,
+.long > .reader-line {
+  display: none;
+}
+
+.reader-line {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.reader-line u {
+  display: block;
+  height: 100%;
+  background: rgba(255, 255, 255, 0.6);
+  transition: width 0.3s;
+}
+
+.rtl .reader-line u {
+  margin-left: auto;
+}
+
+.reader .said {
+  max-width: 416px;
+  color: var(--bad);
+  text-align: center;
+}
+
+.menu > p {
+  max-width: 208px;
+  padding: 6px 8px;
+  color: var(--faint);
+  font-size: 12px;
+  line-height: 16px;
+}

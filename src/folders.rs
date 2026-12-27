@@ -4,7 +4,6 @@ use crate::anilist::{Media, MediaId};
 use crate::backend::Backend;
 use crate::library::folders::Folder;
 use crate::util::Result;
-use crate::util::format::{count, file_size};
 
 /// A folder with the names of the anime its files are matched to.
 pub struct Listed {
@@ -37,36 +36,6 @@ impl Listed {
             matches: matches.map(|(id, n)| (id, title(id), n)).collect(),
             folder,
         }
-    }
-
-    /// What it's matched to, in words.
-    pub fn matched_to(&self) -> String {
-        match self.matches.as_slice() {
-            [] => "Not matched".to_owned(),
-            [(_, title, _)] => title.clone(),
-            many => {
-                let titles = many.iter().map(|(_, title, n)| format!("{title} ({n})"));
-                titles.collect::<Vec<_>>().join(", ")
-            }
-        }
-    }
-
-    /// What there is to say of one with something to match.
-    pub fn facts(&self) -> String {
-        let folder = &self.folder;
-        if folder.files.is_empty() {
-            return format!("{}, not scanned yet", count(folder.new, "video"));
-        }
-        let files = count(folder.files.len(), "file");
-        let mut facts = vec![self.matched_to(), files, file_size(folder.size())];
-        let unmatched = folder.unmatched();
-        if unmatched > 0 && !self.matches.is_empty() {
-            facts.push(format!("{unmatched} unmatched"));
-        }
-        if folder.new > 0 {
-            facts.push(format!("{} new since the last scan", folder.new));
-        }
-        facts.join(" · ")
     }
 }
 

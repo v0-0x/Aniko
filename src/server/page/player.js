@@ -1,22 +1,30 @@
 // The player: what's over the video, its keys, and what comes after it.
 
 import {
-  api, attempt, choices, clock, closeAll, dialog, el, empty, fill, filled, icon, iconButton, later, loading,
-  menu, picture, plural, query, state, toast, toggle, topmost, word,
+  api, attempt, clock, closeAll, el, fill, filled, filledIcon, icon, iconButton, later, menu, picture,
+  plural, state, toast, topmost, word,
 } from "./ui.js";
 import { Plain, Styled, loadFonts, readVtt } from "./ass.js";
 import { move } from "./remote.js";
 import { Source, caps, inSoftware } from "./source.js";
 import { Native } from "./native.js";
 import { app, hasOwnPlayer } from "./shell.js";
+import { openEpisodes } from "./playerepisodes.js";
+import { SeekBar } from "./seekbar.js";
 import { keepTorrent, torrentOf } from "./torrents.js";
 
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
+/** Those there's a button for. */
+const USUAL_SPEEDS = [0.75, 1, 1.25, 1.5, 2];
 
-/** What's to be played, from the page's address. */
+/** Whether it's used with a finger: what's pressed is larger then, and in
+ * the middle. */
+const isTouched = () => !state.isTv && matchMedia("(pointer: coarse)").matches;
+
 /** What can be played here: anything by the app's player. */
 const playable = () => (hasOwnPlayer ? "native" : caps());
 
+/** What's to be played, from the page's address. */
 function wantedOf([kind, first, second, provider, mode]) {
   const [id, episode] = [Number(first), Number(second)];
   switch (kind) {
@@ -43,14 +51,32 @@ function addressOf(play) {
 }
 
 /** The next one takes this one's place: going back leaves the player. */
-const goTo = (play) => location.replace(addressOf(play));
+const goTo = (play, start) => location.replace(addressOf(play) + (start == null ? "" : `?start=${start}`));
 
-export async function player(root, params) {
+/** The sign for 10 seconds on or back, with its 10. */
+const ten = (symbol) => el("span.ten", null, icon(symbol));
+
+/** Small buttons in a menu that stay when they're pressed: `[[label, act, isOn], …]`. */
+function cells(all) {
+  const box = el("div.cells");
+  all.forEach(([label, act, isOn]) => {
+    const button = el("button", { type: "button", class: isOn ? "on" : "" }, label);
+    button.addEventListener("click", () => {
+      if (isOn !== undefined) Array.from(box.children).forEach((one) => one.classList.toggle("on", one === button));
+      act();
+    });
+    box.append(button);
+  });
+  return box;
+}
+
+export async function player(root, params, asked) {
   const wanted = wantedOf(params);
   const text = wanted.kind === "torrent" ? "Getting the video from other people. That may take a minute." : null;
-  fill(root, el("div.player.active", null, iconButton("back", "Back", () => history.back()), loading(), text && el("p.said", null, text)));
+  fill(root, el("div.player.on-dark.active.waiting", null, el("header", null, iconButton("back", "Back", () => history.back())), el("div.middle", null, el("i.spinner.big"), text && el("p", null, text))));
   const info = await api("play", { play: wanted, caps: playable() });
   if (!root.isConnected) return {};
+  if (asked.get("start")) info.start = Number(asked.get("start"));
   let theater = null;
   /** Another source of the same is another video. */
   const show = (info) => {
@@ -122,138 +148,94 @@ class Theater {
   build() {
     const { info } = this;
     this.subBox = el("div.subs");
-    this.spinner = el("i.spinner.big");
-    this.said = el("div.said");
+    this.said = el("p");
     this.time = el("span.time");
-    this.playButton = iconButton("pause", "Play or pause", () => this.toggle(), { class: "main" });
-    this.bigPlay = iconButton("pause", "Play or pause", () => this.toggle(), { class: "huge", tabindex: "-1" });
-    this.buildSeekBar();
-    const { previous, next } = info;
+    this.playButton = iconButton("pause", "Pause (k)", () => this.toggle(), { class: "play" });
+    this.bigPlay = iconButton("pause", "Pause", () => this.toggle(), { class: "huge", tabindex: "-1" });
+    this.seekBar = new SeekBar(
+      {
+        at: () => (this.source ? this.source.at : 0),
+        duration: () => (this.source ? this.source.duration : 0),
+        loaded: () => (this.source ? this.source.loaded : 0),
+        thumb: (at) => info.from === "file" && !this.isNative && "/api/" + this.source.path("thumb", { at }),
+      },
+      (to) => this.seek(to),
+      () => {
+        this.show();
+        this.update();
+      },
+    );
+    const { next } = info;
     const title = info.media ? info.media.title : info.title;
     const detail = info.media ? [`Episode ${info.episode}`, info.title].filter((t) => t && t !== title).join(" · ") : null;
     this.volume = el("input", { type: "range", min: 0, max: this.settings.volumeBoost ? 300 : 100, "aria-label": "Volume", class: "volume" });
     this.volume.addEventListener("input", () => this.setVolume(Number(this.volume.value), false));
-    this.muteButton = iconButton("volume", "Mute", () => this.setVolume(null, !this.video.muted), { class: "small-out" });
-    const audio = info.tracks.filter((t) => t.kind === "audio");
-    this.audioButton = iconButton("audio", "Audio", (e) => this.chooseAudio(e.currentTarget), { hidden: audio.length < 2 });
+    // The keys go back to the player.
+    this.volume.addEventListener("pointerup", () => this.volume.blur());
+    this.muteButton = iconButton("volume", "Mute (m)", () => this.setVolume(null, !this.video.muted), { class: "mute" });
     // A TV has nothing else on its screen.
-    this.fullButton = iconButton("fullscreen", "Full screen", () => this.fullscreen(), { hidden: Boolean(app && state.isTv) });
+    this.fullButton = iconButton("fullscreen", "Full screen (f)", () => this.fullscreen(), { hidden: Boolean(app && state.isTv) });
     const can = this.video;
     const hasPip = !app && (document.pictureInPictureEnabled || can.webkitSupportsPresentationMode);
+    this.subButton = iconButton("subtitles", "Subtitles", (e) => this.chooseTracks(e.currentTarget));
+    this.episodesButton = info.media && iconButton("playlist", "Episodes (e)", () => this.turnEpisodes(), { class: "episodes-button" });
+    const step = (symbol, label, by, props) => {
+      const button = iconButton(symbol, label, () => this.step(by), props);
+      fill(button, ten(symbol));
+      return button;
+    };
     this.top = el(
       "header",
       null,
-      iconButton("back", "Back", () => this.back()),
-      el("span.names", null, el("strong", null, title), detail && el("em", null, detail)),
+      iconButton("back", "Close player (q)", () => this.back()),
+      el("div", null, el("strong", null, title), detail && el("small", null, detail)),
     );
     this.bottom = el(
       "footer",
       null,
-      this.bar,
+      this.seekBar.node,
       el(
-        "div.controls",
+        "div",
         null,
-        previous && iconButton("previous", "Previous episode", () => goTo(previous)),
         this.playButton,
-        next && iconButton("next", `Next: ${next.title}`, () => goTo(next.play)),
-        iconButton("backward", "10 seconds back", () => this.step(-10), { class: "small-out" }),
-        iconButton("forward", "10 seconds on", () => this.step(10), { class: "small-out" }),
+        step("backward", "Back 10s (j)", -10, { class: "by-ten" }),
+        step("forward", "Forward 10s (l)", 10, { class: "by-ten" }),
+        next && iconButton("next", `Next: ${next.title} (n)`, () => goTo(next.play)),
         this.muteButton,
         this.volume,
         this.time,
         el("span.grow"),
-        this.audioButton,
-        iconButton("subtitles", "Subtitles", (e) => this.chooseSub(e.currentTarget)),
-        info.media && iconButton("list", "Episodes", () => this.showEpisodes()),
-        iconButton("settings", "Playback", (e) => this.showOptions(e.currentTarget)),
-        hasPip && iconButton("picture", "Picture in picture", () => this.pip(), { class: "small-out" }),
+        this.episodesButton,
+        this.subButton,
+        iconButton("filter", "Settings", (e) => this.showOptions(e.currentTarget)),
+        hasPip && iconButton("picture", "Picture in picture", () => this.pip()),
         this.fullButton,
       ),
     );
     this.offers = el("div.offers");
     this.stats = el("pre.stats", { hidden: true });
-    this.box = el(
-      "div.player.active",
+    this.middle = el("div.middle", null, el("i.spinner.big"), this.said);
+    this.thumbs = el(
+      "div.thumbs",
       null,
+      step("backward", "Back 10s", -10, { tabindex: "-1" }),
+      this.bigPlay,
+      step("forward", "Forward 10s", 10, { tabindex: "-1" }),
+    );
+    this.box = el(
+      "div.player.on-dark.active",
+      { class: isTouched() ? "touched" : "" },
       this.video,
-      el("div.shade"),
       this.subBox,
-      el("div.middle", null, this.spinner, this.bigPlay),
-      this.said,
+      this.middle,
       this.stats,
-      this.offers,
       this.top,
+      this.thumbs,
       this.bottom,
+      this.offers,
     );
     fill(this.root, this.box);
     document.title = [title, detail].filter(Boolean).join(" · ");
-  }
-
-  buildSeekBar() {
-    this.done = el("u");
-    this.ready = el("i.ready");
-    this.marks = el("span.marks");
-    this.hint = el("span.hint", { hidden: true });
-    this.bar = el(
-      "div.seek",
-      { tabindex: "0", role: "slider", "aria-label": "Where it is", "aria-valuemin": "0" },
-      el("span.line", null, this.ready, this.done, this.marks),
-      this.hint,
-    );
-    let isHeld = false;
-    const at = (e) => {
-      const line = this.bar.getBoundingClientRect();
-      return Math.min(1, Math.max(0, (e.clientX - line.left) / line.width)) * this.source.duration;
-    };
-    this.bar.addEventListener("pointerdown", (e) => {
-      if (e.button) return;
-      isHeld = true;
-      this.bar.setPointerCapture(e.pointerId);
-      this.dragged = at(e);
-      this.preview(this.dragged);
-      this.update();
-    });
-    this.bar.addEventListener("pointermove", (e) => {
-      this.preview(at(e));
-      if (!isHeld) return;
-      this.dragged = at(e);
-      this.show();
-      this.update();
-    });
-    const leave = () => {
-      if (!isHeld) this.hint.hidden = true;
-    };
-    const drop = (e) => {
-      if (!isHeld) return;
-      isHeld = false;
-      const to = e.type === "pointerup" ? this.dragged : null;
-      this.dragged = null;
-      if (e.pointerType !== "mouse") this.hint.hidden = true;
-      if (to != null) this.seek(to);
-    };
-    this.bar.addEventListener("pointerleave", leave);
-    this.bar.addEventListener("pointerup", drop);
-    this.bar.addEventListener("pointercancel", drop);
-    // A picture for every place that's passed would keep ffmpeg busy.
-    this.loadThumb = later((at) => {
-      const image = el("img", { src: "/api/" + this.source.path("thumb", { at: Math.floor(at) }), alt: "" });
-      image.addEventListener("load", () => {
-        this.thumb.textContent = "";
-        this.thumb.append(image);
-      });
-    }, 120);
-    this.thumb = el("span.thumb");
-  }
-
-  preview(at) {
-    if (!this.source.duration) return;
-    const share = at / this.source.duration;
-    this.hint.hidden = false;
-    this.hint.style.left = `clamp(5rem, ${share * 100}%, 100% - 5rem)`;
-    const part = this.skips.find((s) => at >= s.start && at < s.end);
-    const hasThumbs = this.info.from === "file" && !this.isNative;
-    fill(this.hint, hasThumbs && this.thumb, el("b", null, clock(at)), part && el("em", null, part.kind));
-    if (hasThumbs) this.loadThumb(at);
   }
 
   // --- how it goes --------------------------------------------------------------------------
@@ -261,20 +243,21 @@ class Theater {
   update() {
     if (!this.source || this.isShut) return;
     const { source, video } = this;
-    const at = this.dragged == null ? source.at : this.dragged;
+    const at = this.seekBar.at();
     const { duration } = source;
-    const share = duration ? Math.min(1, at / duration) : 0;
-    this.done.style.width = share * 100 + "%";
-    this.ready.style.width = (duration ? Math.min(1, source.loaded / duration) : 0) * 100 + "%";
-    this.bar.setAttribute("aria-valuemax", Math.floor(duration));
-    this.bar.setAttribute("aria-valuenow", Math.floor(at));
-    this.bar.setAttribute("aria-valuetext", clock(at));
-    this.time.textContent = `${clock(at)} / ${clock(duration)}`;
+    if (duration !== this.length) {
+      this.length = duration;
+      this.seekBar.cut();
+    } else this.seekBar.update();
+    fill(this.time, clock(at), el("span", null, ` / ${clock(duration)}`));
     const symbol = video.paused ? "play" : "pause";
     [this.playButton, this.bigPlay].forEach((button) => {
       if (button.dataset.shows === symbol) return;
       button.dataset.shows = symbol;
-      fill(button, icon(symbol));
+      const label = symbol === "play" ? "Play" : "Pause";
+      button.setAttribute("aria-label", label);
+      button.title = `${label} (k)`;
+      fill(button, filledIcon(symbol));
     });
     this.box.classList.toggle("paused", video.paused);
     if (duration > 0 && !this.askedSkips) this.findSkips(duration);
@@ -299,15 +282,16 @@ class Theater {
   async sayWaiting() {
     if (this.info.from === "torrent") {
       const how = await api(this.source.path("torrent")).catch(() => null);
-      if (how) this.say(`${plural(how.peers, "peer")} · ${(how.speed / 1048576).toFixed(1)} MB/s`);
+      const facts = how && [plural(how.peers, "peer"), `${(how.speed / 1048576).toFixed(1)} MB/s`, `${Math.floor(how.progress * 100)}% here`];
+      this.say(facts ? `Torrent · ${facts.join(" · ")}` : "Connecting to the torrent's peers…");
       this.waiting = setTimeout(() => this.sayWaiting(), 2000);
     } else {
       this.say("Still loading. The start of a conversion can take a while.");
     }
   }
 
-  say(text, ...more) {
-    fill(this.said, text && el("p", null, text), more);
+  say(text) {
+    this.said.textContent = text || "";
   }
 
   /** Goes on from another of the places it can be watched from. */
@@ -334,20 +318,28 @@ class Theater {
     this.box.classList.add("active", "failed");
     const again = () => {
       this.box.classList.remove("failed");
-      this.say(null);
+      this.failure.remove();
       this.source.tries = 0;
       this.source.load(this.source.at);
     };
-    this.say(error.message, el("div.buttons", null, filled("refresh", "Try again", again), word("back", "Back", () => this.back())));
-    this.said.querySelector("button").focus();
+    if (this.failure) this.failure.remove();
+    this.failure = el(
+      "div.failure",
+      null,
+      el("div", null, el("h2", null, "Playback failed"), el("p", null, error.message), el("div.buttons", null, word(null, "Close", () => this.back()), filled(null, "Try again", again))),
+    );
+    this.box.append(this.failure);
+    this.failure.querySelector(".filled").focus();
   }
 
   sayResumed(at) {
-    const box = el("div.notice", null, `Resumed at ${clock(at)}`, word("backward", "Start over", () => {
+    const over = el("button", { type: "button" }, icon("previous"), "Start over");
+    const box = el("div.resumed", null, `Resumed at ${clock(at)}`, over);
+    over.addEventListener("click", () => {
       box.remove();
       this.seek(0);
-    }));
-    this.offers.append(box);
+    });
+    this.box.append(box);
     setTimeout(() => box.remove(), 8000);
   }
 
@@ -356,6 +348,7 @@ class Theater {
   toggle() {
     if (this.video.paused) this.source.play();
     else this.video.pause();
+    if (!isTouched()) this.mark(filledIcon(this.video.paused ? "pause" : "play"));
     this.wake();
     this.show();
   }
@@ -368,8 +361,17 @@ class Theater {
 
   step(by) {
     this.seek(this.source.at + by);
-    this.flash((by > 0 ? "+" : "−") + Math.abs(by) + " s");
+    if (Math.abs(by) === 10) this.mark(ten(by > 0 ? "forward" : "backward"), by > 0 ? "on" : "back");
+    else this.flash((by > 0 ? "+" : "−") + Math.abs(by) + "s");
     this.show();
+  }
+
+  /** A sign over the picture for a moment, at the side it's about. */
+  mark(sign, side) {
+    if (this.marked) this.marked.remove();
+    this.marked = el("div.mark-of-it", { class: side, "aria-hidden": "true" }, el("span", null, sign));
+    this.marked.addEventListener("animationend", (e) => e.currentTarget.remove());
+    this.box.append(this.marked);
   }
 
   flash(text) {
@@ -390,9 +392,11 @@ class Theater {
     else this.video.volume = Math.min(1, this.level / 100);
     this.video.muted = isMuted;
     this.volume.value = isMuted ? 0 : this.level;
+    this.volume.style.setProperty("--at", (this.volume.value / this.volume.max) * 100 + "%");
     if (this.level > 100) this.wake();
     if (this.gain) this.gain.gain.value = Math.max(1, this.level / 100);
-    fill(this.muteButton, icon(isMuted || !this.level ? "mute" : "volume"));
+    fill(this.muteButton, icon(isMuted || !this.level ? "mute" : this.level < 50 ? "volumeLow" : "volume"));
+    this.muteButton.title = isMuted ? "Unmute (m)" : "Mute (m)";
   }
 
   /** Louder than it is only goes through an amplifier, made on a click. */
@@ -455,19 +459,18 @@ class Theater {
 
   // --- tracks -----------------------------------------------------------------------------------------
 
-  chooseAudio(anchor) {
+  audioItems() {
     const tracks = this.info.tracks.filter((t) => t.kind === "audio");
-    menu(
-      anchor,
-      tracks.map((track) => ({
-        label: track.label,
-        isOn: track.id === this.source.audio + 1,
-        act: () => {
-          this.source.setAudio(track.id - 1);
-          this.remember("audio", track.id);
-        },
-      })),
-    );
+    if (tracks.length < 2) return [];
+    const items = tracks.map((track) => ({
+      label: track.label,
+      isOn: track.id === this.source.audio + 1,
+      act: () => {
+        this.source.setAudio(track.id - 1);
+        this.remember("audio", track.id);
+      },
+    }));
+    return [{ heading: "Audio" }].concat(items, "line");
   }
 
   remember(kind, id) {
@@ -481,54 +484,75 @@ class Theater {
   /** What the app's player found in the video, and which subtitles it shows. */
   takeTracks(tracks, sub) {
     this.info.tracks = tracks;
-    this.audioButton.hidden = tracks.filter((t) => t.kind === "audio").length < 2;
     this.sub = tracks.find((t) => t.kind === "sub" && t.id === sub) || null;
     this.lastSub = this.sub || this.lastSub;
+    this.lightSubs();
+  }
+
+  /** The button has a line under it while they show. */
+  lightSubs() {
+    const label = this.info.tracks.filter((t) => t.kind === "audio").length > 1 ? "Subtitles and audio" : "Subtitles";
+    this.subButton.classList.toggle("lit", Boolean(this.sub));
+    this.subButton.title = label;
+    this.subButton.setAttribute("aria-label", label);
   }
 
   subIndex(track) {
     return this.info.tracks.filter((t) => t.kind === "sub").indexOf(track);
   }
 
-  chooseSub(anchor) {
+  chooseTracks(anchor) {
     const { subtitles } = this.settings;
+    const set = (key, value) => {
+      subtitles[key] = value;
+      attempt(() => api("settings", { playback: { subtitles } }));
+      if (this.isNative) this.source.setLook(subtitles);
+      else if (this.sub && !this.sub.isStyled) this.setSub(this.sub, true);
+    };
     const look = (key, options) =>
-      choices(options, subtitles[key], (value) => {
-        subtitles[key] = value;
-        attempt(() => api("settings", { playback: { subtitles } }));
-        if (this.isNative) this.source.setLook(subtitles);
-        else if (this.sub && !this.sub.isStyled) this.setSub(this.sub, true);
-      });
-    const items = [{ label: "Off", isOn: !this.sub, act: () => this.setSub(null) }].concat(
+      cells(options.map(([value, label]) => [label, () => set(key, value), subtitles[key] === value]));
+    const items = this.audioItems().concat(
+      { heading: "Subtitles" },
+      { label: "Off", isOn: !this.sub, act: () => this.setSub(null) },
       this.subs().map((track) => ({ label: track.label, isOn: track === this.sub, act: () => this.setSub(track) })),
-      { icon: "folder", label: "From a file…", act: () => this.openSubs() },
+      state.isTv ? [] : { label: "Load file…", act: () => this.openSubs() },
     );
     if (this.sub) {
-      const shown = el("b", null, this.delayText());
-      const by = (step) => () => {
-        this.setDelay(this.delay + step);
-        shown.textContent = this.delayText();
-      };
-      items.push({ heading: "Timing" }, el("div.controls", null, iconButton("minus", "Earlier", by(-0.1)), shown, iconButton("plus", "Later", by(0.1))));
+      const shown = el("small");
+      const tell = () => (shown.textContent = `Timing: ${this.delayText()}`);
+      const by = (step) => [
+        `${step > 0 ? "+" : "−"}${Math.abs(step)}s`,
+        () => {
+          this.setDelay(this.delay + step);
+          tell();
+        },
+      ];
+      tell();
+      items.push("line", shown, cells([-0.5, -0.1, 0.1, 0.5].map(by)));
+      if (this.delay) items.push({ label: "Reset timing", act: () => this.setDelay(0) });
     }
     if (this.sub && !this.sub.isStyled && !this.sub.isPicture) {
       items.push(
-        { heading: "Look" },
+        "line",
+        { heading: "Size" },
         look("size", [["s", "S"], ["m", "M"], ["l", "L"], ["xl", "XL"]]),
-        look("background", [["none", "Plain"], ["box", "Shaded"], ["solid", "Black"]]),
+        { heading: "Background" },
+        look("background", [["none", "Shadow"], ["box", "Box"], ["solid", "Solid"]]),
+        { heading: "Position" },
         look("position", [["bottom", "Bottom"], ["raised", "Raised"]]),
       );
     }
-    menu(anchor, items);
+    menu(anchor, items, null, false, "on-dark for-player");
   }
 
   delayText() {
-    return `${this.delay > 0 ? "+" : ""}${this.delay.toFixed(1)} s`;
+    return `${this.delay > 0 ? "+" : ""}${this.delay}s`;
   }
 
   setDelay(delay) {
     this.delay = Math.round(delay * 10) / 10;
-    this.flash("Subtitles " + this.delayText());
+    const way = this.delay ? ` (${this.delay > 0 ? "later" : "earlier"})` : "";
+    this.flash(`Subtitle timing: ${this.delayText()}${way}`);
     this.keepDelay = this.keepDelay || later(() => api(this.source.path("delay"), { seconds: this.delay }).catch(() => {}), 800);
     this.keepDelay();
     if (this.isNative) this.source.setDelay(this.delay);
@@ -539,6 +563,7 @@ class Theater {
     const before = this.sub;
     this.sub = track;
     if (track) this.lastSub = track;
+    this.lightSubs();
     if (this.subtitles) this.subtitles.close();
     this.subtitles = null;
     this.cues = null;
@@ -633,25 +658,32 @@ class Theater {
   // --- more -----------------------------------------------------------------------------------------------
 
   showOptions(anchor) {
-    const { from, sources, source } = this.info;
-    const canNot = from === "list" || this.source.isDirect;
+    const { from, sources, source, previous } = this.info;
+    const isFree = from !== "list" && !this.source.isDirect;
     const canConvert = !this.isNative && ["file", "shared", "torrent"].includes(from) && this.source.shown !== "transcode";
     const { volumeBoost } = this.settings;
-    const software = toggle(inSoftware.get(), "Convert without the graphics card", (isOn) => this.source.setSoftware(isOn));
-    menu(anchor, [
-      { heading: "Speed" },
-      choices(SPEEDS.map((s) => [s, s + "×"]), this.speed, (speed) => this.setSpeed(speed)),
-      sources.length > 1 && { heading: "Source" },
-    ].concat(sources.length > 1 ? sources.map((name, i) => ({ label: name || `Source ${i + 1}`, isOn: i === source, act: () => this.choose(i) })) : [], [
-      { heading: "Video" },
-      { icon: "previous", label: "Start over", act: () => this.seek(0) },
-      state.app.isHere && !app && { icon: "open", label: "Go on in mpv", act: () => this.goOutside() },
-      { label: "Volume up to 300%", isOn: volumeBoost, act: () => this.boost(!volumeBoost) },
-      { label: "How it plays", isOn: !this.stats.hidden, act: () => this.showStats(this.stats.hidden) },
-      !this.isNative && { icon: "picture", label: "Save a screenshot", act: () => this.screenshot() },
-      canConvert && { icon: "refresh", label: "Doesn't play right? Convert the video", act: () => this.source.convert() },
-      !canNot && el("label.line", null, "Grey or no picture? Convert it without the graphics card", software),
-    ]));
+    const isSoftware = inSoftware.get();
+    const speeds = USUAL_SPEEDS.map((speed) => [speed + "×", () => this.setSpeed(speed), speed === this.speed]);
+    const others = sources.map((name, i) => ({ label: name || `Source ${i + 1}`, isOn: i === source, act: () => this.choose(i) }));
+    menu(
+      anchor,
+      [{ heading: "Speed" }, cells(speeds)].concat(
+        sources.length > 1 ? ["line", { heading: "Source" }].concat(others) : [],
+        "line",
+        { icon: "previous", label: "Start over", act: () => this.seek(0) },
+        previous ? { icon: "backward", label: "Previous episode", act: () => goTo(previous) } : [],
+        state.app.isHere && !app ? { icon: "screen", label: "Continue in mpv", act: () => this.goOutside() } : [],
+        this.isNative ? [] : { icon: "camera", label: "Screenshot", act: () => this.screenshot() },
+        { icon: "volume", label: "Volume boost", isOn: volumeBoost, act: () => this.boost(!volumeBoost) },
+        { icon: "numbers", label: "Stats", isOn: !this.stats.hidden, act: () => this.showStats(this.stats.hidden) },
+        canConvert || isFree ? ["line", { heading: "If it won't play right" }] : [],
+        canConvert ? { label: "Convert the video", act: () => this.source.convert() } : [],
+        isFree ? { label: "Convert in software", isOn: isSoftware, act: () => this.source.setSoftware(!isSoftware) } : [],
+      ),
+      null,
+      false,
+      "on-dark for-player",
+    );
   }
 
   async boost(isOn) {
@@ -674,68 +706,47 @@ class Theater {
       const { info, source, video } = this;
       if (this.isNative) return void (this.stats.textContent = source.facts().filter(Boolean).join("\n"));
       const quality = video.getVideoPlaybackQuality ? video.getVideoPlaybackQuality() : {};
-      const ways = { direct: "As it is", remux: "Packed anew", transcode: "Converted" };
+      const ways = { direct: "Direct play", remux: "Converted (remux)", transcode: "Converted (transcode)" };
       const lines = [
-        ways[source.shown] + (info.reason && source.shown === info.method ? `: ${info.reason}` : ""),
-        info.video && `${info.video.width}×${info.video.height} ${info.video.format}`,
-        `Shown ${video.videoWidth}×${video.videoHeight}, at ${this.speed}×`,
-        `Loaded ${Math.max(0, source.loaded - source.at).toFixed(0)} s ahead`,
-        quality.totalVideoFrames > 0 && `${quality.droppedVideoFrames} of ${quality.totalVideoFrames} frames dropped`,
+        ["Play", ways[source.shown] + (info.reason && source.shown === info.method ? `: ${info.reason}` : "")],
+        info.video && ["Source", `${info.video.width}×${info.video.height} ${info.video.format}`],
+        ["Size", video.videoWidth ? `${video.videoWidth}×${video.videoHeight}` : "–"],
+        ["Dropped", quality.totalVideoFrames != null ? `${quality.droppedVideoFrames} / ${quality.totalVideoFrames}` : "–"],
+        ["Buffer", `${Math.max(0, source.loaded - source.at).toFixed(1)}s`],
+        ["Speed", `${this.speed}×`],
+        this.level > 100 && ["Volume", `${Math.round(this.level)}%`],
       ];
       if (info.from === "torrent") {
         const how = await api(source.path("torrent")).catch(() => null);
-        if (how) lines.push(`${Math.floor(how.progress * 100)}% there, ${plural(how.peers, "peer")}, ${(how.speed / 1048576).toFixed(1)} MB/s`);
+        if (how) lines.push(["Torrent", `${Math.floor(how.progress * 100)}% here, ${plural(how.peers, "peer")}, ${(how.speed / 1048576).toFixed(1)} MB/s`]);
       }
-      this.stats.textContent = lines.filter(Boolean).join("\n");
+      fill(this.stats, lines.filter(Boolean).map(([name, value]) => el("div", null, el("span", null, name.padEnd(8)), value)));
     };
     count();
     this.counting = setInterval(count, 1000);
   }
 
-  showEpisodes() {
-    const { media, episode } = this.info;
-    dialog("Episodes", async (box, close) => {
-      box.classList.add("side");
-      const list = el("div.lines.tall", null, loading());
-      box.append(list);
-      try {
-        const { episodes } = await api(`anime/${media.id}/episodes`);
-        let all = episodes.filter((e) => e.isHere);
-        let play = (e) => ({ kind: "episode", id: media.id, episode: e.number });
-        if (this.wanted.kind === "online") {
-          const { provider, mode } = this.wanted;
-          const online = await api(`online/${media.id}` + query({ provider, mode }));
-          const known = (n) => episodes.find((e) => e.number === n) || {};
-          all = (online.episodes || []).map((e) => Object.assign({}, known(e.number), { number: e.number }));
-          play = (e) => ({ kind: "online", id: media.id, episode: e.number, provider, mode });
-        }
-        fill(
-          list,
-          all.map((e) =>
-            el(
-              "button.line",
-              {
-                class: e.number === episode ? "on" : e.isWatched ? "past" : "",
-                onclick: () => {
-                  close();
-                  goTo(play(e));
-                },
-              },
-              picture(e.image, { class: "wide" }),
-              el("span", null, el("strong", null, `Episode ${e.number}`), el("em", null, state.app.blursUnwatched && !e.isWatched ? "" : e.title)),
-            ),
-          ),
-          !all.length && empty("folder", "No files", "None of your files are of this anime."),
-        );
-        const on = list.querySelector(".on");
-        if (on) {
-          on.scrollIntoView({ block: "center" });
-          on.focus({ preventScroll: true });
-        }
-      } catch (e) {
-        fill(list, e.message);
-      }
+  /** Opens the list of episodes, or puts it away. */
+  turnEpisodes() {
+    if (this.closeEpisodes) return this.closeEpisodes();
+    const { source, info, wanted } = this;
+    const play = (one, start) => {
+      this.closeEpisodes();
+      if (one.number !== info.episode) goTo(one.play, start);
+      else if (start != null) this.seek(start);
+    };
+    this.episodesButton.classList.add("lit");
+    this.closeEpisodes = openEpisodes(this.box, {
+      info,
+      wanted,
+      share: source.duration ? source.at / source.duration : 0,
+      play,
+      onclose: () => {
+        this.closeEpisodes = null;
+        this.episodesButton.classList.remove("lit");
+      },
     });
+    return undefined;
   }
 
   // --- openings, endings, and what's next --------------------------------------------------------------------
@@ -743,10 +754,7 @@ class Theater {
   async findSkips(duration) {
     this.askedSkips = true;
     this.skips = await api(this.source.path("skips", { length: duration })).catch(() => []);
-    fill(
-      this.marks,
-      this.skips.map((s) => el("i", { style: { left: (s.start / duration) * 100 + "%", width: ((s.end - s.start) / duration) * 100 + "%" } })),
-    );
+    this.seekBar.mark(this.skips);
   }
 
   skipNow() {
@@ -765,21 +773,21 @@ class Theater {
     const skip = this.skipNow();
     if (skip && skip.isAutomatic && !this.skipped.has(skip) && !this.video.paused) {
       this.skipped.add(skip);
-      this.flash(`Skipped the ${skip.kind}`);
+      this.flash(`Skipped ${skip.kind}`);
       this.seek(skip.end);
       return;
     }
     if (skip !== this.offered) {
       this.offered = skip;
       if (this.skipButton) this.skipButton.remove();
-      this.skipButton = skip && filled("fast", `Skip the ${skip.kind}`, () => this.skip());
+      this.skipButton = skip && el("button.skip", { type: "button", onclick: () => this.skip() }, filledIcon("skip"), `Skip ${skip.kind}`);
       if (skip) this.offers.append(this.skipButton);
       if (skip && state.isTv && !this.isInControls()) this.skipButton.focus();
     }
     const { next } = this.info;
     const ending = this.skips.find((s) => s.kind === "ending" && duration - s.end < 30);
     const from = ending ? ending.start + 2 : duration - 15;
-    const isDue = next && duration > 60 && at >= from && this.dragged == null;
+    const isDue = next && duration > 60 && at >= from && this.seekBar.dragged == null;
     if (isDue && !this.upNext && !this.isDismissed) this.showNext();
     if (!isDue && this.upNext) this.hideNext();
     if (!isDue) this.isDismissed = false;
@@ -788,29 +796,25 @@ class Theater {
   showNext() {
     const { next } = this.info;
     const go = () => goTo(next.play);
-    const play = filled("play", "Play now", go);
+    const plays = this.settings.autoPlayNext;
+    const when = el("small", null, "Up next");
+    const play = el("button.play-now", { type: "button", onclick: go }, filledIcon("play"), "Play now");
+    const away = () => {
+      this.isDismissed = true;
+      this.hideNext();
+    };
     this.upNext = el(
       "div.up-next",
       null,
-      picture(next.image, { class: "wide" }),
-      el("div", null, el("small", null, "Up next"), el("strong", null, next.title), el("em", null, next.detail)),
-      el(
-        "div.buttons",
-        null,
-        play,
-        word(null, "Not now", () => {
-          this.isDismissed = true;
-          this.hideNext();
-        }),
-      ),
+      el("div", null, next.image && picture(next.image), el("div", null, when, el("strong", null, next.title), next.detail && el("em", null, next.detail))),
+      el("div", null, play, el("button", { type: "button", onclick: away }, plays ? "Cancel" : "Hide")),
     );
     this.offers.append(this.upNext);
     if (state.isTv && !this.isInControls()) play.focus();
-    if (!this.settings.autoPlayNext) return;
+    if (!plays) return;
     let left = 10;
-    const label = play.lastChild;
     const count = () => {
-      label.textContent = `Plays in ${left}`;
+      when.textContent = `Next in ${left}s`;
       if (left <= 0) go();
       else if (!this.video.paused || this.hasEnded) left -= 1;
     };
@@ -849,7 +853,7 @@ class Theater {
 
   isInControls() {
     const at = document.activeElement;
-    return this.top.contains(at) || this.bottom.contains(at) || this.offers.contains(at) || this.said.contains(at);
+    return this.top.contains(at) || this.bottom.contains(at) || this.offers.contains(at) || Boolean(at.closest(".failure, .episode-list"));
   }
 
   show(stays) {
@@ -860,7 +864,7 @@ class Theater {
   }
 
   hide() {
-    if (this.video.paused || topmost() || this.box.classList.contains("failed")) return;
+    if (this.video.paused || topmost() || this.closeEpisodes || this.box.classList.contains("failed")) return;
     // Not from under the mouse.
     if (!this.wasTouched && !state.isTv && (this.bottom.matches(":hover") || this.top.matches(":hover"))) return this.show();
     this.box.classList.remove("active");
@@ -935,10 +939,11 @@ class Theater {
     let last = 0;
     this.box.addEventListener("pointerdown", (e) => (this.wasTouched = e.pointerType === "touch"));
     this.box.addEventListener("click", (e) => {
-      if (![this.video, this.subBox, this.box].includes(e.target) && !e.target.closest(".shade, .middle:not(button)")) return;
+      if (![this.video, this.subBox, this.box].includes(e.target) && !e.target.closest(".middle, .thumbs, .mark-of-it")) return;
       if (e.target.closest("button")) return;
       if (!this.wasTouched) {
-        this.toggle();
+        // The list was put away by it.
+        if (!this.closeEpisodes) this.toggle();
         return;
       }
       const now = Date.now();
@@ -967,6 +972,10 @@ class Theater {
       e.stopImmediatePropagation();
     };
     if (state.isTv && this.remoteKey(e, isIn, at)) return done();
+    if (/^Arrow/.test(key) && at.closest(".episode-list")) {
+      move(key, at.closest(".episode-list"));
+      return done();
+    }
     // A button that has the keyboard is pressed by these.
     if ((key === " " || key === "Enter") && isIn && at.tagName === "BUTTON") return undefined;
     const acts = {
@@ -987,11 +996,12 @@ class Theater {
       x: () => this.setDelay(this.delay + 0.1),
       n: () => this.info.next && goTo(this.info.next.play),
       p: () => this.info.previous && goTo(this.info.previous),
-      e: () => this.info.media && this.showEpisodes(),
+      e: () => this.info.media && this.turnEpisodes(),
       c: () => this.setSub(this.sub ? null : this.lastSub || this.subs()[0] || null),
       q: () => this.back(),
       Escape: () => {
-        if (this.isFull) this.fillScreen(false);
+        if (this.closeEpisodes) this.closeEpisodes();
+        else if (this.isFull) this.fillScreen(false);
         else if (document.fullscreenElement) document.exitFullscreen();
         else this.back();
       },
@@ -1048,13 +1058,13 @@ class Theater {
       this.toggle();
       return true;
     }
-    if (side && (!isIn || at === this.bar)) {
+    if (side && (!isIn || at === this.seekBar.node)) {
       // Held, it goes further each time.
       this.held = e.repeat ? (this.held || 0) + 1 : 0;
       this.step(side * (this.held > 20 ? 60 : this.held > 8 ? 30 : 10));
       return true;
     }
-    if (e.key === "Enter" && (!isIn || at === this.bar)) {
+    if (e.key === "Enter" && (!isIn || at === this.seekBar.node)) {
       this.toggle();
       this.playButton.focus();
       return true;
@@ -1067,6 +1077,10 @@ class Theater {
     if (/^Arrow/.test(e.key)) {
       this.show();
       move(e.key, this.box);
+      return true;
+    }
+    if (e.key === "Escape" && this.closeEpisodes) {
+      this.closeEpisodes();
       return true;
     }
     if (e.key === "Escape" && this.box.classList.contains("active") && !this.video.paused) {

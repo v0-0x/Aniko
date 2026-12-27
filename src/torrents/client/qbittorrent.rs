@@ -11,7 +11,7 @@ use super::{ClientError, Result, State, Torrent, TorrentClient, address};
 use crate::settings::TorrentClientConfig;
 use crate::util::http::LOCAL;
 
-const LOGIN_HELP: &str = "Enter your qBittorrent Web UI username and password in Settings › Torrents, or turn on “Bypass authentication for clients on localhost” in qBittorrent (Tools › Options › Web UI).";
+const LOGIN_HELP: &str = "Enter your qBittorrent Web UI username and password in Settings › Streaming & torrents, or turn on “Bypass authentication for clients on localhost” in qBittorrent (Tools › Options › Web UI).";
 
 pub struct Qbittorrent {
     config: TorrentClientConfig,
@@ -99,7 +99,7 @@ impl Qbittorrent {
         let form = [("username", name.as_str()), ("password", password)];
         let mut answer = self.send("auth/login", Some(&form))?;
         if answer.status() == StatusCode::FORBIDDEN {
-            let text = "qBittorrent has blocked Aniko for a while after too many failed logins. Fix the password in Settings › Torrents, then restart qBittorrent to lift that.";
+            let text = "qBittorrent has blocked Aniko for a while after too many failed logins. Fix the password in Settings › Streaming & torrents, then restart qBittorrent to lift that.";
             return refuse(text.into(), Duration::from_secs(300));
         }
         let cookie = answer.headers().get("set-cookie");

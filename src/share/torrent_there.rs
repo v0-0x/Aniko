@@ -55,7 +55,7 @@ impl Sharing {
         let host = self.download_host(b)?.ok_or_else(|| {
             Error::new(
                 "This device doesn't play torrents itself, but the computer its downloads go to \
-                 can. Choose one in Settings › Devices.",
+                 can. Choose one in Settings › Devices & network.",
             )
         })?;
         let wish = json!({"magnet": magnet, "episode": episode});

@@ -2,7 +2,7 @@
 // are on here.
 
 import {
-  ago, api, attempt, dialog, el, empty, field, fill, filled, grid, heading, iconButton, loading, picture,
+  ago, api, attempt, dialog, el, empty, field, fill, filled, grid, icon, iconButton, loading, picture, signed,
   tabs, toggle, word,
 } from "./ui.js";
 import { pickMedia } from "./cards.js";
@@ -10,7 +10,7 @@ import { pickMedia } from "./cards.js";
 /** Says what's kept away here and who set it, and takes the PIN. */
 export function controlsHere({ from, about, hasPin }, done) {
   const names = from.join(" and ");
-  const pin = field("PIN", "", null, { type: "password", class: "short", autocomplete: "off" });
+  const pin = field("PIN", "", null, { type: "password", autocomplete: "off" });
   const lift = async () => {
     if (!pin.value.trim()) return;
     button.disabled = true;
@@ -19,26 +19,22 @@ export function controlsHere({ from, about, hasPin }, done) {
     pin.value = "";
     if (isLifted) done();
   };
-  const button = word("key", "Lift with the PIN", lift);
+  const button = word(null, "Lift with the PIN", lift, { class: "small" });
   pin.addEventListener("keydown", (e) => e.key === "Enter" && lift());
   return el(
-    "div.setting",
+    "div.setting.controlled",
     null,
-    el(
-      "div",
-      null,
-      el("strong", null, `Parental controls are on, set by ${names}`),
-      el("p", null, `${about}. Change them on ${names}. Library sharing stays on meanwhile.`),
-    ),
-    hasPin && el("span.buttons", null, pin, button),
+    el("strong", null, icon("shield"), `Parental controls are on, set by ${names}`),
+    el("p", null, `${about}. Change them on ${names}. Library sharing stays on meanwhile.`),
+    hasPin && el("div.with-button", null, pin, button),
   );
 }
 
 export function parentalControls({ id, name }, done) {
-  dialog(`Parental controls · ${name}`, async (box, close) => {
-    box.classList.add("wide");
-    const [nav, panel, foot] = [el("div"), el("div.scroll", null, loading()), el("footer")];
-    box.append(el("p", null, "What it may watch. The rest is hidden and won't play, also away from home."), nav, panel, foot);
+  const about = "What it may watch. The rest is hidden and won't play, also away from home.";
+  const make = async (body, close) => {
+    const [nav, panel, foot] = [el("div"), el("div", null, loading()), el("footer")];
+    body.append(nav, panel, foot);
     const path = `sharing/devices/${encodeURIComponent(id)}/rules`;
     let found;
     try {
@@ -66,25 +62,28 @@ export function parentalControls({ id, name }, done) {
         show();
       };
       const isRules = tab === "rules";
-      fill(nav, tabs([["rules", "What it may watch"], ["watched", "What it watched", found.watched.length || null]], tab, choose));
+      fill(nav, tabs([["rules", [icon("shield"), "What it may watch"]], ["watched", "What it watched", found.watched.length || null]], tab, choose));
       fill(panel, isRules ? theRules(Object.assign({}, found, { rules }), pin, show) : watched(found));
       fill(
         foot,
         isRules && filled(null, "Save", save(false)),
-        isRules && found.isOn && word(null, "Turn off", save(true)),
-        word(null, "Close", close),
+        isRules && found.isOn && word(null, "Turn off", save(true), { class: "quiet" }),
       );
+      foot.hidden = !isRules;
     };
     show();
-  });
+  };
+  dialog([`Parental controls · ${name}`, about], make, null, 640);
 }
+
+/** A rule: its name, what it means, and what it's set with. */
+const rule = (name, text, ...more) => el("div.rule", null, el("div", null, el("strong", null, name), el("p", null, text)), more);
 
 function theRules({ rules, genres, media, hasPin }, pin, show) {
   const choice = (key, name, text) =>
-    el(
-      "div.setting",
-      null,
-      el("div", null, el("strong", null, name), el("p", null, text)),
+    rule(
+      name,
+      text,
       toggle(rules[key], name, (isOn) => {
         rules[key] = isOn;
         show();
@@ -98,7 +97,7 @@ function theRules({ rules, genres, media, hasPin }, pin, show) {
       rules.genres = isOn ? rules.genres.filter((other) => other !== one) : rules.genres.concat(one);
       show();
     };
-    return word(null, one, turn, { class: isOn ? "on" : "", "aria-pressed": String(isOn), disabled: goesAlong });
+    return word(null, [one, goesAlong && el("small", null, " 18+")], turn, { class: isOn ? "on" : "", "aria-pressed": String(isOn), disabled: goesAlong });
   };
   const list = (key, label) => {
     const add = () =>
@@ -113,18 +112,13 @@ function theRules({ rules, genres, media, hasPin }, pin, show) {
         show();
       };
       const known = media[id];
-      return el(
-        "div.line",
-        null,
-        known && picture(known.cover),
-        el("span", null, el("strong", null, known ? known.title : `Anime ${id}`)),
-        iconButton("close", "Take it off", drop),
-      );
+      const name = known ? known.title : `Anime ${id}`;
+      return el("div.ruled", null, picture(known && known.cover), el("span", null, name), iconButton("close", `Remove ${name}`, drop, { class: "small" }));
     };
-    return [el("div.lines", null, rules[key].map(line)), word("plus", label, add)];
+    return el("div", null, rules[key].map(line), word("plus", label, add, { class: "small" }));
   };
   const typed = field(hasPin ? "A new PIN (or leave it)" : "4 to 12 digits (optional)", pin.new, null, {
-    type: "password", autocomplete: "new-password", disabled: pin.isRemoved, class: "narrow",
+    type: "password", autocomplete: "new-password", disabled: pin.isRemoved,
   });
   typed.addEventListener("input", () => (pin.new = typed.value));
   const turnPin = () => {
@@ -136,17 +130,14 @@ function theRules({ rules, genres, media, hasPin }, pin, show) {
     "div.rules",
     null,
     choice("noAdult", "Block 18+ anime", "Hides and blocks adult anime and manga, Hentai, Ecchi, and anything AniList tags as sexual content."),
-    heading("Blocked genres"),
-    el("p", null, "Anime with any of these are blocked."),
+    rule("Blocked genres", "Anime with any of these are blocked."),
     el("div.genres", null, genres.filter((one) => one !== "Hentai").map(genre)),
     choice("onlyAllowed", "Only these anime", "Nothing else plays. Genres and 18+ are ignored."),
     rules.onlyAllowed && list("allowed", "Allow an anime"),
-    heading("Always blocked"),
-    el("p", null, "These anime, whatever else is allowed."),
+    rule("Always blocked", "These anime, whatever else is allowed."),
     list("blocked", "Block an anime"),
-    heading("PIN on the device"),
-    el("p", null, "Lifts the controls there, in its Settings › Devices. This computer sets them again while it's reachable."),
-    el("div.controls", null, typed, hasPin && word(null, pin.isRemoved ? "Keep the PIN" : "Remove the PIN", turnPin)),
+    rule(["PIN on the device", hasPin && !pin.isRemoved && el("span.badge.good", null, "Set")], "Lifts the controls on the device, in its Settings › Devices & network. This computer sets them again while it's reachable."),
+    el("div.with-button", null, signed("key", typed), hasPin && word(null, pin.isRemoved ? "Keep the PIN" : "Remove the PIN", turnPin, { class: "small quiet" })),
   );
 }
 
@@ -154,17 +145,17 @@ function watched({ isOn, watched: all, media }) {
   if (!all.length) {
     return empty("shield", "Nothing yet", isOn ? "What it watches shows here." : "Turn parental controls on to see what it watches.");
   }
-  return grid("lines.rows", all, ({ id, episode, at, from, share }) => {
+  return grid("rules", all, ({ id, episode, at, from, share }) => {
     const known = media[id];
     return el(
-      "div.line",
+      "div.ruled.tall",
       null,
-      known && picture(known.cover),
+      picture(known && known.cover),
       el(
         "span",
         null,
-        el("strong", null, known ? known.title : `Anime ${id}`),
-        el("em", null, [`Episode ${episode}`, ago(at), from, known && known.isAdult && "18+"].filter(Boolean).join(" · ")),
+        el("strong", null, known ? known.title : `Anime ${id}`, known && known.isAdult && el("span.badge.bad", null, "18+")),
+        el("p", null, [`Episode ${episode}`, ago(at), from].join(" · ")),
         share > 0 && el("span.progress", null, el("u", { style: { width: share * 100 + "%" } })),
       ),
     );

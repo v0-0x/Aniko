@@ -338,7 +338,7 @@ impl ParentalDialog {
         about(
             ui,
             "PIN on the device",
-            "Lifts the controls on the device, in its Settings › Other devices. This computer sets them again while it's reachable.",
+            "Lifts the controls on the device, in its Settings › Devices & network. This computer sets them again while it's reachable.",
         );
         if self.had_pin && !self.removes_pin {
             let at = top + vec2(126.0, 2.0);

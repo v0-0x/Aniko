@@ -1,0 +1,1139 @@
+/* An anime's and a manga's page: the art behind its top, what it is, its
+   files and what else is under its tabs. */
+
+.art {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 540px;
+  overflow: hidden;
+}
+
+.art > .picture {
+  width: 100%;
+  height: 100%;
+  background: none;
+  -webkit-mask-image: linear-gradient(#000 80%, transparent);
+  mask-image: linear-gradient(#000 80%, transparent);
+}
+
+.art > .picture.shown {
+  opacity: 0.8;
+}
+
+.art > .shade {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  background: linear-gradient(to right, rgba(var(--ground), 0.9), rgba(var(--ground), 0.3), rgba(var(--ground), 0)),
+    linear-gradient(to top, rgb(var(--ground)), rgba(var(--ground), 0.75), rgba(var(--ground), 0.1));
+}
+
+.on-art {
+  position: relative;
+  padding: calc(var(--bar) + 64px) var(--side) 32px;
+}
+
+.content.under-art {
+  position: relative;
+  padding-top: 0;
+}
+
+.under-art > :not(:empty) ~ :not(:empty) {
+  margin-top: 24px;
+}
+
+.under-art > .tabs {
+  margin: 0;
+}
+
+.under-art > .tabs small {
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.head {
+  display: flex;
+}
+
+.cover-art {
+  flex: none;
+  align-self: flex-start;
+  width: 176px;
+  height: 264px;
+  margin-right: 32px;
+  border-radius: 8px;
+  box-shadow: 0 0 0 1px rgba(var(--veil), 0.1), 0 25px 50px -12px rgba(0, 0, 0, 0.6);
+}
+
+.head > div {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+.head > div > * + * {
+  margin-top: 16px;
+}
+
+.head h1 {
+  color: rgb(var(--veil));
+  font-size: 44px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+
+.head > div > .other {
+  margin-top: 8px;
+  color: rgba(var(--veil), 0.6);
+  font-size: 16px;
+  line-height: 24px;
+}
+
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-bottom: -8px;
+  color: rgba(var(--veil), 0.75);
+}
+
+.facts > * {
+  margin: 0 8px 8px 0;
+}
+
+.facts > span:not(.badge) + span:not(.badge)::before,
+.of-genres a + a::before {
+  content: "·";
+  margin-right: 8px;
+  color: rgba(var(--veil), 0.25);
+}
+
+.facts b {
+  font-weight: 600;
+}
+
+.facts .accent {
+  font-weight: 500;
+}
+
+.facts .badge {
+  margin-left: 4px;
+  color: var(--muted);
+}
+
+.facts .badge.good,
+.facts .good {
+  color: var(--good);
+}
+
+.facts .fine {
+  color: #bbf451;
+}
+
+.facts b.good {
+  color: var(--green);
+}
+
+.light .facts .fine {
+  color: #4d7c0f;
+}
+
+.of-genres {
+  color: rgba(var(--veil), 0.55);
+}
+
+.of-genres a + a::before {
+  margin: 0 0.3em;
+  color: rgba(var(--veil), 0.55);
+}
+
+.of-genres a:hover {
+  color: rgb(var(--veil));
+}
+
+.about {
+  max-width: 768px;
+}
+
+.about > p {
+  display: -webkit-box;
+  overflow: hidden;
+  color: rgba(var(--veil), 0.7);
+  font-size: 15px;
+  line-height: 24.375px;
+  white-space: pre-line;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.about.long > p {
+  display: block;
+}
+
+.about > button {
+  margin-top: 4px;
+  color: rgba(var(--ink), 0.8);
+  font-weight: 500;
+}
+
+.about > button:hover {
+  color: var(--text);
+}
+
+.head > div > .buttons {
+  margin-top: 20px;
+  margin-bottom: -10px;
+}
+
+.head .buttons > * {
+  margin: 0 10px 10px 0;
+}
+
+.of-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  max-width: 100%;
+}
+
+.of-list > * {
+  margin: 0 4px 0 0;
+}
+
+/* The larger buttons of a page's top. */
+.word.tall,
+.filled.tall,
+.symbol.tall {
+  height: 44px;
+  padding: 0 20px;
+  border-radius: 8px;
+  font-size: 14px;
+}
+
+.symbol.tall {
+  width: 38px;
+  padding: 0;
+  color: var(--text);
+}
+
+.symbol.tall > .icon {
+  width: 20px;
+  font-size: 20px;
+}
+
+.tall > .icon {
+  margin-right: 10px;
+}
+
+.word.tall > .icon:not(:first-child) {
+  margin: 0 0 0 10px;
+  opacity: 0.6;
+}
+
+.word.tall.rate {
+  padding: 0 16px;
+  font-size: 12px;
+}
+
+.rate > .icon {
+  margin-right: 8px;
+  color: var(--muted);
+}
+
+.rate.rated > .icon {
+  color: inherit;
+}
+
+/* How far the user is: a number to write over, and one less or more. */
+.stepper {
+  display: inline-flex;
+  align-items: center;
+  height: 44px;
+  padding: 0 4px;
+}
+
+.stepper > button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 6px;
+  color: var(--muted);
+}
+
+.stepper > button:hover {
+  background: rgba(var(--veil), 0.06);
+  color: var(--text);
+}
+
+.stepper > span {
+  min-width: 64px;
+  margin: 0 4px;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.stepper input {
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--text);
+  font-weight: 600;
+  text-align: right;
+}
+
+.scores {
+  display: grid;
+  grid-template-columns: repeat(5, 36px);
+  grid-gap: 4px;
+  padding: 4px 4px 0;
+}
+
+.scores button {
+  height: 32px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.scores button:hover,
+.scores button:focus-visible {
+  outline: none;
+  background: rgba(var(--veil), 0.09);
+}
+
+.scores .on {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.menu > .no-score {
+  justify-content: center;
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* --- its files ------------------------------------------------------------------------- */
+
+.files > * + * {
+  margin-top: 24px;
+}
+
+.files > .order {
+  margin-top: 24px;
+}
+
+.about-files {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-bottom: -8px;
+}
+
+.about-files > * {
+  margin: 0 16px 8px 0;
+}
+
+.about-files > :last-child {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 0 0 0 auto;
+}
+
+.about-files > :last-child > * {
+  margin: 0 12px 8px 0;
+}
+
+.about-files > :last-child > :last-child {
+  margin-right: 0;
+}
+
+.about-files > p {
+  color: var(--muted);
+}
+
+.about-files > .warning:hover {
+  text-decoration: underline;
+}
+
+button.quiet:not(.word) {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+button.quiet:not(.word):hover {
+  color: var(--text);
+}
+
+.audio {
+  display: flex;
+  align-items: center;
+}
+
+.audio:empty {
+  display: none;
+}
+
+.audio > small {
+  margin-right: 8px;
+  color: var(--faint);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+/* A part's name, smaller than a section's. */
+h3.part {
+  margin-bottom: 16px;
+  font-size: 18px;
+  line-height: 28px;
+}
+
+.files > h3.part {
+  margin-bottom: 12px;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  letter-spacing: 0;
+}
+
+.files > h3.part + * {
+  margin-top: 0;
+}
+
+/* --- where it's watched online, and torrents ----------------------------------------------- */
+
+.source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-bottom: -8px;
+}
+
+.source > * {
+  flex: none;
+  margin: 0 8px 8px 0;
+}
+
+.source > :last-child {
+  margin-right: 0;
+}
+
+.source > .select {
+  width: 224px;
+}
+
+.for-torrents > .select {
+  width: 176px;
+}
+
+.source > .select.short {
+  width: 96px;
+}
+
+.source > p {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--faint);
+  font-size: 12px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.source > .symbol {
+  color: rgba(var(--ink), 0.85);
+}
+
+.languages {
+  display: flex;
+  flex: none;
+}
+
+.languages > .word {
+  padding: 0 12px;
+}
+
+.word.on {
+  color: var(--text);
+}
+
+.still.waiting {
+  margin: 0;
+  animation: breathe 2s ease-in-out infinite;
+}
+
+@keyframes breathe {
+  50% {
+    opacity: 0.5;
+  }
+}
+
+.of-episode {
+  width: 96px;
+}
+
+.with-sign > small {
+  position: absolute;
+  top: 8px;
+  left: 2px;
+  color: var(--faint);
+  font-size: 12px;
+}
+
+.batch {
+  display: flex;
+  align-items: center;
+  height: 36px;
+  padding: 0 4px;
+  color: var(--muted);
+}
+
+.batch > .switch {
+  margin-right: 8px;
+}
+
+.source > .with-sign:not(.of-episode) {
+  flex: 1;
+  width: auto;
+  min-width: 160px;
+}
+
+.torrents > .line {
+  padding: 12px;
+}
+
+.line.current {
+  box-shadow: inset 2px 0 0 var(--text);
+}
+
+.torrents strong,
+.torrents em {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.torrents em {
+  font-size: 12px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.torrents em > i {
+  color: var(--faint);
+  font-style: normal;
+}
+
+.torrents .word {
+  margin-left: 12px;
+}
+
+.torrents .symbol {
+  margin-left: 4px;
+}
+
+/* What's ticked stays in sight. */
+.ticked {
+  position: sticky;
+  z-index: 3;
+  top: calc(var(--bar) + 12px);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 8px 8px 16px;
+  border: 1px solid var(--thin);
+  border-radius: 6px;
+  background: var(--background);
+}
+
+.ticked > b {
+  font-size: 12px;
+}
+
+/* --- a manga's chapters ------------------------------------------------------------------------ */
+
+.shelf + .shelf {
+  margin-top: 32px;
+}
+
+.shelf > p {
+  margin-bottom: 16px;
+  color: var(--muted);
+}
+
+.shelf > p > .icon {
+  margin-right: 8px;
+  vertical-align: -2px;
+}
+
+.jobs {
+  margin-bottom: 24px;
+  padding: 16px;
+}
+
+.files > .jobs {
+  margin-bottom: 0;
+}
+
+.jobs > b {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.jobs > div {
+  display: flex;
+  align-items: center;
+  margin-top: 6px;
+}
+
+.jobs em {
+  flex: none;
+  width: 96px;
+  margin-right: 12px;
+}
+
+.jobs span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.source > .said {
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.files > .label {
+  margin-bottom: -8px;
+  color: var(--muted);
+}
+
+.chapter {
+  display: flex;
+  align-items: center;
+  padding-right: 4px;
+}
+
+.chapter + .chapter {
+  border-top: 1px solid var(--thin);
+}
+
+.chapter > a {
+  flex: 1;
+  min-width: 0;
+  padding: 12px 16px;
+}
+
+.chapter > a:hover {
+  background: rgba(var(--veil), 0.03);
+}
+
+.chapter strong,
+.chapter em {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chapter em {
+  margin-top: 2px;
+  color: var(--faint);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.chapter > span {
+  display: flex;
+  flex: none;
+  align-items: center;
+  padding: 0 12px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.chapter > .good {
+  color: var(--good);
+}
+
+.chapter > span .icon,
+.chapter .spinner {
+  width: 14px;
+  height: 14px;
+  margin-right: 6px;
+  font-size: 14px;
+}
+
+.range-of {
+  display: flex;
+  align-items: center;
+  margin: 8px 0 0 24px;
+}
+
+.range-of > .field {
+  width: 96px;
+}
+
+.range-of > em {
+  margin: 0 8px;
+}
+
+/* --- in dialogs: a row to ask with, and what's found ------------------------------------------ */
+
+.one-row {
+  display: flex;
+  align-items: center;
+}
+
+.one-row > * + * {
+  margin-left: 8px;
+}
+
+.one-row.last {
+  margin-top: 12px;
+}
+
+.found {
+  margin-top: 16px;
+}
+
+.found:first-child {
+  margin-top: 0;
+}
+
+.found > p {
+  padding: 24px 0;
+  color: var(--faint);
+  text-align: center;
+}
+
+.found > button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 44px;
+  margin-bottom: 4px;
+  padding: 10px 12px;
+  border-radius: 12px;
+}
+
+.found > button:hover,
+.found > button:focus-visible {
+  background: rgba(var(--veil), 0.06);
+}
+
+.found b {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.found em {
+  flex: none;
+  margin-left: 12px;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.found .icon {
+  margin-right: 12px;
+  color: var(--muted);
+}
+
+.found .picture {
+  width: 40px;
+  height: 56px;
+  margin-right: 12px;
+  border-radius: 4px;
+}
+
+.thirds {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-gap: 12px;
+}
+
+.thirds .select {
+  width: 100%;
+}
+
+/* --- the watch order ----------------------------------------------------------------------------- */
+
+.order > * + * {
+  margin-top: 16px;
+}
+
+.order > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.order > header > .icon {
+  width: 20px;
+  margin-right: 10px;
+  color: var(--accent);
+  font-size: 20px;
+}
+
+.order h3 {
+  margin-right: 10px;
+  font-size: 18px;
+  line-height: 28px;
+}
+
+.order > header > .grow ~ * {
+  margin-left: 8px;
+}
+
+.order > p {
+  color: var(--muted);
+}
+
+.order > p > .icon {
+  margin-right: 8px;
+  vertical-align: -2px;
+}
+
+.order > p.warning {
+  color: var(--warning);
+}
+
+.order > p.note {
+  color: var(--faint);
+  font-size: 12px;
+}
+
+.order > .quiet {
+  font-weight: 400;
+}
+
+.order ol {
+  padding: 0;
+  list-style: none;
+}
+
+.order .line {
+  min-height: 0;
+  padding: 10px 12px;
+}
+
+.order .line + .line {
+  border-top: 1px solid var(--thin);
+}
+
+.order .line > small {
+  flex: none;
+  width: 24px;
+  margin-right: 12px;
+  color: var(--faint);
+  font-size: 14px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.order .line > .with {
+  width: auto;
+  margin: 0 0 0 12px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.order .line > .symbol {
+  margin-left: 2px;
+}
+
+.order .picture {
+  margin-right: 12px;
+  border-radius: 4px;
+}
+
+.order .line a {
+  display: block;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  text-underline-offset: 4px;
+  white-space: nowrap;
+}
+
+.order .line a:hover {
+  text-decoration: underline;
+}
+
+.order .line em {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  font-size: 12px;
+  line-height: 20px;
+}
+
+.order .line em > * + * {
+  margin-left: 8px;
+}
+
+.order .line em .icon {
+  width: 14px;
+  margin-right: 4px;
+  font-size: 14px;
+  vertical-align: -2px;
+}
+
+.faint {
+  color: var(--faint);
+}
+
+/* --- the details ------------------------------------------------------------------------------------ */
+
+.facts-list {
+  display: grid;
+  grid-gap: 16px;
+}
+
+.fact {
+  display: flex;
+  align-items: center;
+  padding: 16px;
+}
+
+.fact > .icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  margin-right: 16px;
+  border-radius: 8px;
+  background: rgba(var(--veil), 0.05);
+  color: var(--muted);
+  font-size: 18px;
+}
+
+.fact em,
+.fact b {
+  display: block;
+}
+
+.fact b {
+  font-size: 16px;
+  line-height: 24px;
+}
+
+.fact em {
+  color: var(--faint);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.rankings {
+  display: flex;
+  flex-wrap: wrap;
+  margin-bottom: -8px;
+}
+
+.rankings > * {
+  margin: 0 8px 8px 0;
+  color: var(--text);
+}
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  margin-bottom: -8px;
+}
+
+.tags > span {
+  margin: 0 8px 8px 0;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.tags em {
+  color: var(--faint);
+}
+
+.characters {
+  display: grid;
+  grid-gap: 12px;
+}
+
+.character,
+.character > span {
+  display: flex;
+  align-items: center;
+}
+
+.character {
+  justify-content: space-between;
+  overflow: hidden;
+}
+
+.character .picture {
+  flex: none;
+  width: 56px;
+  height: 80px;
+}
+
+.character > span > span {
+  padding: 0 12px;
+}
+
+.character strong {
+  display: block;
+  font-weight: 600;
+}
+
+.character em {
+  display: block;
+  color: var(--faint);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.character > .at-end {
+  flex-direction: row-reverse;
+  text-align: right;
+}
+
+.at-end strong {
+  font-weight: 500;
+}
+
+.related > small {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--faint);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+}
+
+.trailer {
+  position: relative;
+  display: block;
+  width: 100%;
+  max-width: 576px;
+  overflow: hidden;
+  border-radius: 8px;
+}
+
+.trailer > .picture {
+  width: 100%;
+  height: 324px;
+}
+
+.trailer > span:not(.picture) {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.4);
+}
+
+.trailer b {
+  display: flex;
+  align-items: center;
+  padding: 10px 16px;
+  border-radius: 6px;
+  background: #fff;
+  color: #000;
+  font-size: 12px;
+}
+
+.trailer .icon {
+  margin-right: 8px;
+}
+
+/* --- other sizes ---------------------------------------------------------------------------------------- */
+
+@media (min-width: 640px) {
+  .characters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 768px) {
+  .facts-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1280px) {
+  .facts-list {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .characters {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 767px) {
+  .head {
+    display: block;
+  }
+
+  .cover-art {
+    width: 128px;
+    height: 192px;
+    margin: 0 0 24px;
+  }
+
+  .head h1 {
+    font-size: 30px;
+  }
+
+  .of-list > * {
+    margin-bottom: 8px;
+  }
+}
+
+@media (max-width: 639px) {
+  .art {
+    height: 460px;
+  }
+
+  .on-art {
+    padding-top: 112px;
+  }
+
+  .source > .select:not(.short) {
+    flex: 1;
+    width: auto;
+    min-width: 144px;
+  }
+
+  .source > p {
+    flex: 1 0 100%;
+    order: 1;
+    margin-right: 0;
+  }
+}

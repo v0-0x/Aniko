@@ -1,9 +1,12 @@
-//! The colors there are, and the font everything is written in: for the window
+//! The colors there are, and the fonts everything is written in: for the window
 //! and for the page.
 
 use ecolor::Color32;
 
 pub const INTER: &[u8] = include_bytes!("../assets/fonts/Inter.ttf");
+pub const JETBRAINS_MONO: &[u8] = include_bytes!("../assets/fonts/JetBrainsMono.ttf");
+/// The icons with thinner lines.
+pub const LUCIDE_FINE: &[u8] = include_bytes!("../assets/fonts/LucideFine.ttf");
 
 /// One ink on one ground: everything else is that ink at some strength.
 #[derive(Debug, Clone, Copy, PartialEq)]

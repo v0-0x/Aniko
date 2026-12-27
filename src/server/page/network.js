@@ -1,15 +1,15 @@
-// Who can open the page, and how videos are converted for it.
+// Who can open the page, and where.
 
-import { api, el, field, fill, heading, state, toast, word } from "./ui.js";
-import { badge, copy } from "./system.js";
+import { api, el, field, fill, icon, state, toast, toggle } from "./ui.js";
+import { group, line, secret, stack } from "./settingparts.js";
+import { copy } from "./system.js";
+import { app } from "./shell.js";
 
 /** What a system asks when others first come to the page. */
 const ASKS = {
   windows: "If Windows asks whether Aniko may use private networks, allow it.",
   macos: "If macOS asks whether Aniko may find devices on your network, or accept connections, allow it.",
 };
-const PRESETS = ["ultrafast", "superfast", "veryfast", "faster", "fast", "medium"];
-const SPEEDS = ["Fastest", "Very fast", "Fast", "Balanced", "Better", "Best quality"];
 
 /** Milliseconds until the page is surely at its new port. */
 const MOVES = 1500;
@@ -24,54 +24,51 @@ function dots({ size, path }) {
 
 /** What to type on another device. */
 function addresses({ addresses: all, code }) {
-  if (!all.length) return el("p.note", null, "This computer isn't on a network. Connect it to your Wi-Fi or router.");
-  const text =
-    "Type one with http://, not https://. On a Mac, browsers need Local Network access in the system's settings. A VPN on this computer can block other devices.";
+  if (!all.length) return el("p.row-note.warning", null, "Can't find this computer's network address. Check that it's connected to your router.");
+  const link = (one) => el("button.address", { onclick: () => copy(one), title: "Copy" }, one, icon("copy"));
+  const text = "Use http://, not https://. On a Mac, Chrome, Brave and Firefox need Local Network access in System Settings › Privacy & Security. A VPN on this computer can block other devices.";
   return el(
-    "div.addresses",
-    null,
+    "div.setting.addresses",
+    { "data-words": "address" },
     code && dots(code),
-    el("div", null, all.map((one) => el("div.line", null, el("a", { href: one }, one), word("copy", "Copy", () => copy(one)))), el("p.note", null, text)),
+    el("div", null, el("strong", null, "On your other devices, open"), el("div.address-list", null, all.map(link)), el("p", null, text), ASKS[state.app.system] && el("p", null, ASKS[state.app.system])),
   );
 }
 
 export function network(make) {
-  const { isHere, onOff, now } = make;
-  const [found, trouble, programs] = [el("div"), el("p.bad"), el("span.buttons")];
-  const allowed = isHere && now("server", "allowLan");
-  if (isHere) {
-    api("network").then((all) => {
-      if (allowed) fill(found, addresses(all));
-      trouble.textContent = all.trouble || "";
-      const version = (name) =>
-        el("span.found-program", null, badge(Promise.resolve(Boolean(all.programs[name]))), el("em", null, `${name} ${all.programs[name] || ""}`));
-      fill(programs, version("ffmpeg"), version("ffprobe"));
-    }, () => {});
-  }
-  return [
-    isHere && [
-      onOff("server", "allowLan", "Allow devices on my network", "Phones, TVs and other computers at home can open this page. The internet can't.", true),
-      allowed && ASKS[state.app.system] && el("p.note", null, ASKS[state.app.system]),
-      found,
-      allowed &&
-        make.typed("server", "password", "Network password", "Asked once per device. Not needed on this computer.", { type: "password", autocomplete: "new-password", placeholder: "None" }),
-      make.line("Port", "The page moves there at once.", field("Port", now("server", "port"), move(make), { type: "number", min: 1024, max: 65535, class: "short" })),
-      trouble,
-      el("p.note", null, "This page itself is turned on and off in Aniko's window, under Settings › Network."),
-    ],
-    heading("Converting videos"),
-    isHere
-      ? make.line("ffmpeg", "What a browser or a TV can't play is converted by ffmpeg while it plays.", programs)
-      : el("p.note", null, "What a browser can't play is converted while it plays. It's done by ffmpeg on the computer Aniko runs on."),
-    make.one("transcode", "mode", "Convert", null, [["auto", "When needed"], ["direct", "Never"], ["transcode", "Always"]]),
-    make.pick("transcode", "hwAccel", "Hardware acceleration", "The graphics card converts it, if it can. It's faster and quieter.", make.all.hardware, true),
-    isHere && now("transcode", "hwAccel") === "vaapi" && make.typed("transcode", "vaapiNode", "VA-API device", null, { placeholder: "/dev/dri/renderD128" }),
-    make.pick("transcode", "preset", "Speed", "The faster, the less the processor has to do, and the larger the video.", PRESETS.map((name, i) => [name, SPEEDS[i]])),
-    isHere && [
-      make.typed("transcode", "ffmpegPath", "Path of ffmpeg", null, { placeholder: "ffmpeg" }),
-      make.typed("transcode", "ffprobePath", "Path of ffprobe", null, { placeholder: "ffprobe" }),
-    ],
-  ];
+  const { onOff, now, change } = make;
+  const offline = line(
+    "Offline mode",
+    "Nothing goes to the internet: Aniko uses what it has here (your list, downloads, covers seen) and list changes wait. Other devices at home still work.",
+    toggle(make.all.settings.offline, "Offline mode", (isOn) => make.save({ offline: isOn })),
+  );
+  if (app) return group("Network", null, offline);
+  const allowed = now("server", "allowLan");
+  const [found, trouble] = [el("div.rows-in"), el("p.row-note.bad", { hidden: true })];
+  api("network").then((all) => {
+    if (allowed) fill(found, addresses(all));
+    trouble.textContent = all.trouble || "";
+    trouble.hidden = !all.trouble;
+  }, () => {});
+  const web = toggle(true, "Web UI");
+  web.firstChild.disabled = true;
+  return group(
+    "Web UI & network",
+    "Connections from the internet are always refused.",
+    line("Web UI", `Open Aniko in a browser at http://127.0.0.1:${now("server", "port")}`, web),
+    onOff("server", "allowLan", "Allow devices on my network", "Open Aniko in a browser on phones, TVs and other computers at home.", true),
+    found,
+    allowed &&
+      stack(
+        "Network password",
+        "Asked once per device. Not needed on this computer.",
+        secret("Network password", now("server", "password"), (password) => change("server", "password", password), { autocomplete: "new-password", placeholder: "Leave empty for no password" }),
+      ),
+    offline,
+    line("Port", "The page moves there at once. No restart needed.", field("", now("server", "port"), move(make), { type: "number", min: 1024, max: 65535, "aria-label": "Port", style: { width: "112px" } })),
+    trouble,
+    el("p.row-note.warning", null, "The Web UI can only be turned off in Aniko's own window."),
+  );
 }
 
 /** The page is only found at its new port then. */
