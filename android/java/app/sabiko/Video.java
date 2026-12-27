@@ -16,6 +16,10 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.util.Arrays;
 import java.util.List;
 
@@ -63,6 +67,7 @@ final class Video implements SurfaceHolder.Callback, MPVLib.EventObserver, MPVLi
         {"osd-level", "0"},
         // Styled subtitles look as they were made.
         {"sub-ass-override", "no"},
+        {"sub-font", "Inter Subtitles"},
         {"ytdl", "no"},
     };
 
@@ -223,6 +228,8 @@ final class Video implements SurfaceHolder.Callback, MPVLib.EventObserver, MPVLi
         mpv = made;
         for (String[] option : OPTIONS) mpv.setOptionString(option[0], option[1]);
         File dir = new File(context.getFilesDir(), "mpv");
+        // They go on without theirs.
+        giveOwnFont(new File(dir, "fonts"));
         if (giveFont(dir)) {
             mpv.setOptionString("config", "yes");
             mpv.setOptionString("config-dir", dir.getPath());
@@ -243,9 +250,25 @@ final class Video implements SurfaceHolder.Callback, MPVLib.EventObserver, MPVLi
         for (String name : names) mpv.observeProperty(name, format);
     }
 
+    /** The letters of subtitles that bring no font. */
+    private void giveOwnFont(File dir) {
+        File font = new File(dir, "Subtitles.ttf");
+        if (font.exists() || (!dir.isDirectory() && !dir.mkdirs())) return;
+        File part = new File(dir, "part");
+        try (InputStream from = context.getAssets().open(font.getName());
+                OutputStream to = new FileOutputStream(part)) {
+            byte[] bytes = new byte[8192];
+            for (int read = from.read(bytes); read >= 0; read = from.read(bytes)) to.write(bytes, 0, read);
+        } catch (IOException e) {
+            Log.w(Program.TAG, "font: " + e.getMessage());
+            return;
+        }
+        if (!part.renameTo(font)) Log.w(Program.TAG, "font: it can't be renamed");
+    }
+
     /**
-     * The letters of subtitles that bring no font: mpv can't ask Android for
-     * one. The first knows Japanese too.
+     * The letters that one doesn't have: mpv can't ask Android for them. The
+     * first knows Japanese too.
      */
     private static boolean giveFont(File dir) {
         File font = new File(dir, "subfont.ttf");

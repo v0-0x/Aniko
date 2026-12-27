@@ -35,13 +35,14 @@ done
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-mkdir -p "$work"/{mpv,gen,classes,dex,apk/lib}
+mkdir -p "$work"/{mpv,gen,classes,dex,apk/lib,assets}
+cp "$root/assets/fonts/Subtitles.ttf" "$work/assets"
 unzip -q "$cache/libmpv-1.1.0.aar" -d "$work/mpv"
 
 echo "Compiling"
 "$tools/aapt2" compile --dir "$root/android/res" -o "$work/res.zip"
 "$tools/aapt2" link -o "$work/bare.apk" --manifest "$root/android/AndroidManifest.xml" -I "$platform" \
-    --java "$work/gen" --min-sdk-version $MIN_SDK --target-sdk-version $TARGET_SDK \
+    --java "$work/gen" -A "$work/assets" --min-sdk-version $MIN_SDK --target-sdk-version $TARGET_SDK \
     --version-name "$version" --version-code "$code" "$work/res.zip"
 javac -nowarn -Xlint:-options -encoding UTF-8 -source 8 -target 8 -bootclasspath "$platform:$tools/core-lambda-stubs.jar" \
     -classpath "$work/mpv/classes.jar:$cache/kotlin-stdlib-2.0.21.jar" -d "$work/classes" \

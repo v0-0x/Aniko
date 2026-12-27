@@ -33,10 +33,10 @@ const EARLY: f64 = 20.0;
 /// The folder with the font of subtitles, which mpv reads from a file.
 fn own_fonts() -> Result<String> {
     let folder = paths::cache_dir().join("fonts");
-    let font = folder.join("Inter.ttf");
+    let font = folder.join("Subtitles.ttf");
     if !font.exists() {
         fs::create_dir_all(&folder)?;
-        fs::write(&font, theme::INTER)?;
+        fs::write(&font, theme::SUBTITLES)?;
     }
     Ok(folder.to_string_lossy().into_owned())
 }
@@ -175,8 +175,8 @@ impl Player {
             // Subtitle files next to the video, named like it.
             ("sub-auto", "fuzzy"),
             ("sub-font-provider", "auto"),
-            // The window's own, for those that name none.
-            ("sub-font", "Inter"),
+            // Sabiko's own, for those that name none.
+            ("sub-font", "Inter Subtitles"),
             ("sub-bold", "yes"),
             ("sub-fonts-dir", &fonts),
             // Enough to jump back and forth in a stream without waiting.

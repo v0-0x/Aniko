@@ -5,6 +5,9 @@ use ecolor::Color32;
 
 pub const INTER: &[u8] = include_bytes!("../assets/fonts/Inter.ttf");
 pub const JETBRAINS_MONO: &[u8] = include_bytes!("../assets/fonts/JetBrainsMono.ttf");
+/// The letters of subtitles, in a font called "Inter Subtitles".
+#[cfg(not(target_os = "android"))]
+pub const SUBTITLES: &[u8] = include_bytes!("../assets/fonts/Subtitles.ttf");
 /// The icons with thinner lines.
 pub const LUCIDE_FINE: &[u8] = include_bytes!("../assets/fonts/LucideFine.ttf");
 
