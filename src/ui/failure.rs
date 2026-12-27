@@ -63,7 +63,12 @@ impl eframe::App for Failure {
                     "What it keeps is in {place}. If trying again doesn't help, send what's \
                      below."
                 );
-                ui.label(RichText::new(text).size(14.0).line_height(Some(20.0)).color(theme.muted));
+                ui.label(
+                    RichText::new(text)
+                        .size(14.0)
+                        .line_height(Some(20.0))
+                        .color(theme.muted),
+                );
                 ui.add_space(12.0);
                 scrolled_at(130.0).show(ui, |ui| {
                     let reason = RichText::new(&self.reason).font(theme::mono(12.0));

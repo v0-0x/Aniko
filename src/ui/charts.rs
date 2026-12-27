@@ -233,31 +233,36 @@ fn readout(ui: &Ui, side: Align2, at: egui::Pos2, bar: &Bar) {
     line(37.0, detail, theme.muted);
 }
 
-/// What a chart shows, as rows of words: the first of each at the left, and
-/// the others at the right of as much room each.
+/// What a chart shows, as rows of words: the first of each at the left, the
+/// others at the right of their column.
 pub fn table<const N: usize>(ui: &mut Ui, head: Option<[&str; N]>, rows: &[[String; N]]) {
     const HEAD: f32 = 24.0;
     const ROW: f32 = 32.0;
     let theme = Theme::of(ui.ctx());
+    let font = |is_head| {
+        if is_head {
+            theme::medium(12.0)
+        } else {
+            theme::sans(14.0)
+        }
+    };
+    let ends = column_ends(ui, head, rows, font);
     let row = |ui: &mut Ui, cells: [&str; N], height: f32, line: f32, is_head: bool| {
         let size = vec2(ui.available_width(), height);
         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-        let painter = ui.painter();
         for (index, cell) in cells.into_iter().enumerate() {
-            let (font, color) = match (is_head, index) {
-                (true, _) => (theme::medium(12.0), theme.faint),
-                (false, 2) => (theme::sans(14.0), theme.muted),
-                (false, _) => (theme::sans(14.0), theme.text),
+            let color = match (is_head, index) {
+                (true, _) => theme.faint,
+                (false, 2) => theme.muted,
+                (false, _) => theme.text,
             };
-            let y = rect.top() + line;
             let (x, side) = if index == 0 {
                 (rect.left(), Align2::LEFT_CENTER)
             } else {
-                let share = (index + 1) as f32 / N as f32;
-                let x = rect.left() + rect.width() * share;
-                (x, Align2::RIGHT_CENTER)
+                (rect.left() + ends[index], Align2::RIGHT_CENTER)
             };
-            painter.text(pos2(x, y), side, cell, font, color);
+            let at = pos2(x, rect.top() + line);
+            ui.painter().text(at, side, cell, font(is_head), color);
         }
         rect
     };
@@ -266,11 +271,37 @@ pub fn table<const N: usize>(ui: &mut Ui, head: Option<[&str; N]>, rows: &[[Stri
     }
     for (index, cells) in rows.iter().enumerate() {
         let cells = std::array::from_fn(|index| cells[index].as_str());
-        let rect = row(ui, cells, ROW, ROW / 2.0, false);
-        if index > 0 {
-            ui.painter().hline(rect.x_range(), rect.top(), theme.line());
+        // All but the last have a line below them.
+        let is_last = index + 1 == rows.len();
+        let line = if is_last { 0.0 } else { 1.0 };
+        let rect = row(ui, cells, ROW + line, ROW / 2.0, false);
+        if !is_last {
+            let y = rect.bottom() - 0.5;
+            ui.painter().hline(rect.x_range(), y, theme.line());
         }
     }
+}
+
+/// Where a table's columns end. The room is theirs in proportion to the
+/// longest of their words, like in a browser.
+fn column_ends<const N: usize>(
+    ui: &Ui,
+    head: Option<[&str; N]>,
+    rows: &[[String; N]],
+    font: impl Fn(bool) -> egui::FontId,
+) -> [f32; N] {
+    let wide = |text: &str, is_head| {
+        let (text, color) = (text.to_owned(), Color32::PLACEHOLDER);
+        let galley = ui.painter().layout_no_wrap(text, font(is_head), color);
+        galley.size().x
+    };
+    let widths: [f32; N] = std::array::from_fn(|column| {
+        let head = head.map_or(0.0, |head| wide(head[column], true));
+        let cells = rows.iter().map(|row| wide(&row[column], false));
+        cells.fold(head, f32::max)
+    });
+    let room = ui.available_width() / widths.iter().sum::<f32>().max(1.0);
+    std::array::from_fn(|column| widths[..=column].iter().sum::<f32>() * room)
 }
 
 /// Bars that lie, one for each name, with how many: each `height` high, and
