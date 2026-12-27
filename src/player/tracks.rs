@@ -254,7 +254,7 @@ pub fn choose_for(backend: &Backend, request: &Request, tracks: &[Track]) -> Cho
 
 /// Picks a file's tracks: the ones remembered for its anime, then those that
 /// go with watching it subbed or dubbed if that was chosen, then what the
-/// settings prefer.
+/// settings prefer. Without any of that, some subtitles are better than none.
 fn choose(
     tracks: &[Track],
     prefs: &TrackPrefs,
@@ -295,7 +295,10 @@ fn choose(
         let signs = subs.iter().find(|t| t.is_signs() && is_english(t));
         Some(signs.map_or(SubChoice::Off, |t| SubChoice::Track(t.id)))
     } else {
-        in_language(&subs, &settings.preferred_sub_lang, Track::is_signs).map(SubChoice::Track)
+        let any = || subs.iter().min_by_key(|t| (!t.selected, t.is_signs()));
+        in_language(&subs, &settings.preferred_sub_lang, Track::is_signs)
+            .or_else(|| any().map(|t| t.id))
+            .map(SubChoice::Track)
     };
 
     Choice {
@@ -489,6 +492,23 @@ mod tests {
         }
         let dub = pick(Some(StreamMode::Dub));
         assert_eq!((dub.audio, dub.sub), (Some(2), Some(SubChoice::Track(1))));
+    }
+
+    #[test]
+    fn shows_subtitles_in_whatever_language_there_is() {
+        use TrackKind::{Audio, Sub};
+        let settings = PlaybackSettings::default();
+        let pick = |tracks: &[Track]| choose(tracks, &TrackPrefs::default(), None, &settings).sub;
+        let mut tracks = [
+            track(1, Audio, "", ""),
+            track(1, Sub, "", "Signs"),
+            track(2, Sub, "", ""),
+            track(3, Sub, "ger", ""),
+        ];
+        assert_eq!(pick(&tracks), Some(SubChoice::Track(2)));
+        tracks[3].selected = true;
+        assert_eq!(pick(&tracks), Some(SubChoice::Track(3)));
+        assert_eq!(pick(&tracks[..1]), None);
     }
 
     #[test]

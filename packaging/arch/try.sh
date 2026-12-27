@@ -12,7 +12,7 @@ mkdir -p "$to"
 to=$(cd "$to" && pwd)
 export DISPLAY=:77 LIBGL_ALWAYS_SOFTWARE=1
 
-picture() { import -window root "$to/$1.png" || echo "::notice::no picture of $1"; }
+picture() { import -window "${window:-root}" "$to/$1.png" || echo "::notice::no picture of $1"; }
 runs() { pgrep -x sabiko >/dev/null; }
 fail() {
     echo "::error::$1"
@@ -45,7 +45,8 @@ video="/home/tester/Sabiko test 01.mkv"
 printf '1\n00:00:00,500 --> 00:00:50,000\nSubtitles are here\n' >subtitles.srt
 ffmpeg -v error -y -f lavfi -i testsrc2=size=1280x720:rate=24 -f lavfi -i sine=440 -i subtitles.srt \
     -t 50 -c:v libx264 -pix_fmt yuv420p -c:a aac -c:s srt "$video"
-Xvfb :77 -screen 0 1280x800x24 +extension GLX >/dev/null 2>&1 &
+# Larger than the window, so that all of it shows.
+Xvfb :77 -screen 0 1600x1200x24 +extension GLX >/dev/null 2>&1 &
 sleep 2
 # It's what closes windows.
 openbox >/dev/null 2>&1 &
@@ -58,6 +59,8 @@ for _ in $(seq 30); do
     [ -n "$window" ] && break
 done
 [ -n "$window" ] || fail "Sabiko opened no window"
+# A processor draws it all here, which takes long for a large one.
+xdotool windowsize "$window" 1280 800
 sleep 6
 runs || fail "Sabiko ended by itself"
 picture window
@@ -71,9 +74,19 @@ sleep 3
 picture later
 runs || fail "Sabiko ended when it played a video"
 memory "with a video"
-changed=$(compare -metric AE "$to/video.png" "$to/later.png" null: 2>&1 | cut -d' ' -f1)
+# In the middle, where the player has no buttons: over 25000 between any two
+# parts of this video, and none if it stands still.
+for name in video later; do
+    magick "$to/$name.png" -gravity center -crop 100%x40%+0+0 +repage "$name.png"
+done
+changed=$(compare -metric AE video.png later.png null: 2>&1 | cut -d' ' -f1)
 echo "::notice::points that changed in three seconds: $changed"
-awk -v changed="$changed" 'BEGIN { exit !(changed > 50000) }' || fail "The video doesn't play"
+awk -v changed="$changed" 'BEGIN { exit !(changed > 10000) }' || fail "The video doesn't play"
+# Nothing else there is white.
+white=$(magick "$to/later.png" -gravity south -crop 100%x30%+0+0 +repage \
+    -fuzz 8% -fill black +opaque white -fill white -opaque white -format '%[fx:round(mean*w*h)]' info:)
+echo "::notice::white points of the subtitles: $white"
+[ "$white" -gt 300 ] || fail "The subtitles don't show"
 
 packages -U "$package"
 sleep 1
