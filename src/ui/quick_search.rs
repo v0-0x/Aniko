@@ -12,7 +12,7 @@ use super::cards::format_name;
 use super::cx::{Cx, Route};
 use super::theme::{self, Theme};
 use super::widgets::{
-    BEHIND, chip, failed, inside, paint_icon, paint_line, paint_picture, scrolled_at, spinner,
+    behind, chip, failed, inside, paint_icon, paint_line, paint_picture, scrolled_at, spinner,
     with_text_menu,
 };
 use crate::anilist::{Media, MediaKind, MediaPage, SearchParams};
@@ -76,7 +76,7 @@ impl QuickSearch {
         let shown = Modal::new(Id::unique("quick search"))
             .area(area)
             .frame(frame)
-            .backdrop_color(BEHIND)
+            .backdrop_color(behind(Theme::of(ui)))
             .show(ui, |ui| {
                 ui.set_width(WIDTH);
                 ui.spacing_mut().item_spacing.y = 0.0;

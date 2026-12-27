@@ -243,5 +243,12 @@ impl Hint for Response {
     }
 }
 
-/// How dark everything behind a dialog is.
-pub const BEHIND: Color32 = Color32::from_black_alpha(178);
+/// What's over the page while something is in front of it: it fades towards
+/// its own ground.
+pub fn behind(theme: Theme) -> Color32 {
+    const STRENGTH: u8 = 178;
+    match theme.is_light {
+        true => Color32::from_white_alpha(STRENGTH),
+        false => Color32::from_black_alpha(STRENGTH),
+    }
+}

@@ -32,7 +32,8 @@ pub struct Card {
     pub episodes_here: usize,
     /// How many of a manga's chapters came that weren't read yet.
     pub new_chapters: i32,
-    last_activity: i64,
+    /// When it was last watched here, and when its place on the list changed.
+    last_activity: (i64, i64),
 }
 
 /// What cards can be sorted by.
@@ -148,11 +149,7 @@ pub fn home(backend: &Backend) -> Home {
             entry: entry.cloned(),
             episodes_here: here.len(),
             new_chapters: 0,
-            last_activity: last_watched
-                .get(&media.id)
-                .copied()
-                .unwrap_or(0)
-                .max(updated),
+            last_activity: (last_watched.get(&media.id).copied().unwrap_or(0), updated),
         }
     };
 
@@ -199,7 +196,7 @@ fn manga_lists(backend: &Backend, language: TitleLanguage) -> HashMap<Status, Ve
             entry: Some(entry.clone()),
             episodes_here: 0,
             new_chapters: new.get(&entry.media_id).map_or(0, |(count, _)| *count),
-            last_activity: entry.updated_at,
+            last_activity: (0, entry.updated_at),
         });
     }
     for cards in lists.values_mut() {
