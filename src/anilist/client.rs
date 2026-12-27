@@ -56,7 +56,7 @@ pub(super) const MEDIA_FIELDS: &str = "
     countryOfOrigin isAdult
     title { romaji english native userPreferred }
     synonyms
-    coverImage { extraLarge large }
+    coverImage { extraLarge large color }
     bannerImage genres averageScore popularity
     startDate { year month day }
     nextAiringEpisode { airingAt episode }";

@@ -30,7 +30,7 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, settings: &mut Settings, installed: &mut I
             }
         });
         let install = programs::MPV.install_command();
-        let install = install.map_or_else(|| programs::MPV.page.to_owned(), |command| command);
+        let install = install.unwrap_or_else(|| programs::MPV.page.to_owned());
         let help = format!("Name or full path, like {EXAMPLE}. Install with: {install}");
         setting_below(ui, "Executable", &help, |ui| {
             Typed::new("mpv")

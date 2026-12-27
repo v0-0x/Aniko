@@ -198,17 +198,17 @@ impl SearchPage {
             constant_of(ui, "sort", 208.0, &mut query.sort, &SORTS);
             let label = match query.detail_count() {
                 0 => "Filters".to_owned(),
-                count => format!("Filters   {count}"),
+                count => format!("Filters    {count}  "),
             };
             let look = if self.shows_filters {
                 Look::Chosen
             } else {
                 Look::Word
             };
+            ui.spacing_mut().item_spacing.x = 4.0;
             if button(ui, look, Some(Icon::SlidersHorizontal), &label).clicked() {
                 self.shows_filters = !self.shows_filters;
             }
-            ui.spacing_mut().item_spacing.x = 4.0;
             if query.filter_count() > 0 && icon_button(ui, Icon::X, "Clear filters").clicked() {
                 query.clear_filters();
                 self.filters.reset(query);

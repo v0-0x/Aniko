@@ -88,6 +88,8 @@ fn asleep_line(ui: &mut Ui, cx: &Cx<'_>, device: &Device, note: &Note) {
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     let painter = ui.painter();
     painter.hline(rect.x_range(), rect.bottom() - 0.5, theme.line());
+    // What's above the line.
+    let rect = rect.with_max_y(rect.bottom() - 2.0);
     let middle = rect.center().y;
     let at = pos2(rect.left() + 8.0, middle);
     paint_fine_icon(painter, at, Icon::Moon, 16.0, theme.muted);

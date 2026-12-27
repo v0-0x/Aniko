@@ -134,10 +134,12 @@ pub fn share_line(painter: &Painter, rect: Rect, share: f32, color: Color32) {
 
 /// A label on a picture, one of its corners at `at`.
 pub fn badge(painter: &Painter, corner: Align2, at: Pos2, symbol: Option<Icon>, text: &str) {
-    let ground = Color32::from_black_alpha(191);
-    colored_badge(painter, corner, at, symbol, text, ground, Color32::WHITE);
+    let colors = (Color32::from_black_alpha(191), Color32::WHITE);
+    let galley = painter.layout_no_wrap(text.to_owned(), theme::medium(11.0), colors.1);
+    paint_badge(painter, corner, at, symbol, galley, colors, 20.5);
 }
 
+/// One that stands out more, on a color.
 pub fn colored_badge(
     painter: &Painter,
     corner: Align2,
@@ -147,10 +149,22 @@ pub fn colored_badge(
     ground: Color32,
     color: Color32,
 ) {
+    let galley = painter.layout_no_wrap(text.to_owned(), theme::semibold(12.0), color);
+    paint_badge(painter, corner, at, symbol, galley, (ground, color), 20.0);
+}
+
+fn paint_badge(
+    painter: &Painter,
+    corner: Align2,
+    at: Pos2,
+    symbol: Option<Icon>,
+    text: Arc<Galley>,
+    (ground, color): (Color32, Color32),
+    height: f32,
+) {
     const ICON: f32 = 12.0;
-    let galley = painter.layout_no_wrap(text.to_owned(), theme::medium(11.0), color);
     let icon_width = if symbol.is_some() { ICON + 4.0 } else { 0.0 };
-    let size = vec2(galley.size().x + icon_width + 12.0, 20.5);
+    let size = vec2(text.size().x + icon_width + 12.0, height);
     let rect = corner.anchor_size(at, size);
     painter.rect_filled(rect, RADIUS, ground);
     if let Some(symbol) = symbol {
@@ -162,8 +176,8 @@ pub fn colored_badge(
         }
     }
     let left = rect.left() + 6.0 + icon_width;
-    let text_at = pos2(left, rect.center().y - galley.size().y / 2.0);
-    painter.galley(text_at, galley, color);
+    let text_at = pos2(left, rect.center().y - text.size().y / 2.0);
+    painter.galley(text_at, text, color);
 }
 
 /// Some icons filled in: what plays, stops or was rated. The others as they

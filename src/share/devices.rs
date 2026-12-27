@@ -86,7 +86,6 @@ pub fn here() -> &'static str {
 impl Device {
     fn new(peers: &Peers, peer: &Peer, account_host: Option<&str>, now: Instant) -> Self {
         let known = &peer.known;
-        let is_sabiko = peer.version.ends_with("-sabiko");
         let version = peer.version.trim_end_matches("-sabiko");
         Self {
             id: peer.id.clone(),

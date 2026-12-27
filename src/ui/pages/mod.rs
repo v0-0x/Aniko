@@ -26,7 +26,7 @@ mod torrents;
 mod year;
 
 use super::cx::{Page, Route};
-use super::widgets::{BAR_HEIGHT, PAGE_MARGIN};
+use super::widgets::{BAR_HEIGHT, page_margin};
 
 pub fn open(route: &Route) -> Box<dyn Page> {
     match route {
@@ -69,9 +69,10 @@ pub fn open(route: &Route) -> Box<dyn Page> {
 
 /// Lays a page's content out between the window's edges, below the bar.
 fn content<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    let side = page_margin(ui.ctx()) as i8;
     let margin = egui::Margin {
-        left: PAGE_MARGIN as i8,
-        right: PAGE_MARGIN as i8,
+        left: side,
+        right: side,
         top: BAR_HEIGHT as i8 + 32,
         bottom: 96,
     };

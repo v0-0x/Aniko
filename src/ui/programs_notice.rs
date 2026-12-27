@@ -68,7 +68,8 @@ impl ProgramsNotice {
         } else if can_install {
             "Aniko can download them. No administrator rights needed.".to_owned()
         } else {
-            "Get them like this, then check again.".to_owned()
+            let them = if missing.len() == 1 { "it" } else { "them" };
+            format!("Get {them} like this, then check again.")
         };
         let (mut hides, mut looks) = (false, false);
         let buttons = |ui: &mut egui::Ui| {
