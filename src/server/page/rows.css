@@ -1,0 +1,341 @@
+/* Pages that are rows on hairlines: downloads, torrents, playlists, rules and
+   what else has a line for each thing, with its buttons at the end. */
+
+.title > div > p {
+  margin-top: 4px;
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+}
+
+.title > div:first-child {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.title > .buttons > * {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+
+.group + .group {
+  margin-top: 32px;
+}
+
+.group > p {
+  position: relative;
+  top: 1px;
+  margin-bottom: 4px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 20px;
+}
+
+.none {
+  color: var(--muted);
+}
+
+.rows.tall > .line {
+  padding: 12px 0;
+}
+
+.rows.tall > .line > a:hover strong {
+  text-decoration: underline;
+  text-decoration-color: var(--strong);
+  text-underline-offset: 4px;
+}
+
+.rows.tall .picture {
+  width: 44px;
+  height: 64px;
+  margin-right: 16px;
+  border-radius: 8px;
+  background: var(--raised);
+}
+
+.rows.tall .shot {
+  flex: none;
+}
+
+.rows.tall .shot.wide > .picture {
+  width: 80px;
+  height: 48px;
+}
+
+.rows.tall strong {
+  font-size: 16px;
+  line-height: 24px;
+}
+
+.rows.tall em,
+.rows.tall small {
+  margin-top: 2px;
+  font-size: 14px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+.rows.tall small {
+  display: block;
+  overflow: hidden;
+  color: var(--faint);
+  font-size: 12px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rows.tall small.bad {
+  color: var(--bad);
+}
+
+.rows.tall em.whole {
+  overflow: visible;
+  white-space: normal;
+}
+
+.rows.tall .progress {
+  margin-top: 8px;
+}
+
+.progress.done u {
+  background: #00d492;
+}
+
+.progress.waits {
+  opacity: 0.5;
+}
+
+.rows.tall.torrents-here > .line {
+  padding: 16px 0;
+}
+
+.rows.torrents-here .progress {
+  margin-top: 10px;
+}
+
+.acts {
+  display: flex;
+  flex: none;
+  margin-left: 16px;
+}
+
+.acts > * + * {
+  margin-left: 4px;
+}
+
+.symbol.off {
+  opacity: 0.4;
+}
+
+.rows.tall .is-off {
+  opacity: 0.6;
+}
+
+.rows.tall .switch {
+  margin: 0 8px 0 16px;
+}
+
+/* Whether the client answers. */
+.title .is {
+  display: flex;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.lamp {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: rgba(var(--ink), 0.25);
+}
+
+.lamp.on {
+  background: #00d492;
+}
+
+.lamp.bad {
+  background: #ff637e;
+}
+
+.title + .choices {
+  margin-bottom: 20px;
+}
+
+/* A playlist, with the way back over its name. */
+.up-to {
+  margin: 0 0 12px -10px;
+}
+
+.title.of-one,
+.buttons.of-one {
+  margin-bottom: 24px;
+}
+
+.buttons.of-one > * {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+
+/* --- the auto downloader --------------------------------------------------------- */
+
+.enabled {
+  display: flex;
+  align-items: center;
+  color: var(--muted);
+}
+
+.enabled > .switch {
+  margin-left: 10px;
+}
+
+.said-first {
+  margin-bottom: 32px;
+  padding-left: 12px;
+  border-left: 1px solid var(--warning);
+  color: var(--warning);
+}
+
+.said-first a {
+  text-decoration: underline;
+}
+
+.grabbed {
+  margin-top: 32px;
+}
+
+.grabbed > div {
+  border-top: 1px solid var(--thin);
+}
+
+.grabbed > div > p {
+  display: flex;
+  justify-content: space-between;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--thin);
+}
+
+.grabbed span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.grabbed em {
+  flex: none;
+  margin-left: 16px;
+}
+
+.candidates {
+  margin: 0 -8px;
+  padding: 0;
+  list-style: none;
+}
+
+.candidates > li {
+  display: flex;
+  align-items: flex-start;
+  padding: 8px;
+  border-radius: 8px;
+}
+
+.candidates .skipped {
+  opacity: 0.7;
+}
+
+.candidates div {
+  flex: 1;
+  min-width: 0;
+}
+
+.candidates p {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.candidates small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.candidates .badge {
+  margin: 2px 0 0 12px;
+}
+
+/* --- what's filled in in a dialog ------------------------------------------------------- */
+
+.asks {
+  display: flex;
+}
+
+.asks > .filled {
+  margin-left: 8px;
+}
+
+.fields > * + * {
+  margin-top: 20px;
+}
+
+.dialog .fields .asked {
+  margin-bottom: 0;
+}
+
+.dialog .fields > .asked:first-child {
+  margin-top: 0;
+}
+
+.fields .asked > .word:not(.select) {
+  margin-left: -14px;
+}
+
+.fields .select {
+  width: 100%;
+}
+
+.fields .two {
+  display: grid;
+  grid-gap: 16px;
+}
+
+.fields .two > .asked {
+  min-width: 0;
+  margin: 0;
+}
+
+.pair {
+  display: flex;
+}
+
+.pair > * + * {
+  margin-left: 8px;
+}
+
+@media (min-width: 640px) {
+  .fields .two {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1024px) {
+  .rows.two-wide {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-gap: 0 32px;
+  }
+}
+
+@media (max-width: 639px) {
+  .shot.wide {
+    display: none;
+  }
+
+  .rows.tall .picture {
+    margin-right: 12px;
+  }
+}

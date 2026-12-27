@@ -1,5 +1,6 @@
 //! Watching online, and the episodes that are downloaded from there.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use axum::extract::{Path, Query, State};
@@ -147,7 +148,16 @@ fn describe(download: &Download) -> Value {
         "left": download.left,
         "soFar": download.so_far,
         "error": download.error,
+        "path": download.path,
     })
+}
+
+/// Where downloads go on this computer.
+fn folder(backend: &Backend) -> Option<PathBuf> {
+    let settings = backend.settings();
+    let chosen =
+        Some(settings.ani_cli.download_dir.clone()).filter(|dir| !dir.as_os_str().is_empty());
+    chosen.or_else(|| downloads::download_dir(&settings.library))
 }
 
 /// The downloads of this computer, and those on the one that they go to.
@@ -168,6 +178,7 @@ async fn list(State(backend): Of) -> Answer<Json<Value>> {
             "host": b.sharing.download_host_name(b),
             "there": there.iter().map(describe).collect::<Vec<_>>(),
             "error": error,
+            "folder": folder(b),
         }))
     })
     .await

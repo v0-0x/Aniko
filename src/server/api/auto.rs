@@ -87,6 +87,9 @@ async fn test(State(backend): Of, Json(rule): Json<Rule>) -> Answer<Json<Vec<Val
                 "name": candidate.result.name,
                 "size": candidate.result.size,
                 "seeders": candidate.result.seeders,
+                "episode": candidate.result.episode_number,
+                "group": candidate.result.release_group,
+                "resolution": candidate.result.resolution,
                 "skipped": skipped,
             })
         });

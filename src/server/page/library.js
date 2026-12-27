@@ -13,10 +13,10 @@ import { upload } from "./upload.js";
 export const scan = () => attempt(() => api("library/scan", { full: false }), "Looking for new files");
 
 /** Also what was matched by itself is matched anew. */
-export const scanAll = () =>
-  confirm("Match everything again?", "What you matched by hand stays.", "Match again", () =>
-    attempt(() => api("library/scan", { full: true }), "Matching everything again"),
-  );
+export const scanAll = () => {
+  const scan = () => attempt(() => api("library/scan", { full: true }), "Matching everything again");
+  confirm("Match everything again?", "What you matched by hand stays.", "Match again", scan, true);
+};
 
 const SORTS = [
   ["Added", "Recently added"],

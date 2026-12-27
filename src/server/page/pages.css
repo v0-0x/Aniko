@@ -963,19 +963,6 @@ p.unmatched > .word {
   margin: 0 0 0.8rem;
 }
 
-.lamp {
-  flex: none;
-  width: 0.55rem;
-  height: 0.55rem;
-  margin-right: 0.8rem;
-  border-radius: 50%;
-  background: rgba(var(--ink), 0.25);
-}
-
-.lamp.on {
-  background: var(--good);
-}
-
 .given {
   padding-left: 1.35rem;
 }

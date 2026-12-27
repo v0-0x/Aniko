@@ -2,7 +2,7 @@
 
 import {
   api, attempt, clock, countdown, dialog, el, field, filled, filledIcon, grid, heading, icon, iconButton, menu,
-  fill, offer, onHold, picture, plural, sentence, signed, state, word,
+  fill, offer, onHold, picture, plural, sentence, signed, state,
 } from "./ui.js";
 
 import { mediaItems } from "./plugins.js";

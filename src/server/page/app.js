@@ -3,7 +3,7 @@
 
 import {
   add, api, attempt, closeAll, closeLast, dialog, el, empty, field, fill, filled, go, icon, iconButton,
-  asked, chip, loading, menu, most, picture, plural, signed, startTips, state, toast, word,
+  asked, loading, menu, most, picture, plural, signed, startTips, state, toast, word,
 } from "./ui.js";
 import { bell } from "./bell.js";
 import { logo } from "./logo.js";
@@ -17,7 +17,9 @@ import { search } from "./search.js";
 import { anime } from "./anime.js";
 import { manga, mangaList } from "./manga.js";
 import { reader } from "./reader.js";
-import { downloads, playlist, playlists, torrentList } from "./mine.js";
+import { torrentClient } from "./client.js";
+import { downloads } from "./downloads.js";
+import { playlist, playlists } from "./playlists.js";
 import { auto } from "./auto.js";
 import { stats, year } from "./stats.js";
 import { profile } from "./profile.js";
@@ -45,7 +47,7 @@ const ROUTES = {
   manga: [mangaPage, "manga"],
   read: [reader, "manga"],
   downloads: [downloads, "downloads"],
-  torrents: [torrentList, "torrents"],
+  torrents: [torrentClient, "torrents"],
   playlists: [playlists, "playlists"],
   playlist: [playlist, "playlists"],
   auto: [auto, "auto"],

@@ -16,7 +16,7 @@ use crate::providers::{TorrentQuery, TorrentResult};
 use crate::server::guard::Caller;
 use crate::server::reply::{Answer, json, only_here};
 use crate::settings::TorrentClientKind;
-use crate::torrents::client::Torrent;
+use crate::torrents::client::{ClientError, Torrent};
 use crate::torrents::{self, search::magnet_of};
 use crate::util::Error;
 
@@ -118,21 +118,30 @@ async fn list(State(backend): Of) -> Answer<Json<Value>> {
     json(backend, |b| {
         let settings = b.settings();
         let host = b.sharing.download_host_name(b);
-        let host = host.map(|host| format!("The torrent client on {host}"));
         let name = match settings.torrent.default_client {
-            _ if host.is_some() => host.as_deref().unwrap_or_default(),
+            _ if host.is_some() => "The torrent client",
             TorrentClientKind::Qbittorrent => "qBittorrent",
             TorrentClientKind::Transmission => "Transmission",
             TorrentClientKind::None => return Ok(json!({"client": null, "torrents": []})),
         };
-        let torrents = b.torrents.client(&settings)?.list();
-        Ok(match torrents {
-            Ok(torrents) => json!({
+        let client = b.torrents.client(&settings)?;
+        let answer = client
+            .version()
+            .and_then(|version| Ok((version, client.list()?)));
+        Ok(match answer {
+            Ok((version, torrents)) => json!({
                 "client": name,
-                "isElsewhere": host.is_some(),
+                "host": host,
+                "version": version,
                 "torrents": torrents.iter().map(describe).collect::<Vec<_>>(),
             }),
-            Err(e) => json!({"client": name, "torrents": [], "error": e.to_string()}),
+            Err(e) => json!({
+                "client": name,
+                "host": host,
+                "torrents": [],
+                "error": e.to_string(),
+                "needsLogin": matches!(e, ClientError::Refused(_)),
+            }),
         })
     })
     .await

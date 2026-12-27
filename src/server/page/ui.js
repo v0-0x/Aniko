@@ -278,11 +278,14 @@ function overlay(box, back, onclose) {
 
 /**
  * `make` gets what's inside of the dialog and how to close it. `named` is its
- * title, or that and a sentence about it. With `kind` it's another size.
+ * title, or that and a sentence about it. With `kind` it's another size: the
+ * name of one, or how wide it is.
  */
 export function dialog(named, make, onclose, kind) {
   const [title, about] = [].concat(named);
-  const box = el("div.dialog", { role: "dialog", "aria-modal": "true", "aria-label": title, class: kind });
+  const box = el("div.dialog", { role: "dialog", "aria-modal": "true", "aria-label": title });
+  if (typeof kind === "number") box.style.width = kind + "px";
+  else if (kind) box.classList.add(kind);
   const back = el("div.back.dim", null, box);
   const close = overlay(box, back, onclose);
   const shut = iconButton("close", "Close", close, { title: null });
@@ -294,17 +297,17 @@ export function dialog(named, make, onclose, kind) {
   return close;
 }
 
-export function confirm(title, text, label, act) {
-  dialog(title, (box, close) => {
+/** Asks before something that can't be taken back, or `isGentle`. */
+export function confirm(title, text, label, act, isGentle) {
+  const make = (body, close) => {
     const go = () => {
       close();
       act();
     };
-    box.append(
-      el("p", null, text),
-      el("footer", null, filled(null, label, go), word(null, "Cancel", close)),
-    );
-  });
+    const accept = isGentle ? filled(null, label, go) : word(null, label, go, { class: "danger" });
+    body.append(el("footer", null, accept, word(null, "Cancel", close, { autofocus: true })));
+  };
+  dialog([title, text], make, null, "narrow");
 }
 
 /**
@@ -584,13 +587,9 @@ export function ago(unix) {
 }
 
 export function size(bytes) {
-  const [unit, name] = [
-    [2 ** 40, "TB"],
-    [2 ** 30, "GB"],
-    [2 ** 20, "MB"],
-    [1024, "KB"],
-  ].find(([unit], i) => bytes >= unit || i === 3);
-  return (bytes / unit).toFixed(unit >= 2 ** 20 ? 1 : 0) + " " + name;
+  const names = ["B", "KB", "MB", "GB", "TB"];
+  const power = bytes ? Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), names.length - 1) : 0;
+  return (bytes / 1024 ** power).toFixed(power ? 1 : 0) + " " + names[power];
 }
 
 /** Seconds as `1:02:03`. */
