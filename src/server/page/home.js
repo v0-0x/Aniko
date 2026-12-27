@@ -1,7 +1,7 @@
 // Home: what to go on with, over the art of the first of it, and the lists.
 
 import {
-  api, attempt, chip, el, empty, fill, filled, go, heading, icon, iconButton, menu, query, state, word,
+  api, attempt, chip, el, empty, fill, filled, go, heading, icon, iconButton, menu, picture, query, state, word,
 } from "./ui.js";
 import { bell } from "./bell.js";
 import { address, chips, continueCard, poster, posters, row } from "./cards.js";
@@ -51,6 +51,10 @@ function toContinueWords({ media, episode, title, left, watched, resumeAt, runti
       ),
   ];
 }
+
+/** What's at the top without anything to go on with. */
+const greeting = () =>
+  el("div.banner.high.greeting", null, picture(null), el("i.shade"), el("div.words", null, el("small", null, "Welcome to"), el("h1", null, "Aniko")));
 
 /** What there is before there's anything to watch. */
 function welcome() {
@@ -151,14 +155,15 @@ export async function home(root) {
     const all = [].concat(...rows.filter((one) => one.kind === "list").map((one) => one.items));
     if (genre && !all.some((media) => media.genres.includes(genre))) genre = null;
     const first = rows.find((one) => one.kind === "continue");
-    const top = first && first.items.length ? banner(first.items, toContinueWords) : null;
+    const isGoing = Boolean(first && first.items.length);
+    const top = isGoing ? banner(first.items, toContinueWords) : greeting();
     let count = 0;
     const choose = (changes) => {
       localStorage.setItem(LOOK, JSON.stringify(Object.assign(look, changes)));
       show();
     };
     const parts = rows.map((one) => {
-      if (one.kind === "continue") return top && row(null, one.items, (item, i) => continueCard(item, () => top.showSoon(i)));
+      if (one.kind === "continue") return isGoing && row(null, one.items, (item, i) => continueCard(item, () => top.showSoon(i)));
       if (one.kind === "reading") {
         // That's not about files of anime.
         const items = look.isHere ? [] : one.items.filter(has);
@@ -194,11 +199,10 @@ export async function home(root) {
     fill(
       root,
       above,
-      el("div.art-and-tools", null, top, tools, top && el("div.cluster.glass.bell-cluster", null, bell())),
+      el("div.art-and-tools", null, top, tools, el("div.cluster.glass.bell-cluster", null, bell())),
       el(
-        "div.content",
-        { class: top ? "over" : "" },
-        !top && !isEmpty && el("h1", null, "Home"),
+        "div.content.over",
+        null,
         slot("after-home-screen-toolbar"),
         isEmpty && welcome(),
         programs,

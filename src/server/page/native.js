@@ -56,6 +56,8 @@ export class Native {
     /** Those that aren't in the video. */
     this.others = info.tracks;
     this.look = null;
+    /** How much of the picture the controls cover, from its bottom. */
+    this.covered = 0;
     this.delay = 0;
     this.tries = 0;
     this.video = makeScreen(this);
@@ -151,12 +153,24 @@ export class Native {
 
   /** How subtitles look that don't say so themselves. */
   setLook(look) {
-    const { size, background, position } = look;
+    const { size, background } = look;
     this.look = look;
     this.set("sub-scale", SIZES[size] || 1);
-    this.set("sub-pos", position === "raised" ? 90 : 100);
+    this.placeSubs();
     this.set("sub-border-style", background === "none" ? "outline-and-shadow" : "background-box");
     this.set("sub-back-color", GROUNDS[background] || GROUNDS.none);
+  }
+
+  /** Keeps subtitles above the controls. */
+  cover(covered) {
+    if (covered === this.covered) return;
+    this.covered = covered;
+    this.placeSubs();
+  }
+
+  placeSubs() {
+    const lowest = this.look && this.look.position === "raised" ? 90 : 100;
+    this.set("sub-pos", Math.min(lowest, Math.round(100 * (1 - this.covered))));
   }
 
   /** Adds subtitles that aren't in the video. */

@@ -19,7 +19,7 @@ const USUAL_SPEEDS = [0.75, 1, 1.25, 1.5, 2];
 
 /** Whether it's used with a finger: what's pressed is larger then, and in
  * the middle. */
-const isTouched = () => !state.isTv && matchMedia("(pointer: coarse)").matches;
+const isTouched = () => !state.isTv && (Boolean(app) || matchMedia("(pointer: coarse)").matches);
 
 /** What can be played here: anything by the app's player. */
 const playable = () => (hasOwnPlayer ? "native" : caps());
@@ -858,9 +858,18 @@ class Theater {
 
   show(stays) {
     this.box.classList.add("active");
+    this.cover();
     clearTimeout(this.hiding);
     if (stays) return;
     this.hiding = setTimeout(() => this.hide(), state.isTv ? 4000 : 2600);
+  }
+
+  /** The app's own player draws subtitles itself: it's told what's over them. */
+  cover() {
+    if (!this.isNative || !this.source) return;
+    const { top, height } = this.box.getBoundingClientRect();
+    const controls = this.bottom.firstElementChild.getBoundingClientRect().top - top;
+    this.source.cover(this.box.classList.contains("active") && height ? 1 - controls / height : 0);
   }
 
   hide() {
@@ -868,6 +877,7 @@ class Theater {
     // Not from under the mouse.
     if (!this.wasTouched && !state.isTv && (this.bottom.matches(":hover") || this.top.matches(":hover"))) return this.show();
     this.box.classList.remove("active");
+    this.cover();
     if (this.bottom.contains(document.activeElement) || this.top.contains(document.activeElement)) document.activeElement.blur();
   }
 

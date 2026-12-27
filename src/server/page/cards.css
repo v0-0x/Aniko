@@ -723,6 +723,12 @@
   -webkit-line-clamp: 2;
 }
 
+.greeting h1 {
+  margin-top: 4px;
+  color: var(--text);
+  font-size: 36px;
+}
+
 .banner p {
   margin-top: 8px;
   overflow: hidden;
@@ -961,7 +967,7 @@ section > h2:first-child {
     padding-right: 104px;
   }
 
-  .banner.high .words > small {
+  .banner.high:not(.greeting) .words > small {
     display: none;
   }
 
