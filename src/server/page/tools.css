@@ -1,0 +1,656 @@
+/* The library's tools: cards of folders and files, and rows of what could go. */
+
+.library-tools > div > .tabs {
+  margin: 0 0 24px;
+}
+
+.library-tools .tabs small {
+  font-size: 14px;
+}
+
+.hint {
+  color: var(--muted);
+}
+
+.finds {
+  display: flex;
+  max-width: 448px;
+  margin: 16px 0;
+}
+
+.finds.whole {
+  max-width: none;
+  margin-top: 0;
+}
+
+.finds > .select {
+  width: 176px;
+  margin-left: 12px;
+}
+
+.finds.whole + .hint {
+  margin-bottom: 16px;
+  color: var(--faint);
+}
+
+.folder-cards > * + *,
+.folder-cards > .end {
+  margin-top: 8px;
+}
+
+.nobody {
+  padding: 40px 0;
+  color: var(--muted);
+  text-align: center;
+}
+
+.unusable {
+  margin-top: 24px;
+}
+
+.unusable h3 {
+  font-size: 16px;
+  line-height: 24px;
+}
+
+.unusable > p {
+  margin-bottom: 8px;
+  color: var(--muted);
+}
+
+.folder-card {
+  overflow: hidden;
+}
+
+.of-folder {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 12px 16px 12px 12px;
+}
+
+.of-folder > .what {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 200px;
+}
+
+.what .tile {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  margin-right: 12px;
+  border-radius: 12px;
+  background: rgba(var(--veil), 0.05);
+  color: var(--muted);
+}
+
+.what .tile.warning {
+  background: rgba(253, 154, 0, 0.1);
+  color: var(--warning);
+}
+
+.what .tile > .icon {
+  width: 20px;
+  font-size: 20px;
+}
+
+.what > span:last-child {
+  min-width: 0;
+}
+
+.what strong,
+.what small {
+  display: block;
+}
+
+.what strong {
+  overflow: hidden;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 24px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.what small {
+  color: var(--faint);
+  font-size: 12px;
+  line-height: 24px;
+}
+
+.what small.warning {
+  color: var(--warning);
+}
+
+.matched {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-width: 0;
+  margin-left: 12px;
+}
+
+.matched > * + * {
+  margin-left: 8px;
+}
+
+.matched > a:not(.badge) {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding: 4px 6px;
+  border-radius: 8px;
+}
+
+.matched > a:not(.badge):hover {
+  background: rgba(var(--veil), 0.05);
+}
+
+.matched .picture {
+  flex: none;
+  width: 24px;
+  height: 36px;
+  margin-right: 8px;
+  border-radius: 4px;
+}
+
+.matched a > span {
+  max-width: 256px;
+  overflow: hidden;
+  color: rgba(var(--ink), 0.85);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.of-folder > .acts {
+  margin-left: 12px;
+}
+
+.of-folder > .acts > * + * {
+  margin-left: 6px;
+}
+
+.turns .icon {
+  transition: transform 0.16s var(--ease);
+}
+
+.turns.up .icon {
+  transform: rotate(180deg);
+}
+
+.inside:not(:empty) {
+  border-top: 1px solid var(--thin);
+}
+
+.inside > .loading {
+  padding: 16px;
+}
+
+.chosen-files {
+  display: flex;
+  align-items: center;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--thin);
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.chosen-files > span {
+  flex: 1;
+}
+
+.chosen-files > * + * {
+  margin-left: 8px;
+}
+
+.one-file {
+  display: flex;
+  align-items: center;
+  padding: 8px 16px;
+}
+
+label.one-file {
+  cursor: pointer;
+}
+
+label.one-file:hover {
+  background: rgba(var(--veil), 0.03);
+}
+
+.one-file > * + * {
+  margin-left: 12px;
+}
+
+.one-file > span:not(.badge) {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: rgba(var(--ink), 0.85);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.one-file > .icon {
+  color: var(--faint);
+}
+
+.one-file > small {
+  flex: none;
+  color: var(--faint);
+  font-size: 12px;
+}
+
+.one-file > .of {
+  max-width: 224px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.one-file > .number {
+  width: 80px;
+  color: var(--text);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.one-file.loose {
+  padding: 10px 16px;
+}
+
+.one-file.loose > * + * {
+  margin-left: 16px;
+}
+
+.one-file.loose > span:not(.badge) {
+  color: var(--text);
+}
+
+.one-file.loose > .number {
+  color: var(--faint);
+  font-weight: 400;
+}
+
+.card > .one-file + .one-file,
+.unmatched-folder .one-file + .one-file {
+  border-top: 1px solid var(--thin);
+}
+
+/* --- what has no anime yet ----------------------------------------------------------- */
+
+.unmatched-folders > * + * {
+  margin-top: 20px;
+}
+
+.unmatched-folder {
+  overflow: hidden;
+}
+
+.unmatched-folder > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--thin);
+  background: rgba(var(--veil), 0.02);
+}
+
+.unmatched-folder > header > div:first-child {
+  min-width: 0;
+  margin-right: 12px;
+}
+
+.unmatched-folder > header > div:last-child {
+  display: flex;
+}
+
+.unmatched-folder > header .word {
+  margin-left: 8px;
+}
+
+.unmatched-folder strong,
+.unmatched-folder > header small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.unmatched-folder strong {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 28px;
+}
+
+.unmatched-folder > header small {
+  color: var(--faint);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.unmatched-folder .one-file {
+  padding: 10px 20px;
+}
+
+.rows.tall .badge {
+  margin-top: 6px;
+}
+
+.rows.tall em.warning {
+  color: var(--warning);
+}
+
+/* --- every file ----------------------------------------------------------------------------- */
+
+.any-file {
+  display: flex;
+  align-items: center;
+  padding: 10px 16px;
+}
+
+.any-file + .any-file {
+  border-top: 1px solid var(--thin);
+}
+
+.any-file > * + * {
+  margin-left: 16px;
+}
+
+.any-file > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.any-file strong {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.any-file a,
+.any-file small {
+  font-size: 12px;
+  line-height: 20px;
+}
+
+.any-file a:hover {
+  text-decoration: underline;
+}
+
+.any-file > label {
+  display: flex;
+  align-items: center;
+  color: var(--faint);
+  font-size: 12px;
+}
+
+.any-file > label > .field {
+  width: 64px;
+  margin-left: 6px;
+}
+
+.locked {
+  color: var(--faint);
+}
+
+.locked > .icon {
+  width: 14px;
+  font-size: 14px;
+}
+
+.word.select.boxed-small,
+.field.boxed-small {
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--thin);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.word.select.boxed-small {
+  padding-right: 26px;
+}
+
+.boxed-small > .icon {
+  top: 9px;
+  right: 6px;
+  width: 14px;
+  font-size: 14px;
+}
+
+.ignored-files {
+  margin-top: 16px;
+}
+
+/* --- making room ------------------------------------------------------------------------------- */
+
+.space {
+  padding: 16px 20px;
+}
+
+.space > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.space b {
+  display: flex;
+  align-items: center;
+  margin-right: 24px;
+  font-size: 16px;
+  line-height: 24px;
+}
+
+.space b .icon {
+  margin-right: 8px;
+  color: var(--muted);
+}
+
+.space small {
+  display: block;
+  margin-top: 12px;
+  color: var(--faint);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.meter {
+  display: block;
+  height: 8px;
+  margin-top: 12px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: rgba(var(--hue), 0.2);
+}
+
+.meter u {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--accent);
+}
+
+.meter.warning {
+  background: rgba(255, 210, 48, 0.2);
+}
+
+.meter.warning u {
+  background: var(--warning);
+}
+
+.meter.bad {
+  background: rgba(255, 99, 126, 0.2);
+}
+
+.meter.bad u {
+  background: #ff637e;
+}
+
+.only-here {
+  margin-top: 40px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgba(var(--veil), 0.04);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.clean {
+  margin-top: 40px;
+}
+
+.clean > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.clean > header h3 {
+  display: flex;
+  align-items: center;
+}
+
+.clean > header h3 .icon {
+  margin-right: 8px;
+  color: var(--muted);
+}
+
+.clean > header p {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.clean .since {
+  display: flex;
+  align-items: center;
+  color: var(--muted);
+}
+
+.clean .since > .select {
+  width: 176px;
+  margin-left: 8px;
+}
+
+.clean > .buttons {
+  margin-top: 8px;
+}
+
+.none-of-it {
+  padding: 24px 16px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.split > * + * {
+  border-top: 1px solid var(--thin);
+}
+
+.group-of-files {
+  display: flex;
+  align-items: center;
+  padding: 12px 16px;
+  cursor: pointer;
+}
+
+.group-of-files:hover {
+  background: rgba(var(--veil), 0.03);
+}
+
+.group-of-files > span {
+  flex: 1;
+  min-width: 0;
+  margin: 0 16px;
+}
+
+.group-of-files a {
+  display: block;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.group-of-files a:hover {
+  text-decoration: underline;
+}
+
+.group-of-files small {
+  display: block;
+  margin-top: 2px;
+  color: var(--faint);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.copies {
+  padding: 12px 16px;
+}
+
+.copies > p {
+  margin-bottom: 8px;
+  font-weight: 500;
+}
+
+.copies > label {
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
+
+.copies > label + label {
+  margin-top: 6px;
+}
+
+.copies label > span {
+  flex: 1;
+  min-width: 0;
+  margin: 0 12px;
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.copies small {
+  color: var(--faint);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 639px) {
+  .one-file > .of {
+    display: none;
+  }
+
+  .any-file {
+    flex-wrap: wrap;
+  }
+
+  .any-file > div {
+    flex-basis: 100%;
+  }
+
+  .any-file > div + * {
+    margin-left: 0;
+  }
+
+  .of-folder > .matched,
+  .of-folder > .acts {
+    margin: 12px 0 0;
+  }
+}

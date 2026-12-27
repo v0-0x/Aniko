@@ -1,0 +1,493 @@
+/* What dialogs hold: fields to fill in, anime to pick from, and files with the
+   episodes they are. */
+
+.asks {
+  display: flex;
+}
+
+.asks > .filled {
+  margin-left: 8px;
+}
+
+.fields > * + * {
+  margin-top: 20px;
+}
+
+.dialog .fields .asked {
+  margin-bottom: 0;
+}
+
+.dialog .fields > .asked:first-child {
+  margin-top: 0;
+}
+
+.fields .asked > .word:not(.select) {
+  margin-left: -14px;
+}
+
+.fields .select {
+  width: 100%;
+}
+
+.fields .two {
+  display: grid;
+  grid-gap: 16px;
+}
+
+.fields .two > .asked {
+  min-width: 0;
+  margin: 0;
+}
+
+.pair {
+  display: flex;
+}
+
+.pair > * + * {
+  margin-left: 8px;
+}
+
+@media (min-width: 640px) {
+  .fields .two {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* A choice in a box of its own. */
+.boxed {
+  display: flex;
+  align-items: center;
+  min-height: 42px;
+  padding: 10px 12px;
+  border: 1px solid var(--thin);
+  border-radius: 12px;
+  cursor: pointer;
+}
+
+.boxed + .boxed {
+  margin-top: 8px;
+}
+
+.boxed > input {
+  flex: none;
+  margin-right: 12px;
+}
+
+.boxed > span {
+  flex: 1;
+  min-width: 0;
+}
+
+.boxed strong,
+.boxed small {
+  display: block;
+}
+
+.boxed small {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.boxed.on {
+  border-color: rgba(var(--hue), 0.5);
+  background: rgba(var(--hue), 0.14);
+}
+
+.plan {
+  font-size: 13px;
+  line-height: 21px;
+}
+
+.plan p + p {
+  margin-top: 4px;
+}
+
+.plan b {
+  color: var(--text);
+  font-weight: 400;
+}
+
+.plan .warning {
+  color: var(--warning);
+}
+
+.plan a {
+  text-decoration: underline;
+}
+
+.plan .loading {
+  padding: 0;
+}
+
+/* --- an anime to pick --------------------------------------------------------------- */
+
+.found-media {
+  display: flex;
+  flex-direction: column;
+  min-height: 160px;
+  margin-top: 16px;
+}
+
+.found-media > button {
+  display: flex;
+  align-items: center;
+  padding: 8px;
+  border-radius: 12px;
+}
+
+.found-media > button + button {
+  margin-top: 4px;
+}
+
+.found-media > button:hover {
+  background: rgba(var(--veil), 0.06);
+}
+
+.found-media .picture {
+  flex: none;
+  width: 44px;
+  height: 64px;
+  margin-right: 16px;
+  border-radius: 8px;
+}
+
+.found-media span {
+  flex: 1;
+  min-width: 0;
+}
+
+.found-media span > * {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.found-media strong {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 24px;
+}
+
+.found-media small {
+  flex: none;
+  margin-left: 16px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.found-media > p {
+  padding: 40px 0;
+  text-align: center;
+}
+
+/* --- something to watch, by chance -------------------------------------------------------- */
+
+.picks {
+  display: grid;
+  grid-gap: 8px;
+}
+
+.picks > .select {
+  width: 100%;
+}
+
+.pick {
+  display: flex;
+  margin-top: 20px;
+  animation: page-in 0.24s var(--ease) backwards;
+}
+
+.pick > .picture {
+  flex: none;
+  align-self: flex-start;
+  width: 128px;
+  height: 192px;
+  margin-right: 20px;
+  border-radius: 8px;
+}
+
+.pick > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.pick > div > * + * {
+  margin-top: 8px;
+}
+
+.pick h3 {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 25px;
+}
+
+.pick .badge {
+  margin-right: 6px;
+}
+
+.pick .icon {
+  width: 14px;
+  margin-right: 6px;
+  font-size: 14px;
+}
+
+.dialog .pick .about {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--faint);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+
+.pick-acts {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 20px;
+}
+
+.pick-acts > * + * {
+  margin-left: 8px;
+}
+
+.dialog .one-of {
+  margin-top: 12px;
+  color: var(--faint);
+  font-size: 12px;
+  line-height: 16px;
+  text-align: right;
+}
+
+.dialog .no-pick {
+  margin-top: 20px;
+  padding: 32px 16px;
+  text-align: center;
+}
+
+@media (min-width: 640px) {
+  .picks {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .pick > .picture {
+    width: 160px;
+    height: 240px;
+  }
+}
+
+/* --- which files are of an anime -------------------------------------------------------------- */
+
+.match-target {
+  display: flex;
+  align-items: center;
+  padding: 12px;
+  border: 1px solid var(--thin);
+  border-radius: 12px;
+  background: var(--panel);
+}
+
+.match-target .picture {
+  flex: none;
+  width: 56px;
+  height: 80px;
+  margin-right: 16px;
+  border-radius: 8px;
+}
+
+.match-target strong {
+  display: block;
+  overflow: hidden;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 24px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.match-target div {
+  min-width: 0;
+}
+
+.numbering {
+  margin-top: 20px;
+}
+
+.numbering > b {
+  display: block;
+  margin-bottom: 8px;
+}
+
+.numbering .by {
+  display: flex;
+  flex: none;
+  align-items: center;
+  margin: -10px 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.numbering .by .field {
+  width: 80px;
+  margin-left: 8px;
+}
+
+.dialog .numbering > .warning {
+  margin-top: 8px;
+  color: var(--warning);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.warning:empty {
+  display: none;
+}
+
+.numbers {
+  max-height: 256px;
+  margin-top: 20px;
+  overflow-y: auto;
+  border: 1px solid var(--thin);
+  border-radius: 12px;
+}
+
+.numbers .line {
+  min-height: 0;
+  padding: 8px 12px;
+}
+
+.numbers .line + .line {
+  border-top: 1px solid var(--thin);
+}
+
+.numbers .line > span {
+  overflow: hidden;
+  color: rgba(var(--ink), 0.85);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.numbers .icon {
+  width: 14px;
+  margin: 0 12px;
+  color: var(--faint);
+  font-size: 14px;
+}
+
+.numbers b {
+  flex: none;
+  width: 96px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.pick-folders {
+  max-height: 50vh;
+  margin-top: 12px;
+  overflow-y: auto;
+  border: 1px solid var(--thin);
+  border-radius: 12px;
+}
+
+.pick-folders label {
+  display: flex;
+  align-items: center;
+  padding: 10px 12px;
+}
+
+.pick-folders label + label {
+  border-top: 1px solid var(--thin);
+}
+
+.pick-folders label:not(.no):hover {
+  background: rgba(var(--veil), 0.03);
+}
+
+.pick-folders label > .icon {
+  margin: 0 12px;
+  color: var(--faint);
+}
+
+.pick-folders label > span:not(.badge) {
+  flex: 1;
+  min-width: 0;
+}
+
+.pick-folders strong,
+.pick-folders small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pick-folders small {
+  color: var(--faint);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.pick-folders .no strong {
+  color: var(--muted);
+}
+
+.pick-folders .no .icon,
+.pick-folders .no small {
+  color: var(--warning);
+}
+
+.pick-folders input:disabled {
+  opacity: 0.3;
+}
+
+.dialog .no-folder {
+  padding: 32px 0;
+  text-align: center;
+}
+
+.end-of-it {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 12px;
+}
+
+/* --- the computer's folders ----------------------------------------------------------------- */
+
+.folders {
+  max-height: 320px;
+  margin-top: 12px;
+  overflow-y: auto;
+}
+
+.folders button,
+.folders label {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 8px 12px;
+  border-radius: 8px;
+}
+
+.folders button:hover,
+.folders label:hover {
+  background: rgba(var(--veil), 0.05);
+}
+
+.folders .icon,
+.folders input {
+  margin-right: 12px;
+}
+
+.folders .up {
+  color: var(--muted);
+}
+
+.folders-from {
+  display: flex;
+}
+
+.folders-from > .symbol {
+  margin-left: 8px;
+}

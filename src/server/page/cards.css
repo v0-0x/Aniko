@@ -802,6 +802,7 @@
 
 /* What's over the end of the art. */
 .content.over {
+  display: flow-root;
   position: relative;
   z-index: 2;
   margin-top: -56px;

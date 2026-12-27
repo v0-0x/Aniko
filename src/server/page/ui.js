@@ -558,7 +558,7 @@ export function plural(n, noun) {
   return n + " " + noun + (n === 1 ? "" : "s");
 }
 
-/** Numbers as `1-3, 5`. */
+/** Numbers as `1–3, 5`. */
 export function ranges(numbers) {
   const parts = [];
   numbers.slice().sort((a, b) => a - b).forEach((n) => {
@@ -566,7 +566,7 @@ export function ranges(numbers) {
     if (last && last[1] === n - 1) last[1] = n;
     else parts.push([n, n]);
   });
-  return parts.map(([from, to]) => (from === to ? from : `${from}-${to}`)).join(", ");
+  return parts.map(([from, to]) => (from === to ? from : `${from}–${to}`)).join(", ");
 }
 
 /** Seconds until something, like `2d 4h`. */

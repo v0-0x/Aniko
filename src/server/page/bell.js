@@ -30,7 +30,7 @@ function setCount(list, count) {
 
 function show(anchor) {
   const box = el("div.news", null, loading());
-  const close = menu(anchor, [box], null, !anchor.closest(".bar"));
+  const close = menu(anchor, [box], null, !anchor.closest(".bar"), "popover");
   let all = null;
   let shown = countOf("shows") || !countOf("system") ? "shows" : "system";
   /** How many were new when their list was opened: they stay marked. */
@@ -94,7 +94,7 @@ function show(anchor) {
 
 export function bell() {
   const count = state.app.newShows + state.app.newSystem;
-  const button = iconButton("bell", "Notifications", (e) => show(e.currentTarget));
+  const button = iconButton("bell", "Notifications", (e) => show(e.currentTarget), { class: "bell" });
   if (count > 0) {
     button.setAttribute("aria-label", `Notifications, ${count} new`);
     button.append(el("b.new-count", null, count > 9 ? "9+" : String(count)));

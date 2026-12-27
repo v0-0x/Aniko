@@ -2,7 +2,7 @@
 
 import {
   api, attempt, clock, countdown, dialog, el, field, filled, filledIcon, grid, heading, icon, iconButton, menu,
-  fill, offer, onHold, picture, plural, sentence, signed, state,
+  fill, later, loading, offer, onHold, picture, plural, sentence, signed, state,
 } from "./ui.js";
 
 import { mediaItems } from "./plugins.js";
@@ -382,47 +382,42 @@ export function addToPlaylist(episodes) {
 
 /** Looks for an anime by its title. `act` gets the one that's chosen. */
 export function pickMedia(title, text, act) {
-  dialog(title, (box, close) => {
-    const list = el("div.lines.tall");
-    const search = async (text) => {
-      list.textContent = "";
-      if (text.trim().length < 2) return;
-      list.append(el("i.spinner"));
+  const make = (body, close) => {
+    const list = el("div.found-media");
+    const line = (media) => {
+      const facts = [formatName(media.format), media.year, media.count && `${media.count} eps`];
+      const choose = () => {
+        close();
+        act(media);
+      };
+      return el(
+        "button",
+        { onclick: choose },
+        picture(media.cover),
+        el("span", null, el("strong", null, media.title), el("em", null, facts.filter(Boolean).join(" · "))),
+        media.entry && el("small", null, "In your list"),
+      );
+    };
+    const search = async (typed) => {
+      const text = typed.trim();
+      fill(list);
+      if (text.length < 2) return;
+      fill(list, loading());
       try {
-        const found = await api("search?q=" + encodeURIComponent(text.trim()));
-        list.textContent = "";
-        if (!found.items.length) list.append(el("p", null, "Nothing found. Try another of its names."));
-        found.items.forEach((media) =>
-          list.append(
-            el(
-              "button.line",
-              {
-                onclick: () => {
-                  close();
-                  act(media);
-                },
-              },
-              picture(media.cover),
-              el(
-                "span",
-                null,
-                el("strong", null, media.title),
-                el(
-                  "em",
-                  null,
-                  [formatName(media.format), media.year, media.count && plural(media.count, "episode")]
-                    .filter(Boolean)
-                    .join(" · "),
-                ),
-              ),
-            ),
-          ),
-        );
+        const { items } = await api("search?q=" + encodeURIComponent(text));
+        if (input.value.trim() !== text) return;
+        // The user's own come first.
+        const own = items.filter((media) => media.entry);
+        const all = own.concat(items.filter((media) => !media.entry));
+        fill(list, all.length ? all.map(line) : el("p", null, "No results"));
       } catch (e) {
-        list.textContent = e.message;
+        fill(list, el("p.bad", null, e.message));
       }
     };
-    box.append(signed("search", field("Search anime", text, search)), list);
+    const input = field("Search AniList…", text, null);
+    input.addEventListener("input", later(() => search(input.value), 300));
+    body.append(signed("search", input), list);
     if (text) search(text);
-  });
+  };
+  dialog(title, make, null, 680);
 }

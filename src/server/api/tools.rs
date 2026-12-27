@@ -71,6 +71,11 @@ fn describe(file: &LocalFile) -> Value {
         "id": file.media_id,
         "episode": file.episode,
         "kind": file.kind,
+        "nameSays": {
+            "episode": file.parsed.episode,
+            "season": file.parsed.season,
+            "group": file.parsed.release_group,
+        },
         "isLocked": file.locked && file.media_id != 0,
     })
 }
@@ -86,16 +91,20 @@ struct For {
 }
 
 /// What of a folder doesn't need its files, which come once they're shown.
-fn describe_folder(listed: &Listed) -> Value {
+fn describe_folder(backend: &Backend, listed: &Listed) -> Value {
     let folder = &listed.folder;
-    let matches = listed.matches.iter();
-    let matches = matches.map(|(id, title, _)| json!({"id": id, "title": title}));
+    let matches = listed.matches.iter().map(|(id, title, files)| {
+        let media = backend.anilist.known_media(*id);
+        let cover = media.as_ref().map(|media| media.cover());
+        json!({"id": id, "title": title, "files": files, "cover": cover})
+    });
     json!({
         "path": folder.dir,
         "name": folder.label,
         "title": folder.title(),
-        "facts": listed.facts(),
         "files": folder.files.len(),
+        "size": folder.size(),
+        "unmatched": folder.unmatched(),
         "new": folder.new,
         "isUsable": folder.is_usable(),
         "problem": folder.problem,
@@ -109,7 +118,7 @@ async fn list_folders(State(backend): Of, Query(asked): Query<For>) -> Answer<Js
             Some(id) => folders::likely(b, &*b.media(id)?)?,
             None => folders::all(b)?,
         };
-        Ok(folders.iter().map(describe_folder).collect())
+        Ok(folders.iter().map(|f| describe_folder(b, f)).collect())
     })
     .await
 }

@@ -2,9 +2,10 @@
 // What's on the disk is only moved by someone at the computer itself.
 
 import {
-  ago, api, attempt, dialog, el, empty, fill, filled, go, grid, heading, plural, ranges, select, size, state, toast,
-  word,
+  ago, api, attempt, confirm, el, fill, grid, icon, menu, onHold, plural, ranges, select, size, state,
+  toast, word,
 } from "./ui.js";
+import { tick } from "./foldertools.js";
 
 const DAY = 86400;
 
@@ -30,169 +31,163 @@ async function move(act, describe) {
   dispatchEvent(new Event("changed"));
 }
 
-const putAway = (files) => move(() => api("trash", { paths: paths(files) }), (done) => `${plural(done, "file")} moved to the trash`);
+const putAway = (files) => move(() => api("trash", { paths: paths(files) }), (done) => `${plural(done, "file")} moved to Aniko's trash`);
 
 /** How much the library takes, and how full its drive is. */
 function space({ size: bytes, drive, trash }) {
-  const text = [
-    `Your library takes ${size(bytes)}.`,
-    trash.length > 0 && `The trash takes another ${size(total(trash))}.`,
-    drive && `${size(drive.free)} of ${size(drive.total)} is free on its drive.`,
-  ];
   const used = drive ? 1 - drive.free / drive.total : 0;
-  const color = used > 0.95 ? "var(--bad)" : used > 0.85 ? "#f59e0b" : null;
+  const tone = used > 0.95 ? "bad" : used > 0.85 ? "warning" : "";
   return el(
-    "div.space",
+    "section.card.space",
     null,
-    el("p", null, text.filter(Boolean).join(" ")),
-    drive && el("span.progress", null, el("u", { style: { width: used * 100 + "%", background: color } })),
+    el("div", null, el("b", null, icon("folder"), `Library: ${size(bytes)}`), drive && el("em", null, `${size(drive.free)} free of ${size(drive.total)} on its drive`)),
+    drive && el("span.meter", { class: tone, role: "meter", "aria-label": "Drive space used", "aria-valuenow": Math.round(used * 100) }, el("u", { style: { width: used * 100 + "%" } })),
+    trash.length > 0 && el("small", null, `Aniko's trash takes ${size(total(trash))} of it.`),
   );
 }
 
-/** A row that's ticked as a whole. */
-function ticked(isOn, name, facts, bytes, onchange) {
-  if (!state.app.isHere) {
-    return el("div.line", null, el("span", null, el("strong", null, name), el("em", null, facts)), el("em", null, size(bytes)));
-  }
-  const input = el("input", { type: "checkbox", checked: isOn, "aria-label": name });
-  input.addEventListener("change", () => onchange(input.checked));
+/** What a part is about, and what's at the end of its row. */
+const head = (symbol, title, text, ...more) =>
+  el("header", null, el("div", null, el("h3", null, symbol && icon(symbol), title), el("p", null, text)), more);
+
+/** Puts the files that are ticked away. */
+function mover(files, done) {
+  const label = files.length ? `Move ${plural(files.length, "file")} (${size(total(files))}) to the trash` : "Move to the trash";
+  const act = () => {
+    done();
+    putAway(files);
+  };
+  return word("trash", label, act, { class: "small", disabled: !files.length });
+}
+
+/** Episodes watched a while ago, each anime's put away together. */
+function watched(all, chosen) {
+  let age = 30;
+  const box = el("section.clean");
+  const show = () => {
+    const before = Date.now() / 1000 - age * DAY;
+    const isOld = (file) => !age || (file.at != null && file.at < before);
+    const groups = all
+      .map((one) => Object.assign({}, one, { files: one.files.filter(isOld) }))
+      .filter((one) => one.files.length);
+    const buttons = el("div.buttons");
+    const showButtons = () => {
+      const files = [].concat(...groups.filter((one) => chosen.has(one.id)).map((one) => one.files));
+      const hasAll = groups.every((one) => chosen.has(one.id));
+      const chooseAll = () => {
+        chosen.clear();
+        if (!hasAll) groups.forEach((one) => chosen.add(one.id));
+        show();
+      };
+      fill(buttons, word(null, hasAll ? "Select none" : "Select all", chooseAll, { class: "small quiet" }), mover(files, () => chosen.clear()));
+    };
+    const line = ({ id, title, files }) => {
+      const episodes = Array.from(new Set(files.map((file) => file.episode)));
+      const more = files.length > episodes.length ? ` (${files.length} files)` : "";
+      return el(
+        "label.group-of-files",
+        null,
+        tick(chosen, id, title, showButtons, { disabled: !state.app.isHere }),
+        el("span", null, el("a", { href: "#/anime/" + id }, title), el("small", null, `${episodes.length === 1 ? "Episode" : "Episodes"} ${ranges(episodes)}${more}`)),
+        el("em", null, size(total(files))),
+      );
+    };
+    const choose = (days) => {
+      age = days;
+      chosen.clear();
+      show();
+    };
+    const [, when] = AGES.find(([days]) => days === age);
+    fill(
+      box,
+      head(null, "Watched episodes", "Watched to the end here, or marked watched on your list.", el("div.since", null, "Watched", select(AGES, age, choose))),
+      groups.length ? grid("card.split", groups, line) : el("p.card.none-of-it", null, `No episodes watched ${when} are in the library.`),
+      groups.length > 0 && state.app.isHere && buttons,
+    );
+    if (groups.length) showButtons();
+  };
+  show();
+  return box;
+}
+
+/** Episodes that are there more than once: the copies to put away are ticked. */
+function twice(all, chosen) {
+  const box = el("section.clean");
+  const files = [].concat(...all.map((one) => one.files));
+  const show = () => {
+    const buttons = el("div.buttons");
+    const showButtons = () => {
+      const chooseAll = () => {
+        chosen.clear();
+        // The biggest comes first.
+        all.forEach((one) => one.files.slice(1).forEach((file) => chosen.add(file.path)));
+        show();
+      };
+      fill(
+        buttons,
+        word(null, "Select all but the biggest of each", chooseAll, { class: "small quiet" }),
+        mover(files.filter((file) => chosen.has(file.path)), () => chosen.clear()),
+      );
+    };
+    const copy = (file) =>
+      el(
+        "label",
+        { title: file.path },
+        tick(chosen, file.path, file.name, showButtons, { disabled: !state.app.isHere }),
+        el("span", null, file.name),
+        el("small", null, [file.resolution, size(file.size)].filter(Boolean).join(" · ")),
+      );
+    const line = (one) => el("div.copies", null, el("p", null, `${one.title} · Episode ${one.episode}`), one.files.map(copy));
+    fill(box, head("copy", "Episodes there twice", "Pick the copies to put away."), grid("card.split", all, line), state.app.isHere && buttons);
+    showButtons();
+  };
+  show();
+  return box;
+}
+
+/** What was put away: back in the library, or deleted for good. */
+function trash(items) {
+  const { isHere } = state.app;
+  const bytes = size(total(items));
+  const deleteAll = () => move(() => api("trash", undefined, "DELETE"), (done, freed) => `Deleted: ${size(freed)} freed`);
+  const ask = () =>
+    confirm("Empty the trash?", `Delete the ${plural(items.length, "file")} for good? This frees ${bytes} and can't be undone.`, "Delete", deleteAll);
+  const line = (file) => {
+    const back = () => move(() => api("trash/restore", { paths: [file.path] }), () => "It's back in the library");
+    const row = el(
+      "div.one-file.loose",
+      { title: file.path },
+      el("span", null, file.name),
+      el("small", null, `${size(file.size)} · ${ago(file.at)}`),
+      isHere && word("undo", "Put back", back, { class: "tiny quiet" }),
+    );
+    if (isHere) onHold(row, (at) => menu(at, [{ icon: "undo", label: "Put back", act: back }]));
+    return row;
+  };
   return el(
-    "div.line",
+    "section.clean",
     null,
-    el("label", null, input, el("span", null, el("strong", null, name), el("em", null, facts))),
-    el("em", null, size(bytes)),
+    head(
+      "trash",
+      "Aniko's trash",
+      "Files stay here for 30 days, or until you empty it.",
+      isHere && items.length > 0 && word(null, `Empty the trash (${bytes})`, ask, { class: "small danger" }),
+    ),
+    items.length ? grid("card.inside-files", items, line) : el("p.card.none-of-it", null, "The trash is empty."),
   );
 }
 
 export function cleanUp() {
-  let age = 30;
   /** The anime and the files that are ticked. */
   const [anime, copies] = [new Set(), new Set()];
-
-  const mark = (set, key, show) => (isOn) => {
-    if (isOn) set.add(key);
-    else set.delete(key);
-    show();
-  };
-  const mover = (files, done) => {
-    const label = files.length ? `Move ${plural(files.length, "file")} (${size(total(files))}) to the trash` : "Move to the trash";
-    const act = () => {
-      done();
-      putAway(files);
-    };
-    return word("trash", label, act, { disabled: !files.length });
-  };
-
-  function watched(all) {
-    const box = el("section");
-    const show = () => {
-      const before = Date.now() / 1000 - age * DAY;
-      const isOld = (file) => !age || (file.at != null && file.at < before);
-      const groups = all
-        .map((one) => Object.assign({}, one, { files: one.files.filter(isOld) }))
-        .filter((one) => one.files.length);
-      const line = ({ id, title, files }) => {
-        const episodes = Array.from(new Set(files.map((file) => file.episode)));
-        const facts = [`${episodes.length === 1 ? "Episode" : "Episodes"} ${ranges(episodes)}`, files.length > episodes.length && plural(files.length, "file")];
-        return ticked(anime.has(id), title, facts.filter(Boolean).join(" · "), total(files), mark(anime, id, showButtons));
-      };
-      const buttons = el("div.controls");
-      const showButtons = () => {
-        const chosen = [].concat(...groups.filter((one) => anime.has(one.id)).map((one) => one.files));
-        const hasAll = groups.every((one) => anime.has(one.id));
-        const chooseAll = () => {
-          anime.clear();
-          if (!hasAll) groups.forEach((one) => anime.add(one.id));
-          show();
-        };
-        fill(buttons, mover(chosen, () => anime.clear()), word(null, hasAll ? "Select none" : "Select all", chooseAll));
-      };
-      const choose = (days) => {
-        age = days;
-        anime.clear();
-        show();
-      };
-      fill(
-        box,
-        heading("Watched episodes"),
-        el("div.controls", null, el("span", null, "Watched"), select(AGES, age, choose)),
-        groups.length ? grid("lines.rows", groups, line) : el("p", null, "None in your library."),
-        groups.length > 0 && state.app.isHere && buttons,
-      );
-      if (groups.length) showButtons();
-    };
-    show();
-    return box;
-  }
-
-  function twice(all) {
-    const box = el("section");
-    const files = [].concat(...all.map((one) => one.files.map((file) => ({ one, file }))));
-    const show = () => {
-      const buttons = el("div.controls");
-      const showButtons = () => {
-        const chosen = files.map(({ file }) => file).filter((file) => copies.has(file.path));
-        const chooseAll = () => {
-          copies.clear();
-          // The biggest comes first.
-          all.forEach((one) => one.files.slice(1).forEach((file) => copies.add(file.path)));
-          show();
-        };
-        fill(buttons, mover(chosen, () => copies.clear()), word(null, "Select all but the biggest of each", chooseAll));
-      };
-      const line = ({ one, file }) => {
-        const facts = [one.title, `Episode ${one.episode}`, file.resolution].filter(Boolean).join(" · ");
-        return ticked(copies.has(file.path), file.name, facts, file.size, mark(copies, file.path, showButtons));
-      };
-      fill(box, heading("Episodes there twice", all.length), grid("lines.rows", files, line), state.app.isHere && buttons);
-      showButtons();
-    };
-    show();
-    return box;
-  }
-
-  function trash(items) {
-    const { isHere } = state.app;
-    if (!items.length) {
-      const text = "What you put away stays here for 30 days, or until you empty it.";
-      return [heading("Trash"), empty("trash", "The trash is empty", text)];
-    }
-    const bytes = size(total(items));
-    const ask = () =>
-      dialog("Empty the trash?", (box, close) => {
-        const act = () => {
-          close();
-          move(() => api("trash", undefined, "DELETE"), (done, freed) => `Deleted: ${size(freed)} freed`);
-        };
-        box.append(
-          el("p", null, `${plural(items.length, "file")} (${bytes}) will be deleted. That can't be undone.`),
-          el("footer", null, filled("trash", "Delete", act), word(null, "Keep them", close)),
-        );
-      });
-    const back = (file) => move(() => api("trash/restore", { paths: [file.path] }), (done) => `${plural(done, "file")} back in the library`);
-    const line = (file) =>
-      el(
-        "div.line",
-        { title: file.path },
-        el("span", null, el("strong", null, file.name), el("em", null, `${size(file.size)} · ${ago(file.at)}`)),
-        word(null, "Open anime", () => go("/anime/" + file.id), { class: "wide-only" }),
-        isHere && word("undo", "Put back", () => back(file)),
-      );
-    return [
-      heading("Trash", items.length, isHere && word("trash", `Empty the trash (${bytes})`, ask)),
-      el("p.note", null, "Files stay here for 30 days, or until you empty it."),
-      grid("lines.rows", items, line),
-    ];
-  }
-
   return async (panel) => {
     const all = await api("tools/cleanup");
     fill(
       panel,
       space(all),
-      !state.app.isHere && el("p.note", null, "Files are only moved to the trash on the computer Aniko runs on."),
-      watched(all.watched),
-      all.copies.length > 0 && twice(all.copies),
+      !state.app.isHere && el("p.only-here", null, "Files can only be put away on the computer Aniko runs on."),
+      watched(all.watched, anime),
+      all.copies.length > 0 && twice(all.copies, copies),
       trash(all.trash),
     );
   };

@@ -684,11 +684,6 @@ h2 em {
   min-width: 0;
 }
 
-.path {
-  color: var(--muted);
-  overflow-wrap: anywhere;
-}
-
 .wide-only {
   white-space: nowrap;
 }
@@ -865,62 +860,6 @@ h2 em {
   pointer-events: auto;
 }
 
-/* --- the library's tools -------------------------------------------------------------- */
-
-.rows > div > .line {
-  border-bottom: 1px solid var(--line);
-}
-
-.inside {
-  padding-left: 1.6rem;
-}
-
-.inside:empty {
-  display: none;
-}
-
-.unmatched em,
-p.unmatched > .icon {
-  color: var(--accent);
-}
-
-p.unmatched {
-  margin: 0.6rem 0;
-}
-
-p.unmatched > .word {
-  margin-left: 0.8rem;
-}
-
-.line .file-edit {
-  display: flex;
-  flex: none;
-  align-items: center;
-}
-
-.file-edit > * {
-  margin-right: 1rem;
-}
-
-.numbers em {
-  overflow-wrap: anywhere;
-}
-
-.space {
-  max-width: 40rem;
-  margin: 1rem 0;
-}
-
-.toast.offer {
-  display: flex;
-  align-items: center;
-}
-
-.offer .word {
-  margin-left: 1rem;
-  color: var(--accent);
-}
-
 /* --- other devices ------------------------------------------------------------------------ */
 
 .content > div > .notes {
@@ -992,20 +931,6 @@ p.unmatched > .word {
 }
 
 /* --- the settings ------------------------------------------------------------------------ */
-
-.line.folder {
-  min-height: 2.8rem;
-}
-
-.line.folder > .icon {
-  flex: none;
-  margin-right: 0.8rem;
-  color: var(--muted);
-}
-
-.place {
-  flex-wrap: nowrap;
-}
 
 .settings > div:nth-child(2) {
   max-width: none;
@@ -1284,29 +1209,6 @@ td:first-child {
   font-size: 1.15rem;
 }
 
-/* --- something to watch ------------------------------------------------------------------------- */
-
-.pick {
-  display: flex;
-  min-height: 16rem;
-}
-
-.pick > .picture {
-  flex: none;
-  width: 9.6rem;
-  height: 14.4rem;
-  margin-right: 1.3rem;
-  border-radius: 6px;
-}
-
-.pick strong {
-  font-size: 1.2rem;
-}
-
-.pick .about {
-  -webkit-line-clamp: 4;
-}
-
 .line .when {
   flex: none;
   margin-left: 1rem;
@@ -1316,21 +1218,6 @@ td:first-child {
 
 h2 .holiday-icon {
   margin-right: 0.5rem;
-}
-
-/* The dot that says something waits for AniList. */
-.face {
-  position: relative;
-}
-
-.face .dot {
-  position: absolute;
-  top: -0.05rem;
-  right: -0.05rem;
-  width: 0.6rem;
-  height: 0.6rem;
-  border-radius: 50%;
-  background: var(--accent);
 }
 
 @media (max-width: 900px) {
@@ -1360,11 +1247,6 @@ h2 .holiday-icon {
     width: 4.5rem;
     height: 4.5rem;
     margin-right: 1rem;
-  }
-
-  .pick > .picture {
-    width: 6rem;
-    height: 9rem;
   }
 
   .addresses {

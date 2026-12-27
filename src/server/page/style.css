@@ -892,6 +892,14 @@ input[type="radio"] {
   color: var(--bad);
 }
 
+.badge.info {
+  color: var(--info);
+}
+
+.badge.on {
+  color: var(--text);
+}
+
 .progress {
   display: block;
   height: 4px;
@@ -1068,9 +1076,15 @@ input[type="radio"] {
 }
 
 .bar .end .symbol:hover,
+.bar .end .symbol.open,
 .bar .end .symbol.on {
   background: none;
   color: var(--text);
+}
+
+.bar .end .bell:hover,
+.bar .end .bell.open {
+  background: rgba(var(--ink), 0.08);
 }
 
 /* How much is new, on the bell. */
@@ -1572,6 +1586,120 @@ input[type="radio"] {
 
 .menu.tall-rows > button {
   height: 36px;
+}
+
+/* What's new, below the bell. */
+.menu.popover {
+  margin: 6px 0 0 -2px;
+}
+
+.news {
+  display: flex;
+  flex-direction: column;
+  width: 358px;
+  max-width: calc(100vw - 34px);
+  max-height: 70vh;
+  margin: -4px;
+}
+
+.news > header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--thin);
+}
+
+.news > header > .chip + .chip {
+  margin-left: 4px;
+}
+
+.news > p {
+  padding: 24px 16px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.pieces {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.piece {
+  display: flex;
+  align-items: flex-start;
+  width: 100%;
+  padding: 10px 12px;
+}
+
+.piece + .piece {
+  border-top: 1px solid var(--thin);
+}
+
+button.piece:hover,
+button.piece:focus-visible {
+  outline: none;
+  background: var(--surface);
+}
+
+.piece > .picture {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 48px;
+  margin-right: 12px;
+  border-radius: 4px;
+  color: var(--faint);
+}
+
+.piece > span:not(.picture) {
+  flex: 1;
+  min-width: 0;
+}
+
+.piece strong {
+  display: block;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 19.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.piece em {
+  display: -webkit-box;
+  margin-top: 2px;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 16px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.piece > i:not(.icon) {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin: 7px 0 0 12px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.piece > time {
+  flex: none;
+  margin: 2px 0 0 12px;
+  color: var(--faint);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.piece > i:not(.icon) + time {
+  margin-left: 6px;
 }
 
 .tip {

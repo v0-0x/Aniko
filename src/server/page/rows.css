@@ -268,60 +268,6 @@
   margin: 2px 0 0 12px;
 }
 
-/* --- what's filled in in a dialog ------------------------------------------------------- */
-
-.asks {
-  display: flex;
-}
-
-.asks > .filled {
-  margin-left: 8px;
-}
-
-.fields > * + * {
-  margin-top: 20px;
-}
-
-.dialog .fields .asked {
-  margin-bottom: 0;
-}
-
-.dialog .fields > .asked:first-child {
-  margin-top: 0;
-}
-
-.fields .asked > .word:not(.select) {
-  margin-left: -14px;
-}
-
-.fields .select {
-  width: 100%;
-}
-
-.fields .two {
-  display: grid;
-  grid-gap: 16px;
-}
-
-.fields .two > .asked {
-  min-width: 0;
-  margin: 0;
-}
-
-.pair {
-  display: flex;
-}
-
-.pair > * + * {
-  margin-left: 8px;
-}
-
-@media (min-width: 640px) {
-  .fields .two {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
 @media (min-width: 1024px) {
   .rows.two-wide {
     display: grid;
