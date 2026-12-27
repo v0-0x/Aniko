@@ -1,12 +1,13 @@
 //! A newer Sabiko: what's new in it, and installing it.
 
-use egui::{Frame, Margin, RichText, Ui, vec2};
+use egui::{RichText, Ui, vec2};
 use lucide_icons::Icon;
 
 use super::cx::{Action, Cx};
 use super::theme::{self, Theme};
 use super::widgets::{
-    Look, button, icon, icon_button, line, muted, progress_line, scrolled_at, spinner,
+    Below, Button, Look, Note, Size, button, command_line, icon, muted, paragraph, progress_line,
+    scrolled_at,
 };
 use crate::settings::Settings;
 use crate::updates::{self, Stage, Status, Version};
@@ -19,8 +20,8 @@ pub fn banner(ui: &mut Ui, cx: &mut Cx<'_>) {
     let is_news = status.is_available || status.stage != Stage::Idle;
     let is_put_off = || updates::is_put_off(cx.backend, latest);
     if status.is_installing() || (is_news && !is_put_off()) {
+        ui.add_space(24.0);
         panel(ui, cx, &status, latest, true);
-        ui.add_space(14.0);
     }
 }
 
@@ -28,136 +29,160 @@ fn panel(ui: &mut Ui, cx: &Cx<'_>, status: &Status, latest: &Version, is_on_home
     let theme = Theme::of(ui.ctx());
     let name = latest.name();
     let how = updates::can_install();
-    let title = match status.stage {
-        Stage::Idle => format!("Aniko {name} is available"),
-        Stage::Ready if status.command.is_empty() => format!("Aniko {name} is installed"),
-        Stage::Ready => format!("Aniko {name} is ready to install"),
-        Stage::Failed => "Aniko couldn't be updated".to_owned(),
-        _ => format!("Updating to Aniko {name}"),
+    let has_command = !status.command.is_empty();
+    let (symbol, color, title) = match status.stage {
+        Stage::Idle => (
+            Some(Icon::CircleArrowUp),
+            theme.text,
+            format!("Aniko {name} is available"),
+        ),
+        Stage::Ready if has_command => (
+            Some(Icon::Download),
+            theme.text,
+            format!("Aniko {name} is ready to install"),
+        ),
+        Stage::Ready => (
+            Some(Icon::Check),
+            theme.good(),
+            format!("Aniko {name} is installed"),
+        ),
+        Stage::Failed => (
+            Some(Icon::TriangleAlert),
+            theme.bad(),
+            "Aniko couldn't be updated".to_owned(),
+        ),
+        _ => (None, theme.text, format!("Updating to Aniko {name}")),
     };
-    let text = match (status.stage, &how) {
-        (Stage::Idle, Err(why)) => why.clone(),
-        (Stage::Idle, Ok(_)) if status.change_count > 0 => {
-            format!(
-                "{} since your version",
-                count(status.change_count, "change")
-            )
-        }
-        (Stage::Idle, Ok(how)) => (*how).to_owned(),
-        _ => status.message.clone(),
-    };
-    Frame::new()
-        .fill(theme.surface)
-        .corner_radius(10.0)
-        .inner_margin(Margin::symmetric(20, 16))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
-                ui.vertical(|ui| {
-                    ui.set_width(ui.available_width() - 260.0);
-                    ui.spacing_mut().item_spacing.y = 3.0;
-                    ui.label(RichText::new(title).font(theme::medium(15.0)));
-                    muted(ui, text);
-                });
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.spacing_mut().item_spacing.x = 4.0;
-                    main_button(ui, cx, status, how.is_ok());
-                    if is_on_home
-                        && !status.is_installing()
-                        && button(ui, Look::Word, None, "Later").clicked()
-                    {
-                        updates::put_off(cx.backend, latest);
-                    }
-                });
-            });
-            if status.is_installing() {
-                working(ui, status);
-            }
-            if !status.command.is_empty() {
-                command(ui, &status.command);
-            }
-            match status.stage {
-                Stage::Idle => changes(ui, status),
-                Stage::Failed if !status.log.is_empty() => {
-                    ui.collapsing("What the programs printed", |ui| output(ui, &status.log));
-                }
-                _ => {}
-            }
+    let text = if status.stage == Stage::Idle {
+        let change_count = (status.change_count > 0).then(|| {
+            let changes = count(status.change_count, "change");
+            format!("{changes} since your version")
         });
-}
+        let lines = [change_count, how.as_ref().err().cloned()];
+        lines.into_iter().flatten().collect::<Vec<_>>().join("\n")
+    } else {
+        status.message.clone()
+    };
 
-fn main_button(ui: &mut Ui, cx: &Cx<'_>, status: &Status, can_install: bool) {
-    let (symbol, label) = match status.stage {
-        Stage::Idle => (Icon::Download, "Update"),
-        Stage::Failed => (Icon::RotateCcw, "Try again"),
-        Stage::Ready => (Icon::RefreshCw, "Restart Aniko"),
-        _ => {
-            spinner(ui, 18.0);
+    let id = ui.scope_id().with("shows-changes");
+    let mut is_open: bool = ui.data(|d| d.get_temp(id)).unwrap_or_default();
+    let has_news = !status.changes.is_empty() || !status.note.is_empty();
+    let mut news = |ui: &mut Ui| changes(ui, status);
+    let mut work = |ui: &mut Ui| working(ui, status);
+    let mut by_hand = |ui: &mut Ui| by_hand(ui, cx, status);
+    let below: Option<Below<'_>> = match status.stage {
+        Stage::Idle if is_open && has_news => Some(&mut news),
+        Stage::Idle => None,
+        Stage::Ready | Stage::Failed if has_command => Some(&mut by_hand),
+        Stage::Failed if !status.log.is_empty() => Some(&mut by_hand),
+        Stage::Ready | Stage::Failed => None,
+        _ => Some(&mut work),
+    };
+    let buttons = |ui: &mut Ui| {
+        if status.is_installing() {
             return;
         }
+        let small = |label| Button::new(label).size(Size::Small);
+        if is_on_home && small("Later").look(Look::Quiet).show(ui).clicked() {
+            updates::put_off(cx.backend, latest);
+        }
+        match status.stage {
+            Stage::Ready if !has_command => restart_button(ui, cx),
+            Stage::Idle | Stage::Failed if how.is_ok() => {
+                let (symbol, label) = match status.stage {
+                    Stage::Idle => (Icon::Download, "Update"),
+                    _ => (Icon::RotateCcw, "Retry"),
+                };
+                let install = small(label).look(Look::Filled).with(symbol);
+                if install.show(ui).clicked() {
+                    cx.backend.attempt(updates::install);
+                }
+            }
+            _ => {}
+        }
+        if status.stage == Stage::Idle && has_news {
+            let arrow = if is_open {
+                Icon::ChevronUp
+            } else {
+                Icon::ChevronDown
+            };
+            if small("What's new").then(arrow).show(ui).clicked() {
+                is_open = !is_open;
+                ui.data_mut(|d| d.insert_temp(id, is_open));
+            }
+        }
     };
-    let is_ready = status.stage == Stage::Ready;
-    if !(is_ready || can_install) || !button(ui, Look::Filled, Some(symbol), label).clicked() {
-        return;
-    }
-    if is_ready {
+    let note = Note::new(symbol, color, &title).text(&text);
+    note.show(ui, buttons, below);
+}
+
+fn restart_button(ui: &mut Ui, cx: &Cx<'_>) {
+    let restart = Button::new("Restart Aniko").look(Look::Filled);
+    let restart = restart.size(Size::Small).with(Icon::RefreshCw);
+    if restart.show(ui).clicked() {
         cx.backend.restart();
-    } else {
-        cx.backend.attempt(updates::install);
     }
 }
 
 fn working(ui: &mut Ui, status: &Status) {
-    ui.add_space(10.0);
     let size = vec2(ui.available_width(), 4.0);
     let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
     progress_line(ui.painter(), rect, status.progress.unwrap_or_default());
     if let Some(last) = status.log.last() {
+        ui.add_space(8.0);
         let color = Theme::of(ui.ctx()).faint;
-        let last = RichText::new(last).monospace().size(11.5).color(color);
-        ui.add(egui::Label::new(last).truncate());
+        paragraph(ui, last, theme::mono(12.0), color, 18.0, 1);
     }
 }
 
-/// To run in a terminal, with a button to copy it.
-fn command(ui: &mut Ui, command: &str) {
-    ui.add_space(8.0);
-    line(ui, |ui| {
-        if icon_button(ui, Icon::Copy, "Copy").clicked() {
-            ui.ctx().copy_text(command.to_owned());
-        }
-        let command = RichText::new(command).monospace().size(12.5);
-        ui.add(egui::Label::new(command).truncate());
-    });
+/// What the user has to do, and what the programs that couldn't printed.
+fn by_hand(ui: &mut Ui, cx: &Cx<'_>, status: &Status) {
+    ui.spacing_mut().item_spacing.y = 12.0;
+    if !status.command.is_empty() {
+        command_line(ui, &status.command);
+    }
+    if status.stage == Stage::Ready {
+        restart_button(ui, cx);
+    } else if !status.log.is_empty() {
+        let theme = Theme::of(ui.ctx());
+        let title = RichText::new("Output").size(12.0).color(theme.faint);
+        ui.collapsing(title, |ui| {
+            scrolled_at(224.0).show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                for line in &status.log {
+                    let line = RichText::new(line).font(theme::mono(12.0));
+                    ui.label(line.color(theme.ink(0.8)));
+                }
+            });
+        });
+    }
 }
 
 fn changes(ui: &mut Ui, status: &Status) {
-    if status.changes.is_empty() && status.note.is_empty() {
-        return;
+    const LINE: f32 = 20.0;
+    let theme = Theme::of(ui.ctx());
+    let font = theme::sans(14.0);
+    if !status.note.is_empty() {
+        let note = &status.note;
+        paragraph(ui, note, font.clone(), theme.muted, LINE, usize::MAX);
+        ui.add_space(8.0);
     }
-    ui.add_space(6.0);
-    ui.collapsing("What's new in it", |ui| {
-        if !status.note.is_empty() {
-            muted(ui, &status.note);
+    for (index, change) in status.changes.iter().enumerate() {
+        if index > 0 {
+            ui.add_space(6.0);
         }
-        scrolled_at(260.0).show(ui, |ui| {
-            for change in &status.changes {
-                ui.label(change);
-            }
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            paragraph(ui, "•", font.clone(), theme.faint, LINE, 1);
+            paragraph(ui, change, font.clone(), theme.text, LINE, usize::MAX);
         });
-        let left = status.change_count.saturating_sub(status.changes.len());
-        if left > 0 {
-            muted(ui, format!("and {left} more"));
-        }
-    });
-}
-
-fn output(ui: &mut Ui, log: &[String]) {
-    scrolled_at(220.0).show(ui, |ui| {
-        for line in log {
-            ui.label(RichText::new(line).monospace().size(11.5));
-        }
-    });
+    }
+    let left = status.change_count.saturating_sub(status.changes.len());
+    if left > 0 {
+        ui.add_space(8.0);
+        let more = format!("and {}", count(left, "more change"));
+        paragraph(ui, &more, theme::sans(12.0), theme.faint, 16.0, 1);
+    }
 }
 
 /// What the settings say of this version, and of newer ones.

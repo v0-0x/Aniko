@@ -2,12 +2,13 @@
 
 use std::sync::Arc;
 
-use egui::RichText;
 use lucide_icons::Icon;
 
 use super::cx::Cx;
 use super::theme::{self, Theme};
-use super::widgets::{Look, button, empty, icon, icon_button, line, muted, progress_line};
+use super::widgets::{
+    Below, Button, Look, Note, Size, button, command_line, empty, muted, paragraph, progress_line,
+};
 use crate::backend::Backend;
 use crate::jobs::Fetch;
 use crate::programs::{self, Program, Progress};
@@ -44,28 +45,72 @@ impl ProgramsNotice {
         }
         let theme = Theme::of(ui.ctx());
         let names: Vec<_> = missing.iter().map(|p| p.name).collect();
+        let title = if is_installing {
+            "Installing the programs Aniko uses…".to_owned()
+        } else {
+            format!("Aniko needs {}", listed(&names))
+        };
+        let can_install = missing.iter().all(|program| program.can_install());
+        let progress: Vec<_> = names
+            .iter()
+            .filter_map(|name| Some((*name, cx.backend.installer.progress(name)?)))
+            .collect();
+        let failures: Vec<_> = progress
+            .iter()
+            .filter(|(_, progress)| progress.has_failed)
+            .map(|(name, progress)| format!("{name} ({})", progress.message))
+            .collect();
+        let text = if is_installing {
+            let now = progress.iter().find(|(_, p)| !p.has_failed);
+            now.map_or("Starting…".to_owned(), |(_, p)| p.message.clone())
+        } else if !failures.is_empty() {
+            format!("Not installed: {}", failures.join(", "))
+        } else if can_install {
+            "Aniko can download them. No administrator rights needed.".to_owned()
+        } else {
+            let them = if missing.len() == 1 { "it" } else { "them" };
+            format!("Get {them} like this, then check again.")
+        };
         let (mut hides, mut looks) = (false, false);
-        ui.add_space(16.0);
-        line(ui, |ui| {
-            ui.label(icon(Icon::Wrench, 16.0).color(theme.accent));
-            let verb = if names.len() == 1 { "isn't" } else { "aren't" };
-            let text = format!("{} {verb} installed", names.join(" and "));
-            ui.label(RichText::new(text).font(theme::medium(15.0)));
-            ui.add_space(8.0);
-            let can_install = missing.iter().all(|program| program.can_install());
-            if missing.len() > 1 && can_install && !is_installing {
-                let label = "Install missing programs";
-                if button(ui, Look::Filled, Some(Icon::Download), label).clicked() {
-                    programs::install(cx.backend, missing.iter().map(|p| p.name));
-                }
+        let buttons = |ui: &mut egui::Ui| {
+            let hide = Button::icon(Icon::X, "Hide").size(Size::Small);
+            hides = hide.show(ui).clicked();
+            if is_installing {
+                return;
             }
-            looks = button(ui, Look::Word, Some(Icon::RefreshCw), "Check again").clicked();
-            hides = icon_button(ui, Icon::X, "Don't show this again").clicked();
-        });
-        for program in &missing {
-            muted(ui, format!("{}: {}", program.name, program.about));
-            how_to_get(ui, cx, program);
-        }
+            let small = |label| Button::new(label).size(Size::Small);
+            if !can_install {
+                let check = small("Check again").with(Icon::RefreshCw);
+                looks = check.show(ui).clicked();
+                return;
+            }
+            let label = if failures.is_empty() {
+                "Install"
+            } else {
+                "Try again"
+            };
+            let install = small(label).look(Look::Filled).with(Icon::Download);
+            if install.show(ui).clicked() {
+                programs::install(cx.backend, names.iter().copied());
+            }
+        };
+        let mut by_hand = |ui: &mut egui::Ui| {
+            for (index, program) in missing.iter().enumerate() {
+                if index > 0 {
+                    ui.add_space(16.0);
+                }
+                let about = format!("{}: {}", program.name, program.about);
+                paragraph(ui, &about, theme::sans(13.0), theme.muted, 19.5, 2);
+                how_to_get(ui, cx, program);
+            }
+        };
+        let below: Option<Below<'_>> = if can_install {
+            None
+        } else {
+            Some(&mut by_hand)
+        };
+        let note = Note::new(Icon::Wrench, theme.warning(), &title).text(&text);
+        note.show_missing(ui, buttons, below);
         if hides {
             let is_saved = programs::hide(&cx.backend.db, missing);
             cx.backend.report(is_saved);
@@ -78,6 +123,14 @@ impl ProgramsNotice {
     fn look(&mut self, cx: &Cx<'_>) {
         let look = |b: &Arc<Backend>| Ok(programs::missing(b));
         self.missing.start(cx.backend.run(look));
+    }
+}
+
+/// Names as in a sentence: "one, two and three".
+fn listed(names: &[&str]) -> String {
+    match names {
+        [first @ .., last] if !first.is_empty() => format!("{} and {last}", first.join(", ")),
+        _ => names.concat(),
     }
 }
 
@@ -111,19 +164,14 @@ pub fn how_to_get(ui: &mut egui::Ui, cx: &Cx<'_>, program: &Program) {
         }
         return;
     }
-    ui.horizontal(|ui| match program.install_command() {
-        Some(command) => {
-            if icon_button(ui, Icon::Copy, "Copy the command").clicked() {
-                ui.copy_text(command.clone());
-            }
-            ui.label(RichText::new(command).font(theme::mono(12.0)));
-        }
+    match program.install_command() {
+        Some(command) => command_line(ui, &command),
         None => {
             if button(ui, Look::Word, Some(Icon::ExternalLink), "How to install").clicked() {
                 ui.ctx().open_url(egui::OpenUrl::new_tab(program.page));
             }
         }
-    });
+    }
 }
 
 fn installing(ui: &mut egui::Ui, progress: &Progress) {

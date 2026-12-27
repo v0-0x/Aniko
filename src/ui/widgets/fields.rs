@@ -18,7 +18,7 @@ const HEIGHT: f32 = 36.0;
 
 /// A line to write on.
 pub fn text_field(ui: &mut Ui, text: &mut String, hint: &str, width: f32) -> Response {
-    show_text_field(ui, TextEdit::singleline(text), hint, width, 2)
+    show_text_field(ui, TextEdit::singleline(text), hint, width, (2, HEIGHT))
 }
 
 /// The same with an icon at its start.
@@ -29,28 +29,46 @@ pub fn icon_field(
     hint: &str,
     width: f32,
 ) -> Response {
-    let response = show_text_field(ui, TextEdit::singleline(text), hint, width, 28);
+    let response = show_text_field(ui, TextEdit::singleline(text), hint, width, (28, HEIGHT));
     let at = response.rect.left_center() + vec2(10.0, 0.0);
     let color = Theme::of(ui.ctx()).faint;
     paint_icon(ui.painter(), at, symbol, 16.0, color);
     response
 }
 
+/// The same in large letters, for what a page is about.
+pub fn large_field(ui: &mut Ui, symbol: Icon, text: &mut String, hint: &str) -> Response {
+    let font = theme::sans(18.0);
+    let hint = RichText::new(hint).font(font.clone());
+    let field = TextEdit::singleline(text).font(font);
+    let response = show_text_field(ui, field, hint, f32::INFINITY, (36, 48.0));
+    // On a whole pixel.
+    let at = response.rect.left_center() + vec2(12.0, 0.5);
+    let color = Theme::of(ui.ctx()).faint;
+    paint_icon(ui.painter(), at, symbol, 20.0, color);
+    response
+}
+
 /// The same for more than one line.
 pub fn text_area(ui: &mut Ui, text: &mut String, hint: &str, width: f32) -> Response {
     let field = TextEdit::multiline(text).desired_rows(3);
-    show_text_field(ui, field, hint, width, 2)
+    show_text_field(ui, field, hint, width, (2, HEIGHT))
 }
 
 /// The same for a password.
 pub fn secret_field(ui: &mut Ui, text: &mut String, hint: &str, width: f32) -> Response {
     let field = TextEdit::singleline(text).password(true);
-    show_text_field(ui, field, hint, width, 2)
+    show_text_field(ui, field, hint, width, (2, HEIGHT))
 }
 
 /// `left` is the room before the text.
-fn show_text_field(ui: &mut Ui, field: TextEdit<'_>, hint: &str, width: f32, left: i8) -> Response {
-    let theme = Theme::of(ui.ctx());
+fn show_text_field(
+    ui: &mut Ui,
+    field: TextEdit<'_>,
+    hint: impl Into<RichText>,
+    width: f32,
+    (left, height): (i8, f32),
+) -> Response {
     let margin = Margin {
         left,
         right: 2,
@@ -58,11 +76,10 @@ fn show_text_field(ui: &mut Ui, field: TextEdit<'_>, hint: &str, width: f32, lef
         bottom: 8,
     };
     let field = field
-        .hint_text(RichText::new(hint).color(theme.faint))
-        .margin(margin)
+        .hint_text(hint.into())
         .align(Align2::LEFT_CENTER)
-        .min_size(vec2(0.0, HEIGHT))
-        .frame(egui::Frame::NONE)
+        .min_size(vec2(0.0, height))
+        .frame(egui::Frame::NONE.inner_margin(margin))
         .desired_width(width);
     let response = with_text_menu(ui, field);
     line_below(ui, &response, response.has_focus());

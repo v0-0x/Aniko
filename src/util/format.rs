@@ -133,12 +133,12 @@ pub fn count(n: usize, noun: &str) -> String {
     format!("{n} {noun}{}", if n == 1 { "" } else { "s" })
 }
 
-/// `21:30` in the local time zone.
+/// `21:30` in the local time zone, as it's written there.
 pub fn time_of_day(unix: i64) -> String {
     Local
         .timestamp_opt(unix, 0)
         .single()
-        .map_or_else(String::new, |t| t.format("%H:%M").to_string())
+        .map_or_else(String::new, super::region::time)
 }
 
 /// AniList's `NOT_YET_RELEASED` as `Not yet released`.

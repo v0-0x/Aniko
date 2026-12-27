@@ -88,7 +88,7 @@ async fn status(State(backend): Of) -> Json<Value> {
         "manga": backend.manga_downloads.active_count(),
         "torrents": if shows_torrents { backend.torrents.active_count() } else { 0 },
         "hasServer": backend.sharing.has_hub(),
-        "canSync": backend.sharing.has_company(),
+        "canSync": !backend.sharing.company().is_empty(),
         "canUpload": !backend.sharing.takers().is_empty(),
     }))
 }

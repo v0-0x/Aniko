@@ -1,7 +1,8 @@
 //! Schedule: what airs in the coming week.
 
 use chrono::{Days, Local, NaiveDate, TimeZone};
-use egui::{Align2, Rect, RichText, Role, Sense, WidgetInfo, pos2, vec2};
+use egui::text::TextFormat;
+use egui::{Align2, Rect, Role, Sense, WidgetInfo, pos2, vec2};
 use lucide_icons::Icon;
 
 use super::content;
@@ -12,17 +13,20 @@ use crate::ui::cx::{Cx, Page, Route};
 use crate::ui::plugins;
 use crate::ui::theme::{self, Theme};
 use crate::ui::widgets::{
-    Look, button, context_menu, empty, failed, grid, loading, menu_item, menu_line,
-    page_title_with, paint_line, paint_picture, tabs,
+    Button, below_empty, chip, context_menu, empty, failed, menu_item, menu_line, page_title_with,
+    paint_line, paint_picture, paint_waiting, paragraph_of,
 };
 use crate::util::format::{countdown, time_of_day};
+use crate::util::region;
 use crate::util::unix_now;
 
 /// Today and the week after it.
 const DAYS: u64 = 8;
-const ROW: f32 = 62.0;
-/// What a row takes of the space above and below it, up to the next one.
-const PADDING: f32 = 13.0;
+/// How high a row is with its line, and the space between two of them.
+const ROW: f32 = 89.0;
+const GAP: f32 = 32.0;
+/// The space between the days.
+const APART: f32 = 32.0;
 
 /// Whether all of it was shown the last time.
 const SHOWS_ALL: &str = "schedule:all";
@@ -45,13 +49,17 @@ impl Page for SchedulePage {
         let was_all = *self.shows_all.get_or_insert_with(read);
         let mut shows_all = was_all;
         content(ui, |ui| {
-            page_title_with(ui, "Schedule", |ui| {
-                // They go from the right.
-                let options = [(true, "All", None), (false, "My list", None)];
-                tabs(ui, &mut shows_all, &options);
-            });
-            ui.add_space(16.0);
+            ui.spacing_mut().item_spacing.y = 0.0;
             plugins::slot(ui, cx, "schedule-screen-top");
+            page_title_with(ui, "Schedule", |ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                for (is_all, name) in [(true, "All"), (false, "My list")] {
+                    if chip(ui, shows_all == is_all, name, None).clicked() {
+                        shows_all = is_all;
+                    }
+                }
+            });
+            ui.add_space(26.0);
             self.days(ui, cx, today, &mut shows_all);
             plugins::slot(ui, cx, "schedule-screen-bottom");
         });
@@ -73,7 +81,12 @@ impl SchedulePage {
     fn days(&mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>, today: NaiveDate, shows_all: &mut bool) {
         let Some(airing) = self.airing.get() else {
             let Some(why) = self.airing.error().map(ToString::to_string) else {
-                loading(ui);
+                for _ in 0..4 {
+                    let size = vec2(ui.available_width(), 80.0);
+                    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+                    paint_waiting(ui, rect, 8);
+                    ui.add_space(16.0);
+                }
                 return;
             };
             let title = "Couldn't load the schedule";
@@ -98,9 +111,7 @@ impl SchedulePage {
             };
             empty(ui, Icon::CalendarDays, "Nothing scheduled", why);
             if !*shows_all {
-                ui.vertical_centered(|ui| {
-                    *shows_all = button(ui, Look::Word, None, "Show all").clicked();
-                });
+                *shows_all = below_empty(ui, Button::new("Show all"));
             }
         }
         for day in (0..DAYS).map(|n| today + Days::new(n)) {
@@ -131,29 +142,33 @@ fn show_day(
     list: &Collection,
 ) {
     let theme = Theme::of(ui.ctx());
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 0.0;
-        let word = |text: &str| RichText::new(text).font(theme::medium(13.0));
-        if is_today {
-            ui.label(word("Today · ").color(theme.text));
+    let format = |color| TextFormat::simple(theme::medium(12.0), color);
+    let today = if is_today { "Today · " } else { "" };
+    let name = region::day(day);
+    let words = [(today, format(theme.text)), (&name, format(theme.muted))];
+    paragraph_of(ui, words, 20.0, 1);
+    ui.add_space(4.0);
+
+    let columns = match ui.ctx().content_rect().width() {
+        1536.0.. => 3,
+        768.0.. => 2,
+        _ => 1,
+    };
+    let count = episodes.len().div_ceil(columns);
+    let size = vec2(ui.available_width(), 1.0 + count as f32 * ROW);
+    let (area, _) = ui.allocate_exact_size(size, Sense::hover());
+    ui.painter()
+        .hline(area.x_range(), area.top() + 0.5, theme.line());
+    let width = (area.width() + GAP) / columns as f32 - GAP;
+    for (index, episode) in episodes.iter().enumerate() {
+        let cell = vec2((index % columns) as f32, (index / columns) as f32);
+        let at = area.min + vec2(0.0, 1.0) + cell * vec2(width + GAP, ROW);
+        let rect = Rect::from_min_size(at, vec2(width, ROW));
+        if ui.is_rect_visible(rect) {
+            show_episode(ui, cx, episode, list, rect);
         }
-        let name = day.format("%A, %-d %B").to_string();
-        ui.label(word(&name).color(theme.muted));
-    });
-    let left = ui.max_rect().x_range();
-    ui.painter().hline(left, ui.cursor().top(), theme.line());
-    ui.add_space(PADDING);
-    grid(
-        ui,
-        episodes.len(),
-        420.0,
-        |_| ROW,
-        |ui, index, rect| {
-            let rect = rect.expand2(vec2(0.0, PADDING));
-            show_episode(ui, cx, episodes[index], list, rect);
-        },
-    );
-    ui.add_space(PADDING + 30.0);
+    }
+    ui.add_space(APART);
 }
 
 fn show_episode(
@@ -179,20 +194,22 @@ fn show_episode(
     let left = episode.airing_at - unix_now();
     let strength = if left < 0 { 0.6 } else { 1.0 };
     let painter = ui.painter();
-    let line = theme.ink(0.08 + 0.37 * hover);
-    painter.hline(rect.x_range(), rect.bottom(), (1.0, line));
+    let color = theme.thin.lerp_to_gamma(theme.ink(0.45), hover);
+    let line = (1.0, color.gamma_multiply(strength));
+    painter.hline(rect.x_range(), rect.bottom() - 0.5, line);
     let cover = Rect::from_min_size(rect.min + vec2(0.0, 12.0), vec2(44.0, 64.0));
-    painter.rect_filled(cover, 4.0, theme.surface);
-    paint_picture(ui, cx.images, media.cover(), cover, 4.0, strength);
+    painter.rect_filled(cover, 8.0, theme.surface);
+    paint_picture(ui, cx.images, media.cover(), cover, 8.0, strength);
 
     let text = theme.text.gamma_multiply(strength);
     let muted = theme.muted.gamma_multiply(strength);
     let painter = ui.painter();
+    let middle = cover.center().y;
     let time = painter.text(
-        pos2(rect.right(), rect.center().y - 11.0),
+        pos2(rect.right(), middle - 9.0),
         Align2::RIGHT_CENTER,
         time_of_day(episode.airing_at),
-        theme::medium(14.0),
+        theme::medium(16.0),
         text,
     );
     let until = if left < 0 {
@@ -201,18 +218,18 @@ fn show_episode(
         format!("in {}", countdown(left))
     };
     let until = painter.text(
-        pos2(rect.right(), rect.center().y + 10.0),
+        pos2(rect.right(), middle + 13.0),
         Align2::RIGHT_CENTER,
         until,
         theme::sans(12.0),
-        muted,
+        theme.faint.gamma_multiply(strength),
     );
-    let at = pos2(cover.right() + 16.0, rect.center().y - 20.0);
+    let at = pos2(cover.right() + 16.0, middle - 20.0);
     let width = time.left().min(until.left()) - at.x - 16.0;
-    paint_line(painter, at, title, theme::medium(14.5), text, width);
-    let at = at + vec2(0.0, 22.0);
+    paint_line(painter, at, title, theme::medium(16.0), text, width);
+    let at = at + vec2(0.0, 23.5);
     let facts = facts(episode, entry);
-    paint_line(painter, at, &facts, theme::sans(13.0), muted, width);
+    paint_line(painter, at, &facts, theme::sans(14.0), muted, width);
 
     context_menu(&response).show(|ui| {
         if menu_item(ui, Icon::Info, "Anime page") {

@@ -106,7 +106,7 @@ pub fn episode_card(
     if image.is_empty() {
         let center = frame.picture.center();
         let number = episode.number.to_string();
-        let (font, color) = (theme::bold(30.0), Theme::of(ui.ctx()).ink(0.15));
+        let (font, color) = (theme::bold(30.0), Theme::of(ui.ctx()).on_dark().ink(0.15));
         ui.painter()
             .text(center, Align2::CENTER_CENTER, number, font, color);
     }
