@@ -14,8 +14,8 @@ use crate::extensions::{ConfigField, Extension, LogLine};
 use crate::ui::cx::Cx;
 use crate::ui::theme::{self, Theme};
 use crate::ui::widgets::{
-    Look, button, dialog, dialog_buttons, dialog_note, dialog_scrolled, dropdown_of, icon_field,
-    labeled, scrolled_at, switch, text_field, words,
+    Look, button, dialog, dialog_buttons, dialog_note, dialog_question, dialog_scrolled,
+    dropdown_of, icon_field, labeled, scrolled_at, switch, text_field, words,
 };
 
 /// How wide what's in most of them is, and in the one with a log.
@@ -151,7 +151,7 @@ impl ExtensionsPage {
         let title = format!("Uninstall {}?", extension.manifest.name);
         let mut is_done = false;
         let shown = dialog(ui, "remove extension", &title, WIDTH, |ui| {
-            dialog_note(ui, "Its settings and what it kept go too.");
+            dialog_question(ui, "Its settings and what it kept go too.");
             dialog_buttons(ui, |ui| {
                 if button(ui, Look::Danger, None, "Uninstall").clicked() {
                     let id = extension.manifest.id.clone();

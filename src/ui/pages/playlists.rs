@@ -12,15 +12,15 @@ use crate::playlists::{self, Item, Playlist};
 use crate::ui::cx::{Action, Cx, Page, Route};
 use crate::ui::theme::{self, Theme};
 use crate::ui::widgets::{
-    Look, back_word, button, context_menu, dialog, dialog_buttons, dialog_note, empty, icon_button,
-    lined_rows, list_row, menu_item, menu_line, page_title, paint_icon, paint_picture, text_field,
-    title_and_facts, words,
+    Look, back_word, button, context_menu, dialog, dialog_buttons, dialog_question, empty,
+    icon_button, lined_rows, list_row, menu_item, menu_line, page_title, paint_icon, paint_picture,
+    text_field, title_and_facts, words,
 };
 use crate::util::Result;
 use crate::util::format::count;
 
 /// How wide the dialogs are.
-const DIALOG: f32 = 372.0;
+const DIALOG: f32 = 370.0;
 
 #[derive(Default)]
 pub struct PlaylistsPage {
@@ -216,7 +216,7 @@ impl PlaylistPage {
             Some(Ask::Delete) => {
                 let title = format!("Delete {}?", list.name);
                 dialog(ui.ctx(), "delete playlist", &title, DIALOG, |ui| {
-                    dialog_note(ui, "The episodes stay in your library.");
+                    dialog_question(ui, "The episodes stay in your library.");
                     dialog_buttons(ui, |ui| {
                         if button(ui, Look::Danger, None, "Delete").clicked() {
                             is_done = report(cx, playlists::delete(db, &list.id));
