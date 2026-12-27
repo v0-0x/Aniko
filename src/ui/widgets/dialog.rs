@@ -71,7 +71,11 @@ pub fn dialog_note(ui: &mut Ui, text: &str) {
 pub fn dialog_scrolled(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     const AROUND: f32 = 150.0;
     let window = ui.ctx().content_rect().height();
-    let height = (window * 0.88 - AROUND).max(120.0);
+    dialog_scrolled_at(ui, (window * 0.88 - AROUND).max(120.0), add);
+}
+
+/// The same with a height of its own.
+pub fn dialog_scrolled_at(ui: &mut Ui, height: f32, add: impl FnOnce(&mut Ui)) {
     // As wide as the dialog, for its handle to be at the edge.
     let area = ui.available_rect_before_wrap();
     let wide = area.expand2(vec2(SIDE, 0.0));

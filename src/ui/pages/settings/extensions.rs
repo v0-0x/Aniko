@@ -1,29 +1,34 @@
 //! Where extensions come from.
 
-use lucide_icons::Icon;
+use egui::Ui;
 
-use super::{committed_field, setting, toggle};
+use super::fields::Typed;
+use super::looking;
+use super::rows::{Row, setting_below, toggle};
 use crate::settings::Settings;
 use crate::ui::cx::{Cx, Route};
-use crate::ui::widgets::{Look, button};
+use crate::ui::widgets::{Button, Look, Size};
 
-pub fn show(ui: &mut egui::Ui, cx: &mut Cx<'_>, settings: &mut Settings) {
+pub fn show(ui: &mut Ui, cx: &mut Cx<'_>, settings: &mut Settings) {
     let extensions = &mut settings.extensions;
-    let help = "The address of the list of extensions. Seanime's works.";
-    setting(ui, "Marketplace", help, |ui| {
-        let address = &mut extensions.marketplace_url;
-        committed_field(ui, "marketplace", address, "https://…", 420.0, false);
+    looking::group(ui, "Extensions", "", |ui| {
+        let help = "Any compatible extension index works.";
+        setting_below(ui, "Marketplace URL", help, |ui| {
+            Typed::new("https://…").show(ui, &mut extensions.marketplace_url);
+        });
+        let help = "Installs newer versions when Aniko starts.";
+        let updates = &mut extensions.auto_update;
+        toggle(ui, "Keep extensions up to date", help, updates);
     });
-    let help = "Installs newer versions when Aniko starts.";
-    toggle(
-        ui,
-        "Keep extensions up to date",
-        help,
-        &mut extensions.auto_update,
-    );
-    setting(ui, "Your extensions", "And the marketplace's.", |ui| {
-        if button(ui, Look::Word, Some(Icon::Puzzle), "Open").clicked() {
-            cx.open(Route::Extensions);
-        }
+    looking::group(ui, "Your extensions", "", |ui| {
+        let row = Row::new("Installed extensions and the marketplace")
+            .help("Manage them on the Extensions page.")
+            .words("install update marketplace");
+        row.beside(ui, |ui| {
+            let button = Button::new("Open").look(Look::Quiet).size(Size::Small);
+            if button.show(ui).clicked() {
+                cx.open(Route::Extensions);
+            }
+        });
     });
 }

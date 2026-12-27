@@ -72,18 +72,25 @@ pub enum ToolsTab {
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum Section {
     #[default]
-    Library,
+    Account,
+    Alerts,
+    Appearance,
     Playback,
+    Discord,
+    Mpv,
+    /// Of videos, for browsers and TVs.
+    Conversion,
+    Library,
+    /// Watching online.
     Online,
-    Downloads,
     Torrents,
     Manga,
     Extensions,
-    Appearance,
-    Desktop,
-    Network,
-    Account,
     Devices,
+    Network,
+    Desktop,
+    /// Backups, and where everything is kept.
     Data,
+    Logs,
     Updates,
 }

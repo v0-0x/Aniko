@@ -1,118 +1,123 @@
-//! Settings. A change is saved as it's made.
+//! Settings: their pages at the left, the open one or what's looked for
+//! beside them. A change is saved as it's made.
 
+mod account;
 mod appearance;
 mod backup;
+mod conversion;
 mod data;
 mod desktop;
 mod devices;
-mod downloads;
 mod extensions;
+mod fields;
+mod home_rows;
+mod installed;
 mod library;
-pub mod looking;
+mod logs;
+mod looking;
 mod manga;
+mod mpv;
 mod network;
 mod online;
+pub mod parts;
 mod playback;
+mod rows;
+mod sidebar;
+mod subtitles;
 mod torrents;
+mod updates;
 
-use std::path::PathBuf;
-
-use egui::{Id, RichText, Sense, Slider, TextEdit};
+use egui::style::ScrollAnimation;
+use egui::{Align, Rect, Sense, Ui, UiBuilder, pos2, vec2};
 use lucide_icons::Icon;
 
+use self::installed::Installed;
+use self::looking::part;
+use self::parts::{PARTS, Page as SettingsOf, Part};
+use self::rows::{paragraph, words_of};
 use super::content;
-use crate::settings::{NotifySettings, Settings};
-use crate::ui::cx::{Action, Cx, Page, Section};
-use crate::ui::folder_choice::choose_folder;
+use crate::settings::Settings;
+use crate::ui::cx::{Cx, Page, Section};
 use crate::ui::theme::{self, Theme};
-use crate::ui::updates;
-use crate::ui::widgets::{
-    Look, button, empty, muted, page_title, paint_picture, secret_field, switch, tabs, text_field,
-    with_text_menu,
-};
+use crate::ui::widgets::{BAR_HEIGHT, empty, paint_icon};
 
-/// The sections, each with its name and other words it's looked for by.
-const SECTIONS: [(Section, &str, &str); 14] = [
-    (Section::Library, "Library", "scan files"),
-    (Section::Playback, "Playback", "player video"),
-    (Section::Online, "Watching online", "streaming ani-cli"),
-    (Section::Downloads, "Downloads", ""),
-    (
-        Section::Torrents,
-        "Torrents",
-        "qbittorrent transmission nyaa rss",
-    ),
-    (Section::Manga, "Manga", "reader"),
-    (Section::Extensions, "Extensions", "marketplace plugins"),
-    (Section::Appearance, "Appearance", "ui look"),
-    (Section::Desktop, "Desktop app", "programs install"),
-    (
-        Section::Network,
-        "Network",
-        "web page browser phone tv transcoding ffmpeg",
-    ),
-    (
-        Section::Account,
-        "Account",
-        "anilist login notifications alerts",
-    ),
-    (
-        Section::Devices,
-        "Devices",
-        "sharing network tv hub sync parental",
-    ),
-    (Section::Data, "Data", "backup cache logs"),
-    (Section::Updates, "Updates", "version about beta"),
-];
+/// How wide the window is at least for the pages' names to be beside them.
+const WIDE: f32 = 768.0;
+/// From here on, a page begins beside the names, not beside the title.
+const WIDER: f32 = 1024.0;
+/// How wide what's at the left is, and a page of settings at most.
+const SIDEBAR: f32 = 224.0;
+const WIDEST: f32 = 896.0;
 
 #[derive(Default)]
 pub struct SettingsPage {
     section: Section,
+    /// Whether it's still to be scrolled to.
+    goes_there: bool,
     /// What's being looked for in all of them.
     looked_for: String,
+    installed: Installed,
+    backup: backup::BackupSection,
     data: data::DataSection,
     devices: devices::DevicesSection,
+    logs: logs::LogsSection,
     network: network::NetworkSection,
 }
 
 impl SettingsPage {
     pub fn at(section: Section) -> Self {
-        Self {
-            section,
-            ..Self::default()
-        }
+        let mut page = Self::default();
+        page.open(section);
+        page
+    }
+
+    fn open(&mut self, section: Section) {
+        self.looked_for.clear();
+        self.section = section;
+        self.goes_there = true;
     }
 }
 
 impl Page for SettingsPage {
-    fn show(&mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>) {
+    fn show(&mut self, ui: &mut Ui, cx: &mut Cx<'_>) {
         let mut settings = cx.settings.clone();
         content(ui, |ui| {
-            ui.set_max_width(ui.available_width().min(1040.0));
-            ui.horizontal(|ui| {
-                page_title(ui, "Settings");
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    text_field(ui, &mut self.looked_for, "Find a setting", 220.0);
-                });
-            });
-            let words = looking::words(&self.looked_for);
-            if words.is_empty() {
-                let sections = SECTIONS.map(|(section, name, _)| (section, name, None));
-                tabs(ui, &mut self.section, &sections);
-                ui.add_space(16.0);
-                self.section(ui, cx, &mut settings, self.section);
+            // Rows have their own room between them.
+            ui.spacing_mut().item_spacing.y = 0.0;
+            let window = ui.ctx().content_rect().width();
+            let open = SettingsOf::of(self.section);
+            let open = self.looked_for.trim().is_empty().then_some(open);
+            let all = ui.available_rect_before_wrap();
+            if window < WIDE {
+                if let Some(section) = sidebar::show(ui, open, &mut self.looked_for, true) {
+                    self.open(section);
+                }
+                ui.add_space(24.0);
+                self.beside(ui, cx, &mut settings);
                 return;
             }
-            ui.add_space(8.0);
-            let mut found = 0;
-            for (section, name, about) in SECTIONS {
-                found += looking::section(ui, name, about, &words, |ui| {
-                    self.section(ui, cx, &mut settings, section);
-                });
+            // It stays where it is while the page is scrolled.
+            let top = (ui.clip_rect().top() + BAR_HEIGHT + 32.0).max(all.top());
+            let left = Rect::from_min_size(pos2(all.left(), top), vec2(SIDEBAR + 4.0, 10.0));
+            let mut names = ui.new_child(UiBuilder::new().id_salt("pages").max_rect(left));
+            if let Some(section) = sidebar::show(&mut names, open, &mut self.looked_for, false) {
+                self.open(section);
             }
-            if found == 0 {
-                empty(ui, Icon::SearchX, "No such setting", "Try fewer words.");
-            }
+            let height = names.min_rect().height();
+            let (down, gap) = if window < WIDER {
+                (0.0, 32.0)
+            } else {
+                (60.0, 48.0)
+            };
+            let from = all.left() + SIDEBAR + gap;
+            let width = (all.right() - from).min(WIDEST);
+            let right =
+                Rect::from_min_size(pos2(from, all.top() + down), vec2(width, all.height()));
+            let builder = UiBuilder::new().id_salt("page").max_rect(right);
+            let mut page = ui.new_child(builder);
+            self.beside(&mut page, cx, &mut settings);
+            let bottom = page.min_rect().bottom().max(all.top() + height);
+            ui.allocate_rect(all.with_max_y(bottom), Sense::hover());
         });
         if settings != *cx.settings {
             cx.backend.save_settings(settings);
@@ -121,194 +126,121 @@ impl Page for SettingsPage {
 }
 
 impl SettingsPage {
-    fn section(
+    /// The open page, or what's found in all of them.
+    fn beside(&mut self, ui: &mut Ui, cx: &mut Cx<'_>, settings: &mut Settings) {
+        ui.set_width(ui.available_width());
+        let words = looking::words(&self.looked_for);
+        if words.is_empty() {
+            return self.page(ui, cx, settings);
+        }
+        let mut is_any = false;
+        let mut opened = None;
+        for found in &PARTS {
+            let shown = part(ui, found, &words, !is_any, |ui| {
+                self.settings_of(ui, cx, settings, found.section);
+            });
+            is_any |= shown.is_any;
+            if shown.is_opened {
+                opened = Some(found.section);
+            }
+        }
+        if let Some(section) = opened {
+            self.open(section);
+        }
+        if !is_any {
+            let text = "Try other words, or pick a section on the left.";
+            empty(ui, Icon::Search, "No settings match", text);
+        }
+    }
+
+    fn page(&mut self, ui: &mut Ui, cx: &mut Cx<'_>, settings: &mut Settings) {
+        let theme = Theme::of(ui.ctx());
+        let open = SettingsOf::of(self.section);
+        if self.goes_there && self.section == open.first() {
+            scroll_to(ui, f32::NEG_INFINITY);
+        }
+        paragraph(ui, open.name, theme::bold(20.0), theme.text, 28.0);
+        ui.add_space(4.0);
+        paragraph(ui, open.about, theme::sans(14.0), theme.muted, 20.0);
+        ui.add_space(28.0);
+        for section in open.sections {
+            if *section != open.first() {
+                if self.goes_there && self.section == *section {
+                    scroll_to(ui, ui.cursor().top());
+                }
+                ui.add_space(32.0);
+                let width = ui.max_rect().x_range();
+                ui.painter()
+                    .hline(width, ui.cursor().top() + 0.5, theme.line());
+                ui.add_space(33.0);
+            }
+            let part = Part::of(*section);
+            if open.sections.len() > 1 && part.is_named() {
+                name_of(ui, part);
+            }
+            ui.push_id(part.name, |ui| {
+                looking::all(ui, |ui| self.settings_of(ui, cx, settings, *section));
+            });
+        }
+        // The rows may just have found out how high they are.
+        if !ui.ctx().will_discard() {
+            self.goes_there = false;
+        }
+    }
+
+    fn settings_of(
         &mut self,
-        ui: &mut egui::Ui,
+        ui: &mut Ui,
         cx: &mut Cx<'_>,
         settings: &mut Settings,
         section: Section,
     ) {
         match section {
-            Section::Library => library::show(ui, cx, settings),
+            Section::Account => account::show(ui, cx, settings),
+            Section::Alerts => account::alerts(ui, settings),
+            Section::Appearance => appearance::show(ui, settings),
             Section::Playback => playback::show(ui, settings),
-            Section::Online => online::show(ui, cx, settings),
-            Section::Downloads => downloads::show(ui, cx, settings),
+            Section::Discord => playback::discord(ui, settings),
+            Section::Mpv => mpv::show(ui, cx, settings, &mut self.installed),
+            Section::Conversion => conversion::show(ui, cx, settings, &mut self.installed),
+            Section::Library => library::show(ui, cx, settings),
+            Section::Online => online::show(ui, cx, settings, &mut self.installed),
             Section::Torrents => torrents::show(ui, cx, settings),
             Section::Manga => manga::show(ui, cx, settings),
             Section::Extensions => extensions::show(ui, cx, settings),
-            Section::Appearance => appearance::show(ui, settings),
-            Section::Desktop => desktop::show(ui, cx, settings),
-            Section::Network => self.network.show(ui, cx, settings),
-            Section::Account => {
-                account(ui, cx, settings);
-                notifications(ui, settings);
-            }
             Section::Devices => self.devices.show(ui, cx, settings),
-            Section::Data => self.data.show(ui, cx),
-            Section::Updates => updates::about(ui, cx, settings),
-        }
-    }
-}
-
-/// A setting: its name and what it does at the left, how it's set at the right.
-pub fn setting(ui: &mut egui::Ui, name: &str, help: &str, add: impl FnOnce(&mut egui::Ui)) {
-    if looking::shows(ui, &format!("{name} {help}")) {
-        setting_row(ui, name, help, add);
-    }
-}
-
-/// The same for one of several that are looked for together.
-fn setting_row(ui: &mut egui::Ui, name: &str, help: &str, add: impl FnOnce(&mut egui::Ui)) {
-    ui.horizontal(|ui| {
-        let width = ui.available_width();
-        ui.vertical(|ui| {
-            ui.set_width(width * 0.58);
-            if help.is_empty() {
-                // In the middle of the row, like what's set.
-                ui.add_space(7.0);
+            Section::Network => self.network.show(ui, cx, settings),
+            Section::Desktop => desktop::show(ui, cx, settings, &mut self.installed),
+            Section::Data => {
+                self.backup.show(ui, cx);
+                self.data.show(ui, cx);
             }
-            ui.spacing_mut().item_spacing.y = 2.0;
-            ui.label(RichText::new(name).font(theme::medium(14.0)));
-            if !help.is_empty() {
-                ui.scope(|ui| {
-                    ui.set_max_width(width * 0.55);
-                    muted(ui, help);
-                });
-            }
-        });
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), add);
-    });
-    ui.add_space(14.0);
-}
-
-fn toggle(ui: &mut egui::Ui, name: &str, help: &str, on: &mut bool) {
-    setting(ui, name, help, |ui| {
-        switch(ui, on);
-    });
-}
-
-/// A text that counts only once it's all typed: with a part of a password,
-/// a program would be asked in vain.
-fn committed_field(
-    ui: &mut egui::Ui,
-    name: &str,
-    value: &mut String,
-    hint: &str,
-    width: f32,
-    is_secret: bool,
-) {
-    let id = Id::unique(name);
-    let typed = ui.data(|d| d.get_temp::<String>(id));
-    let mut text = typed.unwrap_or_else(|| value.clone());
-    let field = if is_secret {
-        secret_field(ui, &mut text, hint, width)
-    } else {
-        text_field(ui, &mut text, hint, width)
-    };
-    if field.has_focus() {
-        ui.data_mut(|d| d.insert_temp(id, text));
-    } else {
-        ui.data_mut(|d| d.remove::<String>(id));
-        if field.lost_focus() {
-            *value = text;
+            Section::Logs => self.logs.show(ui, cx),
+            Section::Updates => updates::show(ui, cx, settings),
         }
     }
 }
 
-/// The same for lines of text.
-fn committed_lines(ui: &mut egui::Ui, name: &str, value: &mut Vec<String>, width: f32) {
-    let id = Id::unique(name);
-    let typed = ui.data(|d| d.get_temp::<String>(id));
-    let mut text = typed.unwrap_or_else(|| value.join("\n"));
-    let field = TextEdit::multiline(&mut text)
-        .desired_rows(4)
-        .desired_width(width)
-        .font(theme::mono(12.5));
-    let field = with_text_menu(ui, field);
-    if field.has_focus() {
-        ui.data_mut(|d| d.insert_temp(id, text));
-    } else {
-        ui.data_mut(|d| d.remove::<String>(id));
-        if field.lost_focus() {
-            let lines = text.lines().map(str::trim).filter(|line| !line.is_empty());
-            *value = lines.map(String::from).collect();
-        }
-    }
+/// Scrolls the page to have this right below the bar, or to its top.
+fn scroll_to(ui: &Ui, top: f32) {
+    let above = BAR_HEIGHT + 24.0;
+    let top = (top - above).max(ui.max_rect().top() - 4.0 * above);
+    let at = Rect::from_min_size(pos2(ui.max_rect().left(), top), vec2(1.0, 1.0));
+    ui.scroll_to_rect_animation(at, Some(Align::Min), ScrollAnimation::none());
 }
 
-/// A folder that has a usual place unless one is chosen.
-fn folder(ui: &mut egui::Ui, cx: &Cx<'_>, dir: &mut PathBuf, usual: &str) {
-    ui.horizontal(|ui| {
-        let is_usual = dir.as_os_str().is_empty();
-        let name = if is_usual {
-            usual.to_owned()
-        } else {
-            dir.display().to_string()
-        };
-        muted(ui, name);
-        if let Some(chosen) = choose_folder(ui, cx, Look::Word, "Choose") {
-            *dir = chosen;
-        }
-        if !is_usual && button(ui, Look::Word, None, "Reset").clicked() {
-            *dir = PathBuf::new();
-        }
-    });
-}
-
-fn percent(ui: &mut egui::Ui, value: &mut f64, range: std::ops::RangeInclusive<f64>) {
-    let shown = |value: f64, _| format!("{:.0}%", value * 100.0);
-    ui.add(
-        Slider::new(value, range)
-            .step_by(0.01)
-            .custom_formatter(shown),
-    );
-}
-
-fn notifications(ui: &mut egui::Ui, settings: &mut Settings) {
-    looking::part(ui, "Alerts");
-    let NotifySettings {
-        new_episodes,
-        downloads,
-    } = &mut settings.notify;
-    let help = "For anime you're watching. On your desktop too, while Aniko isn't in front.";
-    toggle(ui, "New episodes", help, new_episodes);
-    let help = "When a download finishes or new episodes reach your library.";
-    toggle(ui, "Episodes ready to watch", help, downloads);
-    let help =
-        "Alerts wait in the bell, and only what goes wrong shows. Also in the account's menu.";
-    let mutes = &mut settings.ui.mute_notices;
-    toggle(ui, "Mute pop-ups", help, mutes);
-}
-
-fn account(ui: &mut egui::Ui, cx: &mut Cx<'_>, settings: &mut Settings) {
-    match cx.backend.anilist.viewer() {
-        Some(viewer) => {
-            let help = "Lists, progress and scores sync with AniList.";
-            setting(ui, &viewer.name, help, |ui| {
-                if button(ui, Look::Word, Some(Icon::LogOut), "Log out").clicked() {
-                    cx.backend.logout();
-                }
-                let (rect, _) = ui.allocate_exact_size(egui::Vec2::splat(36.0), Sense::hover());
-                ui.painter()
-                    .rect_filled(rect, 18.0, Theme::of(ui.ctx()).surface);
-                paint_picture(ui, cx.images, &viewer.avatar.large, rect, 18.0, 1.0);
-            });
-        }
-        None => {
-            let help = "Your list is stored on this computer until you log in to AniList.";
-            setting(ui, "Not connected", help, |ui| {
-                let label = "Log in with AniList";
-                if button(ui, Look::Filled, Some(Icon::LogIn), label).clicked() {
-                    cx.actions.push(Action::LogIn);
-                }
-            });
-        }
-    }
-    let help = "Nothing goes to the internet: what's on this computer still plays, and your progress goes to AniList later.";
-    toggle(ui, "Offline mode", help, &mut settings.offline);
-    let help = "Change it only to use an AniList API client of your own.";
-    setting(ui, "AniList client ID", help, |ui| {
-        let id = &mut settings.anilist.client_id;
-        committed_field(ui, "anilist-client", id, "13985", 120.0, false);
-    });
+/// What a part of a page is called, above its settings.
+fn name_of(ui: &mut Ui, part: &Part) {
+    let theme = Theme::of(ui.ctx());
+    let width = ui.available_width() - 24.0;
+    let name = words_of(ui, part.name, theme::bold(16.0), theme.text, 24.0, width);
+    let size = vec2(name.size().x + 24.0, 24.0);
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let at = rect.left_center() + vec2(8.0, 0.0);
+    paint_icon(ui.painter(), at, part.icon, 16.0, theme.muted);
+    let at = rect.min + vec2(24.0, 0.0);
+    ui.painter().galley(at, name, theme.text);
+    ui.add_space(4.0);
+    paragraph(ui, part.about, theme::sans(14.0), theme.muted, 20.0);
+    ui.add_space(32.0);
 }

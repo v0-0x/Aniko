@@ -1,8 +1,10 @@
 //! Words of which one is chosen, and a page's sections.
 
 use egui::{Color32, CursorIcon, Rect, Response, Role, Sense, Ui, WidgetInfo, pos2, vec2};
+use lucide_icons::Icon;
 
 use super::buttons::focus_line;
+use super::paint::paint_icon;
 use crate::ui::theme::{self, RADIUS, Theme};
 
 /// Words of which one is chosen. Says whether another one is now.
@@ -101,6 +103,21 @@ pub fn tabs<T: PartialEq + Copy>(ui: &mut Ui, open: &mut T, options: &[(T, &str,
 
 /// One of them, and whether it was clicked.
 pub fn tab(ui: &mut Ui, is_open: bool, label: &str, count: Option<usize>) -> bool {
+    tab_of(ui, is_open, None, label, count)
+}
+
+/// The same with an icon before its words.
+pub fn icon_tab(ui: &mut Ui, is_open: bool, symbol: Icon, label: &str) -> bool {
+    tab_of(ui, is_open, Some(symbol), label, None)
+}
+
+fn tab_of(
+    ui: &mut Ui,
+    is_open: bool,
+    symbol: Option<Icon>,
+    label: &str,
+    count: Option<usize>,
+) -> bool {
     let theme = Theme::of(ui.ctx());
     let font = theme::medium(14.0);
     let text = ui
@@ -112,7 +129,8 @@ pub fn tab(ui: &mut Ui, is_open: bool, label: &str, count: Option<usize>) -> boo
             .layout_no_wrap(n.to_string(), font, theme.faint)
     });
     let count_width = count.as_ref().map_or(0.0, |c| c.size().x + 8.0);
-    let size = vec2(text.size().x + count_width, 40.0);
+    let icon_width = if symbol.is_some() { 24.0 } else { 0.0 };
+    let size = vec2(icon_width + text.size().x + count_width, 40.0);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     response.widget_info(|| WidgetInfo::selected(Role::Tab, true, is_open, label));
     let color = if is_open || response.hovered() {
@@ -120,9 +138,13 @@ pub fn tab(ui: &mut Ui, is_open: bool, label: &str, count: Option<usize>) -> boo
     } else {
         theme.muted
     };
-    let left_center = rect.left_center();
-    let count_at = left_center + vec2(text.size().x + 8.0, 0.0);
     let painter = ui.painter();
+    if let Some(symbol) = symbol {
+        let at = rect.left_center() + vec2(8.0, 1.0);
+        paint_icon(painter, at, symbol, 16.0, color);
+    }
+    let left_center = rect.left_center() + vec2(icon_width, 0.0);
+    let count_at = left_center + vec2(text.size().x + 8.0, 0.0);
     painter.galley(left_center - vec2(0.0, text.size().y / 2.0), text, color);
     if let Some(count) = count {
         let up = vec2(0.0, count.size().y / 2.0);

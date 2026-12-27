@@ -50,9 +50,21 @@ pub fn icon_field(
     hint: &str,
     width: f32,
 ) -> Response {
+    symbol_field(ui, symbol, None, text, hint, width)
+}
+
+/// The same with an icon that has a color of its own.
+pub fn symbol_field(
+    ui: &mut Ui,
+    symbol: Icon,
+    color: Option<Color32>,
+    text: &mut String,
+    hint: &str,
+    width: f32,
+) -> Response {
     let response = show_text_field(ui, TextEdit::singleline(text), hint, width, (28, HEIGHT));
     let at = response.rect.left_center() + vec2(10.0, 0.0);
-    let color = Theme::of(ui.ctx()).faint;
+    let color = color.unwrap_or(Theme::of(ui.ctx()).faint);
     paint_icon(ui.painter(), at, symbol, 16.0, color);
     response
 }
@@ -80,6 +92,16 @@ pub fn text_area(ui: &mut Ui, text: &mut String, hint: &str, width: f32) -> Resp
 pub fn secret_field(ui: &mut Ui, text: &mut String, hint: &str, width: f32) -> Response {
     let field = TextEdit::singleline(text).password(true);
     show_text_field(ui, field, hint, width, (2, HEIGHT))
+}
+
+/// The same with a key at its start.
+pub fn key_field(ui: &mut Ui, text: &mut String, hint: &str, width: f32) -> Response {
+    let field = TextEdit::singleline(text).password(true);
+    let response = show_text_field(ui, field, hint, width, (28, HEIGHT));
+    let at = response.rect.left_center() + vec2(10.0, 0.0);
+    let color = Theme::of(ui.ctx()).faint;
+    paint_icon(ui.painter(), at, Icon::KeyRound, 16.0, color);
+    response
 }
 
 /// `left` is the room before the text.

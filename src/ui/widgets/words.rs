@@ -249,18 +249,6 @@ pub fn muted(ui: &mut Ui, text: impl Into<String>) -> Response {
     ui.label(RichText::new(text).size(13.0).color(theme.muted))
 }
 
-/// Whether a program was found.
-pub fn badge_word(ui: &mut Ui, is_found: bool) {
-    let theme = Theme::of(ui.ctx());
-    let (text, color) = if is_found {
-        ("Found", theme.good())
-    } else {
-        ("Not found", theme.bad())
-    };
-    let text = RichText::new(text).font(theme::medium(12.0));
-    ui.label(text.color(color));
-}
-
 /// What there is instead of nothing.
 pub fn empty(ui: &mut Ui, symbol: impl Into<Option<Icon>>, title: &str, text: &str) {
     let theme = Theme::of(ui.ctx());
