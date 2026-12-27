@@ -1,0 +1,498 @@
+/* Someone's page on AniList. */
+
+.art.short {
+  height: 384px;
+}
+
+.on-art.bare {
+  padding-top: calc(var(--bar) + 32px);
+}
+
+.who {
+  display: flex;
+  align-items: center;
+}
+
+.who > .picture {
+  flex: none;
+  width: 112px;
+  height: 112px;
+  margin-right: 24px;
+  border-radius: 16px;
+  box-shadow: 0 0 0 1px rgba(var(--veil), 0.1), 0 25px 50px -12px rgba(0, 0, 0, 0.6);
+}
+
+.who > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.who h1 {
+  margin: 0;
+  overflow: hidden;
+  font-size: 40px;
+  line-height: 50px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.who p {
+  margin-top: 4px;
+  overflow: hidden;
+  color: rgba(var(--veil), 0.55);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.who > .buttons {
+  flex: none;
+  margin-left: 20px;
+}
+
+.totals {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 18px 0 -2px;
+  color: rgba(var(--veil), 0.7);
+}
+
+.totals > span {
+  margin: 2px 0;
+}
+
+.totals > span + span::before {
+  content: "·";
+  margin: 0 8px;
+  color: rgba(var(--veil), 0.25);
+}
+
+.totals b {
+  color: rgb(var(--veil));
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.totals button:hover {
+  color: rgb(var(--veil));
+}
+
+/* --- what they're up to ------------------------------------------------------------- */
+
+.profile {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  grid-gap: 32px;
+}
+
+.art.short ~ .under-art > .tabs small {
+  font-size: 11px;
+}
+
+.profile .choices {
+  margin-bottom: 20px;
+}
+
+.activity {
+  display: flex;
+  align-items: center;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--thin);
+}
+
+.activity > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.activity > a,
+.activity > .round {
+  flex: none;
+  margin-right: 14px;
+}
+
+.activity > a > .picture {
+  width: 44px;
+  height: 64px;
+  border-radius: 8px;
+}
+
+.activity .round {
+  align-self: flex-start;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+}
+
+.activity > a > .round {
+  height: 44px;
+  border-radius: 50%;
+}
+
+.activity .sign {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(var(--veil), 0.06);
+  color: var(--muted);
+  font-size: 18px;
+}
+
+.activity p {
+  color: rgba(var(--ink), 0.85);
+  line-height: 19px;
+}
+
+.activity p > a {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.activity p > a:hover {
+  text-decoration: underline;
+}
+
+.activity .post {
+  font-size: 14.5px;
+  line-height: 24px;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.post.cut {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
+}
+
+.activity .post + .word {
+  height: 28px;
+  margin: 4px 0 0 -10px;
+  padding: 0 10px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.activity .about-it {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  margin-top: 2px;
+  color: var(--muted);
+  line-height: 20px;
+}
+
+.about-it > .tiny {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-right: 6px;
+  border-radius: 50%;
+}
+
+.activity .about-it > a {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.activity .about-it > a:hover {
+  color: var(--text);
+}
+
+.about-it > a + *::before,
+.about-it > span:not(.tiny) + a::before {
+  content: "·";
+  display: inline-block;
+  margin: 0 6px;
+  color: var(--faint);
+}
+
+.heart {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 18px;
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.heart:hover {
+  background: rgba(var(--veil), 0.07);
+}
+
+.heart.on {
+  color: var(--text);
+}
+
+.heart .icon {
+  font-size: 16px;
+}
+
+.heart > .icon:not(:last-child) {
+  margin-right: 6px;
+}
+
+.end {
+  padding: 12px 0;
+  text-align: center;
+}
+
+.profile aside > section + section {
+  margin-top: 32px;
+}
+
+.profile h2,
+.panel > section > h2 {
+  margin: 0 0 12px;
+  line-height: 28px;
+}
+
+.profile h2 > small {
+  margin-left: 9px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.profile h2 > .word {
+  height: 28px;
+  margin: 0 -10px 0 auto;
+}
+
+.profile aside a:not(.word) {
+  display: flex;
+  align-items: center;
+}
+
+.profile section:not(.genre-bars) > a {
+  padding: 6px;
+  border-radius: 8px;
+}
+
+.profile section:not(.genre-bars) > a + a {
+  margin-top: 4px;
+}
+
+.profile section:not(.genre-bars) > a:hover {
+  background: rgba(var(--veil), 0.05);
+}
+
+.profile aside .picture {
+  flex: none;
+  width: 40px;
+  height: 56px;
+  margin-right: 12px;
+  border-radius: 6px;
+}
+
+.profile aside a > span:not(.picture) {
+  flex: 1;
+  min-width: 0;
+}
+
+.profile aside strong,
+.profile aside span > small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.profile aside strong {
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+.profile aside span > small {
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 17px;
+}
+
+.profile aside .progress {
+  margin-top: 6px;
+}
+
+.profile .genre-bars > a {
+  font-size: 13px;
+}
+
+.profile .genre-bars > a + a {
+  margin-top: 8px;
+}
+
+.profile .genre-bars > a > span:first-child {
+  flex: 0 0 96px;
+  overflow: hidden;
+  margin-right: 12px;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.genre-bars > a:hover > span:first-child {
+  color: var(--text);
+}
+
+.genre-bars i {
+  flex: 1;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: rgba(var(--veil), 0.06);
+}
+
+.genre-bars u {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--accent);
+  opacity: 0.8;
+}
+
+.genre-bars em {
+  flex: none;
+  width: 32px;
+  margin-left: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* --- their favorites, and the people --------------------------------------------------- */
+
+.panel > section + section {
+  margin-top: 40px;
+}
+
+.panel > section > h2 {
+  margin-bottom: 16px;
+}
+
+.people {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  grid-gap: 24px 16px;
+}
+
+.people.round {
+  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  grid-gap: 20px 16px;
+}
+
+.people > a {
+  min-width: 0;
+  padding: 4px;
+  font-size: 13px;
+  text-align: center;
+}
+
+.people.round > a {
+  padding: 0;
+}
+
+.people.round > a:hover {
+  opacity: 0.85;
+}
+
+.people > a > span:last-child {
+  display: block;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.people.round > a > span:last-child {
+  font-weight: 400;
+  white-space: normal;
+}
+
+/* As high as it's wide, also where a style for that isn't known. */
+.square {
+  display: block;
+  position: relative;
+  margin-bottom: 8px;
+  padding-top: 100%;
+  transition: transform 0.2s;
+}
+
+.people:not(.round) > a:hover > .square {
+  transform: translateY(-2px);
+}
+
+.square .picture {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 16px;
+  box-shadow: 0 0 0 1px rgba(var(--veil), 0.1);
+}
+
+.people.round .picture {
+  border-radius: 50%;
+}
+
+.the-rest {
+  margin-top: 24px;
+  color: var(--muted);
+}
+
+.the-rest > a {
+  color: rgba(var(--ink), 0.85);
+}
+
+.the-rest > a:hover {
+  text-decoration: underline;
+}
+
+@media (max-width: 1279px) {
+  .profile {
+    display: block;
+  }
+
+  .profile > aside {
+    margin-top: 32px;
+  }
+}
+
+@media (max-width: 767px) {
+  .who > .picture {
+    width: 80px;
+    height: 80px;
+    margin-right: 16px;
+  }
+
+  .who h1 {
+    font-size: 30px;
+    line-height: 38px;
+  }
+}
+
+@media (max-width: 639px) {
+  .art.short {
+    height: 320px;
+  }
+
+  .on-art:not(.bare) > .who {
+    margin-top: -16px;
+  }
+
+  .who {
+    flex-wrap: wrap;
+  }
+
+  .who > div {
+    flex-basis: calc(100% - 96px);
+  }
+
+  .who > .buttons {
+    flex-basis: 100%;
+    margin: 20px 0 0;
+  }
+}

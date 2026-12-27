@@ -1,42 +1,69 @@
-// The server at home that Sabiko uses: whether it's on, and how it does.
+// The server at home that this computer uses: whether it's on, and how it
+// does.
 
-import { api, el, empty, filled, go, heading, size } from "./ui.js";
+import { api, el, empty, icon, size } from "./ui.js";
 import { polled, redraw } from "./live.js";
 
-const bar = (share) => el("span.progress", null, el("u", { style: { width: share * 100 + "%" } }));
+/** The sign of each of its numbers. */
+const SIGNS = {
+  "Doing now": "screen",
+  Downloading: "intoTray",
+  CPU: "cpu",
+  Memory: "memory",
+  Temperature: "warmth",
+  Library: "books",
+  "Converts with": "cpu",
+};
+
+/** How much of something is used, in another color once it's nearly full. */
+function meter(share, label) {
+  const kind = share >= 0.9 ? "bad" : share >= 0.75 ? "warning" : "";
+  const props = { role: "meter", "aria-label": label, "aria-valuenow": Math.round(share * 100), class: kind };
+  return el("span.meter", props, el("u", { style: { width: share * 100 + "%" } }));
+}
 
 const tile = ({ name, value, facts, share, isBad }) =>
-  el("div", null, el("span", null, name), el("strong", null, value), el("em", { class: isBad ? "bad" : "" }, facts), share != null && bar(share));
-
-const disk = ({ path, free, total, used }) =>
-  el("div.line", null, el("span", null, el("strong", null, path), el("em", null, `${size(free)} free of ${size(total)}`), bar(used)));
-
-function hub({ name, isOnline, about, tiles, disks }) {
-  const silent = isOnline ? "It doesn't say how it's doing: it may need an update." : "It's off or away.";
-  return el(
-    "section",
+  el(
+    "div.card",
     null,
-    heading(name),
-    el("p", null, about || silent),
-    tiles && el("div.tiles", null, tiles.map(tile)),
-    disks.length > 0 && [heading("Storage"), el("div.lines", null, disks.map(disk))],
+    el("b", null, icon(SIGNS[name]), name),
+    el("strong", null, value),
+    el("small", { class: isBad ? "warning" : "" }, facts),
+    share != null && meter(share, `${name} in use`),
+  );
+
+const disk = ({ path, free, total, used }) => [
+  el("p", null, el("span", { title: path }, path), el("b", null, `${size(free)} free `, el("small", null, `of ${size(total)}`))),
+  meter(used, `Space used on ${path}`),
+];
+
+function hub({ name, isOnline, version, computer, tiles, disks }) {
+  return el(
+    "section.hub",
+    null,
+    el(
+      "header",
+      null,
+      el("i.lamp", { class: isOnline ? "on" : "" }),
+      el("h2", null, name),
+      el("span.badge", { class: isOnline ? "good" : "" }, isOnline ? "Online" : "Off or away"),
+      version && el("span", null, `mediaserver ${version}`),
+      computer && el("small", null, computer),
+    ),
+    !tiles && el("p", null, isOnline ? "It doesn't say how it's doing: it may need an update." : "It didn't answer."),
+    tiles && el("div.tiles.of-hub", null, tiles.map(tile)),
+    disks.length > 0 && el("div.card.storage", null, el("h3", null, icon("drive"), "Storage"), disks.map(disk)),
   );
 }
 
 export async function server(root) {
   const update = async () => {
     const hubs = await api("sharing/hubs");
-    const none = () =>
-      empty(
-        "server",
-        "No server yet",
-        "Turn on library sharing, and allow this computer on the server's dashboard.",
-        filled(null, "Open the settings", () => go("/settings?tab=devices")),
-      );
-    redraw(
-      root,
-      el("div.content", null, el("h1", null, "Server"), el("p", null, "The server at home that Aniko uses."), hubs.length ? hubs.map(hub) : none()),
-    );
+    const none = () => {
+      const settings = el("a", { href: "#/settings?tab=devices" }, "Settings › Devices & network");
+      return empty("server", "No server yet", ["Add a mediaserver in ", settings, "."]);
+    };
+    redraw(root, el("div.content", null, el("h1.over-text", null, "Server"), el("p.under-title", null, "The server this device uses."), hubs.length ? hubs.map(hub) : none()));
   };
   await update();
   return polled(update, 5);

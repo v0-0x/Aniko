@@ -123,7 +123,8 @@ async fn hubs(State(backend): Of) -> Answer<Json<Value>> {
             json!({
                 "name": name.unwrap_or(&hub.name),
                 "isOnline": hub.is_online,
-                "about": status.map(|s| s.about()),
+                "version": status.map(|s| &s.version),
+                "computer": status.map(|s| s.computer()),
                 "tiles": status.map(|s| s.tiles()),
                 "disks": disks.collect::<Vec<_>>(),
             })

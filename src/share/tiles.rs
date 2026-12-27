@@ -43,6 +43,11 @@ impl Disk {
 impl Status {
     /// What it is, and how long it's on, in a line.
     pub fn about(&self) -> String {
+        format!("Online · {} · {}", self.version, self.computer())
+    }
+
+    /// Which computer it runs on, and how long that's on.
+    pub fn computer(&self) -> String {
         let system = &self.system;
         let model = if system.model.is_empty() {
             &system.hostname
@@ -50,7 +55,7 @@ impl Status {
             &system.model
         };
         let on_for = duration(system.uptime as f64 / 60.0);
-        format!("Online · {} · {model} · on for {on_for}", self.version)
+        format!("{model} · on for {on_for}")
     }
 
     /// What there is to know of it.
