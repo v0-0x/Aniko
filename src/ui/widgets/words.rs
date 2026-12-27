@@ -187,25 +187,30 @@ pub fn empty(ui: &mut Ui, symbol: impl Into<Option<Icon>>, title: &str, text: &s
             ui.label(icon(symbol, 28.0).color(theme.faint));
             ui.add_space(4.0);
         }
-        ui.label(RichText::new(title).font(theme::bold(15.0)));
+        words(ui, title, theme::bold(15.0), theme.text, 22.5);
         if !text.is_empty() {
             ui.scope(|ui| {
                 ui.set_max_width(448.0);
-                ui.label(RichText::new(text).size(14.0).color(theme.muted));
+                words(ui, text, theme::sans(14.0), theme.muted, 20.0);
             });
         }
         ui.add_space(8.0);
     });
 }
 
+/// What to do about there being nothing, right below that. Says whether to do
+/// it.
+pub fn below_empty(ui: &mut Ui, button: Button<'_>) -> bool {
+    ui.add_space(-ui.spacing().item_spacing.y);
+    let show = |ui: &mut Ui| button.show(ui).clicked();
+    ui.vertical_centered(show).inner
+}
+
 /// What couldn't be loaded, and why. Says whether to try again.
 pub fn failed(ui: &mut Ui, title: &str, why: &str, is_trying: bool) -> bool {
     empty(ui, Icon::TriangleAlert, title, why);
-    let again = |ui: &mut Ui| {
-        let button = Button::new("Try again").with(Icon::RefreshCw);
-        button.loading(is_trying).show(ui).clicked()
-    };
-    ui.vertical_centered(again).inner
+    let button = Button::new("Try again").with(Icon::RefreshCw);
+    below_empty(ui, button.loading(is_trying))
 }
 
 /// A word or a few to click on, in a line of others.

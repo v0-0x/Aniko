@@ -11,8 +11,8 @@ use crate::extensions::{Extension, Kind};
 use crate::ui::cx::Cx;
 use crate::ui::theme::{self, Theme};
 use crate::ui::widgets::{
-    Item, Look, button, context_menu, empty, icon_button, menu, menu_item, menu_line, paint_icon,
-    paint_in_line, switch,
+    Button, Item, Look, below_empty, context_menu, empty, icon_button, menu, menu_item, menu_line,
+    paint_icon, paint_in_line, switch,
 };
 
 /// How wide a row's switch and menu are.
@@ -35,11 +35,10 @@ impl ExtensionsPage {
     pub fn show_installed(&mut self, ui: &mut Ui, cx: &mut Cx<'_>, installed: &[Arc<Extension>]) {
         if installed.is_empty() {
             empty(ui, Icon::Puzzle, "No extensions installed", "");
-            ui.vertical_centered(|ui| {
-                if button(ui, Look::Filled, None, "Browse the marketplace").clicked() {
-                    self.tab = Tab::Marketplace;
-                }
-            });
+            let browse = Button::new("Browse the marketplace").look(Look::Filled);
+            if below_empty(ui, browse) {
+                self.tab = Tab::Marketplace;
+            }
             return;
         }
         let mut is_first = true;

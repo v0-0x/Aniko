@@ -14,8 +14,8 @@ use crate::ui::charts::{card, is_wide};
 use crate::ui::cx::Cx;
 use crate::ui::theme::{self, Theme};
 use crate::ui::widgets::{
-    Button, Look, Size, context_menu, dropdown_of, empty, icon_button, icon_field, labeled,
-    low_row, menu, menu_item, paint_icon, popover, switch, words,
+    Button, Look, Size, below_empty, context_menu, dropdown_of, empty, icon_button, icon_field,
+    labeled, low_row, menu, menu_item, paint_icon, popover, switch, words,
 };
 
 /// How high a line of notes is, with an icon in it and without.
@@ -72,8 +72,7 @@ impl ExtensionsPage {
             "Couldn't load the marketplace",
             why,
         );
-        let retry = |ui: &mut Ui| Button::new("Retry").show(ui).clicked();
-        if ui.vertical_centered(retry).inner {
+        if below_empty(ui, Button::new("Retry")) {
             self.load_again(cx);
         }
     }
@@ -341,12 +340,10 @@ fn show_places(ui: &mut Ui) {
     let rows = COUNT.div_ceil(columns) as f32;
     let all = vec2(available, rows * (SIZE.y + GAP));
     let (area, _) = ui.allocate_exact_size(all, Sense::hover());
-    let ground = Theme::of(ui.ctx()).ink(0.04);
     for index in 0..COUNT {
         let cell = vec2((index % columns) as f32, (index / columns) as f32);
         let at = area.min + cell * vec2(width + GAP, SIZE.y + GAP);
         let rect = Rect::from_min_size(at, vec2(width, SIZE.y));
-        ui.painter().rect_filled(rect, 12.0, ground);
         card(ui, rect);
     }
 }

@@ -19,7 +19,7 @@ use crate::backend::NoticeKind;
 use crate::jobs::{Fetch, Task};
 use crate::ui::cx::{Action, Cx, Page};
 use crate::ui::widgets::{
-    BAR_HEIGHT, Look, backdrop, button, chips, empty, failed, page_margin, page_title,
+    BAR_HEIGHT, Button, Look, backdrop, below_empty, chips, empty, failed, page_margin, page_title,
     paint_waiting, tabs,
 };
 use crate::util::Result;
@@ -172,11 +172,10 @@ fn logged_out(ui: &mut Ui, cx: &mut Cx<'_>) {
     page_title(ui, "Profile");
     ui.add_space(26.0);
     empty(ui, Icon::UsersRound, "Log in with AniList", "");
-    ui.vertical_centered(|ui| {
-        if button(ui, Look::Filled, Some(Icon::LogIn), "Log in").clicked() {
-            cx.actions.push(Action::LogIn);
-        }
-    });
+    let log_in = Button::new("Log in").look(Look::Filled).with(Icon::LogIn);
+    if below_empty(ui, log_in) {
+        cx.actions.push(Action::LogIn);
+    }
 }
 
 /// Where its parts will be.
