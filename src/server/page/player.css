@@ -503,6 +503,14 @@ html.native .player {
   height: 40px;
 }
 
+.failure .word {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.failure .word:hover {
+  background: rgba(255, 255, 255, 0.15);
+}
+
 /* --- what's offered --- */
 
 .player .offers {

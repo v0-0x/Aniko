@@ -326,7 +326,7 @@ class Theater {
     this.failure = el(
       "div.failure",
       null,
-      el("div", null, el("h2", null, "Playback failed"), el("p", null, error.message), el("div.buttons", null, word(null, "Close", () => this.back(), { class: "pressed" }), filled(null, "Try again", again))),
+      el("div", null, el("h2", null, "Playback failed"), el("p", null, error.message), el("div.buttons", null, word(null, "Close", () => this.back()), filled(null, "Try again", again))),
     );
     this.box.append(this.failure);
     this.failure.querySelector(".filled").focus();

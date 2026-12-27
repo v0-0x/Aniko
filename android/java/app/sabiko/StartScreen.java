@@ -13,7 +13,7 @@ import android.widget.TextView;
 
 /** What's shown before the page is there, or why it isn't. */
 final class StartScreen extends ScrollView {
-    private static final int TEXT = Color.rgb(0xf3, 0xea, 0xe4);
+    private static final int TEXT = Color.rgb(0xed, 0xed, 0xed);
 
     private final LinearLayout box;
     private final ImageView logo;
@@ -27,7 +27,7 @@ final class StartScreen extends ScrollView {
         box = new LinearLayout(context);
         box.setOrientation(LinearLayout.VERTICAL);
         logo = new ImageView(context);
-        logo.setImageDrawable(context.getApplicationInfo().loadIcon(context.getPackageManager()));
+        logo.setImageResource(R.drawable.logo);
         box.addView(logo, new LinearLayout.LayoutParams(dp(72), dp(72)));
         spinner = new ProgressBar(context);
         spinner.setIndeterminateTintList(ColorStateList.valueOf(context.getResources().getColor(R.color.accent)));
@@ -42,7 +42,7 @@ final class StartScreen extends ScrollView {
         box.addView(message, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         addView(box, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-        say("Starting Sabiko…");
+        say("Starting Aniko…");
     }
 
     private int dp(int size) {
@@ -58,7 +58,7 @@ final class StartScreen extends ScrollView {
         String again = Device.isTv(getContext())
                 ? "Press OK to try again, or Back to close it."
                 : "Tap here to try again.";
-        show("Sabiko couldn't start.\n" + again + "\n\n" + why, false);
+        show("Aniko couldn't start.\n" + again + "\n\n" + why, false);
         scrollTo(0, 0);
         requestFocus();
     }

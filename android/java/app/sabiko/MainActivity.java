@@ -71,7 +71,7 @@ public final class MainActivity extends Activity implements PageView.App, PageVi
         isStarting = true;
         isOpen = false;
         page.setVisibility(View.INVISIBLE);
-        start.say("Starting Sabiko…");
+        start.say("Starting Aniko…");
         new Thread(() -> {
             String trouble = waitForProgram();
             main.post(() -> {

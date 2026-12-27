@@ -76,7 +76,7 @@ impl Input {
 /// ffmpeg, silent but for what goes wrong.
 fn ffmpeg(settings: &TranscodeSettings) -> Result<Command> {
     let program = find_program(&settings.ffmpeg_path).ok_or_else(|| {
-        Error::new("ffmpeg isn't installed. It's needed to convert videos: install it, or set where it is in Settings › Network.")
+        Error::new("ffmpeg isn't installed. It's needed to convert videos: install it, or set where it is in Settings › Video conversion.")
     })?;
     let mut command = command(program);
     command
@@ -87,7 +87,7 @@ fn ffmpeg(settings: &TranscodeSettings) -> Result<Command> {
 
 fn ffprobe(settings: &TranscodeSettings) -> Result<Command> {
     let program = find_program(&settings.ffprobe_path).ok_or_else(|| {
-        Error::new("ffprobe isn't installed. It comes with ffmpeg: install that, or set where it is in Settings › Network.")
+        Error::new("ffprobe isn't installed. It comes with ffmpeg: install that, or set where it is in Settings › Video conversion.")
     })?;
     let mut command = command(program);
     command.args(["-v", "error"]).stdin(Stdio::null());

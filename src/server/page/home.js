@@ -64,7 +64,7 @@ function welcome() {
     ? step("folderOpen", "Watch your computer's library", computers, false, "See devices", () => go("/settings?tab=devices"))
     : app.isHere
       ? step("folderOpen", "Choose your library folder", here, app.hasFolders, "Choose a folder", () => addLibraryFolder(app.folders, save))
-      : step("folderOpen", "Choose your library folder", "Under Settings › Library, on the computer Aniko runs on. " + here, app.hasFolders);
+      : step("folderOpen", "Choose your library folder", "Under Settings › Local library, on the computer Aniko runs on. " + here, app.hasFolders);
   const steps = [
     step("login", "Connect AniList", "Sync your lists, progress and scores. Optional.", app.viewer, "Log in", () => dispatchEvent(new Event("login"))),
     folder,

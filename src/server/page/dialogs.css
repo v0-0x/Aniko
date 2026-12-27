@@ -592,3 +592,84 @@
   align-items: center;
   justify-content: space-between;
 }
+
+/* --- files sent to a server ---------------------------------------------------------- */
+
+.sent > p {
+  display: flex;
+  margin-bottom: 8px;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sent > p > span {
+  flex: 1;
+}
+
+.sent > div {
+  max-height: 40vh;
+  margin-top: 8px;
+  overflow-y: auto;
+}
+
+.sent > div > div {
+  display: flex;
+  align-items: center;
+  padding: 8px 4px 8px 0;
+  font-size: 13px;
+}
+
+.sent > div > div + div {
+  border-top: 1px solid var(--thin);
+}
+
+.sent > div > div > .icon {
+  margin-right: 10px;
+  color: var(--faint);
+}
+
+.sent .done > .icon,
+.sent .wasThere > .icon {
+  color: var(--good);
+}
+
+.sent .failed > .icon,
+.sent .failed small {
+  color: var(--bad);
+}
+
+.sent > div > div > span {
+  flex: 1;
+  min-width: 0;
+}
+
+.sent strong {
+  display: block;
+  overflow: hidden;
+  font-weight: 400;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sent small {
+  display: block;
+  font-size: 12px;
+}
+
+.sent span > .progress {
+  margin-top: 6px;
+}
+
+.sent em {
+  margin-left: 10px;
+  color: var(--faint);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sent .symbol {
+  width: 24px;
+  height: 24px;
+  margin-left: 6px;
+}
