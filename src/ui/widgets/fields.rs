@@ -12,7 +12,7 @@ use super::buttons::focus_line;
 use super::menus::{menu, menu_choice, menu_item};
 use super::paint::{fit_text, paint_icon};
 use super::words::words;
-use crate::ui::theme::{self, Theme};
+use crate::ui::theme::{self, Theme, rgb};
 
 /// How tall a line to write on is.
 const HEIGHT: f32 = 36.0;
@@ -250,6 +250,36 @@ pub fn switch(ui: &mut Ui, on: &mut bool) -> Response {
     painter.circle_filled(pos2(x, rect.center().y), 6.0, knob);
     focus_line(painter, &response);
     response.on_hover_cursor(CursorIcon::PointingHand)
+}
+
+/// One of several choices, with a dot at the one that's on. Says whether this
+/// one is chosen now.
+pub fn radio(ui: &mut Ui, is_on: bool, label: &str) -> bool {
+    const DOT: f32 = 13.0;
+    const GAP: f32 = 10.0;
+    let theme = Theme::of(ui.ctx());
+    let painter = ui.painter();
+    let words = painter.layout_no_wrap(label.to_owned(), theme::sans(14.0), theme.text);
+    let size = vec2(DOT + GAP + words.size().x, 20.0);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    response.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, is_on, label));
+    let (ground, line) = if theme.is_light {
+        (Color32::WHITE, 0x76_76_76)
+    } else {
+        (rgb(0x3b_3b_3b), 0x85_85_85)
+    };
+    let line = if is_on { theme.accent } else { rgb(line) };
+    let painter = ui.painter();
+    let center = rect.left_center() + vec2(DOT / 2.0, 0.0);
+    painter.circle(center, DOT / 2.0 - 0.5, ground, Stroke::new(1.0, line));
+    if is_on {
+        painter.circle_filled(center, 4.0, theme.accent);
+    }
+    focus_line(painter, &response);
+    let at = rect.right_center() - vec2(words.size().x, words.size().y / 2.0);
+    painter.galley(at, words, theme.text);
+    let is_clicked = response.on_hover_cursor(CursorIcon::PointingHand).clicked();
+    is_clicked && !is_on
 }
 
 /// A small box that's ticked or not.
