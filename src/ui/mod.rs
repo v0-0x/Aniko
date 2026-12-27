@@ -28,6 +28,7 @@ mod place;
 mod plugins;
 mod programs_notice;
 mod quick_search;
+mod scanning;
 mod theater;
 pub mod theme;
 mod themes;
@@ -483,6 +484,9 @@ impl eframe::App for App {
         self.theater.show(ui, frame, &mut cx);
         if !self.theater.is_open() {
             now_playing::show(ui.ctx(), &mut cx);
+        }
+        if !self.theater.is_full() {
+            scanning::show(ui.ctx(), &cx);
         }
         plugins::dialogs(ui, &mut cx);
         self.login.show(ui.ctx(), &cx);
