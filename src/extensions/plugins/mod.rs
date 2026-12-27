@@ -16,7 +16,9 @@ use serde_json::{Value, json};
 pub use self::board::{Board, Button, Message, Shown, Tray, WebPage, Wish, changes, count_change};
 pub use self::host::{Host, collection};
 pub use self::style::{Length, Place, Style};
-pub use self::tree::{Choice, Field, FieldKind, Intent, Node, Part, is_true, plain};
+pub use self::tree::{
+    ButtonLook, ButtonSize, Field, FieldKind, Intent, Node, Part, is_true, plain,
+};
 use super::runtime::Runtime;
 use crate::db::to_json;
 

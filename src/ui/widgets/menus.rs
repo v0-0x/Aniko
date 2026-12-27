@@ -26,18 +26,14 @@ pub fn menu(button: &Response) -> Popup<'_> {
 /// key.
 pub fn popover(button: &Response, id: Id, width: f32, add: impl FnOnce(&mut Ui)) -> bool {
     let ui = &button.ctx;
-    let theme = Theme::of(ui);
-    let frame = Frame::new()
-        .fill(theme.panel)
-        .stroke(Stroke::new(1.0, theme.strong))
-        .corner_radius(10)
-        .inner_margin(16);
+    // A key closes what's open in it first.
+    let has_menu = Popup::is_any_open(ui);
     let popup = Popup::from_response(button)
         .id(id)
         .open(true)
         .align(RectAlign::BOTTOM_END)
         .gap(12.0)
-        .frame(frame)
+        .frame(popover_frame(Theme::of(ui)))
         // Those inside of it close by themselves.
         .close_behavior(PopupCloseBehavior::IgnoreClicks);
     let shown = popup.show(|ui| {
@@ -55,7 +51,26 @@ pub fn popover(button: &Response, id: Id, width: f32, add: impl FnOnce(&mut Ui))
         layer.is_none_or(|layer| layer.order == Order::Background) && !button.rect.contains(at)
     });
     let is_closed = shown.is_some_and(|shown| shown.response.should_close());
-    !is_under_dialog && (is_left || is_closed)
+    !is_under_dialog && (is_left || (is_closed && !has_menu))
+}
+
+/// The same without anything in it that opens more, its left side below what
+/// was clicked: it closes by itself.
+pub fn small_popover(opener: &Response) -> Popup<'_> {
+    Popup::menu(opener)
+        .align(RectAlign::BOTTOM_START)
+        .gap(12.0)
+        .frame(popover_frame(Theme::of(&opener.ctx)))
+        .style(egui::style::StyleModifier::default())
+        .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
+}
+
+fn popover_frame(theme: Theme) -> Frame {
+    Frame::new()
+        .fill(theme.panel)
+        .stroke(Stroke::new(1.0, theme.strong))
+        .corner_radius(10)
+        .inner_margin(16)
 }
 
 /// What a right click on something opens.

@@ -26,6 +26,8 @@ pub enum Part {
     Button {
         label: String,
         intent: Intent,
+        look: ButtonLook,
+        size: ButtonSize,
         is_disabled: bool,
         is_loading: bool,
         click: String,
@@ -34,6 +36,8 @@ pub enum Part {
         items: Vec<Node>,
         url: String,
         click: String,
+        /// It's only words, and a line below them.
+        is_underlined: bool,
     },
     Picture {
         url: String,
@@ -63,6 +67,7 @@ pub enum Part {
     Popover {
         trigger: Vec<Node>,
         items: Vec<Node>,
+        is_menu: bool,
     },
     MenuItem {
         item: Vec<Node>,
@@ -100,6 +105,26 @@ pub enum Intent {
     Info,
 }
 
+/// How much a button stands out, whatever it means.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ButtonLook {
+    Filled,
+    /// White on what's dark.
+    White,
+    Word,
+    /// A paler word.
+    Quiet,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ButtonSize {
+    Small,
+    Usual,
+    Large,
+}
+
 /// Something to type in or choose from.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -110,6 +135,8 @@ pub struct Field {
     /// The plugin's own value of it.
     pub value: Value,
     pub is_disabled: bool,
+    /// A switch before its label, rather than at the other end.
+    pub is_before: bool,
     /// Its `fieldRef`; may be empty, as may the others.
     pub id: String,
     pub change: String,
@@ -184,6 +211,28 @@ impl Props<'_> {
             _ => Intent::Plain,
         }
     }
+
+    fn look(&self) -> ButtonLook {
+        let intent = self.text("intent");
+        let has = |part| intent.contains(part);
+        if intent.starts_with("primary") && !has("subtle") && !has("outline") {
+            ButtonLook::Filled
+        } else if intent.starts_with("white") {
+            ButtonLook::White
+        } else if has("link") || has("basic") {
+            ButtonLook::Quiet
+        } else {
+            ButtonLook::Word
+        }
+    }
+
+    fn size(&self) -> ButtonSize {
+        match &*self.text("size") {
+            "xs" => ButtonSize::Small,
+            "lg" => ButtonSize::Large,
+            _ => ButtonSize::Usual,
+        }
+    }
 }
 
 /// A value as it's written.
@@ -220,11 +269,11 @@ impl Node {
         let none = Map::new();
         let props = node.get("props").and_then(Value::as_object);
         let props = props.unwrap_or(&none);
-        let part = Part::read(node.get("type")?.as_str()?, &Props(props))?;
-        Some(Self {
-            part,
-            style: Style::read(props),
-        })
+        let kind = node.get("type")?.as_str()?;
+        let part = Part::read(kind, &Props(props))?;
+        let mut style = Style::read(props);
+        style.is_airy = kind == "text";
+        Some(Self { part, style })
     }
 }
 
@@ -242,6 +291,7 @@ impl Part {
                 placeholder: props.text("placeholder"),
                 value: props.0.get("value").cloned().unwrap_or_default(),
                 is_disabled: props.is("disabled"),
+                is_before: props.text("side") == "left",
                 id: props.text("fieldRef"),
                 change: props.text("onChange"),
                 enter: props.text("onSelect"),
@@ -250,8 +300,8 @@ impl Part {
         Some(match kind {
             "flex" => group(props.text("direction") != "column", 2.0),
             "stack" => group(false, 2.0),
-            "div" | "p" => group(false, 1.0),
-            "tabsList" => group(true, 5.0),
+            "div" | "p" => group(false, 0.0),
+            "tabsList" => group(true, 1.0),
             "text" => Self::Text(props.text("text")),
             "span" => match props.text("text") {
                 text if text.is_empty() => group(true, 0.0),
@@ -260,6 +310,8 @@ impl Part {
             "button" => Self::Button {
                 label: props.text("label"),
                 intent: props.intent(),
+                look: props.look(),
+                size: props.size(),
                 is_disabled: props.is("disabled"),
                 is_loading: props.is("loading"),
                 click: props.text("onClick"),
@@ -268,6 +320,7 @@ impl Part {
                 items: props.nodes(if kind == "a" { "items" } else { "text" }),
                 url: props.text("href"),
                 click: props.text("onClick"),
+                is_underlined: kind == "anchor",
             },
             "img" => Self::Picture {
                 url: props.text("src"),
@@ -303,6 +356,7 @@ impl Part {
             "popover" | "dropdownMenu" => Self::Popover {
                 trigger: props.nodes("trigger"),
                 items: props.nodes("items"),
+                is_menu: kind == "dropdownMenu",
             },
             "dropdownMenuItem" => Self::MenuItem {
                 item: props.nodes("item"),
@@ -326,7 +380,7 @@ impl Part {
             "html" => Self::Html(props.text("html")),
             // Its rules are for Seanime's pages.
             "css" => return None,
-            _ => group(false, 1.0),
+            _ => group(false, 0.0),
         })
     }
 }

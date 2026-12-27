@@ -9,16 +9,16 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use egui::{
-    Align2, CursorIcon, Label, OpenUrl, Order, Popup, PopupCloseBehavior, Rect, RectAlign,
-    Response, RichText, Role, Sense, Ui, Vec2, WidgetInfo, vec2,
+    Align2, CursorIcon, Frame, Margin, OpenUrl, Rect, Response, Role, Sense, Stroke, StrokeKind,
+    Ui, Vec2, WidgetInfo, vec2,
 };
 use lucide_icons::Icon;
 
 use super::cx::{Action, Cx, Route};
 use super::theme::{self, Theme};
 use super::widgets::{
-    Hint, Look, button, icon_button, menu, menu_item, menu_line, open_mark, paint_icon,
-    paint_picture, scrolled_at,
+    self, Hint, icon_button, inside, menu, menu_item, paint_fine_icon, paint_in_line,
+    paint_picture, popover, scrolled_at,
 };
 use crate::anilist::{Media, MediaKind};
 use crate::backend::Backend;
@@ -30,7 +30,7 @@ use web::{Shape, Web};
 type Running = Arc<Vec<Arc<Plugin>>>;
 
 /// How wide an icon in the bar is.
-const ICON: f32 = 35.0;
+const ICON: f32 = 36.0;
 /// What plugins call the menus of cards.
 const CARD: &str = "media-card-context";
 
@@ -275,46 +275,52 @@ pub fn icons(ui: &mut Ui, cx: &mut Cx<'_>, route: &Route, left: f32) {
 }
 
 fn icon(ui: &mut Ui, cx: &mut Cx<'_>, spot: &Spot<'_>, route: &Route) -> Response {
+    const RADIUS: f32 = 8.0;
     let theme = Theme::of(ui.ctx());
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(ICON), Sense::click());
     let name = spot.name();
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
     let hover = ui.ctx().animate_bool(response.id, response.hovered());
     let painter = ui.painter();
-    painter.rect_filled(rect, theme::RADIUS, theme.ink(0.1 * hover));
-    let color = theme.ink(0.75 + 0.25 * hover);
-    picture(ui, cx, rect.shrink(7.5), spot.icon(), color);
+    painter.rect_filled(rect, RADIUS, theme.ink(0.06 * hover));
+    if spot.icon().is_empty() {
+        let center = rect.center();
+        paint_fine_icon(painter, center, Icon::Puzzle, 18.0, theme.muted);
+    } else {
+        let icon = rect.shrink(8.0);
+        paint_picture(ui, cx.images, &extension_url(spot.icon()), icon, 4.0, 1.0);
+    }
     let is_open = match spot {
         Spot::Tray(plugin, tray) => cx.plugins.is_open(plugin, &tray.id),
         Spot::Page(plugin, page) => {
             matches!(route, Route::Plugin { plugin: p, page: id } if *p == plugin.id && *id == page.id)
         }
     };
-    open_mark(ui, &response, is_open, rect.bottom());
+    let painter = ui.painter();
+    if is_open {
+        // Along its foot, up to where the corners start.
+        let foot = rect.with_min_y(rect.bottom() - RADIUS / 2.0);
+        let line = Stroke::new(1.5, theme.text);
+        painter
+            .with_clip_rect(foot)
+            .rect_stroke(rect, RADIUS, line, StrokeKind::Inside);
+    }
     if let Spot::Tray(_, tray) = spot
         && !tray.badge.is_empty()
     {
-        let painter = ui.painter();
-        let font = theme::bold(9.5);
+        const HEIGHT: f32 = 16.0;
+        let font = theme::bold(9.0);
         let text = painter.layout_no_wrap(tray.badge.clone(), font, theme.on_accent);
-        let size = vec2((text.size().x + 8.0).max(15.0), 15.0);
-        let place = Align2::RIGHT_TOP.anchor_size(rect.right_top(), size);
-        painter.rect_filled(place, 8.0, theme.accent);
+        let size = vec2((text.size().x + 8.0).max(HEIGHT), HEIGHT);
+        let corner = rect.right_top() + vec2(2.0, -2.0);
+        let place = Align2::RIGHT_TOP.anchor_size(corner, size);
+        painter.rect_filled(place, HEIGHT / 2.0, theme.accent);
         let at = place.center() - text.size() / 2.0;
         painter.galley(at, text, theme.on_accent);
     }
     response
         .hint(name)
         .on_hover_cursor(CursorIcon::PointingHand)
-}
-
-/// A plugin's icon, or what stands for one.
-fn picture(ui: &Ui, cx: &mut Cx<'_>, rect: Rect, url: &str, color: egui::Color32) {
-    if url.is_empty() {
-        paint_icon(ui.painter(), rect.center(), Icon::Puzzle, 17.0, color);
-    } else {
-        paint_picture(ui, cx.images, &extension_url(url), rect, 4.0, 1.0);
-    }
 }
 
 /// What's below a tray's icon while it's open.
@@ -325,53 +331,57 @@ fn content(ui: &Ui, cx: &mut Cx<'_>, spot: &Spot<'_>, below: &Response) {
     if !cx.plugins.is_open(plugin, &tray.id) {
         return;
     }
-    let theme = Theme::of(ui.ctx());
+    const EDGE: f32 = 16.0;
     let window = ui.ctx().content_rect().size();
-    let width = tray.width.clamp(160.0, (window.x - 60.0).max(160.0));
-    let popup = Popup::from_response(below)
-        .id(egui::Id::unique(("tray", &plugin.id, &tray.id)))
-        .open(true)
-        .align(RectAlign::BOTTOM_END)
-        // Those inside of it close by themselves; see below.
-        .close_behavior(PopupCloseBehavior::IgnoreClicks);
-    let shown = popup.show(|ui| {
-        ui.set_width(width);
-        ui.set_max_height(window.y - 100.0);
-        ui.spacing_mut().item_spacing.y = 8.0;
-        ui.horizontal(|ui| {
-            ui.add_space(4.0);
-            if !tray.icon.is_empty() {
-                let (rect, _) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
-                picture(ui, cx, rect, &tray.icon, theme.text);
-            }
-            let name = RichText::new(&plugin.name).font(theme::medium(13.5));
-            ui.add(Label::new(name).truncate());
+    let width = tray.width.clamp(160.0, (window.x * 0.88).max(160.0));
+    let id = egui::Id::unique(("tray", &plugin.id, &tray.id));
+    let is_left = popover(below, id, width, |ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        tray_head(ui, cx, plugin, tray);
+        // Room for its head and what's around it.
+        let height = (window.y * 0.85 - 79.0).max(120.0);
+        // Up to the tray's edges, for its handle to be beside what's in it.
+        let place = ui.available_rect_before_wrap();
+        let wide = place.expand2(vec2(EDGE, 0.0));
+        let shown = inside(ui, "tray", wide, |ui| {
+            let area = scrolled_at(height + EDGE).auto_shrink([false, true]);
+            area.show(ui, |ui| {
+                ui.set_min_height(tray.min_height.min(height));
+                let margin = Margin {
+                    top: 0,
+                    ..Margin::same(EDGE as i8)
+                };
+                Frame::new().inner_margin(margin).show(ui, |ui| {
+                    if let Some(tree) = &tray.tree {
+                        tree::show(ui, cx, plugin, &tray.id, tree);
+                    }
+                });
+            })
         });
-        menu_line(ui);
-        let area = scrolled_at((window.y - 160.0).max(120.0)).auto_shrink([false, true]);
-        area.show(ui, |ui| {
-            ui.set_min_height(tray.min_height.min(window.y - 160.0));
-            egui::Frame::new().inner_margin(4).show(ui, |ui| {
-                if let Some(tree) = &tray.tree {
-                    tree::show(ui, cx, plugin, &tray.id, tree);
-                }
-            });
-        });
+        ui.allocate_space(vec2(place.width(), shown.inner_rect.height() - EDGE));
     });
-    let is_alone = !ui.ctx().memory(|m| m.top_modal_layer().is_some());
-    let is_left = ui.input(|i| {
-        let pressed = i.pointer.primary_pressed();
-        pressed.then(|| i.pointer.interact_pos()).flatten()
-    });
-    // A click on the page below, or in the bar.
-    let is_left = is_left.is_some_and(|at| {
-        let layer = ui.ctx().layer_id_at(at);
-        layer.is_none_or(|layer| layer.order == Order::Background) && !below.rect.contains(at)
-    });
-    let is_closed = shown.is_some_and(|shown| shown.response.should_close());
-    if is_alone && (is_left || is_closed) {
+    if is_left {
         cx.plugins.close_tray(plugin);
     }
+}
+
+/// Whose a tray is.
+fn tray_head(ui: &mut Ui, cx: &mut Cx<'_>, plugin: &Plugin, tray: &Tray) {
+    const BELOW: f32 = 12.0;
+    let theme = Theme::of(ui.ctx());
+    let size = vec2(ui.available_width(), 20.0 + BELOW + 1.0);
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let mut at = rect.min;
+    if !tray.icon.is_empty() {
+        let icon = Rect::from_min_size(at, Vec2::splat(20.0));
+        paint_picture(ui, cx.images, &extension_url(&tray.icon), icon, 4.0, 1.0);
+        at.x += 28.0;
+    }
+    let painter = ui.painter();
+    let (font, room) = (theme::bold(14.0), rect.right() - at.x);
+    paint_in_line(painter, at, 20.0, &plugin.name, font, theme.text, room);
+    painter.hline(rect.x_range(), rect.bottom() - 0.5, theme.line());
+    ui.add_space(BELOW);
 }
 
 /// The dialogs that plugins opened.
@@ -430,9 +440,9 @@ pub fn buttons(ui: &mut Ui, cx: &Cx<'_>, media: &Media) {
     for (plugin, shown) in all(cx) {
         for one in placed(&shown, "page-button", media) {
             let is_free = !one.is_disabled && !one.is_loading;
-            let symbol = one.is_loading.then_some(Icon::LoaderCircle);
             let pressed = ui.add_enabled_ui(is_free, |ui| {
-                let button = button(ui, Look::Word, symbol, &one.label);
+                let button = widgets::Button::new(&one.label);
+                let button = button.loading(one.is_loading).show(ui);
                 if one.hint.is_empty() {
                     button.clicked()
                 } else {
