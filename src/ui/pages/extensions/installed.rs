@@ -130,7 +130,7 @@ impl ExtensionsPage {
                 manifest.author.clone(),
                 language.to_owned(),
                 manifest.lang.to_uppercase(),
-                is_running.then(|| "Running".to_owned()).unwrap_or_default(),
+                (if is_running { "Running" } else { "" }).to_owned(),
                 update
                     .as_ref()
                     .map(|update| format!("{update} available"))

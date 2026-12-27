@@ -255,6 +255,13 @@ impl Item {
         let at = pos2(rect.right() - heart, middle - 18.0);
         let heart = Rect::from_min_size(at, vec2(heart, 36.0));
         self.heart(ui, cx, id, heart, likes);
+        // What's in it opens the same menu.
+        let parts = ["picture", "words", "name", "replies", "heart"];
+        let parts = parts.map(|part| ui.ctx().read_response(id.with(part)));
+        let row = parts
+            .into_iter()
+            .flatten()
+            .fold(row, |row, part| row | part);
         context_menu(&row).show(|ui| self.menu(ui, cx, has_name));
     }
 
@@ -378,7 +385,7 @@ impl Item {
             let font = theme::sans(14.0);
             let width = place.right() - at.x;
             let painter = ui.painter();
-            let id = id.with(link);
+            let id = id.with(link.unwrap_or_default());
             let before = link.and_then(|_| ui.ctx().read_response(id));
             let is_lit = before.is_some_and(|before| before.hovered());
             let color = if is_lit { theme.text } else { color };
