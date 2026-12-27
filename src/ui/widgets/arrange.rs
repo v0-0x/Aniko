@@ -1,13 +1,15 @@
 //! Where things go: grids, rows that move sideways, lists.
 
+use std::sync::Arc;
+
 use egui::scroll_area::ScrollBarVisibility;
 use egui::{
-    Color32, CursorIcon, Direction, Pos2, Rect, Response, Role, Sense, Shape, Stroke, Ui,
-    UiBuilder, Vec2, WidgetInfo, pos2, vec2,
+    Color32, CursorIcon, Direction, Galley, Pos2, Rect, Response, Role, Sense, Shape, Stroke,
+    StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2,
 };
 use lucide_icons::Icon;
 
-use super::paint::{ease, paint_icon, paint_line};
+use super::paint::{ease, paint_icon, paint_in_line, paint_line};
 use crate::ui::theme::{self, Theme};
 
 /// How long something takes to arrive, and how much later the next one does.
@@ -58,28 +60,39 @@ pub fn grid(
     count: usize,
     min_width: f32,
     height: impl Fn(f32) -> f32,
+    show: impl FnMut(&mut Ui, usize, Rect),
+) {
+    grid_apart(ui, count, min_width, vec2(16.0, 24.0), height, show);
+}
+
+/// The same with this much space between them.
+pub fn grid_apart(
+    ui: &mut Ui,
+    count: usize,
+    min_width: f32,
+    gap: Vec2,
+    height: impl Fn(f32) -> f32,
     mut show: impl FnMut(&mut Ui, usize, Rect),
 ) {
-    const GAP: Vec2 = vec2(16.0, 24.0);
     if count == 0 {
         return;
     }
     let available = ui.available_width();
-    let columns = (((available + GAP.x) / (min_width + GAP.x)) as usize).max(1);
-    let width = (available - GAP.x * (columns - 1) as f32) / columns as f32;
+    let columns = (((available + gap.x) / (min_width + gap.x)) as usize).max(1);
+    let width = (available - gap.x * (columns - 1) as f32) / columns as f32;
     let height = height(width);
     let rows = count.div_ceil(columns);
-    let total = vec2(available, rows as f32 * (height + GAP.y) - GAP.y);
+    let total = vec2(available, rows as f32 * (height + gap.y) - gap.y);
     let (area, _) = ui.allocate_exact_size(total, Sense::hover());
 
     let arrival = Arrival::of(ui, "grid");
     let seen = ui.clip_rect();
-    let row_at = |y: f32| ((y - area.top()) / (height + GAP.y)).max(0.0) as usize;
+    let row_at = |y: f32| ((y - area.top()) / (height + gap.y)).max(0.0) as usize;
     let first = row_at(seen.top());
     let last = (row_at(seen.bottom()) + 1).min(rows);
     for index in first * columns..(last * columns).min(count) {
         let cell = vec2((index % columns) as f32, (index / columns) as f32);
-        let at = area.min + cell * (vec2(width, height) + GAP);
+        let at = area.min + cell * (vec2(width, height) + gap);
         let rect = Rect::from_min_size(at, vec2(width, height));
         arrival.show(ui, index, rect, |ui, rect| show(ui, index, rect));
     }
@@ -399,6 +412,79 @@ pub fn name_and_facts(ui: &Ui, rect: Rect, name: &str, facts: &str, color: Color
     paint_line(painter, at, name, theme::medium(14.0), theme.text, width);
     let at = at + vec2(0.0, 22.0);
     paint_line(painter, at, facts, theme::sans(12.5), color, width);
+}
+
+/// Lines of words in the middle of `rect`, each as high as said, with so much
+/// room `below` them. Gives where that is.
+pub fn words_in_middle(ui: &Ui, rect: Rect, lines: &[(Arc<Galley>, f32)], below: f32) -> Rect {
+    const GAP: f32 = 2.0;
+    let height: f32 = lines.iter().map(|(_, height)| height + GAP).sum();
+    let mut top = rect.center().y - (height - GAP + below) / 2.0;
+    for (words, height) in lines {
+        let at = pos2(rect.left(), top + ((height - words.size().y) / 2.0).floor());
+        let color = Theme::of(ui.ctx()).text;
+        ui.painter().galley(at, Arc::clone(words), color);
+        top += height + GAP;
+    }
+    let rect = rect.with_min_y(top - GAP);
+    rect.with_max_y(rect.top() + below)
+}
+
+/// The same, larger: a title and facts as the lists of a page have them.
+pub fn title_and_facts(ui: &Ui, rect: Rect, title: &str, facts: &str) {
+    let theme = Theme::of(ui.ctx());
+    let (painter, width) = (ui.painter(), rect.width());
+    let at = pos2(rect.left(), rect.center().y - 23.0);
+    let font = theme::medium(16.0);
+    paint_in_line(painter, at, 24.0, title, font, theme.text, width);
+    let at = at + vec2(0.0, 26.0);
+    let font = theme::sans(14.0);
+    paint_in_line(painter, at, 20.0, facts, font, theme.muted, width);
+}
+
+/// Room for something this high with a thin line around it.
+pub fn card(ui: &mut Ui, height: f32) -> Rect {
+    const RADIUS: u8 = 12;
+    let size = vec2(ui.available_width(), height);
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let line = Theme::of(ui.ctx()).line();
+    ui.painter()
+        .rect_stroke(rect, RADIUS, line, StrokeKind::Inside);
+    rect
+}
+
+/// Rows in a card with a hairline between them, each this high: those that can
+/// be seen are shown, each where it is.
+pub fn card_rows(ui: &mut Ui, height: f32, count: usize, mut show: impl FnMut(&mut Ui, usize)) {
+    if count == 0 {
+        return;
+    }
+    let step = height + 1.0;
+    let inner = card(ui, step * count as f32 + 1.0).shrink(1.0);
+    let line = Theme::of(ui.ctx()).line();
+    let seen = ui.clip_rect();
+    let row_at = |y: f32| ((y - inner.top()) / step).max(0.0) as usize;
+    for index in row_at(seen.top())..(row_at(seen.bottom()) + 1).min(count) {
+        let top = inner.top() + index as f32 * step;
+        let row = Rect::from_min_size(pos2(inner.left(), top), vec2(inner.width(), height));
+        inside(ui, ("row", index), row, |ui| show(ui, index));
+        if index + 1 < count {
+            ui.painter().hline(row.x_range(), row.bottom() + 0.5, line);
+        }
+    }
+}
+
+/// Rows with a hairline above the first and below each.
+pub fn lined_rows(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+    let y = ui.cursor().top();
+    let line = Theme::of(ui.ctx()).line();
+    ui.painter().hline(ui.max_rect().x_range(), y, line);
+    ui.add_space(1.0);
+    ui.scope(|ui| {
+        // Below each is its hairline.
+        ui.spacing_mut().item_spacing.y = 1.0;
+        add(ui);
+    });
 }
 
 /// Rows of [`list_row`]s, one right below the other.

@@ -3,7 +3,7 @@
 use egui::Context;
 
 use super::cx::Cx;
-use super::widgets::{Look, button, dialog, line, muted};
+use super::widgets::{Look, button, dialog, dialog_buttons, dialog_note};
 use crate::library::LocalFile;
 use crate::torrents::auto;
 use crate::util::format::count;
@@ -21,13 +21,16 @@ pub enum Question {
     Unmatch(Vec<LocalFile>, String),
     /// Deletes a rule of the auto-downloader, of this title.
     DeleteRule(i64, String),
+    /// Has the torrent client delete a torrent, of this hash and name, with
+    /// its files.
+    DeleteTorrent(String, String),
     /// Forgets another device, of this id and name.
     RemoveDevice(String, String),
 }
 
 impl Question {
     /// What's asked, what it means, and the word to go on with.
-    fn words(&self) -> (String, &'static str, &'static str) {
+    fn words(&self) -> (String, &str, &'static str) {
         match self {
             Self::Unmatch(files, title) => (
                 format!("Unmatch {} of {title}?", count(files.len(), "file")),
@@ -37,6 +40,11 @@ impl Question {
             Self::DeleteRule(_, title) => (
                 format!("Delete the rule for {title}?"),
                 "What it downloaded stays.",
+                "Delete",
+            ),
+            Self::DeleteTorrent(_, name) => (
+                "Remove this torrent and delete its downloaded files?".to_owned(),
+                name,
                 "Delete",
             ),
             Self::RemoveDevice(_, name) => (
@@ -58,6 +66,13 @@ impl Question {
                     Ok(())
                 });
             }
+            Self::DeleteTorrent(hash, _) => {
+                let hash = hash.clone();
+                cx.backend.attempt(move |b| {
+                    let client = b.torrents.client(&b.settings())?;
+                    Ok(client.remove(&hash, true)?)
+                });
+            }
             Self::RemoveDevice(id, _) => {
                 let id = id.clone();
                 cx.backend.run(move |b| b.sharing.forget(b, &id));
@@ -71,14 +86,13 @@ impl Dialog for Question {
         let (title, text, yes) = self.words();
         let mut is_done = false;
         let shown = dialog(ui, "question", &title, 440.0, |ui| {
-            muted(ui, text);
-            ui.add_space(10.0);
-            line(ui, |ui| {
+            dialog_note(ui, text);
+            dialog_buttons(ui, |ui| {
                 if button(ui, Look::Filled, None, yes).clicked() {
                     self.go_on(cx);
                     is_done = true;
                 }
-                is_done |= button(ui, Look::Word, None, "Cancel").clicked();
+                is_done |= button(ui, Look::Quiet, None, "Cancel").clicked();
             });
         });
         !is_done && !shown.should_close()

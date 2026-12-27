@@ -1,16 +1,20 @@
 //! A chapter as one long strip.
 
-use egui::{Color32, Key, Modifiers, Rect, ScrollArea, Sense, pos2, vec2};
+use egui::{
+    Align2, Color32, CursorIcon, Key, Modifiers, Rect, Role, ScrollArea, Sense, Vec2, WidgetInfo,
+    pos2, vec2,
+};
 
+use super::TOP;
 use super::sheets::Sheets;
-use crate::ui::widgets::{Look, button};
+use crate::ui::theme::{self, RADIUS};
+use crate::ui::widgets::focus_line;
 
 /// How wide it is at most.
 const WIDTH: f32 = 768.0;
-/// Room for the buttons above the first page.
-const TOP: f32 = 56.0;
-/// The room for "Next chapter" below the last.
-const BOTTOM: f32 = 116.0;
+/// The room for "Next chapter" below the last page.
+const NEXT: Vec2 = vec2(122.0, 46.0);
+const AROUND_NEXT: f32 = 40.0;
 /// How far below the window's top the page that's being read is.
 const EYE: f32 = 80.0;
 /// This close to the end, the chapter was read.
@@ -49,6 +53,11 @@ impl Strip {
         let count = sheets.len();
         let view = ui.max_rect();
         let width = (WIDTH * zoom).min(view.width());
+        let below = if has_next {
+            NEXT.y + 2.0 * AROUND_NEXT
+        } else {
+            0.0
+        };
         let heights: Vec<f32> = (0..count).map(|i| width / sheets.ratio(i)).collect();
         let mut tops = Vec::with_capacity(count + 1);
         let mut total = 0.0;
@@ -72,13 +81,13 @@ impl Strip {
             area = area.vertical_scroll_offset(0.0);
         }
         if pressed(Key::End) {
-            let end = TOP + total + BOTTOM - view.height();
+            let end = TOP + total + below - view.height();
             area = area.vertical_scroll_offset(end.max(0.0));
         }
         let mut seen = Seen::default();
         let shown = area.show(ui, |ui| {
             scroll_with_keys(ui, view.height());
-            let size = vec2(ui.available_width(), TOP + total + BOTTOM);
+            let size = vec2(ui.available_width(), TOP + total + below);
             let (all, _) = ui.allocate_exact_size(size, Sense::hover());
             let left = all.center().x - width / 2.0;
             let mut near: Option<(usize, usize)> = None;
@@ -102,16 +111,8 @@ impl Strip {
             let (first, last) = near.unwrap_or_default();
             sheets.keep(first..last + 1);
             if has_next {
-                let place = Rect::from_center_size(
-                    pos2(all.center().x, all.bottom() - BOTTOM / 2.0),
-                    vec2(200.0, 40.0),
-                );
-                let builder = egui::UiBuilder::new().max_rect(place);
-                ui.scope_builder(builder, |ui| {
-                    ui.vertical_centered(|ui| {
-                        seen.wants_next = button(ui, Look::OnArt, None, "Next chapter").clicked();
-                    });
-                });
+                let center = pos2(all.center().x, all.bottom() - below / 2.0);
+                seen.wants_next = next_button(ui, Rect::from_center_size(center, NEXT));
             }
         });
 
@@ -127,11 +128,26 @@ impl Strip {
             self.anchor = (0, 0.0);
         }
         seen.page = page_at(at + EYE);
-        let end = TOP + total + BOTTOM - END;
+        let end = TOP + total + below - END;
         // Not while pages that didn't load make it look short.
         seen.is_at_end = sheets.is_ready(count - 1) && offset + view.height() >= end;
         seen
     }
+}
+
+/// Leads to the next chapter. Says whether to go there.
+fn next_button(ui: &mut egui::Ui, rect: Rect) -> bool {
+    const LABEL: &str = "Next chapter";
+    let response = ui.interact(rect, ui.scope_id().with(LABEL), Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, LABEL));
+    let hover = ui.ctx().animate_bool(response.id, response.hovered());
+    let painter = ui.painter();
+    let ground = Color32::WHITE.gamma_multiply(1.0 - 0.15 * hover);
+    painter.rect_filled(rect, RADIUS, ground);
+    focus_line(painter, &response);
+    let (center, font) = (rect.center(), theme::medium(12.0));
+    painter.text(center, Align2::CENTER_CENTER, LABEL, font, Color32::BLACK);
+    response.on_hover_cursor(CursorIcon::PointingHand).clicked()
 }
 
 /// As in a browser.

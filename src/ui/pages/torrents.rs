@@ -3,20 +3,24 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use egui::{Rect, vec2};
+use egui::Color32;
+use egui::text::{LayoutJob, TextFormat, TextWrapping};
 use lucide_icons::Icon;
 
 use super::content;
-use crate::backend::Backend;
+use crate::backend::{Backend, NoticeKind};
 use crate::jobs::Task;
+use crate::routes::Section;
 use crate::settings::TorrentClientKind;
 use crate::torrents::client::{ClientError, State, Torrent, TorrentClient};
 use crate::torrents::{self};
-use crate::ui::cx::{Cx, Page, Route};
-use crate::ui::theme::Theme;
+use crate::ui::cx::{Action, Cx, Page, Route};
+use crate::ui::dialogs::Question;
+use crate::ui::theme::{self, Theme};
 use crate::ui::widgets::{
-    Look, button, context_menu, dialog, empty, icon_button, line, list_row, loading, menu,
-    menu_item, muted, name_and_facts, page_title, progress_line, rows, tabs, text_field,
+    Button, Hint, Item, Look, below_empty, button, chips, context_menu, dialog, dialog_buttons,
+    dialog_note, empty, fit_text, icon_button, icon_field, lined_rows, list_row, loading, menu,
+    menu_item, page_head, progress_line, share_line, words_in_middle,
 };
 use crate::util::Result;
 use crate::util::format::{countdown, file_size, speed};
@@ -45,8 +49,6 @@ pub struct TorrentsPage {
     acting: Option<Task<bool>>,
     /// The link being added, while its dialog is open.
     adding: Option<String>,
-    /// To be removed with its files, once that's confirmed.
-    removing: Option<Torrent>,
 }
 
 impl TorrentsPage {
@@ -94,83 +96,124 @@ fn ask(backend: &Arc<Backend>) -> Answer {
 impl Page for TorrentsPage {
     fn show(&mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>) {
         let host = cx.backend.sharing.download_host_name(cx.backend);
-        let host = host.map(|host| format!("The torrent client on {host}"));
-        let client = match cx.settings.torrent.default_client {
-            _ if host.is_some() => host.as_deref().unwrap_or_default(),
-            TorrentClientKind::Qbittorrent => "qBittorrent",
-            TorrentClientKind::Transmission => "Transmission",
-            TorrentClientKind::None => {
-                return content(ui, |ui| {
-                    page_title(ui, "Torrents");
-                    let text = "Aniko works with qBittorrent and Transmission.";
-                    empty(ui, Icon::Magnet, "Connect a torrent client", text);
-                    settings_button(ui, cx);
-                });
-            }
+        let on_host = host.as_ref().map(|h| format!("The torrent client on {h}"));
+        let client = match (&on_host, cx.settings.torrent.default_client) {
+            (Some(client), _) => client,
+            (None, TorrentClientKind::Qbittorrent) => "qBittorrent",
+            (None, TorrentClientKind::Transmission) => "Transmission",
+            (None, TorrentClientKind::None) => return content(ui, |ui| no_client(ui, cx)),
         };
         self.update(ui, cx);
         content(ui, |ui| {
-            page_title(ui, "Torrents");
-            match self.answer.clone() {
+            let answer = self.answer.clone();
+            self.head(ui, cx, client, answer.as_ref());
+            match answer {
                 None => loading(ui),
-                Some(Ok((version, torrents))) => {
-                    self.connected(ui, cx, &format!("{client} {version}"), &torrents);
+                Some(Ok((_, torrents))) => self.connected(ui, cx, &torrents),
+                Some(Err(e)) => {
+                    let title = match e {
+                        ClientError::Refused(_) => format!("{client} needs a login"),
+                        _ => format!("Can't reach {client}"),
+                    };
+                    empty(ui, Icon::TriangleAlert, &title, &e.to_string());
+                    let label = Button::new("Torrent settings").with(Icon::Settings2);
+                    if host.is_none() && below_empty(ui, label) {
+                        cx.open(Route::SettingsAt(Section::Torrents));
+                    }
                 }
-                Some(Err(e)) => self.not_connected(ui, cx, client, &e),
             }
         });
-        self.add_dialog(ui, cx);
-        self.remove_dialog(ui, cx);
+        self.add_dialog(ui, cx, host.as_deref());
     }
 }
 
-fn settings_button(ui: &mut egui::Ui, cx: &mut Cx<'_>) {
-    ui.vertical_centered(|ui| {
-        if button(ui, Look::Word, Some(Icon::Settings), "Settings").clicked() {
-            cx.open(Route::Settings);
-        }
+/// The page while no client was chosen.
+fn no_client(ui: &mut egui::Ui, cx: &mut Cx<'_>) {
+    let about = (Some(stopped(ui)), "No torrent client configured");
+    page_head(ui, "Torrents", about, |ui| {
+        ui.add_enabled_ui(false, |ui| icon_button(ui, Icon::Plus, "Add magnet"));
     });
+    let text = "Works with qBittorrent and Transmission.";
+    empty(ui, Icon::Magnet, "Connect a torrent client", text);
+    if below_empty(ui, Button::new("Open settings").look(Look::Filled)) {
+        cx.open(Route::SettingsAt(Section::Torrents));
+    }
+}
+
+/// The colors of what goes well, and of what doesn't.
+fn running(ui: &egui::Ui) -> Color32 {
+    Theme::of(ui.ctx()).word(0x04_78_57, 0x00_d4_92)
+}
+
+fn stopped(ui: &egui::Ui) -> Color32 {
+    Theme::of(ui.ctx()).word(0xbe_12_3c, 0xff_63_7e)
 }
 
 impl TorrentsPage {
-    fn not_connected(&mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>, client: &str, e: &ClientError) {
-        let title = match e {
-            ClientError::Unreachable(_) => format!("{client} isn't answering"),
-            ClientError::Refused(_) => format!("{client} needs a login"),
-            ClientError::Other(_) => format!("Something is wrong with {client}"),
+    /// The page's title, how the client is, and what to do about it.
+    fn head(&mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>, client: &str, answer: Option<&Answer>) {
+        let whose = if cx.settings.sharing.download_to.is_empty() {
+            "your"
+        } else {
+            "its"
         };
-        empty(ui, Icon::TriangleAlert, &title, &e.to_string());
-        if matches!(e, ClientError::Unreachable(_)) {
-            ui.vertical_centered(|ui| {
-                if self.acting.is_some() {
-                    ui.spinner();
-                } else if button(ui, Look::Filled, Some(Icon::Power), "Start it").clicked() {
-                    let start = |b: &Arc<Backend>| torrents::start_client(b);
-                    self.acting = Some(cx.backend.attempt(start));
+        let (dot, about) = match answer {
+            None => (None, client.to_owned()),
+            Some(Ok((version, torrents))) => {
+                let down = speed(torrents.iter().map(|t| t.down_speed).sum());
+                let up = speed(torrents.iter().map(|t| t.up_speed).sum());
+                let about = format!("{client} {version} · ↓ {down} · ↑ {up}");
+                (Some(running(ui)), about)
+            }
+            Some(Err(ClientError::Refused(_))) => {
+                let about = format!("{client} is running but needs {whose} login");
+                (Some(stopped(ui)), about)
+            }
+            Some(Err(_)) => (Some(stopped(ui)), format!("{client} is not reachable")),
+        };
+        page_head(ui, "Torrents", (dot, &about), |ui| match answer {
+            None => (),
+            Some(Ok(_)) => {
+                if button(ui, Look::Filled, Some(Icon::Plus), "Add magnet").clicked() {
+                    self.adding = Some(String::new());
                 }
-            });
-        }
-        settings_button(ui, cx);
+            }
+            Some(Err(e)) => {
+                if icon_button(ui, Icon::Plus, "Add magnet").clicked() {
+                    self.adding = Some(String::new());
+                }
+                self.help(ui, cx, e);
+            }
+        });
     }
 
-    fn connected(&mut self, ui: &mut egui::Ui, cx: &Cx<'_>, client: &str, torrents: &[Torrent]) {
-        let down = torrents.iter().map(|t| t.down_speed).sum();
-        let up = torrents.iter().map(|t| t.up_speed).sum();
-        muted(
-            ui,
-            format!("{client} · ↓ {} · ↑ {}", speed(down), speed(up)),
-        );
-        ui.add_space(10.0);
-        if button(ui, Look::Filled, Some(Icon::Plus), "Add a magnet link").clicked() {
-            self.adding = Some(String::new());
+    /// The way out of a client that can't be reached.
+    fn help(&mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>, e: &ClientError) {
+        if !matches!(e, ClientError::Refused(_)) {
+            let start = Button::new("Start client").with(Icon::Power);
+            let start = start.look(Look::Filled).loading(self.acting.is_some());
+            if start.show(ui).clicked() {
+                self.acting = Some(cx.backend.attempt(|b| {
+                    torrents::start_client(b)?;
+                    b.notify(NoticeKind::Success, "Torrent client started");
+                    Ok(())
+                }));
+            }
+        } else if cx.settings.sharing.download_to.is_empty()
+            && button(ui, Look::Filled, Some(Icon::Settings2), "Fix login").clicked()
+        {
+            cx.open(Route::SettingsAt(Section::Torrents));
         }
-        ui.add_space(14.0);
+    }
+
+    fn connected(&mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>, torrents: &[Torrent]) {
         let filters = [
             (Filter::All, "All", Some(torrents.len())),
             (Filter::Active, "Active", None),
-            (Filter::Done, "Done", None),
+            (Filter::Done, "Completed", None),
         ];
-        tabs(ui, &mut self.filter, &filters);
+        chips(ui, &mut self.filter, &filters);
+        ui.add_space(16.0);
         let is_shown = |t: &&Torrent| match self.filter {
             Filter::All => true,
             Filter::Active => t.state.is_active() || t.state == State::Checking,
@@ -178,26 +221,25 @@ impl TorrentsPage {
         };
         let shown: Vec<_> = torrents.iter().filter(is_shown).collect();
         if shown.is_empty() {
-            let text = "Find some on an anime's Torrents tab.";
-            return empty(ui, Icon::Magnet, "No torrents", text);
+            return empty(ui, Icon::Magnet, "No torrents", "");
         }
-        rows(ui, |ui| {
+        lined_rows(ui, |ui| {
             for torrent in shown {
                 ui.push_id(&torrent.hash, |ui| self.row(ui, cx, torrent));
             }
         });
     }
 
-    fn row(&mut self, ui: &mut egui::Ui, cx: &Cx<'_>, torrent: &Torrent) {
-        let theme = Theme::of(ui.ctx());
+    fn row(&mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>, torrent: &Torrent) {
         let hash = torrent.hash.clone();
         let is_paused = torrent.state.is_paused();
         let mut toggles = false;
-        let (row, rect) = list_row(ui, 84.0, 88.0, |ui| {
-            let more = icon_button(ui, Icon::Ellipsis, "More");
+        let (row, rect) = list_row(ui, 92.0, 76.0, |ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            let more = icon_button(ui, Icon::EllipsisVertical, "More");
             menu(&more).show(|ui| self.menu(ui, cx, torrent));
             let (symbol, label) = if is_paused {
-                (Icon::Play, "Go on")
+                (Icon::Play, "Resume")
             } else {
                 (Icon::Pause, "Pause")
             };
@@ -208,104 +250,107 @@ impl TorrentsPage {
         } else if toggles {
             self.act(cx, move |client| client.pause(&hash));
         }
-        let color = match torrent.state {
-            State::Error => theme.bad(),
-            _ => theme.muted,
-        };
-        let text = rect.translate(vec2(0.0, -8.0));
-        name_and_facts(ui, text, &torrent.name, &facts(torrent), color);
-        let at = rect.left_bottom() - vec2(0.0, 18.0);
-        let line = Rect::from_min_size(at, vec2(rect.width(), 3.0));
-        progress_line(ui.painter(), line, torrent.progress);
+        let (theme, painter) = (Theme::of(ui.ctx()), ui.painter());
+        let (name, font) = (&torrent.name, theme::medium(16.0));
+        let name = fit_text(painter, name, font, theme.text, rect.width(), 1);
+        let is_cut = name.elided;
+        let facts = painter.layout_job(facts(theme, torrent, rect.width()));
+        let below = words_in_middle(ui, rect, &[(name, 24.0), (facts, 20.0)], 14.0);
+        let bar = below.with_min_y(below.bottom() - 4.0);
+        if torrent.progress >= 1.0 {
+            share_line(painter, bar, 1.0, running(ui));
+        } else {
+            progress_line(painter, bar, torrent.progress);
+        }
         context_menu(&row).show(|ui| self.menu(ui, cx, torrent));
+        if is_cut {
+            row.hint(&torrent.name);
+        }
     }
 
-    fn menu(&mut self, ui: &mut egui::Ui, cx: &Cx<'_>, torrent: &Torrent) {
+    fn menu(&mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>, torrent: &Torrent) {
         let is_here = cx.settings.sharing.download_to.is_empty();
-        if is_here && menu_item(ui, Icon::FolderOpen, "Open its folder") {
+        if is_here && menu_item(ui, Icon::FolderOpen, "Open folder") {
             let path = torrent.path.clone();
             cx.backend.attempt(move |_| torrents::open_folder(&path));
         }
-        if menu_item(ui, Icon::X, "Remove, and keep its files") {
+        if menu_item(ui, Icon::Trash2, "Remove torrent (keep files)") {
             let hash = torrent.hash.clone();
             self.act(cx, move |client| client.remove(&hash, false));
         }
-        if menu_item(ui, Icon::Trash2, "Remove with its files…") {
-            self.removing = Some(torrent.clone());
+        let delete = Item::new("Remove torrent and delete files").with(Icon::Trash2);
+        if delete.danger().show(ui) {
+            let question = Question::DeleteTorrent(torrent.hash.clone(), torrent.name.clone());
+            cx.actions.push(Action::Ask(question));
         }
     }
 
-    fn add_dialog(&mut self, ui: &egui::Ui, cx: &Cx<'_>) {
+    fn add_dialog(&mut self, ui: &egui::Ui, cx: &Cx<'_>, host: Option<&str>) {
+        const WIDTH: f32 = 510.0;
         let Some(link) = &mut self.adding else {
             return;
         };
-        let mut is_done = false;
-        let title = "Add a torrent";
-        let response = dialog(ui.ctx(), "add torrent", title, 460.0, |ui| {
-            muted(
-                ui,
-                "A magnet link, or the address of a .torrent file. It goes to your library.",
-            );
-            let field = text_field(ui, link, "magnet:?xt=urn:btih:…", 440.0);
-            field.request_focus();
-            ui.add_space(10.0);
+        let mut adds = false;
+        let response = dialog(ui.ctx(), "add torrent", "Add a torrent", WIDTH, |ui| {
+            let whose = host.map_or("your".to_owned(), |host| format!("{host}'s"));
+            let about =
+                format!("Paste a magnet link or .torrent URL. Saves to {whose} library folder.");
+            dialog_note(ui, &about);
+            let hint = "magnet:?xt=urn:btih:…";
+            icon_field(ui, Icon::Magnet, link, hint, WIDTH).request_focus();
             let has_link = !link.trim().is_empty();
-            let add = |ui: &mut egui::Ui| button(ui, Look::Filled, Some(Icon::Plus), "Add");
-            let is_entered = has_link && ui.input(|i| i.key_pressed(egui::Key::Enter));
-            if ui.add_enabled_ui(has_link, add).inner.clicked() || is_entered {
-                let link = link.clone();
-                let add = move |b: &Arc<Backend>| torrents::add_link(b, &link);
-                self.acting = Some(cx.backend.attempt(add));
-                is_done = true;
-            }
-        });
-        if response.should_close() || is_done {
-            self.adding = None;
-        }
-    }
-
-    fn remove_dialog(&mut self, ui: &egui::Ui, cx: &Cx<'_>) {
-        let Some(torrent) = self.removing.clone() else {
-            return;
-        };
-        let mut is_done = false;
-        let title = "Remove it with its files?";
-        let response = dialog(ui.ctx(), "remove torrent", title, 440.0, |ui| {
-            muted(
-                ui,
-                format!("What was downloaded of {} is deleted.", torrent.name),
-            );
-            ui.add_space(10.0);
-            line(ui, |ui| {
-                if button(ui, Look::Filled, Some(Icon::Trash2), "Delete").clicked() {
-                    let hash = torrent.hash.clone();
-                    self.act(cx, move |client| client.remove(&hash, true));
-                    is_done = true;
-                }
-                is_done |= button(ui, Look::Word, None, "Keep it").clicked();
+            adds = has_link && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            dialog_buttons(ui, |ui| {
+                let add = |ui: &mut egui::Ui| button(ui, Look::Filled, None, "Add");
+                adds |= ui.add_enabled_ui(has_link, add).inner.clicked();
             });
         });
-        if response.should_close() || is_done {
-            self.removing = None;
+        if adds {
+            let link = std::mem::take(link);
+            let done = host.map_or("Added to the torrent client".to_owned(), |host| {
+                format!("Sent to {host}'s torrent client")
+            });
+            self.acting = Some(cx.backend.attempt(move |b| {
+                torrents::add_link(b, &link)?;
+                b.notify(NoticeKind::Success, done);
+                Ok(())
+            }));
+        }
+        if response.should_close() || adds {
+            self.adding = None;
         }
     }
 }
 
-fn facts(torrent: &Torrent) -> String {
+/// How it's going, on one line: its state in a color when that says something.
+fn facts(theme: Theme, torrent: &Torrent, width: f32) -> LayoutJob {
     let mut facts = vec![
-        torrent.state.name().to_owned(),
+        String::new(),
         format!("{:.0}%", (torrent.progress * 100.0).floor()),
         file_size(torrent.size),
         format!("↓ {}", speed(torrent.down_speed)),
         format!("↑ {}", speed(torrent.up_speed)),
-        format!("{} seeds, {} peers", torrent.seeds, torrent.peers),
+        format!("{} seeds", torrent.seeds),
+        format!("{} peers", torrent.peers),
     ];
-    if let Some(left) = torrent
-        .seconds_left
-        .filter(|s| *s > 0 && torrent.progress < 1.0)
-    {
-        facts.push(format!("{} left", countdown(left)));
+    let left = torrent.seconds_left.filter(|s| *s > 0);
+    if let Some(left) = left.filter(|_| torrent.progress < 1.0) {
+        facts.push(format!("ETA {}", countdown(left)));
     }
-    facts.push(format!("ratio {:.2}", torrent.ratio));
-    facts.join(" · ")
+    facts.push(format!("Ratio {:.2}", torrent.ratio));
+    let color = match torrent.state {
+        State::Error => theme.bad(),
+        State::Stalled => theme.word(0x92_40_0e, 0xfe_e6_85),
+        _ => theme.muted,
+    };
+    let mut job = LayoutJob {
+        wrap: TextWrapping::truncate_at_width(width),
+        ..LayoutJob::default()
+    };
+    let font = theme::sans(14.0);
+    let state = TextFormat::simple(font.clone(), color);
+    job.append(torrent.state.name(), 0.0, state);
+    let rest = TextFormat::simple(font, theme.muted);
+    job.append(&facts.join(" · "), 0.0, rest);
+    job
 }

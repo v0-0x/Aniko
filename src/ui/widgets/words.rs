@@ -3,12 +3,12 @@
 use egui::text::{LayoutJob, TextWrapping};
 use egui::{
     Align, Color32, CursorIcon, FontId, Layout, Rect, Response, RichText, Role, Sense, Stroke,
-    TextFormat, Ui, WidgetInfo, vec2,
+    TextFormat, Ui, UiBuilder, WidgetInfo, vec2,
 };
 use lucide_icons::Icon;
 
 use super::buttons::Button;
-use super::paint::{fit_text, icon, spinner};
+use super::paint::{fit_text, icon, paint_in_line, spinner};
 use crate::ui::theme::{self, Theme};
 
 /// How tall buttons and fields in a row are, and a page's title.
@@ -34,6 +34,64 @@ pub fn page_title_with(ui: &mut Ui, text: &str, add_buttons: impl FnOnce(&mut Ui
         ui.with_layout(Layout::right_to_left(Align::Center), add_buttons);
     });
     ui.add_space(6.0);
+}
+
+/// A page's title with a line about it below, after a dot when it has a
+/// color. Its buttons are at the other end, from the right.
+pub fn page_head(
+    ui: &mut Ui,
+    title: &str,
+    (dot, about): (Option<Color32>, &str),
+    add_buttons: impl FnOnce(&mut Ui),
+) {
+    let theme = Theme::of(ui.ctx());
+    let height = TITLE_HEIGHT + if about.is_empty() { 0.0 } else { 24.0 };
+    let size = vec2(ui.available_width(), height);
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let builder = UiBuilder::new()
+        .max_rect(rect)
+        .layout(Layout::right_to_left(Align::Center));
+    let mut buttons = ui.new_child(builder);
+    add_buttons(&mut buttons);
+    let room = rect.with_max_x(buttons.min_rect().left() - 16.0);
+    let painter = ui.painter();
+    let width = room.width();
+    let font = theme::bold(28.0);
+    paint_in_line(
+        painter,
+        room.min,
+        TITLE_HEIGHT,
+        title,
+        font,
+        theme.text,
+        width,
+    );
+    let mut at = room.left_bottom() - vec2(0.0, 20.0);
+    if let Some(color) = dot {
+        painter.circle_filled(at + vec2(4.0, 10.0), 4.0, color);
+        at.x += 16.0;
+    }
+    let width = room.right() - at.x;
+    paint_in_line(
+        painter,
+        at,
+        20.0,
+        about,
+        theme::sans(14.0),
+        theme.muted,
+        width,
+    );
+    ui.add_space(24.0);
+}
+
+/// What a few things have in common, small above them.
+pub fn group_name(ui: &mut Ui, text: &str) {
+    let theme = Theme::of(ui.ctx());
+    let size = vec2(ui.available_width(), 20.0);
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let (at, font) = (rect.min, theme::medium(12.0));
+    paint_in_line(ui.painter(), at, 20.0, text, font, theme.muted, size.x);
+    ui.add_space(4.0 - ui.spacing().item_spacing.y);
 }
 
 /// A section's title, with a hairline to the end of its row.

@@ -66,7 +66,7 @@ fn address(route: &Route) -> Option<String> {
         Route::Downloads => "downloads",
         Route::Torrents => "torrents",
         Route::AutoDownloader => "auto",
-        Route::Extensions => "extensions",
+        Route::Extensions | Route::Marketplace => "extensions",
         Route::Playlists => "playlists",
         Route::Stats => "stats",
         Route::Year(_) => "year",

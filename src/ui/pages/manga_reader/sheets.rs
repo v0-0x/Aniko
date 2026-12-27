@@ -4,9 +4,7 @@
 use std::ops::Range;
 use std::sync::Arc;
 
-use egui::{
-    Color32, ColorImage, Rect, TextureFilter, TextureHandle, TextureOptions, Vec2, pos2, vec2,
-};
+use egui::{Color32, ColorImage, Rect, TextureFilter, TextureHandle, TextureOptions, pos2, vec2};
 use image::RgbaImage;
 use image::imageops::FilterType;
 
@@ -155,9 +153,7 @@ impl Sheets {
                 }
             }
             State::Idle | State::Loading(_) => {
-                let middle = Rect::from_center_size(rect.center(), Vec2::splat(28.0));
-                let spinner = egui::Spinner::new().color(Color32::from_white_alpha(150));
-                ui.place(middle, spinner);
+                super::paint_loading(ui, rect);
             }
         }
     }

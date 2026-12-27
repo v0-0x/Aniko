@@ -94,6 +94,24 @@ pub fn paint_digits(
     width
 }
 
+/// The same in the middle of a line as high as `height`, whose corner is at
+/// `at`.
+pub fn paint_in_line(
+    painter: &Painter,
+    at: Pos2,
+    height: f32,
+    text: &str,
+    font: FontId,
+    color: Color32,
+    width: f32,
+) -> Rect {
+    let galley = fit_text(painter, text, font, color, width, 1);
+    let rect = Rect::from_min_size(at, vec2(galley.size().x, height));
+    let at = at + vec2(0.0, ((height - galley.size().y) / 2.0).floor());
+    painter.galley(at, galley, color);
+    rect
+}
+
 /// Paints a picture so that it fills `rect`, cut off where its shape differs.
 pub fn paint_picture(
     ui: &Ui,

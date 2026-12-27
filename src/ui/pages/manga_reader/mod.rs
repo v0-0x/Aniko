@@ -1,6 +1,7 @@
 //! The reader: a manga's chapter over the whole window, as one page, two side
 //! by side like the open book, or one long strip.
 
+mod bar;
 mod sheets;
 mod strip;
 
@@ -8,8 +9,8 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use egui::{
-    Align, Color32, CursorIcon, Direction, Key, Layout, Modifiers, Rect, Sense, Shape, UiBuilder,
-    Vec2, ViewportCommand, pos2, vec2,
+    Align, Color32, CursorIcon, Key, Layout, Modifiers, Rect, Sense, Vec2, ViewportCommand, pos2,
+    vec2,
 };
 use lucide_icons::Icon;
 
@@ -21,16 +22,14 @@ use crate::manga::{self, Page as ChapterPage, PageLook, Place, Position, Reading
 use crate::providers::Chapter;
 use crate::settings::{MangaSettings, ReadingDirection, ReadingMode};
 use crate::ui::cx::{Action, Cx, Page, Route};
-use crate::ui::theme;
-use crate::ui::widgets::{
-    Hint, Look, button, menu, menu_choice, menu_label, menu_line, paint_icon, paint_line,
-    video_button,
-};
+use crate::ui::theme::{self, Theme};
+use crate::ui::widgets::{Button, Hint, Look, inside, paint_icon, paint_spinner, words};
 
 /// How long the buttons stay after the mouse was moved.
 const REST: f64 = 2.5;
-const FADE: f32 = 0.25;
-const BAR: f32 = 56.0;
+const FADE: f32 = 0.3;
+/// The room for the buttons above the pages.
+const TOP: f32 = 56.0;
 /// A chapter's first pages tell whether it comes in strips.
 const SAMPLE: usize = 8;
 /// Turning back from a chapter's first page opens the one before at its last.
@@ -38,12 +37,6 @@ const LAST: usize = usize::MAX;
 
 const ZOOM: &str = "manga-zoom";
 const ZOOM_STEP: f32 = 0.05;
-
-const MODES: [(ReadingMode, &str, Icon); 3] = [
-    (ReadingMode::Double, "Two pages", Icon::BookOpen),
-    (ReadingMode::Paged, "Single page", Icon::RectangleVertical),
-    (ReadingMode::LongStrip, "Long strip", Icon::Rows3),
-];
 
 pub struct MangaReaderPage {
     id: MediaId,
@@ -143,23 +136,23 @@ impl MangaReaderPage {
     }
 
     /// Why there are no pages, with a way to ask again.
-    fn show_failure(&mut self, ui: &mut egui::Ui, cx: &Cx<'_>, window: Rect, text: String) {
-        let color = Color32::from_white_alpha(200);
-        let width = window.width().min(560.0);
-        let font = theme::sans(15.0);
-        let text = ui.painter().layout(text, font, color, width);
-        let place = Rect::from_center_size(window.center(), text.size());
-        ui.painter().galley(place.min, text, color);
-        let below = place.center_bottom() + vec2(0.0, 36.0);
-        let rect = Rect::from_center_size(below, vec2(130.0, 36.0));
-        ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
-            if button(ui, Look::OnArt, Some(Icon::RotateCw), "Try again").clicked() {
+    fn show_failure(&mut self, ui: &mut egui::Ui, cx: &Cx<'_>, text: &str) {
+        let place = ui.max_rect().shrink2(vec2(40.0, 96.0));
+        inside(ui, "failure", place, |ui| {
+            ui.with_layout(Layout::top_down(Align::Center), |ui| {
+                let color = Theme::of(ui.ctx()).bad();
+                words(ui, text, theme::sans(16.0), color, 24.0);
+                ui.add_space(8.0);
+                let button = Button::new("Try again").with(Icon::RotateCw);
+                if !button.look(Look::OnArt).show(ui).clicked() {
+                    return;
+                }
                 if self.reading.error().is_some() {
                     self.is_started = false;
                 } else {
                     self.go(cx, self.at);
                 }
-            }
+            });
         });
     }
 
@@ -257,6 +250,20 @@ impl Page for MangaReaderPage {
     }
 
     fn show(&mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>) {
+        Theme::stay_dark(ui, |ui| self.read(ui, cx));
+    }
+}
+
+/// That something is coming, in its middle.
+fn paint_loading(ui: &egui::Ui, place: Rect) {
+    let middle = Rect::from_center_size(place.center(), Vec2::splat(32.0));
+    paint_spinner(ui.painter(), middle, Color32::from_white_alpha(179));
+}
+
+// --- the pages ----------------------------------------------------------------------
+
+impl MangaReaderPage {
+    fn read(&mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>) {
         self.update(ui, cx);
         let window = ui.max_rect();
         ui.painter().rect_filled(window, 0.0, strip::GROUND);
@@ -265,33 +272,27 @@ impl Page for MangaReaderPage {
         let is_strip = self.is_in_strips() || mode == ReadingMode::LongStrip;
         self.keys(ui, cx);
 
+        let id = ui.scope_id().with("buttons");
+        let shown = ui.ctx().animate_bool_with_time(id, is_shown, FADE);
         let mut pages = None;
         if self.open.as_ref().is_some_and(|open| open.sheets.len() > 0) {
             if is_strip {
                 self.show_strip(ui, cx);
             } else {
-                pages = self.show_spread(ui, cx, window, is_shown);
+                pages = self.show_spread(ui, cx, window, shown);
             }
         } else if let Some(e) = self.reading.error().or(self.pages.error()) {
             let text = e.to_string();
-            self.show_failure(ui, cx, window, text);
+            self.show_failure(ui, cx, &text);
         } else {
-            let middle = Rect::from_center_size(window.center(), Vec2::splat(32.0));
-            ui.place(middle, egui::Spinner::new().color(Color32::WHITE));
+            paint_loading(ui, window);
         }
-        let shown = ui
-            .ctx()
-            .animate_bool_with_time(ui.scope_id().with("buttons"), is_shown, FADE);
-        self.bar(ui, cx, window, shown, is_strip, pages);
+        self.bar(ui, cx, shown, is_strip, pages);
         if !is_shown && !is_strip {
             ui.ctx().set_cursor_icon(CursorIcon::None);
         }
     }
-}
 
-// --- the pages ----------------------------------------------------------------------
-
-impl MangaReaderPage {
     fn show_strip(&mut self, ui: &mut egui::Ui, cx: &Cx<'_>) {
         let (page, zoom, has_next) = (self.at.page, self.zoom, self.has_next());
         let Some(open) = &mut self.open else {
@@ -317,7 +318,7 @@ impl MangaReaderPage {
         ui: &mut egui::Ui,
         cx: &Cx<'_>,
         window: Rect,
-        is_shown: bool,
+        shown: f32,
     ) -> Option<(Vec<usize>, usize)> {
         let settings = &cx.settings.manga;
         let is_rtl = settings.direction == ReadingDirection::Rtl;
@@ -335,7 +336,7 @@ impl MangaReaderPage {
 
         // The next ones load before they're turned to, which also tells how
         // they pair; turning back is instant.
-        let below_bar = window.with_min_y(window.top() + BAR);
+        let below_bar = window.with_min_y(window.top() + TOP);
         // First, for what's on the pages to be above it.
         let sides = ui.interact(below_bar, ui.scope_id().with("sides"), Sense::click());
         let sheets = &mut open.sheets;
@@ -346,7 +347,7 @@ impl MangaReaderPage {
         sheets.keep(first.saturating_sub(4)..last + 7);
 
         // Room for the buttons above, and a little below.
-        let space = Rect::from_min_max(window.min + vec2(16.0, BAR), window.max - vec2(16.0, 24.0));
+        let space = Rect::from_min_max(window.min + vec2(16.0, TOP), window.max - vec2(16.0, 24.0));
         for (page, rect) in places(&spread, |i| sheets.ratio(i), space, self.zoom, is_rtl) {
             sheets.show(ui, page, rect);
         }
@@ -355,14 +356,9 @@ impl MangaReaderPage {
 
         let can_go_on = at + 1 < spreads.len() || self.has_next();
         let can_go_back = at > 0 || self.at.chapter > 0;
-        let turned = self.turns(ui, &sides, is_rtl, is_shown, (can_go_back, can_go_on));
-        progress(
-            ui,
-            window,
-            (last + 1) as f32 / count as f32,
-            is_rtl,
-            is_shown,
-        );
+        let turned = self.turns(ui, &sides, is_rtl, shown, (can_go_back, can_go_on));
+        let share = (last + 1) as f32 / count as f32;
+        progress(ui, window, share, is_rtl, shown);
         match turned {
             Some(true) if at + 1 < spreads.len() => self.at.page = spreads[at + 1][0],
             Some(true) => self.go_on(cx),
@@ -396,7 +392,7 @@ impl MangaReaderPage {
         ui: &mut egui::Ui,
         sides: &egui::Response,
         is_rtl: bool,
-        is_shown: bool,
+        shown: f32,
         (can_go_back, can_go_on): (bool, bool),
     ) -> Option<bool> {
         let window = ui.max_rect();
@@ -407,14 +403,11 @@ impl MangaReaderPage {
             let x = (at.x - window.left()) / window.width();
             if x > 0.4 && x < 0.6 {
                 let now = ui.input(|i| i.time);
-                self.moved_at = if is_shown { f64::NEG_INFINITY } else { now };
+                self.moved_at = if shown > 0.5 { f64::NEG_INFINITY } else { now };
             } else {
                 turned = Some(if is_rtl { x < 0.5 } else { x >= 0.5 });
             }
         }
-        let shown = ui
-            .ctx()
-            .animate_bool_with_time(ui.scope_id().with("arrows"), is_shown, FADE);
         for (is_left, symbol) in [(true, Icon::ChevronLeft), (false, Icon::ChevronRight)] {
             let is_forward = is_left == is_rtl;
             let can_turn = if is_forward { can_go_on } else { can_go_back };
@@ -446,6 +439,9 @@ impl MangaReaderPage {
             (Modifiers::SHIFT, Key::Space, false),
             (Modifiers::NONE, Key::Space, true),
         ];
+        if self.has_menu {
+            return turned;
+        }
         for (modifiers, key, is_forward) in keys {
             if ui.input_mut(|i| i.consume_key(modifiers, key)) {
                 turned = Some(is_forward);
@@ -496,38 +492,33 @@ fn page_arrow(
 ) -> bool {
     let rect = Rect::from_center_size(center, Vec2::splat(48.0));
     let response = ui.interact(rect, ui.scope_id().with(label), Sense::click());
-    let ground = if response.hovered() { 205 } else { 140 };
-    let painter = ui.painter();
-    let ground = Color32::from_black_alpha(ground).gamma_multiply(shown);
+    let hover = ui.ctx().animate_bool(response.id, response.hovered());
+    let mut painter = ui.painter().clone();
+    painter.set_opacity(shown);
+    let ground = Color32::BLACK.gamma_multiply(egui::lerp(0.55..=0.8, hover));
     painter.circle_filled(center, 24.0, ground);
-    paint_icon(
-        painter,
-        center,
-        symbol,
-        24.0,
-        Color32::WHITE.gamma_multiply(shown),
-    );
+    paint_icon(&painter, center, symbol, 24.0, Color32::WHITE);
     let response = response.on_hover_cursor(CursorIcon::PointingHand);
     response.hint(label).clicked()
 }
 
 /// How far the chapter is, along the window's bottom. Right to left, it
 /// fills from the right.
-fn progress(ui: &egui::Ui, window: Rect, share: f32, is_rtl: bool, is_shown: bool) {
-    if !is_shown {
+fn progress(ui: &egui::Ui, window: Rect, share: f32, is_rtl: bool, shown: f32) {
+    if shown == 0.0 {
         return;
     }
+    let id = ui.scope_id().with("progress");
+    let share = ui.ctx().animate_value_with_time(id, share.min(1.0), FADE);
     let line = window.with_min_y(window.bottom() - 2.0);
-    let done = window.width() * share.min(1.0);
     let done = if is_rtl {
-        line.with_min_x(window.right() - done)
+        line.with_min_x(window.right() - window.width() * share)
     } else {
-        line.with_max_x(window.left() + done)
+        line.with_max_x(window.left() + window.width() * share)
     };
-    ui.painter()
-        .rect_filled(line, 0.0, Color32::from_white_alpha(25));
-    ui.painter()
-        .rect_filled(done, 0.0, Color32::from_white_alpha(150));
+    let white = |strength: f32| Color32::WHITE.gamma_multiply(strength * shown);
+    ui.painter().rect_filled(line, 0.0, white(0.1));
+    ui.painter().rect_filled(done, 0.0, white(0.6));
 }
 
 // --- the buttons -----------------------------------------------------------------------
@@ -548,6 +539,10 @@ impl MangaReaderPage {
     }
 
     fn keys(&mut self, ui: &egui::Ui, cx: &mut Cx<'_>) {
+        // They're the menu's while it's open.
+        if self.has_menu {
+            return;
+        }
         let pressed = |key| ui.input_mut(|i| i.consume_key(Modifiers::NONE, key));
         if pressed(Key::F) {
             toggle_fullscreen(ui.ctx());
@@ -573,162 +568,6 @@ impl MangaReaderPage {
         };
         if ui.input_mut(larger) {
             self.zoom_to(cx, self.zoom + ZOOM_STEP);
-        }
-    }
-
-    fn bar(
-        &mut self,
-        ui: &mut egui::Ui,
-        cx: &mut Cx<'_>,
-        window: Rect,
-        shown: f32,
-        is_strip: bool,
-        pages: Option<(Vec<usize>, usize)>,
-    ) {
-        self.has_menu = false;
-        let place = window.with_max_y(window.top() + BAR);
-        let pointer = ui.input(|i| i.pointer.hover_pos());
-        self.is_on_bar = pointer.is_some_and(|at| place.contains(at));
-        if shown == 0.0 {
-            return;
-        }
-        let shade = place.with_max_y(place.bottom() + 8.0);
-        let colors = [Color32::from_black_alpha(217), Color32::TRANSPARENT];
-        let colors = colors.map(|color| color.gamma_multiply(shown));
-        ui.painter()
-            .add(Shape::gradient_rect(shade, Direction::TopDown, colors));
-
-        let inner = place.shrink2(vec2(12.0, 8.0));
-        let mut title = inner;
-        let builder = UiBuilder::new()
-            .max_rect(inner)
-            .layout(Layout::left_to_right(Align::Center));
-        ui.scope_builder(builder, |ui| {
-            ui.set_opacity(shown);
-            if video_button(ui, Icon::ArrowLeft, 18.0, "Back").clicked() {
-                cx.actions.push(Action::Back);
-            }
-            title.min.x = ui.cursor().left() + 8.0;
-        });
-        let builder = UiBuilder::new()
-            .max_rect(inner)
-            .layout(Layout::right_to_left(Align::Center));
-        ui.scope_builder(builder, |ui| {
-            ui.set_opacity(shown);
-            ui.spacing_mut().item_spacing.x = 2.0;
-            self.bar_buttons(ui, cx, window);
-            if let Some((spread, count)) = pages {
-                let numbers: Vec<_> = spread.iter().map(|i| (i + 1).to_string()).collect();
-                let text = format!("{} / {count}", numbers.join("–"));
-                ui.add_space(10.0);
-                let color = Color32::from_white_alpha(160);
-                ui.label(egui::RichText::new(text).size(13.0).color(color));
-            }
-            title.max.x = ui.cursor().right() - 12.0;
-        });
-
-        let name = self.chapter().map_or("Loading…".to_owned(), chapter_name);
-        let is_note = is_strip && cx.settings.manga.reading_mode != ReadingMode::LongStrip;
-        let lift = if is_note { 17.0 } else { 9.0 };
-        let at = pos2(title.left(), title.center().y - lift);
-        let mut painter = ui.painter().clone();
-        painter.set_opacity(shown);
-        let white = Color32::WHITE;
-        paint_line(
-            &painter,
-            at,
-            &name,
-            theme::medium(14.0),
-            white,
-            title.width(),
-        );
-        if is_note {
-            let text = "Shown as one long strip";
-            let faint = Color32::from_white_alpha(130);
-            let at = at + vec2(0.0, 18.0);
-            paint_line(&painter, at, text, theme::sans(12.0), faint, title.width());
-        }
-    }
-
-    /// From the right.
-    fn bar_buttons(&mut self, ui: &mut egui::Ui, cx: &mut Cx<'_>, window: Rect) {
-        let button = |ui: &mut egui::Ui, is_on, symbol, label| {
-            let show = |ui: &mut egui::Ui| video_button(ui, symbol, 18.0, label);
-            ui.add_enabled_ui(is_on, show).inner
-        };
-        if button(ui, self.has_next(), Icon::ChevronsRight, "Next chapter").clicked() {
-            self.go_on(cx);
-        }
-        let has_previous = self.at.chapter > 0;
-        if button(ui, has_previous, Icon::ChevronsLeft, "Previous chapter").clicked() {
-            self.go_back(cx, 0);
-        }
-        let (symbol, label) = match is_fullscreen(ui.ctx()) {
-            true => (Icon::Minimize, "Exit full screen (F)"),
-            false => (Icon::Maximize, "Full screen (F)"),
-        };
-        if button(ui, true, symbol, label).clicked() {
-            toggle_fullscreen(ui.ctx());
-        }
-        let mode = cx.settings.manga.reading_mode;
-        let symbol = MODES.iter().find(|(m, ..)| *m == mode);
-        let symbol = symbol.map_or(Icon::BookOpen, |(.., symbol)| *symbol);
-        let opener = button(ui, true, symbol, "Reading mode");
-        let menu = menu(&opener).show(|ui| self.mode_menu(ui, cx, window));
-        self.has_menu = menu.is_some();
-        ui.add_space(6.0);
-        if button(ui, self.zoom < 1.0, Icon::ZoomIn, "Zoom in (+)").clicked() {
-            self.zoom_to(cx, self.zoom + ZOOM_STEP);
-        }
-        let percent = format!("{}%", (self.zoom * 100.0).round());
-        let color = Color32::from_white_alpha(160);
-        let percent = egui::RichText::new(percent).size(13.0).color(color);
-        let percent = ui.add(egui::Label::new(percent).sense(Sense::click()));
-        if percent.hint("Fit (0)").clicked() {
-            self.zoom_to(cx, 1.0);
-        }
-        if button(ui, self.zoom > 0.5, Icon::ZoomOut, "Zoom out (−)").clicked() {
-            self.zoom_to(cx, self.zoom - ZOOM_STEP);
-        }
-    }
-
-    fn mode_menu(&mut self, ui: &mut egui::Ui, cx: &Cx<'_>, window: Rect) {
-        let manga = &cx.settings.manga;
-        let save = |change: &dyn Fn(&mut MangaSettings)| {
-            let mut settings = cx.settings.clone();
-            change(&mut settings.manga);
-            cx.backend.save_settings(settings);
-        };
-        menu_label(ui, "Reading mode");
-        for (mode, label, _) in MODES {
-            if menu_choice(ui, manga.reading_mode == mode, label) {
-                save(&|manga| manga.reading_mode = mode);
-            }
-        }
-        if self.is_in_strips() || manga.reading_mode == ReadingMode::LongStrip {
-            return;
-        }
-        menu_line(ui);
-        menu_label(ui, "Reading direction");
-        for (direction, label) in [
-            (ReadingDirection::Rtl, "Right to left (manga)"),
-            (ReadingDirection::Ltr, "Left to right"),
-        ] {
-            if menu_choice(ui, manga.direction == direction, label) {
-                save(&|manga| manga.direction = direction);
-            }
-        }
-        if manga.reading_mode != ReadingMode::Double {
-            return;
-        }
-        menu_line(ui);
-        if is_tall(window) {
-            menu_label(ui, "One page at a time in a tall window");
-        } else if let Some(id) = self.chapter().map(|c| c.id.clone()) {
-            let is_shifted = self.shifted.contains(&id);
-            if menu_choice(ui, is_shifted, "Shift pairs by one page") && !self.shifted.remove(&id) {
-                self.shifted.insert(id);
-            }
         }
     }
 }

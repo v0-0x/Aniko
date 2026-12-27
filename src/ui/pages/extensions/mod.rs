@@ -70,6 +70,13 @@ enum Dialog {
 }
 
 impl ExtensionsPage {
+    pub fn at_marketplace() -> Self {
+        Self {
+            tab: Tab::Marketplace,
+            ..Self::default()
+        }
+    }
+
     fn act(&mut self, cx: &Cx<'_>, act: impl FnOnce(&Arc<Backend>) -> Result<()> + Send + 'static) {
         self.acting = Some(cx.backend.run(|b| {
             b.report(act(b));
