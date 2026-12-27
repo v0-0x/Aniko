@@ -176,7 +176,7 @@ function topBar(open) {
     el(
       "div.start",
       null,
-      el("a.brand", { href: "#/", "aria-label": "Aniko home" }, el("b", null, logo(), holiday && holidayIcon(holiday)), "Aniko"),
+      el("a.brand", { href: "#/", "aria-label": "Aniko home", tabindex: state.isTv ? "-1" : null }, el("b", null, logo(), holiday && holidayIcon(holiday)), "Aniko"),
       behind > 0 && !state.isTv && el("span.back-button", null, iconButton("back", "Back", () => history.back())),
     ),
     el(

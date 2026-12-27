@@ -30,8 +30,8 @@ export function banner(items, words, seconds) {
           "div.marks",
           null,
           marks,
-          iconButton("chevronLeft", "Previous", () => show(shown - 1), { class: "round glass", "data-is": "previous" }),
-          iconButton("chevronRight", "Next", () => show(shown + 1), { class: "round glass", "data-is": "next" }),
+          iconButton("chevronLeft", "Previous", () => show(shown - 1), { class: "round glass", "data-is": "previous", tabindex: state.isTv ? "-1" : null }),
+          iconButton("chevronRight", "Next", () => show(shown + 1), { class: "round glass", "data-is": "next", tabindex: state.isTv ? "-1" : null }),
         ),
     );
     const next = had && box.querySelector(`[data-is=${had}]`);
