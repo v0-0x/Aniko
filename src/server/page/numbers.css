@@ -117,6 +117,7 @@
   color: var(--faint);
   font-family: var(--mono);
   font-size: 11px;
+  line-height: 16px;
 }
 
 .steps-of-it > span {
@@ -246,6 +247,7 @@
   margin-top: 8px;
   color: var(--faint);
   font-size: 11px;
+  line-height: 16px;
 }
 
 .under.of-year {
@@ -518,6 +520,7 @@ h2 + .ranked {
   color: var(--faint);
   font-size: 12px;
   font-weight: 500;
+  line-height: 18px;
 }
 
 .year-end strong {
@@ -618,11 +621,14 @@ h1.over-text {
   color: var(--warning);
 }
 
-.of-hub /* Meters of this size and tone are the server's only. */
 .of-hub .meter,
 .storage .meter {
   height: 6px;
-  margin-top: 0;
+  margin: auto 0 4px;
+}
+
+.storage .meter {
+  margin: 0;
 }
 
 .storage {
@@ -634,6 +640,7 @@ h1.over-text {
   margin-bottom: 12px;
   font-size: 14px;
   font-weight: 500;
+  line-height: 20px;
   letter-spacing: 0;
 }
 

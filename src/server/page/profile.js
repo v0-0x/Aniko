@@ -58,7 +58,7 @@ function activityLine(one, hasName) {
   const facts = el(
     "p.about-it",
     null,
-    hasName && [media && picture(user.avatar, { class: "tiny" }), el("a", { href: pageOf(user.name) }, user.name)],
+    hasName && [media && picture(user.avatar, { class: "face" }), el("a", { href: pageOf(user.name) }, user.name)],
     el("span", null, ago(one.at)),
     one.replies > 0 && el("a", { href: one.address, target: "_blank", rel: "noopener" }, one.replies === 1 ? "1 reply" : `${one.replies} replies`),
   );

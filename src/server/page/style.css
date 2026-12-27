@@ -58,6 +58,32 @@
   font-size: 16px;
 }
 
+/* What stays dark in a light theme, and the menus from there. */
+.light .on-dark {
+  --background: #0a0a0a;
+  --panel: #111111;
+  --surface: #171717;
+  --raised: #1f1f1f;
+  --bright: #292929;
+  --thin: rgba(255, 255, 255, 0.1);
+  --strong: rgba(255, 255, 255, 0.2);
+  --text: #ededed;
+  --muted: #9a9a9a;
+  --faint: #7b7b7b;
+  --accent: #ededed;
+  --on-accent: #0a0a0a;
+  --good: #6ee7b7;
+  --bad: #fda4af;
+  --warning: #fcd34d;
+  --info: #7dd3fc;
+  --ink: 237, 237, 237;
+  --ground: 10, 10, 10;
+  --veil: 255, 255, 255;
+  --hue: 237, 237, 237;
+  color: var(--text);
+  color-scheme: dark;
+}
+
 * {
   box-sizing: border-box;
   margin: 0;
