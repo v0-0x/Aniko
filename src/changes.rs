@@ -42,6 +42,11 @@ pub const RELEASES: &[Release] = &[
                 page: Some(Route::AutoDownloader),
             },
             Change {
+                title: "A steadier player",
+                text: "A video that's cut off no longer counts as watched, and goes on where it stopped, also in mpv's own window. Subtitles in separate files follow your language, and the screen stays on in Sway too.",
+                page: Some(Route::SettingsAt(Section::Playback)),
+            },
+            Change {
                 title: "Playing in a browser",
                 text: "Subtitles in a video show right away and stay in step after seeking, long videos don't fill the drive, and watching goes on after Aniko restarts. On its own computer the page can play in mpv.",
                 page: Some(Route::SettingsAt(Section::Network)),
