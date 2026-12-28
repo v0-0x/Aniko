@@ -252,6 +252,24 @@ fn keeps_away_what_the_rules_say() {
     // Its own copy neither.
     assert!(guest.sharing.refusal(&guest, 2).is_some());
 
+    // What's watched while who set them is away is told once it's back, also
+    // when the program ended meanwhile.
+    let port = host.settings().server.port;
+    let set_port = |b: &Arc<Backend>, port| {
+        if let Some(peer) = lock(&b.sharing.peers).get_mut(id(&host)) {
+            peer.known.port = port;
+        }
+    };
+    set_port(&guest, 1);
+    guest.save_position((1, 1), 50.0, 100.0, Source::Local);
+    guest.sharing.stop(&guest);
+    guest.sharing.follow(&guest);
+    let told = || host.sharing.look_up(&host, id(&guest)).unwrap().watched;
+    assert!(told().is_empty());
+    set_port(&guest, port);
+    ask_until(&guest, || !told().is_empty());
+    assert_eq!((told()[0].media_id, told()[0].position), (1, 50.0));
+
     // Nor is there a way out of them by forgetting who set them.
     guest.sharing.forget(&guest, id(&host));
     guest.sharing.connect(&guest, &address(&host)).unwrap();

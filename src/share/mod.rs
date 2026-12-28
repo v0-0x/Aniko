@@ -39,6 +39,7 @@ mod tests;
 
 use std::collections::HashMap;
 use std::env;
+use std::mem;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
@@ -149,7 +150,7 @@ impl<T> Gathered<T> {
     fn due(&mut self, now: Instant) -> Option<HashMap<(MediaId, i32), T>> {
         self.at.filter(|at| *at <= now)?;
         self.at = None;
-        Some(std::mem::take(&mut self.all))
+        Some(mem::take(&mut self.all))
     }
 }
 
@@ -232,7 +233,14 @@ impl Sharing {
         self.awake.stop();
         self.streaming.stop();
         let running = lock(&self.running).take();
-        let positions = std::mem::take(&mut lock(&self.waiting).positions.all);
+        let (positions, watched) = {
+            let mut waiting = lock(&self.waiting);
+            let Waiting {
+                positions, watched, ..
+            } = &mut *waiting;
+            (mem::take(&mut positions.all), mem::take(&mut watched.all))
+        };
+        self.keep_unsent(b, watched);
         if running.is_some() && !positions.is_empty() {
             self.send_positions(b, positions);
         }
@@ -293,7 +301,7 @@ impl Sharing {
     /// Does what's due.
     fn tick(&self, b: &Arc<Backend>, discovery: Option<&Discovery>, clock: &mut Clock) {
         let now = Instant::now();
-        let is_changed = std::mem::take(&mut lock(&self.waiting).announce);
+        let is_changed = mem::take(&mut lock(&self.waiting).announce);
         if is_changed || clock.announced.is_none_or(|at| now >= at + ANNOUNCE_EVERY) {
             clock.announced = Some(now);
             clock.count = clock.count.wrapping_add(1);

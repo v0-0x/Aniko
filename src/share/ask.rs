@@ -214,8 +214,15 @@ impl Sharing {
             b.reload_files();
         }
         // Not taking what it shares doesn't lift the rules it has.
-        if is_accepted || hello.parental.is_none() {
+        let has_rules = hello.parental.is_some();
+        if is_accepted || !has_rules {
             self.take_rules(b, (&target.id, &name), hello.parental.take());
+        }
+        if is_accepted
+            && has_rules
+            && let Err(e) = self.tell_unsent(b, target)
+        {
+            crate::log!("parental controls: {e}");
         }
         self.follow_account(b, target, &hello);
         if before.takes_downloads != takes_downloads {
