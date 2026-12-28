@@ -75,6 +75,8 @@ pub struct Known {
     pub role: String,
     /// What it may watch, set here.
     pub rules: Option<Rules>,
+    /// It proves what its answers say: one that doesn't isn't its own.
+    pub proves_bodies: bool,
 }
 
 /// An address, or none for one that isn't.

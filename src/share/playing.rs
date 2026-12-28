@@ -101,16 +101,15 @@ impl Sharing {
             let there = subtitles.path.to_string_lossy();
             let values = [("path", video), ("external", &there), ("raw", "1")];
             let path = with_query("/api/peer/local/subtitle", &values);
-            let mut answer = Call::get(&path).ask(b, target)?;
-            // Aniko makes all of them WebVTT.
-            let is_vtt = answer.is_vtt();
-            let bytes = answer.bytes()?;
+            let answer = Call::get(&path).ask(b, target)?;
+            let bytes = answer.body;
             let name = Path::new(&subtitles.name);
             if bytes.len() as u64 > MAX || !is_subtitles(name) {
                 return Err(Error::new("those aren't subtitles"));
             }
             let mut to = folder.join(name.file_name().unwrap_or_default());
-            if is_vtt {
+            // Aniko makes all of them WebVTT.
+            if answer.is_vtt {
                 to.set_extension("vtt");
             }
             fs::create_dir_all(&folder)?;

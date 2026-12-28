@@ -12,13 +12,13 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::middleware::from_fn_with_state;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use axum::{Json, Router};
+use axum::{Extension, Json, Router};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use super::account::{Sealed, tag_of};
 use super::ask::Hello;
-use super::caller::{Allowed, Answer, Caller, Paired, Refused, prove, work};
+use super::caller::{Allowed, Answer, Caller, Paired, Plain, Refused, prove, work};
 use super::parental::{Watched, keep_watched};
 use super::sync::BATCH;
 use super::{Sharing, VERSION, helping, json, manga, network, video};
@@ -117,7 +117,8 @@ async fn files(
         let kind = (CONTENT_TYPE, "application/json");
         if header(ACCEPT_ENCODING).is_some_and(|accepted| accepted.contains("gzip")) {
             let encoding = (CONTENT_ENCODING, "gzip");
-            ([kind, encoding], shared.gzipped.clone()).into_response()
+            let plain = Extension(Plain(shared.json.clone()));
+            ([kind, encoding], plain, shared.gzipped.clone()).into_response()
         } else {
             ([kind], shared.json.clone()).into_response()
         }

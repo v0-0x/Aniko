@@ -41,6 +41,9 @@ const NONCE: &str = "x-kumo-peer-nonce";
 /// Proves that an answer comes from who was asked.
 pub const REPLY: &str = "x-kumo-peer-reply";
 
+/// Proves what an answer says. Aniko doesn't send it.
+pub const REPLY_BODY: &str = "x-kumo-peer-reply-body";
+
 /// How far a request's time may be from the clock here, in seconds.
 pub const CLOCK_SKEW: i64 = 5 * 60;
 /// How long a player may go on asking for a file with the headers it got.
@@ -160,12 +163,45 @@ impl Signature {
     }
 
     pub fn is_reply(&self, reply: &str, date: &str) -> bool {
-        let Ok(reply) = HEXLOWER.decode(reply.as_bytes()) else {
-            return false;
-        };
-        let mac = mac_of(&self.key, ["reply", &self.nonce, date]);
-        mac.verify_slice(&reply).is_ok()
+        is_proof(mac_of(&self.key, ["reply", &self.nonce, date]), reply)
     }
+
+    /// The same for what the answer says.
+    pub fn reply_body(&self, said: &Said<'_>) -> String {
+        HEXLOWER.encode(&self.mac_of_body(said).finalize().into_bytes())
+    }
+
+    pub fn is_reply_body(&self, proof: &str, said: &Said<'_>) -> bool {
+        is_proof(self.mac_of_body(said), proof)
+    }
+
+    fn mac_of_body(&self, said: &Said<'_>) -> Hmac<Sha256> {
+        let (status, body) = (said.status.to_string(), digest(said.body));
+        let parts = [
+            "reply-body",
+            &self.nonce,
+            said.date,
+            &status,
+            said.kind,
+            &body,
+        ];
+        mac_of(&self.key, parts)
+    }
+
+    /// Whether it's a ticket's: what comes for that is a file, sent as it's
+    /// read.
+    pub fn is_for_ticket(&self) -> bool {
+        self.nonce.is_empty()
+    }
+}
+
+/// An answer, as its proof is made of it.
+pub struct Said<'a> {
+    pub date: &'a str,
+    pub status: u16,
+    /// Its content type.
+    pub kind: &'a str,
+    pub body: &'a [u8],
 }
 
 /// What a request can't be answered for.
@@ -413,6 +449,11 @@ fn keyed(key: &[u8]) -> Hmac<Sha256> {
     <Hmac<Sha256> as KeyInit>::new_from_slice(key).expect("HMAC takes a key of any length")
 }
 
+fn is_proof(mac: Hmac<Sha256>, proof: &str) -> bool {
+    let proof = HEXLOWER.decode(proof.as_bytes());
+    proof.is_ok_and(|proof| mac.verify_slice(&proof).is_ok())
+}
+
 /// Each part with its length before it, so that none can pass for another.
 fn mac_of<const N: usize>(key: &[u8], parts: [&str; N]) -> Hmac<Sha256> {
     let mut mac = keyed(key);
@@ -500,6 +541,20 @@ mod tests {
         );
         assert!(signature.is_reply(&reply, DATE));
         assert!(!signature.is_reply(&reply, "Tue, 14 Nov 2023 22:13:21 GMT"));
+
+        let said = |status, body| Said {
+            date: DATE,
+            status,
+            kind: "application/json",
+            body,
+        };
+        let proof = signature.reply_body(&said(200, b"[]"));
+        assert!(signature.is_reply_body(&proof, &said(200, b"[]")));
+        assert!(!signature.is_reply_body(&proof, &said(200, b"[1]")));
+        assert!(!signature.is_reply_body(&proof, &said(500, b"[]")));
+        assert!(!signature.is_reply_body(&reply, &said(200, b"[]")));
+        assert!(!signature.is_reply_body("", &said(200, b"[]")));
+
         let again = host.verify(&asked(&headers, PATH), NOW + 60).unwrap_err();
         assert_eq!(again.reason.0, "a request sent again");
     }

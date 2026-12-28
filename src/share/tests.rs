@@ -2,8 +2,8 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::Read;
-use std::net::TcpListener;
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -161,6 +161,72 @@ fn shares_with_who_may_have_it() {
     assert!(guest.sharing.playable(&guest, &files[0].path).is_err());
 }
 
+/// Something between the two that changes the answers of `to`. Gives its port.
+fn meddler(to: String, change: fn(String) -> String) -> u16 {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for from in listener.incoming() {
+            let mut from = from.unwrap();
+            let mut asked = [0; 4096];
+            let length = from.read(&mut asked).unwrap();
+            let mut there = TcpStream::connect(&to).unwrap();
+            there.write_all(&asked[..length]).unwrap();
+            let patience = Some(Duration::from_millis(300));
+            there.set_read_timeout(patience).unwrap();
+            let mut answer = Vec::new();
+            let _ = there.read_to_end(&mut answer);
+            let answer = change(String::from_utf8(answer).unwrap());
+            from.write_all(answer.as_bytes()).unwrap();
+        }
+    });
+    port
+}
+
+#[test]
+fn takes_no_answer_that_was_changed() {
+    let (host, guest, _dir) = pair();
+    let through = |port| {
+        let mut target = lock(&guest.sharing.peers);
+        let peer = target.get_mut(id(&host)).unwrap();
+        peer.known.port = port;
+        call::Target::of(peer).unwrap()
+    };
+    let hello = |target: &call::Target| {
+        let hello = call::Call::get("/api/peer/hello").json::<serde_json::Value>(&guest, target);
+        hello.map(|hello| hello["name"].as_str().unwrap().to_owned())
+    };
+    let knows = |b: &Backend| {
+        let peers = lock(&b.sharing.peers);
+        peers.get(id(&host)).unwrap().known.proves_bodies
+    };
+    // One that never proved what it says is an older one, or Aniko.
+    lock(&guest.sharing.peers)
+        .get_mut(id(&host))
+        .unwrap()
+        .known
+        .proves_bodies = false;
+    let without = |answer: String| answer.replace("x-kumo-peer-reply-body", "x-other");
+    let older = meddler(address(&host), without);
+    assert_eq!(hello(&through(older)).unwrap(), "Desk");
+    assert!(!knows(&guest));
+
+    let changed = meddler(address(&host), |answer| answer.replace("Desk", "Disk"));
+    let refused = hello(&through(changed)).unwrap_err();
+    assert!(refused.0.contains("changed"), "{refused}");
+
+    // One that did always has to.
+    let own = host.settings().server.port;
+    assert_eq!(hello(&through(own)).unwrap(), "Desk");
+    assert!(knows(&guest));
+    let refused = hello(&through(older)).unwrap_err();
+    assert!(refused.0.contains("as it could before"), "{refused}");
+    // Also when it says no.
+    let files = call::Call::get("/api/peer/files");
+    let no = files.ask(&guest, &through(own)).map(drop).unwrap_err();
+    assert!(no.0.contains("isn't shared"), "{no}");
+}
+
 #[test]
 fn makes_something_only_of_what_it_shares() {
     let (host, guest, _dir) = pair();
@@ -172,7 +238,7 @@ fn makes_something_only_of_what_it_shares() {
     let target = guest.sharing.target_if(id(&host), |_| true).unwrap();
     let get = |what: &str, values: &[(&str, &str)]| {
         let path = playing::with_query(&format!("/api/peer/{what}"), values);
-        let bytes = call::Call::get(&path).ask(&guest, &target)?.bytes()?;
+        let bytes = call::Call::get(&path).ask(&guest, &target)?.body;
         Ok::<_, Error>(String::from_utf8_lossy(&bytes).into_owned())
     };
     let refused = |what: &str, values: &[(&str, &str)]| get(what, values).unwrap_err().0;

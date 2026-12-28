@@ -412,11 +412,20 @@ impl Sharing {
         }
     }
 
-    /// One of them answered, as only it can.
-    fn proved(&self, id: &str, clock_offset: i64) {
-        if let Some(peer) = lock(&self.peers).get_mut(id) {
-            peer.clock_offset = clock_offset;
-            peer.proved(Instant::now());
+    /// One of them answered, as only it can. Once it proved what it said, it
+    /// always has to.
+    fn proved(&self, b: &Backend, id: &str, clock_offset: i64, proves_body: bool) {
+        let mut peers = lock(&self.peers);
+        let Some(peer) = peers.get_mut(id) else {
+            return;
+        };
+        peer.clock_offset = clock_offset;
+        peer.proved(Instant::now());
+        if proves_body && !peer.known.proves_bodies {
+            peer.known.proves_bodies = true;
+            if peer.is_paired() {
+                peers.save(&b.db);
+            }
         }
     }
 

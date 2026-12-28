@@ -286,7 +286,7 @@ impl SharedPage {
             "/api/peer/manga-library/page",
             &[("file", file), ("n", &index)],
         );
-        Call::get(&path).ask(&b, &target)?.bytes()
+        Ok(Call::get(&path).ask(&b, &target)?.body)
     }
 }
 
@@ -401,7 +401,7 @@ fn shared_cover(b: &Backend, target: &Target, id: MediaId) -> Option<PathBuf> {
     if !is_fresh {
         let path = format!("/api/peer/manga-library/{id}/cover");
         let answer = Call::get(&path).within(PATIENCE).ask(b, target);
-        let fetched = answer.and_then(|mut answer| answer.bytes()).ok();
+        let fetched = answer.ok().map(|answer| answer.body);
         let picture = fetched.filter(|bytes| picture_type(bytes).is_some());
         if let Some(bytes) = picture {
             fs::create_dir_all(&folder).ok()?;
