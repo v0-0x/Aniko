@@ -519,7 +519,10 @@ impl Backend {
         let result = library::scan(
             &self.db,
             &self.library,
-            &OnAniList(&self.anilist),
+            &OnAniList {
+                anilist: &self.anilist,
+                refresh: full,
+            },
             &settings.library,
             full,
             |progress| {
@@ -962,11 +965,15 @@ fn describe(result: &ScanResult) -> Option<String> {
 }
 
 /// The scanner's anime come from the user's list and AniList's search.
-struct OnAniList<'a>(&'a AniList);
+struct OnAniList<'a> {
+    anilist: &'a AniList,
+    /// Whether to ask again what was asked in the last days.
+    refresh: bool,
+}
 
 impl Catalogue for OnAniList<'_> {
     fn listed(&self) -> Vec<Arc<Media>> {
-        let list = self.0.list();
+        let list = self.anilist.list();
         list.entries()
             .iter()
             .map(|e| Arc::clone(&e.media))
@@ -981,7 +988,7 @@ impl Catalogue for OnAniList<'_> {
             per_page: 10,
             ..SearchParams::default()
         };
-        match self.0.search(&params) {
+        match self.anilist.search_for_files(&params, self.refresh) {
             Ok(page) => Some(page.media),
             Err(e) => {
                 crate::log!("anilist: {e}");
@@ -991,7 +998,7 @@ impl Catalogue for OnAniList<'_> {
     }
 
     fn details(&self, id: MediaId) -> Option<Arc<Media>> {
-        self.0.details(id, false).ok()
+        self.anilist.details(id, false).ok()
     }
 }
 

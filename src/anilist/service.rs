@@ -720,19 +720,32 @@ impl AniList {
     }
 
     pub fn search(&self, params: &SearchParams) -> Result<MediaPage> {
-        let mut page = self.search_all(params)?;
+        let mut page = self.search_all(params, 30 * MINUTE, false)?;
         self.keep_allowed(&mut page.media, true);
         Ok(page)
     }
 
-    fn search_all(&self, params: &SearchParams) -> Result<MediaPage> {
+    /// The same to find the anime of files. Kept for days: every scan asks it
+    /// again for those whose anime isn't found.
+    pub fn search_for_files(&self, params: &SearchParams, refresh: bool) -> Result<MediaPage> {
+        let mut page = self.search_all(params, 3 * DAY, refresh)?;
+        self.keep_allowed(&mut page.media, true);
+        Ok(page)
+    }
+
+    fn search_all(
+        &self,
+        params: &SearchParams,
+        keep: Duration,
+        refresh: bool,
+    ) -> Result<MediaPage> {
         let key = format!("search:{}", to_json(params));
-        if let Some(page) = self.db.cached(&key) {
+        if !refresh && let Some(page) = self.db.cached(&key) {
             return Ok(page);
         }
         match self.client().search(params) {
             Ok(page) => {
-                self.db.cache(&key, &page, 30 * MINUTE);
+                self.db.cache(&key, &page, keep);
                 self.remember(&page.media);
                 Ok(page)
             }
