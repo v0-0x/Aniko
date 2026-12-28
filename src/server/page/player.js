@@ -345,8 +345,15 @@ class Theater {
 
   // --- what's asked of it ------------------------------------------------------------------------
 
+  /** Goes on, or starts over once it ended. */
+  play() {
+    if (this.hasEnded) this.seek(0);
+    // What has to be loaded for that plays by itself.
+    if (!this.hasEnded || this.source.wanted == null) this.source.play();
+  }
+
   toggle() {
-    if (this.video.paused) this.source.play();
+    if (this.video.paused) this.play();
     else this.video.pause();
     if (!isTouched()) this.mark(filledIcon(this.video.paused ? "pause" : "play"));
     this.wake();
@@ -932,7 +939,7 @@ class Theater {
       const { media, episode, title } = this.info;
       session.metadata = new MediaMetadata({ title: media ? `Episode ${episode}` : title, artist: media ? media.title : "" });
       const acts = {
-        play: () => this.source.play(),
+        play: () => this.play(),
         pause: () => video.pause(),
         seekbackward: () => this.step(-10),
         seekforward: () => this.step(10),
@@ -1045,7 +1052,7 @@ class Theater {
     const { next, previous } = this.info;
     const act = {
       toggle: () => this.toggle(),
-      play: () => this.source.play(),
+      play: () => this.play(),
       pause: () => this.video.pause(),
       stop: () => this.back(),
       next: () => next && goTo(next.play),
