@@ -7,6 +7,7 @@ use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 use percent_encoding::{AsciiSet, CONTROLS, utf8_percent_encode};
 use url::{Host, Url};
 
+use crate::server::home;
 use crate::util::{Error, Result};
 
 /// Every plugin may read from these, also without asking for it.
@@ -263,9 +264,17 @@ pub fn public(found: impl IntoIterator<Item = SocketAddr>) -> Result<Vec<SocketA
 }
 
 fn is_private(ip: IpAddr) -> bool {
+    is_closed(ip, home::is_on_a_network_here)
+}
+
+/// Whether an address leads to nothing on the internet, or is one of a network
+/// that this computer is on.
+fn is_closed(ip: IpAddr, is_near: fn(IpAddr) -> bool) -> bool {
     match ip {
         IpAddr::V4(ip) => {
             let [a, b, ..] = ip.octets();
+            // What VPNs on this computer have sites' names stand for.
+            let is_stand_in = a == 198 && (18..20).contains(&b);
             ip.is_loopback()
                 || ip.is_private()
                 || ip.is_link_local()
@@ -274,15 +283,17 @@ fn is_private(ip: IpAddr) -> bool {
                 || a == 0
                 // Shared by a provider's customers.
                 || (a == 100 && (64..128).contains(&b))
+                || (is_near(ip.into()) && !is_stand_in)
         }
         IpAddr::V6(ip) => match embedded(ip) {
-            Some(ip) => is_private(ip),
+            Some(ip) => is_closed(ip, is_near),
             None => {
                 ip.is_loopback()
                     || ip.is_unspecified()
                     || ip.is_multicast()
                     || ip.is_unique_local()
                     || ip.is_unicast_link_local()
+                    || is_near(ip.into())
             }
         },
     }
@@ -339,6 +350,25 @@ mod tests {
         let found = ["1.1.1.1:80", "127.0.0.1:80"].map(|a| a.parse().unwrap());
         assert!(public(found).is_err());
         assert!(public([found[0]]).is_ok());
+    }
+
+    #[test]
+    fn leads_to_no_neighbor() {
+        // As if this computer had 81.2.3.4/24 and 2001:db8:1:2::5/64, which
+        // aren't private.
+        let is_near = |ip: IpAddr| {
+            let ip = ip.to_string();
+            ["81.2.3.", "2001:db8:1:2:", "198.18."]
+                .iter()
+                .any(|net| ip.starts_with(net))
+        };
+        let is_closed = |ip: &str| is_closed(ip.parse().unwrap(), is_near);
+        for near in ["81.2.3.200", "2001:db8:1:2::77", "::ffff:81.2.3.9"] {
+            assert!(is_closed(near), "{near}");
+        }
+        for far in ["81.2.4.4", "2001:db8:1:3::77", "198.18.0.7"] {
+            assert!(!is_closed(far), "{far}");
+        }
     }
 
     #[test]
