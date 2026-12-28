@@ -637,6 +637,19 @@ impl EntryUpdate {
         }
     }
 
+    /// This update without the fields that `other` has.
+    pub fn without(self, other: &Self) -> Self {
+        Self {
+            media_id: self.media_id,
+            status: self.status.filter(|_| other.status.is_none()),
+            progress: self.progress.filter(|_| other.progress.is_none()),
+            score: self.score.filter(|_| other.score.is_none()),
+            repeat: self.repeat.filter(|_| other.repeat.is_none()),
+            started_at: self.started_at.filter(|_| other.started_at.is_none()),
+            completed_at: self.completed_at.filter(|_| other.completed_at.is_none()),
+        }
+    }
+
     pub fn is_empty(&self) -> bool {
         *self
             == Self {

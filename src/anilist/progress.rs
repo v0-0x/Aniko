@@ -88,24 +88,43 @@ fn needs_start_date(entry: Option<&ListEntry>) -> bool {
     })
 }
 
-/// A change made while offline, without what would take the entry back from
-/// where AniList has it now: finishing episode 5 on the train mustn't undo
-/// finishing the show on another device. `None` when nothing is left to send.
-pub fn without_stale(update: EntryUpdate, current: Option<&ListEntry>) -> Option<EntryUpdate> {
-    let (Some(current), Some(progress)) = (current, update.progress) else {
+/// A change that came from watching, without what would take the entry back
+/// from where AniList has it now: finishing episode 5 mustn't undo finishing
+/// the show on another device. `None` when nothing is left to send.
+pub fn without_stale(mut update: EntryUpdate, current: Option<&ListEntry>) -> Option<EntryUpdate> {
+    let Some(current) = current else {
         return Some(update).filter(|u| !u.is_empty());
     };
-    let starts_rewatch =
-        update.status == Some(Status::Repeating) && current.status == Status::Completed;
-    if progress > current.progress || starts_rewatch {
-        return Some(update);
-    }
-    let kept = EntryUpdate {
-        media_id: update.media_id,
-        score: update.score,
-        ..EntryUpdate::default()
+    let is_seen = current.status.is_watching() || current.status == Status::Completed;
+    let is_stale = match update.progress {
+        Some(progress) => {
+            let starts_rewatch =
+                update.status == Some(Status::Repeating) && current.status == Status::Completed;
+            let counts_rewatch = update.repeat.is_some_and(|n| n > current.repeat);
+            progress <= current.progress && !starts_rewatch && !counts_rewatch
+        }
+        None => update.status == Some(Status::Current) && is_seen,
     };
-    Some(kept).filter(|u| !u.is_empty())
+    if is_stale {
+        update = EntryUpdate {
+            media_id: update.media_id,
+            score: update.score,
+            ..EntryUpdate::default()
+        };
+    }
+    if current.status == Status::Repeating {
+        // It was begun again elsewhere.
+        match update.status {
+            Some(Status::Current) => update.status = None,
+            Some(Status::Completed) => update.repeat = Some(current.repeat + 1),
+            _ => {}
+        }
+    }
+    let is_unknown = |date: &FuzzyDate| date.year.is_none();
+    let unless_known = |date: Option<FuzzyDate>, known| date.filter(|_| is_unknown(known));
+    update.started_at = unless_known(update.started_at, &current.started_at);
+    update.completed_at = unless_known(update.completed_at, &current.completed_at);
+    Some(update).filter(|u| !u.is_empty())
 }
 
 #[cfg(test)]
@@ -190,5 +209,56 @@ mod tests {
         );
         let behind = without_stale(update.clone(), Some(&entry(Status::Current, 4)));
         assert_eq!(behind, Some(update));
+    }
+    #[test]
+    fn watching_never_takes_another_devices_entry_back() {
+        let watched = |status, progress, repeat| EntryUpdate {
+            media_id: 1,
+            status: Some(status),
+            progress,
+            repeat,
+            ..EntryUpdate::default()
+        };
+        use Status::{Completed, Current, Paused, Repeating};
+        let started = watched(Current, None, None);
+        assert_eq!(
+            without_stale(started.clone(), Some(&entry(Completed, 12))),
+            None
+        );
+        assert_eq!(
+            without_stale(started.clone(), Some(&entry(Paused, 3))),
+            Some(started)
+        );
+        // All of it was watched again since.
+        let again = watched(Completed, Some(12), Some(1));
+        let sent = without_stale(again.clone(), Some(&entry(Completed, 12)));
+        assert_eq!(sent, Some(again.clone()));
+        let counted = ListEntry {
+            repeat: 1,
+            ..entry(Completed, 12)
+        };
+        assert_eq!(without_stale(again, Some(&counted)), None);
+
+        let rewatched = ListEntry {
+            repeat: 2,
+            ..entry(Repeating, 3)
+        };
+        let next = without_stale(watched(Current, Some(4), None), Some(&rewatched)).unwrap();
+        assert_eq!((next.status, next.progress), (None, Some(4)));
+        let last = without_stale(watched(Completed, Some(12), None), Some(&rewatched)).unwrap();
+        assert_eq!(last.repeat, Some(3));
+    }
+
+    #[test]
+    fn known_dates_stay() {
+        let first = finished_episode(None, 1, 1, 12, TODAY).unwrap();
+        let known = ListEntry {
+            started_at: FuzzyDate {
+                year: Some(2020),
+                ..FuzzyDate::default()
+            },
+            ..entry(Status::Current, 0)
+        };
+        assert_eq!(without_stale(first, Some(&known)).unwrap().started_at, None);
     }
 }

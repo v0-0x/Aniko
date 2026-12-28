@@ -837,6 +837,8 @@ impl Backend {
 
     fn send_changes(&self) {
         self.report(self.anilist.send_queued());
+        // It may show more of an entry now, from another device.
+        self.changed();
         notifications::note_waiting(self);
     }
 
@@ -924,12 +926,13 @@ impl Backend {
 
     pub fn logout(&self) {
         self.sharing.account_changed(&self.db, false);
-        self.drop_login();
+        self.report(self.anilist.logout());
+        self.changed();
     }
 
     /// Logs out without it being the user's own doing.
     pub fn drop_login(&self) {
-        self.report(self.anilist.logout());
+        self.report(self.anilist.lose_login());
         self.changed();
     }
 

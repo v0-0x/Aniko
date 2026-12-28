@@ -27,8 +27,11 @@ pub enum ApiError {
     /// No network, a timeout, AniList failing or its rate limit: the same
     /// request may work later.
     Unreachable(String),
-    /// AniList answered, and said no.
+    /// AniList answered, and said no. It may be it that's at fault: it says so
+    /// while it's turned off, too.
     Refused(String),
+    /// What was asked for isn't right, and never will be.
+    Invalid(String),
     NotFound,
 }
 
@@ -37,7 +40,7 @@ impl std::fmt::Display for ApiError {
         match self {
             Self::Unauthorized => f.write_str("your AniList login expired, please log in again"),
             Self::Unreachable(why) => write!(f, "AniList can't be reached just now ({why})"),
-            Self::Refused(why) => write!(f, "AniList: {why}"),
+            Self::Refused(why) | Self::Invalid(why) => write!(f, "AniList: {why}"),
             Self::NotFound => f.write_str("AniList doesn't have that"),
         }
     }
@@ -482,6 +485,7 @@ fn read_answer(status: u16, raw: &[u8]) -> ApiResult<Map<String, Value>> {
     }
     let failed = |status: u16, why: String| match status {
         401 => ApiError::Unauthorized,
+        400 => ApiError::Invalid(why),
         404 => ApiError::NotFound,
         408 | 429 | 500.. => ApiError::Unreachable(why),
         _ => ApiError::Refused(why),
@@ -542,6 +546,13 @@ mod tests {
             read(
                 400,
                 r#"{"errors":[{"message":"Bad variable","status":400}]}"#
+            ),
+            ApiError::Invalid(_)
+        ));
+        assert!(matches!(
+            read(
+                403,
+                r#"{"data":null,"errors":[{"message":"Temporarily disabled","status":403}]}"#
             ),
             ApiError::Refused(_)
         ));
