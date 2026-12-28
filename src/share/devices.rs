@@ -295,7 +295,8 @@ impl Sharing {
         Ok(())
     }
 
-    /// Forgets one, and everything that came from it.
+    /// Forgets one, and everything that came from it but the parental
+    /// controls: those are lifted there, or with their PIN.
     pub fn forget(&self, b: &Arc<Backend>, id: &str) {
         let mut peers = lock(&self.peers);
         let Some(peer) = peers.remove(id) else { return };
@@ -309,7 +310,6 @@ impl Sharing {
         if self.account_host(&b.db).as_deref() == Some(id) {
             b.logout();
         }
-        self.take_rules(b, (id, peer.name()), None);
         if peer.files.is_some() {
             b.reload_files();
         }

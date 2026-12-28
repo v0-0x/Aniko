@@ -122,20 +122,19 @@ impl Sharing {
 
     fn take_answer(&self, b: &Arc<Backend>, target: &Target, mut hello: Hello) {
         let now = Instant::now();
-        let has_files = {
+        let (has_files, is_accepted) = {
             let mut peers = lock(&self.peers);
             let Some(peer) = peers.get_mut(&target.id) else {
                 return;
             };
             peer.offers = hello.shares;
-            if !peer.is_accepted() {
-                // Nothing of it is followed before the user takes it.
-                hello.shares = false;
-                hello.parental = None;
-            }
+            let is_accepted = peer.is_accepted();
+            // Nothing of it is followed before the user takes it.
+            hello.shares &= is_accepted;
             // It answered, however long its list of files takes.
             peer.saw(now);
-            peer.files.as_ref().is_some_and(|f| f.0 == hello.files)
+            let has_files = peer.files.as_ref().is_some_and(|f| f.0 == hello.files);
+            (has_files, is_accepted)
         };
         let files = (hello.shares && !has_files).then(|| {
             Call::get("/api/peer/files")
@@ -214,7 +213,10 @@ impl Sharing {
         if has_new_files {
             b.reload_files();
         }
-        self.take_rules(b, (&target.id, &name), hello.parental.take());
+        // Not taking what it shares doesn't lift the rules it has.
+        if is_accepted || hello.parental.is_none() {
+            self.take_rules(b, (&target.id, &name), hello.parental.take());
+        }
         self.follow_account(b, target, &hello);
         if before.takes_downloads != takes_downloads {
             self.follow_downloads(b, &target.id, &name, takes_downloads);

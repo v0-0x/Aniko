@@ -252,6 +252,20 @@ fn keeps_away_what_the_rules_say() {
     // Its own copy neither.
     assert!(guest.sharing.refusal(&guest, 2).is_some());
 
+    // Nor is there a way out of them by forgetting who set them.
+    guest.sharing.forget(&guest, id(&host));
+    guest.sharing.connect(&guest, &address(&host)).unwrap();
+    if let Some(peer) = lock(&guest.sharing.peers).get_mut(id(&host)) {
+        peer.known.accepted = Some(false);
+    }
+    let is_offered = |b: &Backend| b.sharing.devices(b).iter().any(|device| device.offers);
+    ask_until(&guest, || is_offered(&guest));
+    let mut settings = (*guest.settings()).clone();
+    settings.sharing.enabled = false;
+    guest.save_settings(settings);
+    assert!(guest.settings().sharing.enabled);
+    assert!(guest.sharing.refusal(&guest, 2).is_some());
+
     assert!(guest.sharing.lift_rules(&guest, "4321").is_err());
     guest.sharing.lift_rules(&guest, "1234").unwrap();
     assert!(guest.sharing.refusal(&guest, 2).is_none());
@@ -272,15 +286,25 @@ fn takes_files_from_who_may_send_them() {
     fs::write(season.join("notes.txt"), "not for a library").unwrap();
     let items = find_items(&[season]);
     assert_eq!(items.len(), 1);
-    guest.sharing.upload(&guest, id(&host), "0", items);
-    let started = Instant::now();
-    while guest.sharing.uploads.is_running() {
-        assert!(started.elapsed() < Duration::from_secs(20), "it goes on");
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    assert_eq!(guest.sharing.uploads.all()[0].progress, Progress::Done);
+    let send = |items| {
+        guest.sharing.upload(&guest, id(&host), "0", items);
+        let started = Instant::now();
+        while guest.sharing.uploads.is_running() {
+            assert!(started.elapsed() < Duration::from_secs(20), "it goes on");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let all = guest.sharing.uploads.all();
+        assert!(all.iter().all(|one| one.progress == Progress::Done));
+    };
+    send(items.clone());
     let there = host.settings().library.folders[0].join("Season 1/Show - 02.mkv");
-    assert!(fs::read(there).unwrap() == whole);
+    assert!(fs::read(&there).unwrap() == whole);
+
+    // One that all came of, but that wasn't finished, is then.
+    let begun = there.with_file_name("Show - 02.mkv.part");
+    fs::rename(&there, &begun).unwrap();
+    send(items);
+    assert!(there.is_file() && !begun.exists());
 
     host.sharing
         .grant(&host, id(&guest), Grant::Downloads, false)

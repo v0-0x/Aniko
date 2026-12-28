@@ -187,7 +187,7 @@ function theList(found, isHere, update) {
 function device(one, found, isHere, update) {
   const act = (path, body, said) => () => attempt(() => ask(one.id, path, body), said).then(update);
   const remove = () =>
-    confirm(`Remove ${one.name} from the list?`, "What it was given is taken back. It shows up again when it's back on the network.", "Remove", () =>
+    confirm(`Remove ${one.name} from the list?`, "What it was given is taken back. Parental controls it set here stay on. It shows up again when it's back on the network.", "Remove", () =>
       attempt(() => api("sharing/devices/" + encodeURIComponent(one.id), undefined, "DELETE")).then(update),
     );
   const quiet = { class: "small quiet" };
