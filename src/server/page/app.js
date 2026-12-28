@@ -29,6 +29,7 @@ import { settings } from "./settings.js";
 import { extensions } from "./extensions.js";
 import { barIcons, pluginPage, startPlugins } from "./plugins.js";
 import { player } from "./player.js";
+import { turnSearch } from "./quicksearch.js";
 import { server } from "./server.js";
 import { startRemote } from "./remote.js";
 import { startShell } from "./shell.js";
@@ -507,6 +508,13 @@ async function start() {
   addEventListener("scroll", onScroll, { passive: true });
   addEventListener("keydown", (e) => {
     if (e.key === "Escape" && closeLast()) e.stopImmediatePropagation();
+    // Before the player's own keys: it has a K too.
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "k" && !document.querySelector(".lock")) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      turnSearch();
+      return;
+    }
     const isTyping = /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName);
     if (e.key === "/" && !isTyping && !document.body.classList.contains("full")) {
       e.preventDefault();
