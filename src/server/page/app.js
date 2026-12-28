@@ -29,6 +29,7 @@ import { settings } from "./settings.js";
 import { extensions } from "./extensions.js";
 import { barIcons, pluginPage, startPlugins } from "./plugins.js";
 import { player } from "./player.js";
+import { permission, tell } from "./alerts.js";
 import { turnSearch } from "./quicksearch.js";
 import { server } from "./server.js";
 import { startRemote } from "./remote.js";
@@ -375,10 +376,13 @@ function focused() {
 let revision = null;
 
 async function lookForNews() {
-  if (document.hidden) return;
+  if (document.hidden && permission() !== "granted") return;
   try {
     const status = await api("status");
     document.body.classList.remove("away");
+    tell(status.said);
+    // The rest is for when it's seen.
+    if (document.hidden) return;
     const before = state.status;
     state.status = status;
     showScan(status.scan);

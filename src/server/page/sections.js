@@ -2,7 +2,8 @@
 // A page is named by its first part.
 
 import { api, attempt, confirm, el, filled, picture, state, word } from "./ui.js";
-import { group } from "./settingparts.js";
+import { group, line } from "./settingparts.js";
+import { permission } from "./alerts.js";
 import { appearance } from "./appearance.js";
 import { conversion, discord, mpv, playback } from "./watching.js";
 import { extensions, library, manga, streaming, torrents } from "./finding.js";
@@ -39,12 +40,26 @@ function account(make) {
   );
 }
 
-function notifications({ onOff }) {
+/** The browser asks the user before it shows any. */
+function byBrowser({ redraw }) {
+  const name = "Notifications of this browser";
+  const allow = () => Notification.requestPermission(() => redraw({}));
+  return {
+    default: () => line(name, "Show alerts when Aniko's tab is in the background.", word("bell", "Allow", allow, { class: "small" })),
+    denied: () => line(name, "This browser blocks notifications. Allow them in the site's settings."),
+    granted: () => null,
+    unsupported: () => null,
+  }[permission()]();
+}
+
+function notifications(make) {
+  const { onOff } = make;
   return group(
     "Alerts",
     "Mute pop-ups, in the account's menu, quiets them.",
     onOff("notify", "newEpisodes", "New episodes", "For anime you're watching."),
     onOff("notify", "downloads", "Episodes ready to watch", "When a download finishes or new episodes reach your library."),
+    byBrowser(make),
     onOff("ui", "muteNotices", "Mute pop-ups", "Alerts wait in the bell, and only what goes wrong shows."),
   );
 }
