@@ -35,15 +35,40 @@ impl Pool {
 
     /// Does a job, and has the window drawn once it's done.
     pub fn run<T: Send + 'static>(&self, job: impl FnOnce() -> T + Send + 'static) -> Task<T> {
+        self.start(job, false)
+    }
+
+    /// The same, but not if its task is gone by the time it's its turn: others
+    /// don't wait for what nobody looks at any more.
+    pub fn run_if_wanted<T: Send + 'static>(
+        &self,
+        job: impl FnOnce() -> T + Send + 'static,
+    ) -> Task<T> {
+        self.start(job, true)
+    }
+
+    fn start<T: Send + 'static>(
+        &self,
+        job: impl FnOnce() -> T + Send + 'static,
+        only_if_wanted: bool,
+    ) -> Task<T> {
         let (sender, result) = mpsc::sync_channel(1);
+        let wanted = Arc::new(());
+        let still_wanted = Arc::downgrade(&wanted);
         let window = self.window.clone();
         // Fails only without threads, and then nothing ever comes of it.
         let _ = self.jobs.send(Box::new(move || {
+            if only_if_wanted && still_wanted.strong_count() == 0 {
+                return;
+            }
             // Nobody may be waiting any more.
             let _ = sender.send(job());
             window.redraw();
         }));
-        Task { result }
+        Task {
+            result,
+            _wanted: wanted,
+        }
     }
 }
 
@@ -55,6 +80,8 @@ fn next_job(queue: &Mutex<Receiver<Job>>) -> Option<Job> {
 /// The result of a job, once it's there.
 pub struct Task<T> {
     result: Receiver<T>,
+    /// There for as long as someone waits for the result.
+    _wanted: Arc<()>,
 }
 
 impl<T> Task<T> {
@@ -133,6 +160,24 @@ mod tests {
         while !fetch.poll() {
             thread::sleep(Duration::from_millis(1));
         }
+    }
+
+    #[test]
+    fn leaves_out_what_nobody_waits_for() {
+        let pool = Pool::new("test", 1, Window::default());
+        let (sender, done) = mpsc::channel();
+        let job = |name: &'static str| {
+            let sender = sender.clone();
+            move || sender.send(name).unwrap()
+        };
+        let (go, wait) = mpsc::channel::<()>();
+        let _first = pool.run(move || wait.recv());
+        drop(pool.run_if_wanted(job("scrolled past")));
+        drop(pool.run(job("to be done anyway")));
+        let _task = pool.run_if_wanted(job("on the screen"));
+        go.send(()).unwrap();
+        let done = [done.recv().unwrap(), done.recv().unwrap()];
+        assert_eq!(done, ["to be done anyway", "on the screen"]);
     }
 
     #[test]
