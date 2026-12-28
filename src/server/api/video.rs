@@ -243,11 +243,11 @@ async fn stream(
 ) -> Answer<Response> {
     let (video, ask) = (find(&backend, &key)?, read(&ask)?);
     let kept = awake(&backend, caller);
-    let begin = move || {
+    let begin = move |left: &_| {
         let settings = &backend.settings().transcode;
         let plan = video.plan(&backend, &ask.how, false)?;
         let (probe, input) = (video.probe(&backend)?, video.input(&backend));
-        transcode::convert(settings, plan, probe, &input, ask.at)
+        transcode::convert(settings, plan, probe, &input, ask.at, left)
     };
     Ok(send_converted(begin, kept).await?)
 }

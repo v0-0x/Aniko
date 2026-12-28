@@ -250,7 +250,7 @@ async fn converted(
     Asked { video, wish }: Asked,
 ) -> Answer<Response> {
     let kept = Awake::hold(&b);
-    let begin = move || {
+    let begin = move |left: &_| {
         let settings = &b.settings().transcode;
         let probe = video.probe(&b)?;
         let start = wish.time("start");
@@ -259,7 +259,7 @@ async fn converted(
             ..wish.how()
         };
         let plan = how.plan(settings, &probe, false)?;
-        transcode::convert(settings, plan, &probe, &video.input(), start)
+        transcode::convert(settings, plan, &probe, &video.input(), start, left)
     };
     Ok(send_converted(begin, kept).await?)
 }
