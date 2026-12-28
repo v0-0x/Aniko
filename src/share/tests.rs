@@ -404,8 +404,70 @@ fn takes_files_from_who_may_send_them() {
 }
 
 #[test]
+fn asks_whose_a_device_is() {
+    let (host, guest, _dir) = pair();
+    add_video(&host, "Show - 01.mkv", 1, 1);
+    host.save_position((1, 1), 40.0, 100.0, Source::Local);
+    share(&host, &guest);
+    let target = guest.sharing.target_if(id(&host), |_| true).unwrap();
+    let ask = |path: &str| {
+        let answer = call::Call::get(path).ask(&guest, &target);
+        answer.map(|answer| String::from_utf8(answer.body).unwrap())
+    };
+    let question = |b: &Backend| b.sharing.devices(b)[0].question();
+
+    // It says it's on the same account, which anyone can: it gets the library,
+    // but nothing of the account, not even which one that is.
+    assert!(ask("/api/peer/files").unwrap().contains("Show"));
+    let refused = ask("/api/peer/history?latest=1").unwrap_err();
+    assert!(refused.0.contains("device of its user"), "{refused}");
+    assert!(!ask("/api/peer/hello").unwrap().contains("\"user\""));
+    let synced = guest.sharing.sync_now(&guest).unwrap();
+    assert_eq!((synced.with.len(), synced.not_with.len()), (0, 1));
+    assert_eq!(question(&host), Some(Question::Own));
+
+    let answer = |b: &Arc<Backend>, of, is_yes| {
+        let done = b.sharing.answer(b, of, Question::Own, is_yes);
+        assert_eq!(done.unwrap().is_some(), is_yes);
+    };
+    answer(&host, id(&guest), false);
+    assert_eq!(question(&host), None);
+    assert!(ask("/api/peer/history").is_err() && ask("/api/peer/files").is_ok());
+
+    answer(&host, id(&guest), true);
+    assert!(ask("/api/peer/history").unwrap().contains("40"));
+    // The other one asks its user too before it takes any.
+    ask_until(&guest, || question(&guest) == Some(Question::Own));
+    assert!(guest.history.all().is_empty());
+    answer(&guest, id(&host), true);
+    ask_until(&guest, || !guest.history.all().is_empty());
+}
+
+#[test]
+fn knows_the_devices_of_before() {
+    let (host, guest, _dir) = pair();
+    add_video(&host, "Show - 01.mkv", 1, 1);
+    share(&host, &guest);
+    let stranger = "aaaaaaaaaaaaaaaa";
+    assert!(!host.sharing.is_own(id(&guest)) && !host.sharing.is_own(stranger));
+    // As an older version kept them, which didn't ask.
+    host.db.delete_kv("share:own-adopted").unwrap();
+    host.sharing.adopt_known(&host);
+    assert!(host.sharing.is_own(id(&guest)));
+    // Only once: what the user says later stays.
+    host.sharing
+        .grant(&host, id(&guest), Grant::Own, false)
+        .unwrap();
+    host.sharing.adopt_known(&host);
+    assert!(!host.sharing.is_own(id(&guest)));
+}
+
+#[test]
 fn keeps_history_in_step() {
     let (host, guest, _dir) = pair();
+    for (one, other) in [(&host, &guest), (&guest, &host)] {
+        one.sharing.grant(one, id(other), Grant::Own, true).unwrap();
+    }
     let watch = |b: &Backend, episode, position| {
         b.save_position((1, episode), position, 100.0, Source::Local);
     };

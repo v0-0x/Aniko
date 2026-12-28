@@ -66,6 +66,10 @@ impl Note {
                 format!("Use {name}'s library?"),
                 "It offers its anime to this device. Say yes only if it's one of yours.".to_owned(),
             ),
+            Self::Asks(Question::Own) => (
+                format!("Is {name} yours?"),
+                "It says it uses your AniList account. If it's yours, what you watch on one goes on on the other.".to_owned(),
+            ),
             Self::Differs(Ordering::Less) => (
                 format!("{name} runs an older Aniko"),
                 format!("{version} there, {here} here. Update it on {name}, from its Home page."),
@@ -112,7 +116,10 @@ impl Sharing {
         is_yes: bool,
     ) -> Result<Option<String>> {
         if !is_yes {
-            self.decline(b, id)?;
+            match question {
+                Question::Own => self.grant(b, id, Grant::Own, false)?,
+                _ => self.decline(b, id)?,
+            }
             return Ok(None);
         }
         let name = self.name_of(id)?;
@@ -124,6 +131,10 @@ impl Sharing {
             Question::Use => {
                 self.accept(b, id)?;
                 format!("Using {name}'s library. More in Settings › Devices & network.")
+            }
+            Question::Own => {
+                self.grant(b, id, Grant::Own, true)?;
+                format!("What you watch is kept in step with {name}.")
             }
         }))
     }
@@ -146,6 +157,10 @@ mod tests {
         assert_eq!(of(&device, false), None);
         device.is_allowed = true;
         assert_eq!(of(&device, true), None);
+        // It's asked about also when its library was declined.
+        (device.is_own_unknown, device.is_declined) = (true, true);
+        assert_eq!(of(&device, false), Some(Note::Asks(Question::Own)));
+        (device.is_own_unknown, device.is_declined) = (false, false);
         device.age = Some(Ordering::Less);
         assert_eq!(of(&device, true), Some(Note::Differs(Ordering::Less)));
         assert_eq!(Note::of(&device, &[mark(&device)], true), None);

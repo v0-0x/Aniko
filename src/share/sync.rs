@@ -7,7 +7,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::call::{Call, SHORTLY, Target};
-use super::peers::MAX_FAILS;
+use super::peers::{MAX_FAILS, Peer};
 use super::{Sharing, lock};
 use crate::anilist::MediaId;
 use crate::backend::Backend;
@@ -56,8 +56,10 @@ impl Sharing {
             return;
         }
         let entries: Vec<Entry> = positions.into_values().collect();
-        let hosts = self
-            .targets(|peer| peer.known.shares && peer.known.user == me && peer.fails < MAX_FAILS);
+        let is_right = |peer: &Peer| {
+            peer.known.shares && peer.known.user == me && peer.is_own() && peer.fails < MAX_FAILS
+        };
+        let hosts = self.targets(is_right);
         thread::scope(|scope| {
             for host in &hosts {
                 let entries = &entries;
@@ -204,7 +206,7 @@ impl Sharing {
         let target = {
             let mut peers = lock(&self.peers);
             let now = Instant::now();
-            let is_due = |peer: &super::Peer| {
+            let is_due = |peer: &Peer| {
                 let is_recent = |at| now.duration_since(at) < SYNC_EVERY;
                 peer.is_paired()
                     && peer.cant_sync(me).is_none()

@@ -163,6 +163,8 @@ impl Sharing {
         tag.clone_into(&mut kept.tag);
         kept.declined.retain(|id| *id != host.id);
         kept.save(&b.db);
+        // Whoever gives their login away is on the same account.
+        self.set_own(b, &host.id);
         Ok(())
     }
 

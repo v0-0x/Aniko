@@ -209,6 +209,7 @@ impl Sharing {
 
     /// Shares and asks, or stops, as the settings say now.
     pub fn follow(&self, b: &Arc<Backend>) {
+        self.adopt_known(b);
         let mut running = lock(&self.running);
         if !b.settings().sharing.enabled {
             if running.take().is_some() {

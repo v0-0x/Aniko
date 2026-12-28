@@ -77,7 +77,9 @@ impl Sharing {
         };
         hello.shares = true;
         hello.files = self.shared_files(b, caller.rules.as_ref()).version.clone();
-        hello.user = b.account();
+        if caller.is_own || !caller.is_on_account(b) {
+            hello.user = b.account();
+        }
         if caller.may_use_account && self.account_host(&b.db).is_none() {
             // Only its own: one that's borrowed isn't its to give.
             hello.account = b.anilist.token().map_or(String::new(), |t| tag_of(&t));
@@ -141,7 +143,7 @@ fn check_user(b: &Backend, caller: &Caller) -> Answer<()> {
         return Ok(());
     }
     Err(Refused::forbidden(
-        "not logged into the same AniList account",
+        "not logged into the same AniList account, or not known to be a device of its user",
     ))
 }
 

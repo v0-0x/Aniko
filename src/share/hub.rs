@@ -138,7 +138,8 @@ pub async fn take_blob(
         let kind = Kept::ALL.into_iter().find(|k| k.name() == kind);
         let kind = kind.ok_or_else(|| Refused::missing("there are no such lists"))?;
         let is_wanted = b.sharing.is_hub(&caller.id) && b.settings().sharing.sync_lists;
-        if is_wanted && caller.user == b.account() {
+        let is_nobodys = caller.user == 0 && b.account() == 0;
+        if is_wanted && (is_nobodys || caller.is_same_user(b)) {
             blob.apply(b, kind)?;
             b.sharing.note_synced(&caller.name);
         }
@@ -177,7 +178,8 @@ impl Sharing {
 
     /// Follows what a hub says of the account's settings and lists.
     pub(super) fn follow_hub(&self, b: &Arc<Backend>, hub: &Target, hello: &Hello) {
-        if !hello.shares || !self.is_hub(&hub.id) || hello.user != b.account() {
+        let is_right = hello.user == b.account() && (hello.user == 0 || self.is_own(&hub.id));
+        if !hello.shares || !self.is_hub(&hub.id) || !is_right {
             return;
         }
         let settings = b.settings();
@@ -279,7 +281,11 @@ impl Sharing {
         };
         let me = b.account();
         let hubs = self.targets(|peer| {
-            peer.is_hub() && peer.known.shares && peer.known.user == me && peer.fails < MAX_FAILS
+            peer.is_hub()
+                && peer.known.shares
+                && peer.known.user == me
+                && (me == 0 || peer.is_own())
+                && peer.fails < MAX_FAILS
         });
         for hub in &hubs {
             if is_changed && me > 0 && settings.sharing.sync_prefs {
@@ -329,6 +335,8 @@ impl Sharing {
             .identity
             .seal(hub.key(), &hub.id, &self.identity.id, &token)?;
         Call::post("/api/peer/hub/account", &Sealed { token }).ask(b, &hub)?;
+        // It keeps the account in step from now on.
+        self.set_own(b, id);
         Ok(())
     }
 

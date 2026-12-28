@@ -95,8 +95,9 @@ pub async fn work<T: Send + 'static>(
 pub struct Caller {
     pub id: String,
     pub name: String,
-    /// The AniList account it's on.
+    /// The AniList account it says it's on.
     pub user: i64,
+    pub is_own: bool,
     pub is_allowed: bool,
     pub is_paired: bool,
     pub may_use_account: bool,
@@ -112,6 +113,7 @@ impl Caller {
             id: peer.id.clone(),
             name: peer.name().to_owned(),
             user,
+            is_own: peer.is_own(),
             is_allowed: known.allowed,
             is_paired: peer.is_paired(),
             may_use_account: known.allowed && known.account,
@@ -120,9 +122,14 @@ impl Caller {
         }
     }
 
-    /// Whether it's on the account that's logged in here.
-    pub fn is_same_user(&self, b: &Backend) -> bool {
+    /// Whether it says it's on the account that's logged in here.
+    pub fn is_on_account(&self, b: &Backend) -> bool {
         self.user > 0 && self.user == b.account()
+    }
+
+    /// Whether it's another device of the user who's logged in here.
+    pub fn is_same_user(&self, b: &Backend) -> bool {
+        self.is_own && self.is_on_account(b)
     }
 
     /// Refuses what its rules keep away.

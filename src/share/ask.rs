@@ -204,6 +204,7 @@ impl Sharing {
             || before.wake != peer.known.wake
             || before.name != peer.known.name;
         let takes_downloads = peer.known.takes_downloads;
+        let is_own = peer.is_own();
         let name = peer.name().to_owned();
         if is_changed && peer.is_paired() {
             peers.save(&b.db);
@@ -228,7 +229,7 @@ impl Sharing {
         if before.takes_downloads != takes_downloads {
             self.follow_downloads(b, &target.id, &name, takes_downloads);
         }
-        if hello.shares && hello.user > 0 && hello.user == b.account() {
+        if hello.shares && is_own && hello.user > 0 && hello.user == b.account() {
             self.take_history(b, target);
             self.send_missed(b, target);
         }
