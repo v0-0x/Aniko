@@ -217,7 +217,9 @@ export class Source {
       return;
     }
     if (this.wanted == null && this.canSeek(at - this.base)) {
+      const isBack = this.parts && at < this.at;
       this.video.currentTime = at - this.base;
+      if (isBack) this.checkParts(at);
       return;
     }
     // Holding a key asks for many places: only the last one is converted.
@@ -227,6 +229,13 @@ export class Source {
     this.on.wait(true);
     clearTimeout(this.again);
     this.again = setTimeout(() => this.load(at, before), 300);
+  }
+
+  /** Of a long video, the first parts go: it's started anew from there then. */
+  async checkParts(at) {
+    const mine = this.turn;
+    const first = await api(this.path("parts/" + this.parts)).catch(() => 0);
+    if (mine === this.turn && at - this.base < first) this.load(at);
   }
 
   setAudio(index) {

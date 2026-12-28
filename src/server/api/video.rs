@@ -6,7 +6,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get, post};
+use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -37,7 +37,7 @@ pub fn routes() -> Router<Arc<Backend>> {
         .route("/api/video/{key}/parts", post(open_parts))
         .route(
             "/api/video/{key}/parts/{id}",
-            delete(close_parts),
+            get(first_part).delete(close_parts),
         )
         .route("/api/video/{key}/parts/{id}/{name}", get(part))
         .route("/api/video/{key}/subtitles/{track}", get(subtitles))
@@ -294,6 +294,19 @@ async fn open_parts(
             "duration": video.probe(b)?.duration,
             "address": format!("/api/video/{}/parts/{}/index.m3u8", video.key, session.id),
         }))
+    })
+    .await
+}
+
+/// Where in the parts what's still there starts: of a long video the first
+/// ones go.
+async fn first_part(
+    State(backend): Of,
+    Path((_, id)): Path<(String, String)>,
+) -> Answer<Json<f64>> {
+    json(backend, move |b| {
+        let ended = || Error::new("This video has ended.");
+        b.server.hls.starts_at(&id).ok_or_else(ended)
     })
     .await
 }
