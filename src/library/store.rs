@@ -4,11 +4,15 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use rusqlite::{Connection, Row, params};
+use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use super::{Kind, LocalFile};
 use crate::db::{Db, to_json};
-use crate::util::Result;
+use crate::util::{Result, unix_now};
+
+/// How long it's remembered what the user made of files that are gone, in
+/// seconds: they may only be on a drive that isn't connected.
+const REMEMBER: i64 = 365 * 24 * 3600;
 
 pub struct Store {
     db: Arc<Db>,
@@ -70,13 +74,17 @@ impl Store {
                         old.ignored,
                     ])?;
                 } else {
-                    insert(&tx, f, "NOTHING")?;
+                    insert(&tx, &as_before(&tx, f)?, "NOTHING")?;
                 }
             }
-            let mut delete = tx.prepare_cached("DELETE FROM local_files WHERE path = ?1")?;
             for path in removed {
-                delete.execute([path_text(path)])?;
+                remove(&tx, path)?;
             }
+            let too_old = unix_now() - REMEMBER;
+            tx.execute(
+                "DELETE FROM forgotten_files WHERE forgotten_at < ?1",
+                [too_old],
+            )?;
         }
         tx.commit()?;
         Ok(())
@@ -104,6 +112,42 @@ impl Store {
         self.db.conn().execute(sql, [path_text(path)])?;
         Ok(())
     }
+}
+
+/// Takes a file out, and remembers what the user made of it.
+fn remove(conn: &Connection, path: &Path) -> rusqlite::Result<()> {
+    let path = path_text(path);
+    conn.prepare_cached(
+        "INSERT OR REPLACE INTO forgotten_files
+         SELECT path, media_id, episode, kind, locked, ignored, match_score, ?2
+         FROM local_files WHERE path = ?1 AND (locked OR ignored)",
+    )?
+    .execute(params![path, unix_now()])?;
+    conn.prepare_cached("DELETE FROM local_files WHERE path = ?1")?
+        .execute([path])?;
+    Ok(())
+}
+
+/// A file that's new here as the user had it, if it was here before.
+fn as_before(conn: &Connection, file: &LocalFile) -> rusqlite::Result<LocalFile> {
+    let before = conn
+        .prepare_cached(
+            "DELETE FROM forgotten_files WHERE path = ?1
+             RETURNING media_id, episode, kind, locked, ignored, match_score",
+        )?
+        .query_row([path_text(&file.path)], |row| {
+            Ok(LocalFile {
+                media_id: row.get(0)?,
+                episode: row.get(1)?,
+                kind: Kind::parse(&row.get::<_, String>(2)?),
+                locked: row.get(3)?,
+                ignored: row.get(4)?,
+                match_score: row.get(5)?,
+                ..file.clone()
+            })
+        })
+        .optional()?;
+    Ok(before.unwrap_or_else(|| file.clone()))
 }
 
 /// `otherwise` is what to do when the file is known already.

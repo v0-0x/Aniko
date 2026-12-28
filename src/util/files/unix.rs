@@ -30,5 +30,11 @@ pub fn space(folder: &Path) -> Option<(u64, u64)> {
     (bytes.0 > 0).then_some(bytes)
 }
 
+/// Whether another drive begins in a folder than the one its parent is on.
+pub fn is_mounted(folder: &Path, parent: &Path) -> bool {
+    let drive = |path| fs::metadata(path).map(|folder| folder.dev());
+    matches!((drive(folder), drive(parent)), (Ok(a), Ok(b)) if a != b)
+}
+
 /// The dot at the start of its name does that.
 pub fn hide(_: &Path) {}

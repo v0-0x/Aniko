@@ -12,9 +12,15 @@ use super::{LocalFile, Store};
 use crate::db::Db;
 use crate::settings::LibrarySettings;
 use crate::util::text::folded;
-use crate::util::{Error, Result};
+use crate::util::{Error, Result, files};
 
 const VERSION_KEY: &str = "library:matcher-version";
+
+/// Where the drives begin that the library's folders were on when they last
+/// had videos.
+const DRIVES_KEY: &str = "library:drives";
+
+type Drives = HashMap<PathBuf, PathBuf>;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ScanProgress {
@@ -113,14 +119,30 @@ pub fn scan(
     }
     files.append(&mut to_match);
 
-    let gone = Removed::find(&before, &found, &settings.folders, &read);
+    let drives = db.get_kv::<Drives>(DRIVES_KEY).unwrap_or_default();
+    let gone = Removed::find(&before, &found, &settings.folders, &read, &drives);
     store.save_scanned(&files, &before, &gone.files)?;
+    db.set_kv(DRIVES_KEY, &drives_now(&settings.folders, &found, drives))?;
     if !matcher.incomplete {
         db.set_kv(VERSION_KEY, &MATCHER_VERSION)?;
     }
     result.removed = gone.files.len();
     result.missing = gone.missing_roots;
     Ok(result)
+}
+
+/// The drives of the folders, where those without videos had theirs.
+fn drives_now(roots: &[PathBuf], found: &Walk, mut before: Drives) -> Drives {
+    let drive = |root: &PathBuf| {
+        let known = before.remove(root);
+        let drive = if found.has_videos(root) {
+            files::drive_of(root)
+        } else {
+            known
+        };
+        Some((root.clone(), drive?))
+    };
+    roots.iter().filter_map(drive).collect()
 }
 
 /// The files whose names, or whose folders', are only written otherwise since:
@@ -197,11 +219,16 @@ impl Walk {
         };
         self.dirs.push(dir.to_owned());
         for entry in entries.flatten() {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if name.starts_with('.') || is_ignored(&name, ignore) {
+            let path = entry.path();
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else {
+                // It couldn't be kept, or told to a player.
+                crate::log!("library: skipped {}: its name isn't text", path.display());
+                continue;
+            };
+            if name.starts_with('.') || is_ignored(name, ignore) {
                 continue;
             }
-            let path = entry.path();
             // Follows links; one that leads nowhere may be to a drive that
             // isn't connected.
             let Ok(meta) = fs::metadata(&path) else {
@@ -215,6 +242,10 @@ impl Walk {
             }
         }
         true
+    }
+
+    fn has_videos(&self, dir: &Path) -> bool {
+        self.files.keys().any(|path| path.starts_with(dir))
     }
 }
 
@@ -232,13 +263,15 @@ impl Removed {
         found: &Walk,
         roots: &[PathBuf],
         read: &[PathBuf],
+        drives: &Drives,
     ) -> Self {
         let is_under = |path: &Path, dirs: &[PathBuf]| dirs.iter().any(|d| path.starts_with(d));
         // A folder that can be read but is suddenly empty is most likely
-        // where a drive should be mounted.
+        // where a drive should be mounted, unless its drive is there.
         let (present, missing_roots): (Vec<_>, Vec<_>) = read.iter().cloned().partition(|root| {
-            found.files.keys().any(|p| p.starts_with(root))
+            found.has_videos(root)
                 || !before.keys().any(|p| p.starts_with(root))
+                || drives.get(root).is_some_and(|drive| files::is_drive(drive))
         });
         let files = before
             .keys()
@@ -382,14 +415,78 @@ mod tests {
     fn a_missing_drive_keeps_its_matches() {
         let f = Fixture::new(&["Mushishi/Mushishi - 01.mkv"]);
         f.scan(true, false).unwrap();
+        // As if one had been mounted there, or before that was kept.
+        let root = f.settings.folders[0].clone();
+        let of_its_own = Drives::from([(root.clone(), root)]);
         fs::remove_dir_all(f.path("Mushishi")).unwrap();
-        let result = f.scan(true, false).unwrap();
-        assert_eq!(result.missing, f.settings.folders);
-        assert_eq!(f.files().len(), 1);
+        for drives in [of_its_own, Drives::new()] {
+            f.db.set_kv(DRIVES_KEY, &drives).unwrap();
+            for _ in 0..2 {
+                let result = f.scan(true, false).unwrap();
+                assert_eq!(result.missing, f.settings.folders);
+                assert_eq!(f.files().len(), 1);
+            }
+        }
 
         fs::remove_dir(f.path("")).unwrap();
         assert!(f.scan(true, false).is_err());
         assert_eq!(f.files().len(), 1);
+    }
+
+    #[test]
+    fn an_emptied_folder_is_empty() {
+        let f = Fixture::new(&["Mushishi/Mushishi - 01.mkv"]);
+        f.scan(true, false).unwrap();
+        fs::remove_dir_all(f.path("Mushishi")).unwrap();
+        let result = f.scan(true, false).unwrap();
+        assert_eq!((result.removed, result.missing), (1, Vec::new()));
+        assert!(f.files().is_empty());
+    }
+
+    #[test]
+    fn what_the_user_made_of_files_comes_back_with_them() {
+        let names = [
+            "A/A - 01.mkv",
+            "A/A - 02.mkv",
+            "A/A - 03.mkv",
+            "B/B - 01.mkv",
+        ];
+        let f = Fixture::new(&names);
+        f.scan(true, false).unwrap();
+        let mut files = f.files();
+        files[0] = files[0].clone().matched(42, 7);
+        files[1].ignored = true;
+        f.store.save(&files[..2]).unwrap();
+        // Its drive isn't mounted in the library's folder.
+        let away = f.dir.path().join("away");
+        fs::rename(f.path("A"), &away).unwrap();
+        fs::create_dir(f.path("A")).unwrap();
+        assert_eq!(f.scan(true, false).unwrap().removed, 3);
+        assert_eq!(f.files().len(), 1);
+
+        fs::remove_dir(f.path("A")).unwrap();
+        fs::rename(&away, f.path("A")).unwrap();
+        assert_eq!(f.scan(true, false).unwrap().added, 3);
+        let files = f.files();
+        let first = &files[0];
+        assert_eq!((first.media_id, first.episode, first.locked), (42, 7, true));
+        assert!(files[1].ignored && !files[2].ignored && !files[2].locked);
+        assert_eq!(f.scan(true, false).unwrap(), ScanResult::default());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn skips_names_that_arent_text() {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt;
+
+        let f = Fixture::new(&["Mushishi/Mushishi - 01.mkv"]);
+        let odd = OsStr::from_bytes(b"Mushishi - \xe902.mkv");
+        fs::write(f.path("Mushishi").join(odd), "x").unwrap();
+        for added in [1, 0, 0] {
+            assert_eq!(f.scan(true, false).unwrap().added, added);
+            assert_eq!(f.files().len(), 1);
+        }
     }
 
     #[test]

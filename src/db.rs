@@ -67,6 +67,16 @@ CREATE TABLE IF NOT EXISTS local_list (
     media TEXT NOT NULL DEFAULT '{}',
     updated_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS forgotten_files (
+    path TEXT PRIMARY KEY,
+    media_id INTEGER NOT NULL,
+    episode INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    locked INTEGER NOT NULL,
+    ignored INTEGER NOT NULL,
+    match_score REAL NOT NULL,
+    forgotten_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS stream_mappings (
     provider TEXT NOT NULL,
     media_id INTEGER NOT NULL,
