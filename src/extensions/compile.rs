@@ -21,7 +21,12 @@ const MAX_DEPTH: usize = 5000;
 /// its stack is left. This is what one more character may take of it.
 const STACK_PER_BYTE: usize = 2 << 10;
 const MIN_STACK: usize = 8 << 20;
-const MAX_STACK: usize = 1 << 30;
+/// Older TVs have too few addresses for more.
+const MAX_STACK: usize = if cfg!(target_pointer_width = "32") {
+    256 << 20
+} else {
+    1 << 30
+};
 
 pub fn to_javascript(typescript: &str) -> Result<String> {
     if depth(typescript) > MAX_DEPTH {
