@@ -76,8 +76,7 @@ impl Theater {
             } else {
                 32.0
             };
-            let x = rect.left() + (time / total) as f32 * rect.width();
-            let x = x.clamp(rect.left() + half, rect.right() - half);
+            let x = inside(rect, half, (time / total) as f32);
             let line = pos2(x, rect.top() - 12.0);
             paint_time(ui, line, part_at(state, time), time);
             if let Some(scenes) = scenes {
@@ -87,6 +86,13 @@ impl Theater {
         }
         response.on_hover_cursor(CursorIcon::PointingHand);
     }
+}
+
+/// Where that share of the bar is, but `half` from its ends as far as there's
+/// room for that: the window can be narrower than a scene.
+fn inside(bar: Rect, half: f32, share: f32) -> f32 {
+    let room = (bar.width() / 2.0 - half).max(0.0);
+    bar.center().x + ((share - 0.5) * bar.width()).clamp(-room, room)
 }
 
 /// What the part of the video at that time is called.
@@ -193,6 +199,18 @@ mod tests {
     use super::*;
     use crate::aniskip::{Skip, SkipKind};
     use crate::player::Chapter;
+
+    #[test]
+    fn a_scene_stays_inside_the_bar() {
+        let bar = |width| Rect::from_min_size(pos2(24.0, 0.0), vec2(width, 20.0));
+        assert_eq!(inside(bar(1000.0), 104.0, 0.5), 524.0);
+        assert_eq!(inside(bar(1000.0), 104.0, 0.0), 128.0);
+        assert_eq!(inside(bar(1000.0), 104.0, 1.0), 920.0);
+        for width in [150.0, 33.3, 0.1, 0.0] {
+            let middle = bar(width).center().x;
+            assert!((inside(bar(width), 104.0, 0.9) - middle).abs() < 0.01);
+        }
+    }
 
     #[test]
     fn has_parts_at_skips_and_chapters() {
