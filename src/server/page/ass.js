@@ -29,6 +29,9 @@ function color(text) {
 
 const css = ({ rgb, alpha }) => `rgba(${rgb.join(",")},${alpha})`;
 
+/** The color of what's written: a song's words have another until they're sung. */
+const ink = (style) => css(style.isUnsung ? style.c2 : style.c1);
+
 /** What a style line says, by the names of its format line. */
 function readStyle(row, isOld) {
   const number = (name, usual) => (Number.isFinite(parseFloat(row[name])) ? parseFloat(row[name]) : usual);
@@ -40,6 +43,7 @@ function readStyle(row, isOld) {
     font: (row.fontname || "Arial").replace(/^@/, ""),
     size: number("fontsize", 18),
     c1: color(row.primarycolour),
+    c2: color(row.secondarycolour || row.primarycolour),
     c3: color(row.outlinecolour || row.tertiarycolour),
     c4: color(row.backcolour),
     bold: isOn("bold"),
@@ -114,8 +118,20 @@ function readEvent(row, order) {
     vertical: parseInt(row.marginv, 10) || 0,
     parts: split(text),
     // Drawn again and again, as it changes while it's shown.
-    isMoving: /\\(t\s*\(|move|fad|k)/i.test(text),
+    isMoving: /\\(t\s*\(|move|fad)/i.test(text),
+    sungAt: sungAt(text),
   };
+}
+
+/** When each part of a song's line is sung, in milliseconds from its start. */
+function sungAt(text) {
+  const lengths = text.match(/\\k[fo]?\d+/gi) || [];
+  let at = 0;
+  return lengths.map((length) => {
+    const start = at;
+    at += parseInt(length.replace(/\D/g, ""), 10) * 10;
+    return start;
+  });
 }
 
 /** The text between tags, each with the tags before it. */
@@ -198,10 +214,12 @@ function apply(style, tags, base, line, at) {
       switch (name) {
         case "c":
         case "1c": return paint("c1");
+        case "2c": return paint("c2");
         case "3c": return paint("c3");
         case "4c": return paint("c4");
-        case "alpha": return ["c1", "c3", "c4"].forEach(see);
+        case "alpha": return ["c1", "c2", "c3", "c4"].forEach(see);
         case "1a": return see("c1");
+        case "2a": return see("c2");
         case "3a": return see("c3");
         case "4a": return see("c4");
         case "fs":
@@ -236,6 +254,13 @@ function apply(style, tags, base, line, at) {
         case "pos": return void (line.pos = line.pos || values.map(Number));
         case "org": return void (line.org = line.org || values.map(Number));
         case "clip": return void (line.clip = values.length === 4 ? values.map(Number) : line.clip);
+        case "K":
+        case "k":
+        case "kf":
+        case "ko":
+          style.isUnsung = at < line.sung;
+          line.sung += (number || 0) * 10;
+          return undefined;
         case "move": {
           if (line.pos) return undefined;
           const [x1, y1, x2, y2, from, to] = values.map(Number);
@@ -314,7 +339,7 @@ function drawn(style, text) {
   const node = svg("svg", { width: (width * style.scaleX) / 100, height: (height * style.scaleY) / 100, viewBox: `0 0 ${width} ${height}`, preserveAspectRatio: "none" });
   node.style.cssText = "display:inline-block;overflow:visible;vertical-align:bottom";
   if (style.border > 0) node.append(svg("path", { d: path, fill: "none", stroke: css(style.c3), "stroke-width": style.border * 2 }));
-  node.append(svg("path", { d: path, fill: css(style.c1) }));
+  node.append(svg("path", { d: path, fill: ink(style) }));
   if (style.blur > 0) node.style.filter = `blur(${style.blur * 0.6}px)`;
   return node;
 }
@@ -334,7 +359,7 @@ function written(style, text, isBehind) {
   const lines = [style.underline && "underline", style.strike && "line-through"].filter(Boolean).join(" ");
   if (lines) css1.textDecoration = lines;
   if (!isBehind) {
-    css1.color = css(style.c1);
+    css1.color = ink(style);
     if (style.blur > 0 && style.border === 0) css1.filter = `blur(${style.blur * 0.6}px)`;
     return node;
   }
@@ -354,7 +379,7 @@ function written(style, text, isBehind) {
 /** A line as it's `now`, and where it's to be. */
 function make(script, event, now) {
   const own = script.styles[event.style] || script.styles.Default || Object.values(script.styles)[0] || readStyle({});
-  const line = { styles: script.styles, align: 0, wrap: script.wrap, opacity: 1, length: (event.end - event.start) * 1000 };
+  const line = { styles: script.styles, align: 0, wrap: script.wrap, opacity: 1, sung: 0, length: (event.end - event.start) * 1000 };
   const style = Object.assign({ drawing: 0 }, own);
   const [behind, front] = [el("span.behind"), el("span.front")];
   let last = style;
@@ -441,8 +466,9 @@ export class Styled {
     });
     events.forEach((event) => {
       const before = this.shown.get(event);
-      if (before && !event.isMoving) return;
-      const made = make(this.script, event, now);
+      const sung = event.sungAt.filter((at) => at <= (now - event.start) * 1000).length;
+      if (before && !event.isMoving && before.sung === sung) return;
+      const made = Object.assign(make(this.script, event, now), { sung });
       if (before) before.holder.replaceWith(made.holder);
       else this.canvas.append(made.holder);
       this.shown.set(event, made);
