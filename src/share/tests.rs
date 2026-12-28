@@ -2,8 +2,8 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::Read;
-use std::net::TcpListener;
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -161,6 +161,72 @@ fn shares_with_who_may_have_it() {
     assert!(guest.sharing.playable(&guest, &files[0].path).is_err());
 }
 
+/// Something between the two that changes the answers of `to`. Gives its port.
+fn meddler(to: String, change: fn(String) -> String) -> u16 {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for from in listener.incoming() {
+            let mut from = from.unwrap();
+            let mut asked = [0; 4096];
+            let length = from.read(&mut asked).unwrap();
+            let mut there = TcpStream::connect(&to).unwrap();
+            there.write_all(&asked[..length]).unwrap();
+            let patience = Some(Duration::from_millis(300));
+            there.set_read_timeout(patience).unwrap();
+            let mut answer = Vec::new();
+            let _ = there.read_to_end(&mut answer);
+            let answer = change(String::from_utf8(answer).unwrap());
+            from.write_all(answer.as_bytes()).unwrap();
+        }
+    });
+    port
+}
+
+#[test]
+fn takes_no_answer_that_was_changed() {
+    let (host, guest, _dir) = pair();
+    let through = |port| {
+        let mut target = lock(&guest.sharing.peers);
+        let peer = target.get_mut(id(&host)).unwrap();
+        peer.known.port = port;
+        call::Target::of(peer).unwrap()
+    };
+    let hello = |target: &call::Target| {
+        let hello = call::Call::get("/api/peer/hello").json::<serde_json::Value>(&guest, target);
+        hello.map(|hello| hello["name"].as_str().unwrap().to_owned())
+    };
+    let knows = |b: &Backend| {
+        let peers = lock(&b.sharing.peers);
+        peers.get(id(&host)).unwrap().known.proves_bodies
+    };
+    // One that never proved what it says is an older one, or Aniko.
+    lock(&guest.sharing.peers)
+        .get_mut(id(&host))
+        .unwrap()
+        .known
+        .proves_bodies = false;
+    let without = |answer: String| answer.replace("x-kumo-peer-reply-body", "x-other");
+    let older = meddler(address(&host), without);
+    assert_eq!(hello(&through(older)).unwrap(), "Desk");
+    assert!(!knows(&guest));
+
+    let changed = meddler(address(&host), |answer| answer.replace("Desk", "Disk"));
+    let refused = hello(&through(changed)).unwrap_err();
+    assert!(refused.0.contains("changed"), "{refused}");
+
+    // One that did always has to.
+    let own = host.settings().server.port;
+    assert_eq!(hello(&through(own)).unwrap(), "Desk");
+    assert!(knows(&guest));
+    let refused = hello(&through(older)).unwrap_err();
+    assert!(refused.0.contains("as it could before"), "{refused}");
+    // Also when it says no.
+    let files = call::Call::get("/api/peer/files");
+    let no = files.ask(&guest, &through(own)).map(drop).unwrap_err();
+    assert!(no.0.contains("isn't shared"), "{no}");
+}
+
 #[test]
 fn makes_something_only_of_what_it_shares() {
     let (host, guest, _dir) = pair();
@@ -172,7 +238,7 @@ fn makes_something_only_of_what_it_shares() {
     let target = guest.sharing.target_if(id(&host), |_| true).unwrap();
     let get = |what: &str, values: &[(&str, &str)]| {
         let path = playing::with_query(&format!("/api/peer/{what}"), values);
-        let bytes = call::Call::get(&path).ask(&guest, &target)?.bytes()?;
+        let bytes = call::Call::get(&path).ask(&guest, &target)?.body;
         Ok::<_, Error>(String::from_utf8_lossy(&bytes).into_owned())
     };
     let refused = |what: &str, values: &[(&str, &str)]| get(what, values).unwrap_err().0;
@@ -252,6 +318,38 @@ fn keeps_away_what_the_rules_say() {
     // Its own copy neither.
     assert!(guest.sharing.refusal(&guest, 2).is_some());
 
+    // What's watched while who set them is away is told once it's back, also
+    // when the program ended meanwhile.
+    let port = host.settings().server.port;
+    let set_port = |b: &Arc<Backend>, port| {
+        if let Some(peer) = lock(&b.sharing.peers).get_mut(id(&host)) {
+            peer.known.port = port;
+        }
+    };
+    set_port(&guest, 1);
+    guest.save_position((1, 1), 50.0, 100.0, Source::Local);
+    guest.sharing.stop(&guest);
+    guest.sharing.follow(&guest);
+    let told = || host.sharing.look_up(&host, id(&guest)).unwrap().watched;
+    assert!(told().is_empty());
+    set_port(&guest, port);
+    ask_until(&guest, || !told().is_empty());
+    assert_eq!((told()[0].media_id, told()[0].position), (1, 50.0));
+
+    // Nor is there a way out of them by forgetting who set them.
+    guest.sharing.forget(&guest, id(&host));
+    guest.sharing.connect(&guest, &address(&host)).unwrap();
+    if let Some(peer) = lock(&guest.sharing.peers).get_mut(id(&host)) {
+        peer.known.accepted = Some(false);
+    }
+    let is_offered = |b: &Backend| b.sharing.devices(b).iter().any(|device| device.offers);
+    ask_until(&guest, || is_offered(&guest));
+    let mut settings = (*guest.settings()).clone();
+    settings.sharing.enabled = false;
+    guest.save_settings(settings);
+    assert!(guest.settings().sharing.enabled);
+    assert!(guest.sharing.refusal(&guest, 2).is_some());
+
     assert!(guest.sharing.lift_rules(&guest, "4321").is_err());
     guest.sharing.lift_rules(&guest, "1234").unwrap();
     assert!(guest.sharing.refusal(&guest, 2).is_none());
@@ -272,15 +370,25 @@ fn takes_files_from_who_may_send_them() {
     fs::write(season.join("notes.txt"), "not for a library").unwrap();
     let items = find_items(&[season]);
     assert_eq!(items.len(), 1);
-    guest.sharing.upload(&guest, id(&host), "0", items);
-    let started = Instant::now();
-    while guest.sharing.uploads.is_running() {
-        assert!(started.elapsed() < Duration::from_secs(20), "it goes on");
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    assert_eq!(guest.sharing.uploads.all()[0].progress, Progress::Done);
+    let send = |items| {
+        guest.sharing.upload(&guest, id(&host), "0", items);
+        let started = Instant::now();
+        while guest.sharing.uploads.is_running() {
+            assert!(started.elapsed() < Duration::from_secs(20), "it goes on");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let all = guest.sharing.uploads.all();
+        assert!(all.iter().all(|one| one.progress == Progress::Done));
+    };
+    send(items.clone());
     let there = host.settings().library.folders[0].join("Season 1/Show - 02.mkv");
-    assert!(fs::read(there).unwrap() == whole);
+    assert!(fs::read(&there).unwrap() == whole);
+
+    // One that all came of, but that wasn't finished, is then.
+    let begun = there.with_file_name("Show - 02.mkv.part");
+    fs::rename(&there, &begun).unwrap();
+    send(items);
+    assert!(there.is_file() && !begun.exists());
 
     host.sharing
         .grant(&host, id(&guest), Grant::Downloads, false)
@@ -296,8 +404,70 @@ fn takes_files_from_who_may_send_them() {
 }
 
 #[test]
+fn asks_whose_a_device_is() {
+    let (host, guest, _dir) = pair();
+    add_video(&host, "Show - 01.mkv", 1, 1);
+    host.save_position((1, 1), 40.0, 100.0, Source::Local);
+    share(&host, &guest);
+    let target = guest.sharing.target_if(id(&host), |_| true).unwrap();
+    let ask = |path: &str| {
+        let answer = call::Call::get(path).ask(&guest, &target);
+        answer.map(|answer| String::from_utf8(answer.body).unwrap())
+    };
+    let question = |b: &Backend| b.sharing.devices(b)[0].question();
+
+    // It says it's on the same account, which anyone can: it gets the library,
+    // but nothing of the account, not even which one that is.
+    assert!(ask("/api/peer/files").unwrap().contains("Show"));
+    let refused = ask("/api/peer/history?latest=1").unwrap_err();
+    assert!(refused.0.contains("device of its user"), "{refused}");
+    assert!(!ask("/api/peer/hello").unwrap().contains("\"user\""));
+    let synced = guest.sharing.sync_now(&guest).unwrap();
+    assert_eq!((synced.with.len(), synced.not_with.len()), (0, 1));
+    assert_eq!(question(&host), Some(Question::Own));
+
+    let answer = |b: &Arc<Backend>, of, is_yes| {
+        let done = b.sharing.answer(b, of, Question::Own, is_yes);
+        assert_eq!(done.unwrap().is_some(), is_yes);
+    };
+    answer(&host, id(&guest), false);
+    assert_eq!(question(&host), None);
+    assert!(ask("/api/peer/history").is_err() && ask("/api/peer/files").is_ok());
+
+    answer(&host, id(&guest), true);
+    assert!(ask("/api/peer/history").unwrap().contains("40"));
+    // The other one asks its user too before it takes any.
+    ask_until(&guest, || question(&guest) == Some(Question::Own));
+    assert!(guest.history.all().is_empty());
+    answer(&guest, id(&host), true);
+    ask_until(&guest, || !guest.history.all().is_empty());
+}
+
+#[test]
+fn knows_the_devices_of_before() {
+    let (host, guest, _dir) = pair();
+    add_video(&host, "Show - 01.mkv", 1, 1);
+    share(&host, &guest);
+    let stranger = "aaaaaaaaaaaaaaaa";
+    assert!(!host.sharing.is_own(id(&guest)) && !host.sharing.is_own(stranger));
+    // As an older version kept them, which didn't ask.
+    host.db.delete_kv("share:own-adopted").unwrap();
+    host.sharing.adopt_known(&host);
+    assert!(host.sharing.is_own(id(&guest)));
+    // Only once: what the user says later stays.
+    host.sharing
+        .grant(&host, id(&guest), Grant::Own, false)
+        .unwrap();
+    host.sharing.adopt_known(&host);
+    assert!(!host.sharing.is_own(id(&guest)));
+}
+
+#[test]
 fn keeps_history_in_step() {
     let (host, guest, _dir) = pair();
+    for (one, other) in [(&host, &guest), (&guest, &host)] {
+        one.sharing.grant(one, id(other), Grant::Own, true).unwrap();
+    }
     let watch = |b: &Backend, episode, position| {
         b.save_position((1, episode), position, 100.0, Source::Local);
     };
@@ -320,4 +490,15 @@ fn keeps_history_in_step() {
         (&["Desk".to_owned()][..], 0)
     );
     assert_eq!(position(&host, 1), Some(60.0));
+
+    // What's cleared stays so, and what's watched after that still comes.
+    guest.history.clear().unwrap();
+    guest.sharing.sync_now(&guest).unwrap();
+    assert!(guest.history.all().is_empty());
+    std::thread::sleep(Duration::from_millis(1100));
+    watch(&host, 3, 30.0);
+    ask_until(&guest, || position(&guest, 3) == Some(30.0));
+    watch(&guest, 4, 45.0);
+    ask_until(&guest, || position(&host, 4) == Some(45.0));
+    assert_eq!(guest.history.all().len(), 2);
 }

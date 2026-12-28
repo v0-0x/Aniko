@@ -302,7 +302,9 @@ impl Sharing {
             file.seek(SeekFrom::Start(have.have))?;
             let mut piece = Vec::new();
             (&mut file).take(PIECE as u64).read_to_end(&mut piece)?;
-            if piece.is_empty() && item.size > 0 {
+            // When all of it came but it wasn't finished there, an empty
+            // piece does that.
+            if piece.is_empty() && have.have < item.size {
                 return Err(Error::new("It got smaller while it was sent."));
             }
             let path = place(Some(have.have));

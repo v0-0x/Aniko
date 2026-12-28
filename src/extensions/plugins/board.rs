@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use serde_json::Value;
 
+use super::gate::Gate;
 use super::style::points;
 use super::tree::{Node, is_true, plain};
 
@@ -84,6 +85,19 @@ pub struct WebPage {
 }
 
 impl Shown {
+    /// Keeps to where the plugin may lead.
+    fn clean(&mut self, gate: &Gate) {
+        for tray in &mut self.trays {
+            gate.clean_picture(&mut tray.icon);
+        }
+        let trees = self.trays.iter_mut().filter_map(|tray| tray.tree.as_mut());
+        let modals = self.modals.iter_mut().map(|(_, tree)| tree);
+        trees.chain(modals).for_each(|tree| gate.clean(tree));
+        for page in &mut self.pages {
+            page.html = gate.guarded(&page.html).into();
+        }
+    }
+
     fn read(state: &Value) -> Self {
         fn each<T>(list: &Value, read: impl Fn(&Value) -> T) -> Vec<T> {
             list.as_array().into_iter().flatten().map(read).collect()
@@ -177,6 +191,15 @@ pub enum Wish {
 }
 
 impl Wish {
+    /// The site it's to open, if it is.
+    pub fn site(&self) -> Option<&str> {
+        match self {
+            Self::OpenUrl(url) => Some(url),
+            Self::Go { path, .. } => path.starts_with("http").then_some(path),
+            _ => None,
+        }
+    }
+
     pub fn read(kind: &str, value: Value) -> Option<Self> {
         Some(match kind {
             "tray-open" => Self::Tray(plain(&value), true),
@@ -247,9 +270,20 @@ impl Inside {
 
 /// Where a plugin puts what it shows, and the window looks.
 #[derive(Default)]
-pub struct Board(Mutex<Inside>);
+pub struct Board {
+    /// Where that may lead.
+    pub gate: Gate,
+    inside: Mutex<Inside>,
+}
 
 impl Board {
+    pub fn new(gate: Gate) -> Self {
+        Self {
+            gate,
+            inside: Mutex::default(),
+        }
+    }
+
     /// So that a plugin can't fill the memory when nobody looks.
     const MOST: usize = 200;
     /// What a plugin wants this long after something was done with it is
@@ -257,7 +291,7 @@ impl Board {
     const ANSWERS_WITHIN: Duration = Duration::from_secs(10);
 
     fn lock(&self) -> MutexGuard<'_, Inside> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.inside.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     pub fn shown(&self) -> Arc<Shown> {
@@ -274,7 +308,9 @@ impl Board {
             return Err("what the plugin shows is too much".to_owned());
         }
         let shown = serde_json::from_str(&state).map_err(|e| e.to_string())?;
-        let shown = Arc::new(Shown::read(&shown));
+        let mut shown = Shown::read(&shown);
+        shown.clean(&self.gate);
+        let shown = Arc::new(shown);
         let mut inside = self.lock();
         inside.state = state;
         inside.shown = shown;

@@ -71,7 +71,13 @@ fn networks() -> Vec<Network> {
 /// network.
 pub fn is_at_home(ip: IpAddr) -> bool {
     let ip = ip.to_canonical();
-    is_private(ip) || networks().iter().any(|network| network.has(ip))
+    is_private(ip) || is_on_a_network_here(ip)
+}
+
+/// Whether it's on a network of this computer's, whatever kind of address it
+/// is: devices at home often have IPv6 ones that aren't private.
+pub fn is_on_a_network_here(ip: IpAddr) -> bool {
+    networks().iter().any(|network| network.has(ip))
 }
 
 /// Whether it's an address no one on the internet has.

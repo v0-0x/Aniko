@@ -42,6 +42,7 @@ function noteLine(note, update) {
   };
   const small = { class: "small" };
   const putAway = () => attempt(() => api(`sharing/devices/${encodeURIComponent(note.id)}/note`, undefined, "DELETE")).then(update);
+  const [yes, no] = { share: ["Share my library", "Not now"], use: ["Use it", "Not now"], own: ["It's mine", "No"] }[note.question] ?? [];
   // One that's asleep is a line, what's to be decided a box.
   if (!note.question && !note.isVersion) {
     return el(
@@ -58,8 +59,8 @@ function noteLine(note, update) {
     icon(note.isVersion ? "raise" : note.isTv ? "tv" : "devices"),
     el("div", null, el("strong", null, note.title), el("p", null, note.text)),
     note.question && [
-      word(null, "Not now", answer(false), { class: "small quiet" }),
-      filled(null, note.question === "share" ? "Share my library" : "Use it", answer(true), small),
+      word(null, no, answer(false), { class: "small quiet" }),
+      filled(null, yes, answer(true), small),
     ],
     note.isVersion && word(null, "OK", putAway, { class: "small quiet" }),
   );
@@ -187,7 +188,7 @@ function theList(found, isHere, update) {
 function device(one, found, isHere, update) {
   const act = (path, body, said) => () => attempt(() => ask(one.id, path, body), said).then(update);
   const remove = () =>
-    confirm(`Remove ${one.name} from the list?`, "What it was given is taken back. It shows up again when it's back on the network.", "Remove", () =>
+    confirm(`Remove ${one.name} from the list?`, "What it was given is taken back. Parental controls it set here stay on. It shows up again when it's back on the network.", "Remove", () =>
       attempt(() => api("sharing/devices/" + encodeURIComponent(one.id), undefined, "DELETE")).then(update),
     );
   const quiet = { class: "small quiet" };
@@ -215,12 +216,19 @@ function device(one, found, isHere, update) {
         isHere && !one.isOnline && iconButton("close", `Remove ${one.name}`, remove, { class: "small" }),
       ),
     ),
-    isHere && [one.isHub ? hub(one, found, act) : one.isAllowed && given(one, act, update), account(one, act)],
+    isHere && [one.isOnMyAccount && own(one, act), one.isHub ? hub(one, found, act) : one.isAllowed && given(one, act, update), account(one, act)],
   );
 }
 
 /** Something that goes with a device. */
 const part = (name, text, control) => el("div.part", null, el("div", null, el("strong", null, name), el("p", null, text)), control);
+
+/** Whether a device that's on the same account is the user's. */
+function own(one, act) {
+  const name = "This is my device";
+  const set = toggle(one.isOwn, name, (isGiven) => act("", { what: "own", isGiven })());
+  return el("div.given", null, part(name, "It says it uses your AniList account. What you watch is kept in step with it when it's yours.", set));
+}
 
 /** What a device gets with the library. */
 function given(one, act, update) {

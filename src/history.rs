@@ -21,6 +21,9 @@ const FINISHED: f64 = 0.85;
 /// watched later than that would stay over everything watched here.
 const MAX_AHEAD: i64 = 5 * 60;
 
+/// Up to when what was watched is cleared.
+const CLEARED: &str = "history:cleared";
+
 /// Where a file was played from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
@@ -185,14 +188,16 @@ impl History {
         self.entries("ORDER BY seq DESC LIMIT ?1", &[&limit])
     }
 
-    /// Takes what was watched on another computer where it's newer than here,
-    /// and returns that.
+    /// Takes what was watched on another computer where it's newer than here
+    /// and than when this was cleared, and returns that.
     pub fn merge(&self, entries: Vec<Entry>) -> Result<Vec<Entry>> {
         let latest = unix_now() + MAX_AHEAD;
+        let cleared: i64 = self.db.get_kv(CLEARED).unwrap_or(0);
         let mut conn = self.db.conn();
         let tx = conn.transaction()?;
         let mut taken = Vec::new();
-        for mut entry in entries.into_iter().filter(Entry::is_possible) {
+        let is_wanted = |entry: &Entry| entry.is_possible() && entry.updated_at > cleared;
+        for mut entry in entries.into_iter().filter(is_wanted) {
             entry.updated_at = entry.updated_at.min(latest);
             let changed = tx
                 .prepare_cached(
@@ -248,8 +253,12 @@ impl History {
         self.query("WHERE ?1 = 0 ORDER BY updated_at DESC", 0)
     }
 
-    /// Forgets everything watched.
+    /// Forgets everything watched. Other computers still have it, and don't
+    /// bring it back.
     pub fn clear(&self) -> Result<()> {
+        // Some of it may be from one whose clock is ahead.
+        let latest = self.all().first().map_or(0, |watched| watched.updated_at);
+        self.db.set_kv(CLEARED, &latest.max(unix_now()))?;
         self.db.conn().execute("DELETE FROM watch_history", [])?;
         Ok(())
     }
@@ -332,19 +341,84 @@ mod tests {
         ];
         assert_eq!(here.merge(all.clone()).unwrap().len(), 3);
         let sent = here.after(0, 10);
-        assert_eq!(sent.iter().map(|e| e.seq).collect::<Vec<_>>(), [1, 2, 3]);
+        assert!(sent.is_sorted_by(|a, b| a.seq < b.seq));
         assert!(sent[2].updated_at <= unix_now() + MAX_AHEAD);
         there.merge(sent).unwrap();
+        let last = there.latest(1)[0].seq;
         // An older one doesn't come back over it, a newer one does.
         assert!(there.merge(vec![watched(1, 50.0, 9)]).unwrap().is_empty());
         assert_eq!(there.merge(vec![watched(1, 700.0, 11)]).unwrap().len(), 1);
-        let news = there.after(3, 10);
-        assert_eq!((news.len(), news[0].episode, news[0].seq), (1, 1, 4));
+        let news = there.after(last, 10);
+        assert_eq!((news.len(), news[0].episode), (1, 1));
         assert_eq!(there.latest(1), news);
         assert_eq!(there.since(15, 10).len(), 2);
         let saved = there.save((1, 1), 1300.0, 0.0, Source::Local).unwrap();
         let saved = saved.unwrap();
-        assert!(saved.is_finished() && saved.duration == 1400.0 && saved.seq == 5);
+        assert!(saved.is_finished() && saved.duration == 1400.0);
+        assert!(saved.seq > news[0].seq);
+    }
+
+    #[test]
+    fn stays_cleared() {
+        let history = History::new(Arc::new(Db::in_memory()));
+        let old = Entry {
+            media_id: 1,
+            episode: 1,
+            position: 100.0,
+            duration: 1400.0,
+            source: "local".into(),
+            updated_at: unix_now() + 60,
+            seq: 0,
+        };
+        history.merge(vec![old.clone()]).unwrap();
+        let sent = history.latest(1)[0].seq;
+        history.clear().unwrap();
+        // The numbers follow a clock that counts milliseconds.
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        // Another computer still has it, but what's watched there now comes.
+        assert!(history.merge(vec![old.clone()]).unwrap().is_empty());
+        let later = Entry {
+            updated_at: old.updated_at + 1,
+            ..old
+        };
+        assert_eq!(history.merge(vec![later]).unwrap().len(), 1);
+        // Who asks for what came after the old ones gets it.
+        assert_eq!(history.after(sent, 10).len(), 1);
+    }
+
+    #[test]
+    fn numbers_from_before_go_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sabiko.db");
+        let open = || History::new(Arc::new(Db::open(&path).unwrap()));
+        // Cleared by an older version, which began again from 1.
+        let before = open();
+        before
+            .db
+            .conn()
+            .execute_batch(
+                "DROP TRIGGER watch_history_stored;
+                 CREATE TRIGGER watch_history_added AFTER INSERT ON watch_history BEGIN
+                     UPDATE watch_history SET seq = (SELECT MAX(seq) + 1 FROM watch_history)
+                     WHERE media_id = NEW.media_id AND episode = NEW.episode;
+                 END;",
+            )
+            .unwrap();
+        for episode in [1, 2] {
+            before
+                .save((1, episode), 50.0, 100.0, Source::Local)
+                .unwrap();
+        }
+        assert_eq!(before.after(0, 10)[1].seq, 2);
+        drop(before);
+        let known = 500;
+        let after = open();
+        let episodes: Vec<_> = after.after(known, 10).iter().map(|e| e.episode).collect();
+        assert_eq!(episodes, [1, 2]);
+        let last = after.latest(1)[0].seq;
+        after.save((1, 1), 60.0, 100.0, Source::Local).unwrap();
+        drop(after);
+        assert_eq!(open().after(last, 10).len(), 1);
     }
 
     #[test]

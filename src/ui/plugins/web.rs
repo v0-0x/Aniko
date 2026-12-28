@@ -10,6 +10,7 @@ use egui::{
     Response, Sense, StrokeKind, TextureHandle, TextureOptions, Ui, Vec2, pos2,
 };
 
+use crate::extensions::Reach;
 use crate::extensions::browser::{self, Looks, Mouse, News, Page, Pressed};
 use crate::extensions::plugins::Message;
 use crate::ui::theme::{RADIUS, Theme, rgb};
@@ -54,14 +55,15 @@ pub struct Web {
 }
 
 impl Web {
-    fn open(ui: &Ui, html: &str, looks: Looks, runs_scripts: bool) -> Self {
+    fn open(ui: &Ui, html: &str, looks: Looks, runs_scripts: bool, reach: &Reach) -> Self {
         let (tell, news) = mpsc::channel();
         let window = ui.ctx().clone();
         let html: Arc<str> = html.into();
-        let page = Page::open(Arc::clone(&html), looks, runs_scripts, move |news| {
+        let tell = move |news| {
             let _ = tell.send(news);
             window.request_repaint();
-        });
+        };
+        let page = Page::open(Arc::clone(&html), looks, runs_scripts, reach.clone(), tell);
         Self {
             page,
             news,
@@ -84,7 +86,13 @@ impl Web {
 
     /// Shows a page in `web`, which it opens in if there's none. Gives what
     /// came of it.
-    pub fn show(web: &mut Option<Self>, ui: &mut Ui, html: &str, shape: Shape) -> Vec<News> {
+    pub fn show(
+        web: &mut Option<Self>,
+        ui: &mut Ui,
+        html: &str,
+        shape: Shape,
+        reach: &Reach,
+    ) -> Vec<News> {
         if !browser::is_installed() {
             muted(ui, browser::NEEDED);
             return Vec::new();
@@ -103,7 +111,7 @@ impl Web {
             scale: ui.pixels_per_point(),
             ground: [ground.r(), ground.g(), ground.b()],
         };
-        let web = web.get_or_insert_with(|| Self::open(ui, html, looks, shape.runs_scripts));
+        let web = web.get_or_insert_with(|| Self::open(ui, html, looks, shape.runs_scripts, reach));
         web.is_seen = true;
         web.update(ui, html, looks);
         web.paint(ui, rect);

@@ -9,6 +9,7 @@ use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
 
 use super::connection::TIMEOUT;
+use super::guard::Guard;
 use super::{Browser, LINGER};
 use crate::util::{Error, Result};
 
@@ -21,6 +22,8 @@ pub struct Tab {
     /// The page itself.
     target: String,
     session: String,
+    /// What leads it to the internet, if it has its own.
+    _guard: Option<Guard>,
 }
 
 impl Drop for Tab {
@@ -43,16 +46,27 @@ fn text(answer: &Value, name: &str) -> String {
 }
 
 impl Tab {
-    pub fn open(is_seen: bool) -> Result<Self> {
+    /// `guard` leads it to the internet instead of the browser's.
+    pub fn open(is_seen: bool, guard: Option<Guard>) -> Result<Self> {
         let browser = Browser::get(is_seen)?;
         let call = |method, params| browser.connection.call(None, method, params, TIMEOUT);
-        let context = call("Target.createBrowserContext", json!({}))?;
+        let way = guard.as_ref().map_or_else(
+            || json!({}),
+            |guard| {
+                json!({
+                    "proxyServer": format!("http://127.0.0.1:{}", guard.port),
+                    "proxyBypassList": super::NO_BYPASS,
+                })
+            },
+        );
+        let context = call("Target.createBrowserContext", way)?;
         let context = text(&context, "browserContextId");
         let mut tab = Self {
             browser: Arc::clone(&browser),
             context: context.clone(),
             target: String::new(),
             session: String::new(),
+            _guard: guard,
         };
         let nothing = json!({ "behavior": "deny", "browserContextId": context });
         call("Browser.setDownloadBehavior", nothing)?;

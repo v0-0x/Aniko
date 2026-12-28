@@ -135,9 +135,14 @@ fn show_note(ui: &mut Ui, cx: &Cx<'_>, device: &Device, note: &Note) -> bool {
             let yes = match question {
                 Question::Share => "Share my library",
                 Question::Use => "Use it",
+                Question::Own => "It's mine",
+            };
+            let no = match question {
+                Question::Own => "No",
+                _ => "Not now",
             };
             let is_yes = button(ui, Look::Filled, yes);
-            if is_yes || button(ui, Look::Quiet, "Not now") {
+            if is_yes || button(ui, Look::Quiet, no) {
                 answer(cx, device, *question, is_yes);
                 is_answered = true;
             }

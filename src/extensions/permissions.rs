@@ -4,6 +4,7 @@
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use super::reach::is_everywhere;
 use crate::db::{Db, to_json};
 use crate::util::Result;
 
@@ -64,8 +65,13 @@ impl Permissions {
         let access = &self.allow.network_access;
         let has_reason = !access.reasoning.trim().is_empty();
         let mut domains = access.allowed_domains.clone();
-        domains.retain(|domain| domain.trim() != "*" || has_reason);
+        domains.retain(|domain| !is_everywhere(domain) || has_reason);
         domains
+    }
+
+    /// Whether that's any website.
+    pub fn is_for_any_site(&self) -> bool {
+        self.domains().iter().any(|domain| is_everywhere(domain))
     }
 
     /// The scopes that Sabiko has nothing for.
@@ -97,6 +103,9 @@ pub fn is_granted(db: &Db, id: &str, asked_for: &Permissions) -> bool {
 pub fn revoke(db: &Db, id: &str) -> Result<()> {
     db.delete_kv(&key(id))
 }
+
+/// What none of them gets.
+pub const LIMITS: &str = "Plugins see which page is open here. They can't open your files, run programs or reach your home network.";
 
 /// One thing that a plugin asks for, in words.
 #[derive(Debug, PartialEq, Serialize)]
@@ -138,7 +147,7 @@ impl Permissions {
             .collect();
         let domains = self.domains();
         if !domains.is_empty() {
-            let is_risky = domains.iter().any(|domain| domain.trim() == "*");
+            let is_risky = self.is_for_any_site();
             points.push(Point {
                 topic: Topic::Web,
                 text: if is_risky {
@@ -180,7 +189,7 @@ impl Permissions {
             let text = "It also wants to change Seanime's pages, which Aniko doesn't have.";
             remarks.push(text.to_owned());
         }
-        remarks.push("Plugins can't reach your files, programs or home network.".to_owned());
+        remarks.push(LIMITS.to_owned());
         remarks
     }
 }
@@ -190,7 +199,7 @@ pub fn describe(scope: &str) -> &str {
     match scope {
         ANILIST => "Read and change your AniList lists",
         ANILIST_TOKEN => "Use your AniList login itself",
-        DATABASE => "Read your user name and which files you have",
+        DATABASE => "Read your user name, and which files you have and where",
         STORAGE => "Keep its own settings and data",
         other => other,
     }
@@ -239,5 +248,17 @@ mod tests {
         assert_eq!(asked_for.domains(), ["a.example"]);
         asked_for.allow.network_access.reasoning = "Any instance".to_owned();
         assert_eq!(asked_for.domains(), ["*", "a.example"]);
+        for hidden in ["https://*", "*/", "*:443"] {
+            let access = &mut asked_for.allow.network_access;
+            access.allowed_domains = vec![hidden.to_owned()];
+            let points = asked_for.points();
+            assert_eq!(
+                (&*points[0].text, points[0].is_risky),
+                ("Connect to any website", true)
+            );
+            asked_for.allow.network_access.reasoning.clear();
+            assert!(asked_for.domains().is_empty());
+            asked_for.allow.network_access.reasoning = "Any instance".to_owned();
+        }
     }
 }

@@ -22,7 +22,7 @@ use crate::util::format::time_of_day;
 /// What a device is looked for by.
 const ABOUT: &str = "aniko apps other computers tv devices on this network share my library with \
                      use its library upload wake remove download here anilist account \
-                     parental controls pin genres 18+ hub send everything login";
+                     parental controls pin genres 18+ hub send everything login my device history";
 
 #[derive(Default)]
 pub struct DevicesSection {
@@ -173,8 +173,18 @@ impl DevicesSection {
     /// What a device gets beside the library, and gives.
     fn given(&self, ui: &mut Ui, cx: &Cx<'_>, device: &Device) -> Option<Act> {
         let mut act = None;
+        if device.is_on_my_account {
+            let help = "It says it uses your AniList account. What you watch is kept in step with it when it's yours.";
+            Row::new("This is my device").help(help).small(ui, |ui| {
+                let mut is_own = device.is_own;
+                if switch(ui, &mut is_own).changed() {
+                    act = Some(Act::Grant(Grant::Own, is_own));
+                }
+            });
+            ui.add_space(12.0);
+        }
         if device.is_hub {
-            act = self.hub(ui, cx, device);
+            act = act.or(self.hub(ui, cx, device));
         } else if device.is_allowed {
             let grants = [
                 (

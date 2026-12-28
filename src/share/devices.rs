@@ -59,6 +59,12 @@ pub struct Device {
     pub has_rules: bool,
     /// The user didn't want to share with it.
     pub is_declined: bool,
+    /// It says it's on the AniList account that's used here.
+    pub is_on_my_account: bool,
+    /// It's the user's: what's watched is kept in step with it.
+    pub is_own: bool,
+    /// Whether it is wasn't said yet.
+    pub is_own_unknown: bool,
 
     /// It shares its library, and how many files are in that.
     pub shares: bool,
@@ -78,13 +84,16 @@ pub struct Device {
     pub age: Option<Ordering>,
 }
 
+/// That those kept in step with before are taken for the user's.
+const ADOPTED: &str = "share:own-adopted";
+
 /// The version of this one, as the user sees it.
 pub fn here() -> &'static str {
     VERSION.trim_end_matches("-sabiko")
 }
 
 impl Device {
-    fn new(peers: &Peers, peer: &Peer, account_host: Option<&str>, now: Instant) -> Self {
+    fn new(peers: &Peers, peer: &Peer, me: i64, account_host: Option<&str>, now: Instant) -> Self {
         let known = &peer.known;
         let version = peer.version.trim_end_matches("-sabiko");
         Self {
@@ -108,6 +117,9 @@ impl Device {
             may_download: known.downloads,
             has_rules: peer.active_rules().is_some(),
             is_declined: known.declined,
+            is_on_my_account: peer.is_on_account(me),
+            is_own: peer.is_own(),
+            is_own_unknown: peer.is_own_unknown(me),
             shares: known.shares,
             files: peer.files.as_ref().map_or(0, |(_, files)| files.len()),
             offers: peer.offers && !peer.is_accepted(),
@@ -131,6 +143,8 @@ pub enum Question {
     Share,
     /// It offers its library: whether to use that.
     Use,
+    /// It says it's on the same AniList account: whether it's the user's.
+    Own,
 }
 
 impl Device {
@@ -187,7 +201,11 @@ impl Device {
     }
 
     pub fn question(&self) -> Option<Question> {
-        if !self.is_online || self.is_declined {
+        if !self.is_online {
+            None
+        } else if self.is_own_unknown {
+            Some(Question::Own)
+        } else if self.is_declined {
             None
         } else if self.offers {
             Some(Question::Use)
@@ -208,6 +226,8 @@ pub enum Grant {
     Account,
     /// Downloading to here.
     Downloads,
+    /// What's watched and the lists, as the user's own.
+    Own,
 }
 
 impl Sharing {
@@ -215,13 +235,14 @@ impl Sharing {
     pub fn devices(&self, b: &Backend) -> Vec<Device> {
         let now = Instant::now();
         let host = self.account_host(&b.db);
+        let me = b.account();
         let peers = lock(&self.peers);
         let is_shown =
             |peer: &&Peer| peer.is_online(now) || peer.is_paired() || !peer.known.manual.is_empty();
         let mut devices: Vec<Device> = peers
             .iter()
             .filter(is_shown)
-            .map(|peer| Device::new(&peers, peer, host.as_deref(), now))
+            .map(|peer| Device::new(&peers, peer, me, host.as_deref(), now))
             .collect();
         devices.sort_by_cached_key(|d| (!d.is_online, d.name.to_lowercase()));
         devices
@@ -262,8 +283,45 @@ impl Sharing {
                 }
                 Grant::Account => known.account = is_given,
                 Grant::Downloads => known.downloads = is_given,
+                Grant::Own => {
+                    known.is_own = Some(is_given);
+                    // Then there's more to be had from it.
+                    peer.asked = None;
+                }
             }
-        })
+        })?;
+        self.wake_up();
+        Ok(())
+    }
+
+    /// Whether one of them is the user's.
+    pub(super) fn is_own(&self, id: &str) -> bool {
+        lock(&self.peers).get(id).is_some_and(Peer::is_own)
+    }
+
+    /// Takes one for the user's by what they did with it, unless they said
+    /// that it isn't.
+    pub(super) fn set_own(&self, b: &Backend, id: &str) {
+        let mut peers = lock(&self.peers);
+        if let Some(peer) = peers.get_mut(id) {
+            peer.known.is_own.get_or_insert(true);
+            peers.save(&b.db);
+        }
+    }
+
+    /// Takes those for the user's that were kept in step with by versions that
+    /// didn't ask, once.
+    pub(super) fn adopt_known(&self, b: &Backend) {
+        if b.db.get_kv(ADOPTED) == Some(true) {
+            return;
+        }
+        let me = b.account();
+        let mut peers = lock(&self.peers);
+        peers.iter_mut().for_each(|peer| peer.adopt(me));
+        peers.save(&b.db);
+        if let Err(e) = b.db.set_kv(ADOPTED, &true) {
+            crate::log!("sharing: {e}");
+        }
     }
 
     /// Doesn't ask the user about it again.
@@ -295,21 +353,22 @@ impl Sharing {
         Ok(())
     }
 
-    /// Forgets one, and everything that came from it.
+    /// Forgets one, and everything that came from it but the parental
+    /// controls: those are lifted there, or with their PIN.
     pub fn forget(&self, b: &Arc<Backend>, id: &str) {
         let mut peers = lock(&self.peers);
         let Some(peer) = peers.remove(id) else { return };
         peers.save(&b.db);
         drop(peers);
-        let mut settings = (*b.settings()).clone();
-        if settings.sharing.download_to == id {
-            settings.sharing.download_to.clear();
-            b.save_settings(settings);
-        }
+        b.change_settings(|settings| {
+            let to = &mut settings.sharing.download_to;
+            if to == id {
+                to.clear();
+            }
+        });
         if self.account_host(&b.db).as_deref() == Some(id) {
             b.logout();
         }
-        self.take_rules(b, (id, peer.name()), None);
         if peer.files.is_some() {
             b.reload_files();
         }

@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
 
-use super::call::Call;
+use super::call::{Call, Target};
 use super::peers::Peer;
 use super::rules::{Reason, Rules, hash_pin};
 use super::{Sharing, lock};
@@ -25,6 +25,10 @@ const KEY: &str = "parental:received";
 /// How many a device may tell of at once, and how many are kept of each.
 const MAX_TOLD: usize = 500;
 const KEEP: i64 = 3000;
+
+/// What a computer that set rules here is still to be told is kept like what
+/// a device watched, as that of this and its id.
+const UNSENT: &str = "to:";
 
 /// How much of what a device watched is shown.
 const MOST_WATCHED: i64 = 200;
@@ -209,6 +213,35 @@ fn watched_by(db: &Db, device: &str, limit: i64) -> Result<Vec<Watched>> {
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
+/// What a host is still to be told, the oldest first.
+fn unsent(db: &Db, host: &str) -> Result<Vec<Watched>> {
+    let mut all = watched_by(db, &format!("{UNSENT}{host}"), KEEP)?;
+    all.reverse();
+    all.truncate(MAX_TOLD);
+    Ok(all)
+}
+
+/// Forgets what a host was told by now, but not what was watched since.
+fn forget_sent(db: &Db, host: &str, sent: &[Watched]) -> Result<()> {
+    let mut conn = db.conn();
+    let tx = conn.transaction()?;
+    for w in sent {
+        tx.prepare_cached(
+            "DELETE FROM parental_watched
+             WHERE device = ?1 AND media_id = ?2 AND episode = ?3 AND at = ?4 AND position = ?5",
+        )?
+        .execute(params![
+            format!("{UNSENT}{host}"),
+            w.media_id,
+            w.episode,
+            w.at,
+            w.position
+        ])?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
 /// What to do with the PIN of a device's rules when they're set again.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Pin {
@@ -316,18 +349,41 @@ impl Sharing {
         b.anilist.blocked(&rules, &[id]).remove(&id)
     }
 
+    /// Keeps what was watched for those who set rules here, until they know.
+    pub(super) fn keep_unsent(&self, b: &Backend, watched: HashMap<(MediaId, i32), Watched>) {
+        let watched: Vec<Watched> = watched.into_values().collect();
+        for id in lock(&self.received).all.keys() {
+            for part in watched.chunks(MAX_TOLD) {
+                if let Err(e) = keep_watched(&b.db, &format!("{UNSENT}{id}"), part.to_vec()) {
+                    crate::log!("parental controls: {e}");
+                }
+            }
+        }
+    }
+
     /// Tells who set rules here what was watched.
     pub(super) fn tell_watched(&self, b: &Backend, watched: HashMap<(MediaId, i32), Watched>) {
-        let watched: Vec<Watched> = watched.into_values().collect();
+        self.keep_unsent(b, watched);
         let hosts: Vec<String> = lock(&self.received).all.keys().cloned().collect();
         for id in hosts {
-            let Ok(target) = self.target_if(&id, |peer: &Peer| peer.known.shares) else {
-                continue;
-            };
-            let call = Call::post("/api/peer/parental/watched", &watched);
-            if let Err(e) = call.ask(b, &target) {
+            if let Ok(target) = self.target_if(&id, |peer: &Peer| peer.known.shares)
+                && let Err(e) = self.tell_unsent(b, &target)
+            {
+                // It's told once it answers again.
                 crate::log!("parental controls: {e}");
             }
+        }
+    }
+
+    /// Tells one of them what it doesn't know yet.
+    pub(super) fn tell_unsent(&self, b: &Backend, host: &Target) -> Result<()> {
+        loop {
+            let watched = unsent(&b.db, &host.id)?;
+            if watched.is_empty() {
+                return Ok(());
+            }
+            Call::post("/api/peer/parental/watched", &watched).ask(b, host)?;
+            forget_sent(&b.db, &host.id, &watched)?;
         }
     }
 
@@ -395,5 +451,15 @@ mod tests {
         let kept = watched_by(&db, "tv", 10).unwrap();
         assert_eq!(kept, [watched(2, 90.0, 9), watched(1, 10.0, 5)]);
         assert!(watched_by(&db, "other", 10).unwrap().is_empty());
+
+        // What a host is still to be told goes once it knows, unless there's
+        // news of it.
+        let to = format!("{UNSENT}desk");
+        keep_watched(&db, &to, vec![watched(1, 10.0, 5), watched(2, 20.0, 6)]).unwrap();
+        let sent = unsent(&db, "desk").unwrap();
+        assert_eq!(sent, [watched(1, 10.0, 5), watched(2, 20.0, 6)]);
+        keep_watched(&db, &to, vec![watched(2, 50.0, 6)]).unwrap();
+        forget_sent(&db, "desk", &sent).unwrap();
+        assert_eq!(unsent(&db, "desk").unwrap(), [watched(2, 50.0, 6)]);
     }
 }

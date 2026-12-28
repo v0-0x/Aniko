@@ -2,6 +2,7 @@
 //! window. They're made for Seanime, and get what of its API makes sense here.
 
 mod board;
+mod gate;
 mod host;
 mod style;
 #[cfg(test)]
@@ -14,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 pub use self::board::{Board, Button, Message, Shown, Tray, WebPage, Wish, changes, count_change};
+pub use self::gate::Gate;
 pub use self::host::{Host, collection};
 pub use self::style::{Length, Place, Style};
 pub use self::tree::{
@@ -96,9 +98,12 @@ impl Plugin {
         self.runtime.event(to_json(event));
     }
 
-    /// Runs what the plugin has for when something happened in the app.
+    /// Runs what the plugin has for when something happened to the user's
+    /// lists, when it may know them.
     pub fn hook(&self, name: &'static str, about: &Value) {
-        self.runtime.hook(name, about.to_string());
+        if self.reads_lists {
+            self.runtime.hook(name, about.to_string());
+        }
     }
 
     /// Gives it the user's anime, for which plugins wait.

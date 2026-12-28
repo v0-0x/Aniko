@@ -21,7 +21,7 @@ use super::widgets::{
     paint_picture, popover, scrolled_at,
 };
 use crate::anilist::{Media, MediaKind};
-use crate::backend::Backend;
+use crate::backend::{Backend, NoticeKind};
 use crate::extensions::browser::News;
 use crate::extensions::plugins::{Button, Event, Plugin, Shown, Tray, WebPage, Wish};
 use crate::images::extension_url;
@@ -44,6 +44,8 @@ pub struct Plugins {
     tray: Option<(String, String)>,
     /// The web pages that are shown, by their plugins and ids.
     webs: HashMap<(String, String), Web>,
+    /// What wasn't done for them, until the user is told.
+    refused: Vec<String>,
 }
 
 impl Plugins {
@@ -56,6 +58,9 @@ impl Plugins {
         route: Option<&Route>,
         actions: &mut Vec<Action>,
     ) {
+        for text in std::mem::take(&mut self.refused) {
+            backend.notify(NoticeKind::Error, text);
+        }
         let running = backend.extensions.plugins();
         self.tell_route(&running, route);
         for plugin in running.iter() {
@@ -154,7 +159,8 @@ impl Plugins {
     fn web(&mut self, ui: &mut Ui, plugin: &Plugin, id: &str, html: &str, shape: Shape) {
         let key = (plugin.id.clone(), id.to_owned());
         let mut web = self.webs.remove(&key);
-        let news = Web::show(&mut web, ui, html, shape);
+        let gate = &plugin.board.gate;
+        let news = Web::show(&mut web, ui, html, shape, gate.reach());
         if let Some(web) = web {
             self.webs.insert(key, web);
         }
@@ -166,7 +172,11 @@ impl Plugins {
                 News::Sent { name, payload } => {
                     plugin.send(&Event::PageSent { id, name, payload });
                 }
-                News::OpenUrl(url) => open_url(ui.ctx(), &url),
+                News::OpenUrl(url) => match gate.check_site(&url) {
+                    Ok(()) => open_url(ui.ctx(), &url),
+                    Err(e) => self.refused.push(format!("{}: {e}", plugin.name)),
+                },
+                News::Blocked(url) => gate.blocked(&url),
                 News::Copied(text) => ui.copy_text(text),
             }
         }

@@ -17,7 +17,7 @@ use crate::extensions::permissions::{ANILIST, ANILIST_TOKEN, DATABASE, Permissio
 use crate::extensions::runtime::{Deadline, Log};
 use crate::library::LocalFile;
 use crate::util::{Error, Result};
-use crate::views::{self, EpisodeView};
+use crate::views::{self, EntryView, EpisodeView};
 
 type JsResult<T> = rquickjs::Result<T>;
 
@@ -50,18 +50,8 @@ impl Host {
             backend: self.backend.clone(),
             deadline,
         });
-        let (backend, board) = (self.backend.clone(), Arc::clone(&self.board));
-        let emit = move |kind: String, json: String| {
-            let done = emit(&board, &kind, json);
-            match (done, backend.upgrade()) {
-                (Ok(true), Some(backend)) => backend.redraw(),
-                (Err(e), _) => log.add("error", format!("{kind}: {e}")),
-                _ => {}
-            }
-        };
-        host.set("emit", Func::from(emit))?;
-        let (backend, board, name) = (self.backend, self.board, self.name);
-        let toast = move |level: String, text: String| {
+        let (backend, board, name) = (self.backend.clone(), Arc::clone(&self.board), self.name);
+        let toast = Rc::new(move |level: &str, text: &str| {
             let kind = if level == "error" {
                 NoticeKind::Error
             } else {
@@ -73,7 +63,23 @@ impl Host {
             {
                 backend.notify(kind, format!("{name}: {text}"));
             }
+        });
+        let (backend, board, say) = (self.backend, self.board, Rc::clone(&toast));
+        let emit = move |kind: String, json: String| {
+            let done = emit(&board, &kind, json);
+            match (done, backend.upgrade()) {
+                (Ok(true), Some(backend)) => backend.redraw(),
+                (Err(e), _) => {
+                    log.add("error", format!("{kind}: {e}"));
+                    if matches!(&*kind, "open-url" | "navigate") {
+                        say("error", &e);
+                    }
+                }
+                _ => {}
+            }
         };
+        host.set("emit", Func::from(emit))?;
+        let toast = move |level: String, text: String| toast(&level, &text);
         host.set("toast", Func::from(toast))?;
 
         let of = Rc::clone(&link);
@@ -89,7 +95,8 @@ impl Host {
         };
         host.set("media", Func::from(media))?;
         let of = Rc::clone(&link);
-        let entry = move |ctx: Ctx<'_>, id: MediaId| of.with(&ctx, |b| anime_entry(b, id));
+        let told = Told::to(&self.allowed);
+        let entry = move |ctx: Ctx<'_>, id: MediaId| of.with(&ctx, |b| anime_entry(b, id, told));
         host.set("animeEntry", Func::from(entry))?;
 
         if self.allowed.has(ANILIST) {
@@ -123,6 +130,9 @@ fn emit(board: &Board, kind: &str, json: String) -> Result<bool, String> {
         return Ok(true);
     }
     let wish = Wish::read(kind, value).ok_or("that can't be done")?;
+    if let Some(site) = wish.site() {
+        board.gate.check_site(site).map_err(|e| e.0)?;
+    }
     board.wish(wish);
     Ok(true)
 }
@@ -277,20 +287,45 @@ pub fn collection(backend: &Backend, kind: MediaKind) -> Value {
     json!({ "MediaListCollection": { "lists": lists } })
 }
 
-/// All there is on an anime's page.
-fn anime_entry(backend: &Arc<Backend>, id: MediaId) -> Result<String> {
+/// What of the user's a plugin is told along with an anime.
+#[derive(Debug, Clone, Copy)]
+struct Told {
+    /// What they watched of it.
+    list: bool,
+    files: bool,
+}
+
+impl Told {
+    fn to(allowed: &Permissions) -> Self {
+        Self {
+            list: allowed.has(ANILIST),
+            files: allowed.has(DATABASE),
+        }
+    }
+}
+
+/// All there is on an anime's page that the plugin may see.
+fn anime_entry(backend: &Arc<Backend>, id: MediaId, told: Told) -> Result<String> {
     let media = backend.anilist.details(id, false)?;
     // Without what the episodes are called when that can't be found out.
     let about = episodes::fetch(&backend.db, id).unwrap_or_default();
     let view = views::entry(backend, media, &about);
     let files = backend.files();
-    let files: Vec<_> = files.files(id).iter().map(local_file).collect();
+    let files = files.files(id).iter().filter(|_| told.files);
+    Ok(entry(&view, files.map(local_file).collect(), told).to_string())
+}
+
+fn entry(view: &EntryView, files: Vec<Value>, told: Told) -> Value {
+    let episodes = view.episodes.iter().map(|one| episode(one, told));
     let mut entry = json!({
-        "mediaId": id,
+        "mediaId": view.media.id,
         "media": view.media,
-        "episodes": view.episodes.iter().map(episode).collect::<Vec<_>>(),
+        "episodes": episodes.collect::<Vec<_>>(),
         "localFiles": files,
     });
+    if !told.list {
+        return entry;
+    }
     if let Some(listed) = &view.entry {
         entry["listData"] = json!({
             "progress": listed.progress,
@@ -300,12 +335,13 @@ fn anime_entry(backend: &Arc<Backend>, id: MediaId) -> Result<String> {
         });
     }
     if let Some(next) = view.next_episode() {
-        entry["nextEpisode"] = episode(next);
+        entry["nextEpisode"] = episode(next, told);
     }
-    Ok(entry.to_string())
+    entry
 }
 
-fn episode(view: &EpisodeView) -> Value {
+fn episode(view: &EpisodeView, told: Told) -> Value {
+    let file = view.file.as_ref().filter(|_| told.files);
     json!({
         "number": view.number,
         "title": view.title,
@@ -314,10 +350,10 @@ fn episode(view: &EpisodeView) -> Value {
         "airDate": view.air_date,
         "runtime": view.runtime,
         "kind": "main",
-        "file": view.file.as_ref().map(local_file),
-        "watched": view.is_watched,
+        "file": file.map(local_file),
+        "watched": told.list && view.is_watched,
         "aired": view.has_aired,
-        "hasFile": view.file.is_some(),
+        "hasFile": file.is_some(),
     })
 }
 
@@ -326,4 +362,52 @@ fn local_file(file: &LocalFile) -> Value {
     told["name"] = file.name().into();
     told["dir"] = file.dir().to_string_lossy().into();
     told
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tells_of_an_anime_what_was_allowed() {
+        let one = EpisodeView {
+            number: 1,
+            title: String::new(),
+            image: String::new(),
+            summary: String::new(),
+            air_date: String::new(),
+            runtime: 24,
+            file: Some(LocalFile::default()),
+            is_watched: true,
+            has_aired: true,
+            tag: None,
+            progress: 0.5,
+            resume_at: 300.0,
+        };
+        let backend = Backend::open_in(tempfile::tempdir().unwrap().path()).unwrap();
+        let mut view = views::entry(&backend, Arc::default(), &episodes::Episodes::default());
+        view.entry = Some(crate::anilist::ListEntry::default());
+        view.episodes = vec![one];
+        let with = |scopes: &[&str]| {
+            let scopes = scopes.iter().map(|&scope| scope.to_owned()).collect();
+            let allowed = Permissions {
+                scopes,
+                ..Permissions::default()
+            };
+            entry(&view, Vec::new(), Told::to(&allowed))
+        };
+        let has = |told: &Value| {
+            let episode = &told["episodes"][0];
+            let (list, file) = (told.get("listData").is_some(), episode["file"].is_object());
+            (
+                list,
+                episode["watched"] == true,
+                file,
+                episode["hasFile"] == true,
+            )
+        };
+        assert_eq!(has(&with(&[])), (false, false, false, false));
+        assert_eq!(has(&with(&[ANILIST])), (true, true, false, false));
+        assert_eq!(has(&with(&[DATABASE])), (false, false, true, true));
+    }
 }

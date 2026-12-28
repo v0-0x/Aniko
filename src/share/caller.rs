@@ -6,9 +6,12 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Instant;
 
+use axum::body::HttpBody;
 use axum::body::{Body, Bytes, to_bytes};
 use axum::extract::{ConnectInfo, FromRequestParts, Request, State};
-use axum::http::header::{CONTENT_LENGTH, CONTENT_SECURITY_POLICY, DATE, X_CONTENT_TYPE_OPTIONS};
+use axum::http::header::{
+    CONTENT_LENGTH, CONTENT_SECURITY_POLICY, CONTENT_TYPE, DATE, X_CONTENT_TYPE_OPTIONS,
+};
 use axum::http::request::Parts;
 use axum::http::{HeaderValue, StatusCode};
 use axum::middleware::Next;
@@ -17,7 +20,7 @@ use axum::{Extension, Json, RequestPartsExt};
 use chrono::Utc;
 use serde_json::json;
 
-use super::identity::{Asked, REPLY};
+use super::identity::{Asked, REPLY, REPLY_BODY, Said, Signature};
 use super::network::is_at_home;
 use super::peers::Peer;
 use super::rules::Rules;
@@ -33,6 +36,14 @@ const WHOAMI: &str = "/api/peer/whoami";
 /// shared with, not even that.
 const MAX_BODY: usize = 16 << 20;
 const MAX_STRANGERS_BODY: usize = 1 << 20;
+
+/// The most of an answer that's gathered to prove it. Anything longer is a
+/// file, of which others ask for parts.
+const MAX_PROVEN: u64 = 64 << 20;
+
+/// What an answer says once it's unpacked, for one that goes out packed.
+#[derive(Clone)]
+pub struct Plain(pub Bytes);
 
 /// Why something isn't answered.
 #[derive(Debug)]
@@ -84,8 +95,9 @@ pub async fn work<T: Send + 'static>(
 pub struct Caller {
     pub id: String,
     pub name: String,
-    /// The AniList account it's on.
+    /// The AniList account it says it's on.
     pub user: i64,
+    pub is_own: bool,
     pub is_allowed: bool,
     pub is_paired: bool,
     pub may_use_account: bool,
@@ -101,6 +113,7 @@ impl Caller {
             id: peer.id.clone(),
             name: peer.name().to_owned(),
             user,
+            is_own: peer.is_own(),
             is_allowed: known.allowed,
             is_paired: peer.is_paired(),
             may_use_account: known.allowed && known.account,
@@ -109,9 +122,14 @@ impl Caller {
         }
     }
 
-    /// Whether it's on the account that's logged in here.
-    pub fn is_same_user(&self, b: &Backend) -> bool {
+    /// Whether it says it's on the account that's logged in here.
+    pub fn is_on_account(&self, b: &Backend) -> bool {
         self.user > 0 && self.user == b.account()
+    }
+
+    /// Whether it's another device of the user who's logged in here.
+    pub fn is_same_user(&self, b: &Backend) -> bool {
+        self.is_own && self.is_on_account(b)
     }
 
     /// Refuses what its rules keep away.
@@ -253,23 +271,52 @@ pub async fn prove(
             Refused(StatusCode::UNAUTHORIZED, text).into_response()
         }
     };
-    let headers = response.headers_mut();
     // Also when it's refused for its time: this says what time it is here.
-    if let Some(signature) = reply
-        && let (Ok(proof), Ok(date)) = (
-            signature.reply(&date).parse::<HeaderValue>(),
-            date.parse::<HeaderValue>(),
-        )
-    {
-        headers.insert(REPLY, proof);
-        headers.insert(DATE, date);
+    if let Some(signature) = reply {
+        response = prove_body(response, &signature, &date).await;
+        let headers = response.headers_mut();
+        if let (Ok(proof), Ok(date)) = (signature.reply(&date).parse(), date.parse()) {
+            headers.insert(REPLY, proof);
+            headers.insert(DATE, date);
+        }
     }
+    let headers = response.headers_mut();
     // What's a file here is no page.
     headers.insert(X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
     headers.insert(
         CONTENT_SECURITY_POLICY,
         HeaderValue::from_static("sandbox; default-src 'none'"),
     );
+    response
+}
+
+/// Proves what an answer says too, unless it's part of a file or as long as
+/// one.
+async fn prove_body(response: Response, signature: &Signature, date: &str) -> Response {
+    let length = response.headers().get(CONTENT_LENGTH);
+    let length = length.and_then(|length| length.to_str().ok()?.parse().ok());
+    let length = length.or_else(|| response.body().size_hint().exact());
+    if signature.is_for_ticket()
+        || response.status() == StatusCode::PARTIAL_CONTENT
+        || length.is_none_or(|length| length > MAX_PROVEN)
+    {
+        return response;
+    }
+    let (parts, body) = response.into_parts();
+    let Ok(body) = to_bytes(body, MAX_PROVEN as usize).await else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
+    let kind = parts.headers.get(CONTENT_TYPE);
+    let proof = signature.reply_body(&Said {
+        date,
+        status: parts.status.as_u16(),
+        kind: kind.and_then(|kind| kind.to_str().ok()).unwrap_or(""),
+        body: parts.extensions.get().map_or(&body, |Plain(plain)| plain),
+    });
+    let mut response = Response::from_parts(parts, Body::from(body));
+    if let Ok(proof) = proof.parse() {
+        response.headers_mut().insert(REPLY_BODY, proof);
+    }
     response
 }
 
@@ -285,7 +332,7 @@ impl Sharing {
         parts: &Parts,
         body: &Bytes,
         from: SocketAddr,
-    ) -> (Result<Caller>, Option<super::identity::Signature>) {
+    ) -> (Result<Caller>, Option<Signature>) {
         let asked = Asked {
             method: parts.method.as_str(),
             path: parts.uri.path_and_query().map_or("/", |p| p.as_str()),

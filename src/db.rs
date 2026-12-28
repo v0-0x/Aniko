@@ -127,16 +127,26 @@ CREATE TABLE IF NOT EXISTS autodownload_items (
 
 /// Numbers what's watched in the order it's stored, whoever stores it: the
 /// other computers it's kept in step with ask for what came after what they
-/// have.
+/// have. A number is the time in microseconds, or one more than the last: they
+/// never start again from the beginning, not even once it's all cleared. Those
+/// from before that was so are moved up to them.
 const SEQUENCE: &str = "
 CREATE INDEX IF NOT EXISTS watch_history_seq ON watch_history(seq);
-CREATE TRIGGER IF NOT EXISTS watch_history_added AFTER INSERT ON watch_history BEGIN
-    UPDATE watch_history SET seq = (SELECT MAX(seq) + 1 FROM watch_history)
+DROP TRIGGER IF EXISTS watch_history_added;
+DROP TRIGGER IF EXISTS watch_history_changed;
+UPDATE watch_history SET seq = seq + CAST((julianday('now') - 2440587.5) * 86400000000 AS INTEGER)
+WHERE seq < 1000000000000;
+CREATE TRIGGER IF NOT EXISTS watch_history_stored AFTER INSERT ON watch_history BEGIN
+    UPDATE watch_history SET seq = MAX(
+        (SELECT MAX(seq) + 1 FROM watch_history),
+        CAST((julianday('now') - 2440587.5) * 86400000000 AS INTEGER))
     WHERE media_id = NEW.media_id AND episode = NEW.episode;
 END;
-CREATE TRIGGER IF NOT EXISTS watch_history_changed
+CREATE TRIGGER IF NOT EXISTS watch_history_stored_again
 AFTER UPDATE OF position, duration, source, updated_at ON watch_history BEGIN
-    UPDATE watch_history SET seq = (SELECT MAX(seq) + 1 FROM watch_history)
+    UPDATE watch_history SET seq = MAX(
+        (SELECT MAX(seq) + 1 FROM watch_history),
+        CAST((julianday('now') - 2440587.5) * 86400000000 AS INTEGER))
     WHERE media_id = NEW.media_id AND episode = NEW.episode;
 END;";
 

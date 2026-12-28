@@ -66,6 +66,9 @@ pub struct Known {
     /// Up to where its history was taken, and this computer's was sent.
     pub history_seq: i64,
     pub pushed_seq: i64,
+    /// The user said whether it's theirs. Anyone can say that they're on the
+    /// same account, and nothing of it goes to them before that.
+    pub is_own: Option<bool>,
     /// Its network cards, which can wake it.
     pub wake: Vec<String>,
     /// Like `android`.
@@ -75,6 +78,8 @@ pub struct Known {
     pub role: String,
     /// What it may watch, set here.
     pub rules: Option<Rules>,
+    /// It proves what its answers say: one that doesn't isn't its own.
+    pub proves_bodies: bool,
 }
 
 /// An address, or none for one that isn't.
@@ -159,6 +164,40 @@ impl Peer {
 
     pub fn is_hub(&self) -> bool {
         self.known.role == HUB
+    }
+
+    /// Whether it's the user's own, as is one that may use their login.
+    pub fn is_own(&self) -> bool {
+        self.known.is_own.unwrap_or(self.known.account)
+    }
+
+    /// The AniList account it says it's on; 0 when it doesn't.
+    fn user(&self) -> i64 {
+        if self.known.user > 0 {
+            self.known.user
+        } else {
+            self.known.caller_user
+        }
+    }
+
+    /// Whether it shares something with this one, and says it's on the account
+    /// `me`.
+    pub fn is_on_account(&self, me: i64) -> bool {
+        me > 0 && self.is_paired() && self.user() == me
+    }
+
+    /// Whether nobody said yet whether one that says so is the user's.
+    pub fn is_own_unknown(&self, me: i64) -> bool {
+        self.is_on_account(me) && self.known.is_own.is_none() && !self.is_own()
+    }
+
+    /// Takes one for the user's own that was kept in step with before they
+    /// were asked.
+    pub fn adopt(&mut self, me: i64) {
+        let was_synced = self.known.history_seq > 0 || self.known.pushed_seq > 0;
+        if self.is_paired() && (was_synced || self.is_on_account(me)) {
+            self.known.is_own.get_or_insert(true);
+        }
     }
 
     /// Those worth knowing the next time.
@@ -266,15 +305,15 @@ impl Peer {
 
     /// Why its history can't be kept in step with this computer's.
     pub fn cant_sync(&self, me: i64) -> Option<&'static str> {
-        let user = if self.known.user > 0 {
-            self.known.user
-        } else {
-            self.known.caller_user
-        };
+        let user = self.user();
         if user == 0 {
-            Some("it hasn't said its AniList account yet: open it there")
+            Some(
+                "it hasn't said its AniList account yet: open it there, and say there that this device is yours",
+            )
         } else if user != me {
             Some("another AniList account")
+        } else if !self.is_own() {
+            Some("it isn't one of yours: Settings › Devices & network changes that")
         } else if !self.has_address() {
             Some("its address isn't known yet")
         } else {

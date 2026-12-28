@@ -8,10 +8,10 @@ use std::time::Duration;
 use chrono::DateTime;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use ureq::http::{Request, Response, StatusCode};
-use ureq::{Agent, Body};
+use ureq::Agent;
+use ureq::http::{Request, StatusCode};
 
-use super::identity::{CLOCK_SKEW, PeerKey, REPLY};
+use super::identity::{CLOCK_SKEW, PeerKey, REPLY, REPLY_BODY, Said};
 use super::json;
 use super::peers::Peer;
 use crate::backend::Backend;
@@ -37,7 +37,7 @@ pub const PATIENCE: Duration = Duration::from_secs(15);
 pub const SHORTLY: Duration = Duration::from_secs(5);
 
 const MAX_ANSWER: u64 = 64 << 20;
-/// What an answer that's a message may take.
+/// What one that doesn't prove who it is may take.
 const MAX_MESSAGE: u64 = 4096;
 
 /// Whom to ask, as known when asking.
@@ -48,6 +48,7 @@ pub struct Target {
     key: PeerKey,
     address: String,
     clock_offset: i64,
+    proves_bodies: bool,
 }
 
 impl Target {
@@ -60,6 +61,7 @@ impl Target {
             address: address
                 .ok_or_else(|| Error(format!("{} isn't on the network now.", peer.name())))?,
             clock_offset: peer.clock_offset,
+            proves_bodies: peer.known.proves_bodies,
         })
     }
 
@@ -149,7 +151,9 @@ impl<'a> Call<'a> {
                 .configure_request(request)
                 .timeout_global(Some(self.patience))
                 .build();
-            let response = AGENT.run(request).map_err(|e| explain(&target.name, &e))?;
+            let mut response = AGENT.run(request).map_err(|e| explain(&target.name, &e))?;
+            let body = response.body_mut().with_config().limit(MAX_ANSWER);
+            let body = body.read_to_vec().map_err(|e| explain(&target.name, &e))?;
             let headers = response.headers();
             let header = |name: &str| {
                 let value = headers.get(name).and_then(|v| v.to_str().ok());
@@ -163,20 +167,45 @@ impl<'a> Call<'a> {
                     target.name
                 )));
             }
+            let status = response.status();
+            let proof = header(REPLY_BODY);
+            let said = Said {
+                date,
+                status: status.as_u16(),
+                kind: header("content-type"),
+                body: &body,
+            };
+            let proves_body = !proof.is_empty();
+            if proves_body && !signature.is_reply_body(proof, &said) {
+                return Err(Error(format!(
+                    "What {} answered was changed on its way here.",
+                    target.name
+                )));
+            }
+            if !proves_body && target.proves_bodies {
+                return Err(Error(format!(
+                    "The answer can't be checked as {}'s, as it could before. If an older \
+                     version is there now, update it, or remove it from your devices and add \
+                     it again.",
+                    target.name
+                )));
+            }
             // It dates its answer when it gets the request, however long the
             // answer then takes.
             let time = DateTime::parse_from_rfc2822(date).map(|t| t.timestamp());
             let known = offset;
             offset = time.map_or(known, |time| time - sent);
-            b.sharing.proved(&target.id, offset);
+            b.sharing.proved(b, &target.id, offset, proves_body);
             let is_retried = known != target.clock_offset;
-            if response.status() != StatusCode::UNAUTHORIZED
+            if status != StatusCode::UNAUTHORIZED
                 || (offset - known).abs() <= CLOCK_SKEW / 2
                 || is_retried
             {
                 return Ok(Answer {
                     from: target.name.clone(),
-                    response,
+                    status,
+                    is_vtt: said.kind.starts_with("text/vtt"),
+                    body,
                 });
             }
         }
@@ -194,41 +223,28 @@ impl<'a> Call<'a> {
 
 pub struct Answer {
     from: String,
-    response: Response<Body>,
+    status: StatusCode,
+    /// Whether it's WebVTT subtitles.
+    pub is_vtt: bool,
+    pub body: Vec<u8>,
 }
 
 impl Answer {
-    pub fn status(&self) -> StatusCode {
-        self.response.status()
-    }
-
-    /// Whether it's WebVTT subtitles.
-    pub fn is_vtt(&self) -> bool {
-        let kind = self.response.headers().get("content-type");
-        kind.is_some_and(|kind| kind.as_bytes().starts_with(b"text/vtt"))
-    }
-
-    fn accepted(mut self) -> Result<Self> {
+    fn accepted(self) -> Result<Self> {
         #[derive(serde::Deserialize)]
         struct Refusal {
             error: String,
         }
-        if self.status().is_success() {
+        if self.status.is_success() {
             return Ok(self);
         }
-        let body = self.response.body_mut().with_config().limit(MAX_MESSAGE);
-        let said = body.read_json::<Refusal>().map(|refusal| refusal.error);
-        let said = said.unwrap_or_else(|_| self.status().to_string());
+        let said = serde_json::from_slice(&self.body).map(|refusal: Refusal| refusal.error);
+        let said = said.unwrap_or_else(|_| self.status.to_string());
         Err(Error(format!("{}: {said}", self.from)))
     }
 
-    pub fn bytes(&mut self) -> Result<Vec<u8>> {
-        let body = self.response.body_mut().with_config().limit(MAX_ANSWER);
-        body.read_to_vec().map_err(|e| explain(&self.from, &e))
-    }
-
-    pub fn json<T: DeserializeOwned>(mut self) -> Result<T> {
-        json::read(&self.bytes()?)
+    pub fn json<T: DeserializeOwned>(self) -> Result<T> {
+        json::read(&self.body)
             .map_err(|e| Error(format!("{} answered something else: {e}", self.from)))
     }
 }

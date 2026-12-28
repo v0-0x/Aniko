@@ -120,7 +120,7 @@ impl Remote {
                 if lock(&self.opened).len() >= MOST {
                     return Err(Error::new("Too many pages are open at once."));
                 }
-                let tab = Tab::open(is_seen)?;
+                let tab = Tab::open(is_seen, None)?;
                 if !user_agent.is_empty() {
                     tab.name(&user_agent)?;
                 }
@@ -305,41 +305,336 @@ fn to_url(url: &str) -> Result<Url> {
         .map_err(|_| Error(format!("“{url}” isn't an address")))
 }
 
+/// What of DevTools extensions may use, by its domains: all that's about their
+/// page. By name, for a browser gets new ones: some give a page files of this
+/// computer, as dropping them on it does.
+const ALLOWED: [(&str, &[&str]); 15] = [
+    (
+        "Accessibility",
+        &[
+            "disable",
+            "enable",
+            "getAXNodeAndAncestors",
+            "getChildAXNodes",
+            "getFullAXTree",
+            "getPartialAXTree",
+            "getRootAXNode",
+            "queryAXTree",
+        ],
+    ),
+    (
+        "CSS",
+        &[
+            "addRule",
+            "createStyleSheet",
+            "disable",
+            "enable",
+            "forcePseudoState",
+            "getBackgroundColors",
+            "getComputedStyleForNode",
+            "getInlineStylesForNode",
+            "getMatchedStylesForNode",
+            "getMediaQueries",
+            "getPlatformFontsForNode",
+            "getStyleSheetText",
+            "setEffectivePropertyValueForNode",
+            "setRuleSelector",
+            "setStyleSheetText",
+            "setStyleTexts",
+        ],
+    ),
+    (
+        "DOM",
+        &[
+            "collectClassNamesFromSubtree",
+            "copyTo",
+            "describeNode",
+            "disable",
+            "discardSearchResults",
+            "enable",
+            "focus",
+            "getAttributes",
+            "getBoxModel",
+            "getContentQuads",
+            "getDocument",
+            "getFlattenedDocument",
+            "getFrameOwner",
+            "getNodeForLocation",
+            "getNodesForSubtreeByStyle",
+            "getOuterHTML",
+            "getRelayoutBoundary",
+            "getSearchResults",
+            "moveTo",
+            "performSearch",
+            "pushNodeByPathToFrontend",
+            "pushNodesByBackendIdsToFrontend",
+            "querySelector",
+            "querySelectorAll",
+            "removeAttribute",
+            "removeNode",
+            "requestChildNodes",
+            "requestNode",
+            "resolveNode",
+            "scrollIntoViewIfNeeded",
+            "setAttributeValue",
+            "setAttributesAsText",
+            "setInspectedNode",
+            "setNodeName",
+            "setNodeValue",
+            "setOuterHTML",
+        ],
+    ),
+    (
+        "DOMDebugger",
+        &[
+            "getEventListeners",
+            "removeDOMBreakpoint",
+            "removeEventListenerBreakpoint",
+            "removeXHRBreakpoint",
+            "setDOMBreakpoint",
+            "setEventListenerBreakpoint",
+            "setXHRBreakpoint",
+        ],
+    ),
+    (
+        "DOMSnapshot",
+        &["captureSnapshot", "disable", "enable", "getSnapshot"],
+    ),
+    (
+        "DOMStorage",
+        &[
+            "clear",
+            "disable",
+            "enable",
+            "getDOMStorageItems",
+            "removeDOMStorageItem",
+            "setDOMStorageItem",
+        ],
+    ),
+    (
+        "Debugger",
+        &[
+            "continueToLocation",
+            "disable",
+            "enable",
+            "evaluateOnCallFrame",
+            "getPossibleBreakpoints",
+            "getScriptSource",
+            "pause",
+            "removeBreakpoint",
+            "restartFrame",
+            "resume",
+            "searchInContent",
+            "setAsyncCallStackDepth",
+            "setBlackboxPatterns",
+            "setBlackboxedRanges",
+            "setBreakpoint",
+            "setBreakpointByUrl",
+            "setBreakpointsActive",
+            "setInstrumentationBreakpoint",
+            "setPauseOnExceptions",
+            "setScriptSource",
+            "setSkipAllPauses",
+            "setVariableValue",
+            "stepInto",
+            "stepOut",
+            "stepOver",
+        ],
+    ),
+    (
+        "Emulation",
+        &[
+            "canEmulate",
+            "clearDeviceMetricsOverride",
+            "clearGeolocationOverride",
+            "clearIdleOverride",
+            "resetPageScaleFactor",
+            "setAutoDarkModeOverride",
+            "setAutomationOverride",
+            "setCPUThrottlingRate",
+            "setDefaultBackgroundColorOverride",
+            "setDeviceMetricsOverride",
+            "setDocumentCookieDisabled",
+            "setEmitTouchEventsForMouse",
+            "setEmulatedMedia",
+            "setEmulatedVisionDeficiency",
+            "setFocusEmulationEnabled",
+            "setGeolocationOverride",
+            "setHardwareConcurrencyOverride",
+            "setIdleOverride",
+            "setLocaleOverride",
+            "setPageScaleFactor",
+            "setScriptExecutionDisabled",
+            "setScrollbarsHidden",
+            "setTimezoneOverride",
+            "setTouchEmulationEnabled",
+            "setUserAgentOverride",
+            "setVirtualTimePolicy",
+        ],
+    ),
+    (
+        "Fetch",
+        &[
+            "continueRequest",
+            "continueResponse",
+            "continueWithAuth",
+            "disable",
+            "enable",
+            "failRequest",
+            "fulfillRequest",
+            "getResponseBody",
+        ],
+    ),
+    (
+        "Input",
+        &[
+            "cancelDragging",
+            "dispatchKeyEvent",
+            "dispatchMouseEvent",
+            "dispatchTouchEvent",
+            "emulateTouchFromMouseEvent",
+            "imeSetComposition",
+            "insertText",
+            "setIgnoreInputEvents",
+            "synthesizePinchGesture",
+            "synthesizeScrollGesture",
+            "synthesizeTapGesture",
+        ],
+    ),
+    (
+        "Log",
+        &[
+            "clear",
+            "disable",
+            "enable",
+            "startViolationsReport",
+            "stopViolationsReport",
+        ],
+    ),
+    (
+        "Network",
+        &[
+            "clearAcceptedEncodingsOverride",
+            "clearBrowserCache",
+            "clearBrowserCookies",
+            "continueInterceptedRequest",
+            "deleteCookies",
+            "disable",
+            "emulateNetworkConditions",
+            "enable",
+            "getAllCookies",
+            "getCertificate",
+            "getCookies",
+            "getRequestPostData",
+            "getResponseBody",
+            "getResponseBodyForInterception",
+            "replayXHR",
+            "searchInResponseBody",
+            "setAcceptedEncodings",
+            "setBlockedURLs",
+            "setBypassServiceWorker",
+            "setCacheDisabled",
+            "setCookie",
+            "setCookies",
+            "setExtraHTTPHeaders",
+            "setRequestInterception",
+            "setUserAgentOverride",
+        ],
+    ),
+    (
+        "Page",
+        &[
+            "addScriptToEvaluateOnLoad",
+            "addScriptToEvaluateOnNewDocument",
+            "bringToFront",
+            "captureScreenshot",
+            "captureSnapshot",
+            "createIsolatedWorld",
+            "disable",
+            "enable",
+            "getFrameTree",
+            "getLayoutMetrics",
+            "getNavigationHistory",
+            "getResourceContent",
+            "getResourceTree",
+            "handleJavaScriptDialog",
+            "navigate",
+            "navigateToHistoryEntry",
+            "printToPDF",
+            "reload",
+            "removeScriptToEvaluateOnLoad",
+            "removeScriptToEvaluateOnNewDocument",
+            "resetNavigationHistory",
+            "screencastFrameAck",
+            "searchInResource",
+            "setAdBlockingEnabled",
+            "setBypassCSP",
+            "setDeviceMetricsOverride",
+            "setDocumentContent",
+            "setFontFamilies",
+            "setFontSizes",
+            "setLifecycleEventsEnabled",
+            "setTouchEmulationEnabled",
+            "setWebLifecycleState",
+            "startScreencast",
+            "stopLoading",
+            "stopScreencast",
+        ],
+    ),
+    (
+        "Performance",
+        &["disable", "enable", "getMetrics", "setTimeDomain"],
+    ),
+    (
+        "Runtime",
+        &[
+            "addBinding",
+            "awaitPromise",
+            "callFunctionOn",
+            "compileScript",
+            "disable",
+            "discardConsoleEntries",
+            "enable",
+            "evaluate",
+            "getExceptionDetails",
+            "getHeapUsage",
+            "getIsolateId",
+            "getProperties",
+            "globalLexicalScopeNames",
+            "queryObjects",
+            "releaseObject",
+            "releaseObjectGroup",
+            "removeBinding",
+            "runIfWaitingForDebugger",
+            "runScript",
+            "setAsyncCallStackDepth",
+            "setCustomObjectFormatterEnabled",
+            "terminateExecution",
+        ],
+    ),
+];
+
 /// Extensions may do anything with their page, but nothing with the browser
 /// itself or files on this computer.
 fn check_call(method: &str, params: &Value) -> Result<()> {
-    const DOMAINS: [&str; 15] = [
-        "Accessibility",
-        "CSS",
-        "DOM",
-        "DOMDebugger",
-        "DOMSnapshot",
-        "DOMStorage",
-        "Debugger",
-        "Emulation",
-        "Fetch",
-        "Input",
-        "Log",
-        "Network",
-        "Page",
-        "Performance",
-        "Runtime",
+    let is_allowed = method.split_once('.').is_some_and(|(domain, name)| {
+        let mut all = ALLOWED.iter();
+        all.any(|(known, names)| *known == domain && names.contains(&name))
+    });
+    if !is_allowed {
+        return Err(Error(format!("extensions can't use {method}")));
+    }
+    // Also a request that's let through may be sent elsewhere.
+    let leads_on = [
+        "Page.navigate",
+        "Fetch.continueRequest",
+        "Network.continueInterceptedRequest",
     ];
-    const NOT: [&str; 4] = [
-        "DOM.setFileInputFiles",
-        "DOM.getFileInfo",
-        "Page.setDownloadBehavior",
-        "Page.setInterceptFileChooserDialog",
-    ];
-    if method == "Page.navigate" {
+    if leads_on.contains(&method) && (method == "Page.navigate" || !params["url"].is_null()) {
         let url = to_url(params["url"].as_str().unwrap_or(""))?;
         return Reach::default().check(&url, true);
     }
-    let domain = method.split('.').next().unwrap_or("");
-    if DOMAINS.contains(&domain) && !NOT.contains(&method) {
-        return Ok(());
-    }
-    Err(Error(format!("extensions can't use {method}")))
+    Ok(())
 }
 
 #[cfg(test)]
@@ -363,14 +658,35 @@ mod tests {
             json!({ "url": "http://127.0.0.1/" })
         ));
         assert!(!check("Browser.setDownloadBehavior", json!({})));
-        assert!(!check("DOM.setFileInputFiles", json!({})));
         assert!(!check("Target.createTarget", json!({})));
+        let elsewhere = |url: &str| check("Fetch.continueRequest", json!({ "url": url }));
+        assert!(check("Fetch.continueRequest", json!({ "requestId": "1" })));
+        assert!(elsewhere("https://a.example/") && !elsewhere("file:///etc/passwd"));
+    }
+
+    #[test]
+    fn gives_pages_no_files() {
+        for method in [
+            "DOM.setFileInputFiles",
+            "DOM.getFileInfo",
+            "Input.dispatchDragEvent",
+            "Input.setInterceptDrags",
+            "Network.loadNetworkResource",
+            "Page.setDownloadBehavior",
+            "Page.setInterceptFileChooserDialog",
+            "Page.newOneWithFiles",
+            "Input",
+        ] {
+            let e = check_call(method, &json!({})).unwrap_err();
+            assert_eq!(e.0, format!("extensions can't use {method}"));
+        }
     }
 
     /// Needs Chrome, and nothing of the internet.
     #[test]
     #[ignore = "it starts a browser"]
     fn does_what_extensions_ask() {
+        let _alone = lock(&crate::extensions::browser::IN_USE);
         let remote = Arc::<Remote>::default();
         let order = |order: Value| {
             let order = serde_json::from_value(order).unwrap();
@@ -396,6 +712,10 @@ mod tests {
             panic!("no picture");
         };
         assert!(picture.starts_with(b"\x89PNG"));
+        let drop = json!({ "type": "drop", "x": 1, "y": 1,
+            "data": { "items": [], "files": ["/etc/passwd"], "dragOperationsMask": 1 } });
+        let drop = json!({ "do": "call", "tab": tab, "method": "Input.dispatchDragEvent", "params": drop });
+        assert!(order(drop).is_err());
         let there = json!({ "do": "navigate", "tab": tab, "url": "http://localhost/" });
         assert!(order(there).is_err());
         order(json!({ "do": "close", "tab": tab })).unwrap();

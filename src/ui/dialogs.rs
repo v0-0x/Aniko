@@ -49,7 +49,7 @@ impl Question {
             ),
             Self::RemoveDevice(_, name) => (
                 format!("Remove {name}?"),
-                "What it may have is forgotten too. It's listed again once it's back on the network.",
+                "What it may have is forgotten too. Parental controls it set here stay on. It's listed again once it's back on the network.",
                 "Remove",
             ),
         }
