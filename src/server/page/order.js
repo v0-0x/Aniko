@@ -68,24 +68,32 @@ export function watchOrder(media) {
     let all = order.story.slice();
     const hidden = new Set(all.filter((one) => one.isHidden).map((one) => one.media.id));
     const lines = el("ol.card");
+    /** Draws them again, with a remote on the same button of the line `at`. */
+    const drawAt = (at, button) => {
+      draw();
+      lines.children[at].querySelectorAll("button")[button].focus();
+    };
     const move = (index, by) => {
+      if (!all[index + by]) return;
       all.splice(index + by, 0, all.splice(index, 1)[0]);
-      draw();
+      drawAt(index + by, by < 0 ? 0 : 1);
     };
-    const turn = (id) => {
+    const turn = (index) => {
+      const { id } = all[index].media;
       if (!hidden.delete(id)) hidden.add(id);
-      draw();
+      drawAt(index, 2);
     };
+    // At the ends they do nothing but stay: a remote would lose its place.
+    const small = (isOff) => ({ class: isOff ? "small off" : "small", "aria-disabled": isOff && "true" });
     const draw = () =>
       fill(
         lines,
         all.map((one, i) => {
-          const { id } = one.media;
-          const isHidden = hidden.has(id);
+          const isHidden = hidden.has(one.media.id);
           return line(Object.assign({}, one, { isHidden }), i + 1, [
-            iconButton("up", "Move up", () => move(i, -1), { class: "small", disabled: i === 0 }),
-            iconButton("down", "Move down", () => move(i, 1), { class: "small", disabled: i === all.length - 1 }),
-            iconButton(isHidden ? "eye" : "eyeOff", isHidden ? "Show it" : "Hide it", () => turn(id), { class: "small" }),
+            iconButton("up", "Move up", () => move(i, -1), small(i === 0)),
+            iconButton("down", "Move down", () => move(i, 1), small(i === all.length - 1)),
+            iconButton(isHidden ? "eye" : "eyeOff", isHidden ? "Show it" : "Hide it", () => turn(i), small(false)),
           ]);
         }),
       );
