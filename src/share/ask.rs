@@ -242,19 +242,24 @@ impl Sharing {
 
     /// Another one takes downloads from here now, or stopped to.
     fn follow_downloads(&self, b: &Arc<Backend>, id: &str, name: &str, takes: bool) {
-        let mut settings = (*b.settings()).clone();
-        let to = &mut settings.sharing.download_to;
-        let text = if takes && to != id {
-            id.clone_into(to);
-            format!("Your downloads go to {name} now. Settings › Devices & network changes that.")
-        } else if !takes && to == id {
-            to.clear();
-            format!("{name} doesn't take your downloads any more: they're saved here again.")
-        } else {
-            return;
-        };
-        b.save_settings(settings);
-        b.notify(NoticeKind::Success, text);
+        let mut text = None;
+        b.change_settings(|settings| {
+            let to = &mut settings.sharing.download_to;
+            if takes && to != id {
+                id.clone_into(to);
+                text = Some(format!(
+                    "Your downloads go to {name} now. Settings › Devices & network changes that."
+                ));
+            } else if !takes && to == id {
+                to.clear();
+                text = Some(format!(
+                    "{name} doesn't take your downloads any more: they're saved here again."
+                ));
+            }
+        });
+        if let Some(text) = text {
+            b.notify(NoticeKind::Success, text);
+        }
     }
 }
 

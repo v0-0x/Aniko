@@ -360,11 +360,12 @@ impl Sharing {
         let Some(peer) = peers.remove(id) else { return };
         peers.save(&b.db);
         drop(peers);
-        let mut settings = (*b.settings()).clone();
-        if settings.sharing.download_to == id {
-            settings.sharing.download_to.clear();
-            b.save_settings(settings);
-        }
+        b.change_settings(|settings| {
+            let to = &mut settings.sharing.download_to;
+            if to == id {
+                to.clear();
+            }
+        });
         if self.account_host(&b.db).as_deref() == Some(id) {
             b.logout();
         }

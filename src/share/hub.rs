@@ -170,10 +170,13 @@ impl Sharing {
 
     fn apply_prefs(&self, b: &Arc<Backend>, prefs: &Prefs) -> Result<()> {
         let _held = lock(&self.applying);
-        if let Some(settings) = prefs::take(&b.db, &b.settings(), prefs)? {
-            b.save_settings(settings);
-        }
-        Ok(())
+        let mut result = Ok(());
+        b.change_settings(|settings| match prefs::take(&b.db, settings, prefs) {
+            Ok(Some(taken)) => *settings = taken,
+            Ok(None) => {}
+            Err(e) => result = Err(e),
+        });
+        result
     }
 
     /// Follows what a hub says of the account's settings and lists.
