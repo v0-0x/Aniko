@@ -299,8 +299,9 @@ async fn subtitle(State(b): State<Arc<Backend>>, Asked { video, wish }: Asked) -
     work(b, move |b| {
         let nearby = wish.text("external");
         let text = if nearby.is_empty() {
-            let track = wish.number("index").unwrap_or(0);
-            transcode::embedded_as_vtt(&b.settings().transcode, &video.input(), track)?
+            let index = wish.number("index").unwrap_or(0);
+            let track = transcode::Track::new(video.input(), index, false);
+            (b.server.embedded).whole(&b.settings().transcode, track)?
         } else {
             let path = video.file()?;
             let found = transcode::external_subtitles(path).into_iter();

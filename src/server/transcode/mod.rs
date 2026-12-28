@@ -4,6 +4,7 @@
 //! Nothing here knows who asks: a browser, a TV or another computer.
 
 mod convert;
+mod embedded;
 mod hls;
 mod plan;
 mod probe;
@@ -18,14 +19,12 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 pub use convert::{Conversion, convert};
+pub use embedded::{Embedded, Part, Track};
 pub use hls::{Hls, Start};
 pub use plan::{Caps, How, Method, Plan, decide};
 pub use probe::{Probe, Stream, probe, probe_file};
 pub use seek::{Unsure, start};
-pub use subtitles::{
-    embedded_as_ass, embedded_as_vtt, external_file, external_subtitles, fonts,
-    read as read_subtitles, to_vtt,
-};
+pub use subtitles::{external_file, external_subtitles, fonts, read as read_subtitles, to_vtt};
 pub use thumbs::Thumbs;
 
 use serde::Serialize;

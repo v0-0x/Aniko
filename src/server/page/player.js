@@ -4,7 +4,7 @@ import {
   api, attempt, clock, closeAll, el, fill, filled, filledIcon, icon, iconButton, later, menu, picture,
   plural, state, toast, topmost, word,
 } from "./ui.js";
-import { Plain, Styled, loadFonts, readVtt } from "./ass.js";
+import { Plain, Styled, loadFonts, readAss, readVtt } from "./ass.js";
 import { move } from "./remote.js";
 import { Source, caps, inSoftware } from "./source.js";
 import { Native } from "./native.js";
@@ -576,7 +576,8 @@ class Theater {
     if (before && before.isPicture) this.source.setBurn(null);
     if (!track) return;
     try {
-      const text = track.text || (await this.fetchSub(track, track.isStyled));
+      const part = track.text ? track : await this.fetchSub(track, track.isStyled);
+      const { text } = part;
       if (this.sub !== track || this.isShut) return;
       if (this.subtitles) this.subtitles.close();
       if (track.isStyled) {
@@ -588,16 +589,40 @@ class Theater {
       }
       this.fit();
       this.showOnScreen();
+      this.readOn(track, part);
     } catch (e) {
       if (this.sub === track) toast("The subtitles couldn't be loaded: " + e.message, true);
     }
   }
 
+  /** Those in the video come as that's read: there may only be some of them. */
   async fetchSub(track, isStyled) {
-    const answer = await fetch("/api/" + this.source.path("subtitles/" + track.id, isStyled ? { styled: 1 } : {}));
-    if (answer.ok) return answer.text();
+    const asked = { styled: isStyled ? 1 : 0, at: Math.floor(this.source.at) };
+    const answer = await fetch("/api/" + this.source.path("subtitles/" + track.id, asked));
+    const number = (name) => Number(answer.headers.get(name));
+    if (answer.ok) return { text: await answer.text(), from: number("x-sabiko-from"), hasMore: number("x-sabiko-more") > 0 };
     const said = await answer.json().catch(() => ({}));
     throw new Error(said.error || "They couldn't be read.");
+  }
+
+  /** Asks for the lines that weren't there yet, and for earlier ones after going back. */
+  readOn(track, part) {
+    clearTimeout(this.reading);
+    if (!part.hasMore && !part.from) return;
+    this.reading = setTimeout(async () => {
+      const isOver = () => this.sub !== track || this.isShut;
+      if (isOver()) return;
+      let now = part;
+      if (part.hasMore || this.source.at < part.from) now = await this.fetchSub(track, track.isStyled).catch(() => part);
+      if (isOver()) return;
+      if (now.text !== part.text) {
+        this.cues = track.isStyled ? null : readVtt(now.text);
+        if (track.isStyled) this.subtitles.script = readAss(now.text);
+        else this.subtitles.cues = this.cues;
+        this.showOnScreen();
+      }
+      this.readOn(track, now);
+    }, 2000);
   }
 
   async loadFonts() {
@@ -646,7 +671,7 @@ class Theater {
       Array.from(this.ownTrack.cues || []).forEach((cue) => this.ownTrack.removeCue(cue));
     }
     if (!isAway || !this.sub || this.sub.isPicture) return;
-    if (!this.cues && !this.sub.text) this.cues = readVtt(await this.fetchSub(this.sub, false).catch(() => ""));
+    if (!this.cues && !this.sub.text) this.cues = readVtt((await this.fetchSub(this.sub, false).catch(() => ({ text: "" }))).text);
     this.ownTrack = this.ownTrack || video.addTextTrack("subtitles", "Subtitles");
     this.ownTrack.mode = "showing";
     const by = this.delay - this.source.base;

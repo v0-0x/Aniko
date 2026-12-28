@@ -10,10 +10,11 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use tempfile::TempDir;
 
 use super::login::random_key;
 use super::proxy;
-use super::transcode::{self, Caps, How, Input, Method, Plan, Probe};
+use super::transcode::{self, Caps, How, Input, Method, Part, Plan, Probe};
 use super::{Server, guard};
 use crate::aniskip::{self, Skip};
 use crate::backend::Backend;
@@ -161,9 +162,17 @@ pub struct Video {
     found: Mutex<Vec<Track>>,
     probe: OnceLock<Probe>,
     tracker: Mutex<Tracker>,
+    /// Until they're asked for, none.
+    fonts: Mutex<Option<Arc<Fonts>>>,
     /// When something of it was asked for last, and how many read it now.
     used: Mutex<Instant>,
     readers: AtomicUsize,
+}
+
+/// The fonts from a video, in files that go with it.
+pub struct Fonts {
+    pub dir: TempDir,
+    pub names: Vec<String>,
 }
 
 /// Its file is being read for as long as this is there.
@@ -233,6 +242,7 @@ impl Videos {
             found: Mutex::default(),
             probe: OnceLock::new(),
             tracker: Mutex::default(),
+            fonts: Mutex::default(),
             used: Mutex::new(Instant::now()),
             readers: AtomicUsize::default(),
         });
@@ -372,8 +382,15 @@ impl Video {
     }
 
     /// Subtitles by their number: as they're written if they're styled and
-    /// that's wanted, otherwise as WebVTT.
-    pub fn subtitles(&self, backend: &Backend, id: usize, is_styled: bool) -> Result<String> {
+    /// that's wanted, otherwise as WebVTT. Of those in it, there may only be
+    /// what's around `at` seconds by now.
+    pub fn subtitles(
+        &self,
+        backend: &Backend,
+        id: usize,
+        is_styled: bool,
+        at: f64,
+    ) -> Result<Part> {
         let settings = &backend.settings().transcode;
         let index = id.checked_sub(1).ok_or_else(no_subtitles)?;
         let own = match self.from {
@@ -383,14 +400,9 @@ impl Video {
             From::Web(_) if self.probe.get().is_none() => 0,
             _ => self.probe(backend)?.subtitles.len(),
         };
-        let input = self.input(backend);
         if index < own {
-            let read = if is_styled {
-                transcode::embedded_as_ass
-            } else {
-                transcode::embedded_as_vtt
-            };
-            return read(settings, &input, index);
+            let track = transcode::Track::new(self.input(backend), index, is_styled);
+            return backend.server.embedded.at(settings, track, at);
         }
         let others = self.others();
         let (name, _) = others.get(index - own).ok_or_else(no_subtitles)?;
@@ -402,11 +414,34 @@ impl Video {
             }
             _ => proxy::text(&self.request.stream, &self.request.stream.subtitles)?,
         };
-        Ok(if is_styled {
+        let text = if is_styled {
             text
         } else {
             transcode::to_vtt(&text)
+        };
+        Ok(Part {
+            text,
+            from: 0.0,
+            has_more: false,
         })
+    }
+
+    /// The fonts in it, for its subtitles.
+    pub fn fonts(&self, backend: &Backend) -> Result<Arc<Fonts>> {
+        let mut known = lock(&self.fonts);
+        if let Some(fonts) = &*known {
+            return Ok(Arc::clone(fonts));
+        }
+        let dir = backend.server.make_fonts_dir()?;
+        let names = if self.probe(backend)?.has_fonts {
+            let settings = &backend.settings().transcode;
+            transcode::fonts(settings, &self.input(backend), dir.path())?
+        } else {
+            Vec::new()
+        };
+        let fonts = Arc::new(Fonts { dir, names });
+        *known = Some(Arc::clone(&fonts));
+        Ok(fonts)
     }
 
     /// The tracks to play, by what's remembered for the anime and preferred.

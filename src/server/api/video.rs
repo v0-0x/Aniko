@@ -1,6 +1,5 @@
 //! Playing: a video's file, what's made of it, and how far it was watched.
 
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use axum::extract::{Path, Query, State};
@@ -36,7 +35,10 @@ pub fn routes() -> Router<Arc<Backend>> {
         .route("/api/video/{key}/start", get(start))
         .route("/api/video/{key}/stream", get(stream))
         .route("/api/video/{key}/parts", post(open_parts))
-        .route("/api/video/{key}/parts/{id}", delete(close_parts))
+        .route(
+            "/api/video/{key}/parts/{id}",
+            delete(close_parts),
+        )
         .route("/api/video/{key}/parts/{id}/{name}", get(part))
         .route("/api/video/{key}/subtitles/{track}", get(subtitles))
         .route("/api/video/{key}/fonts", get(fonts))
@@ -322,42 +324,44 @@ async fn part(
 }
 
 #[derive(Deserialize)]
-struct Styled {
+struct Lines {
     #[serde(default)]
     styled: u8,
+    /// Where the player is, in seconds.
+    #[serde(default)]
+    at: f64,
 }
+
+/// Where subtitles start, when not at the video's start, and whether there
+/// are more to come.
+const LINES_FROM: &str = "x-sabiko-from";
+const HAS_MORE: &str = "x-sabiko-more";
 
 async fn subtitles(
     State(backend): Of,
     Path((key, track)): Path<(String, usize)>,
-    Query(ask): Query<Styled>,
+    Query(ask): Query<Lines>,
 ) -> Answer<Response> {
     let video = find(&backend, &key)?;
     work(backend, move |b| {
         let is_styled = ask.styled == 1;
-        let text = video.subtitles(b, track, is_styled)?;
+        let at = if ask.at.is_finite() { ask.at } else { 0.0 };
+        let part = video.subtitles(b, track, is_styled, at)?;
         let kind = if is_styled { "text/plain" } else { "text/vtt" };
-        let kind = [(CONTENT_TYPE, format!("{kind}; charset=utf-8"))];
-        Ok((kind, text).into_response())
+        let headers = [
+            (CONTENT_TYPE.as_str(), format!("{kind}; charset=utf-8")),
+            (LINES_FROM, part.from.to_string()),
+            (HAS_MORE, u8::from(part.has_more).to_string()),
+        ];
+        Ok((headers, part.text).into_response())
     })
     .await
-}
-
-fn fonts_dir(backend: &Backend, video: &Video) -> PathBuf {
-    backend.server.fonts_dir().join(&video.key)
 }
 
 /// The names of the fonts in a video, for its subtitles.
 async fn fonts(State(backend): Of, Path(key): Path<String>) -> Answer<Json<Vec<String>>> {
     let video = find(&backend, &key)?;
-    json(backend, move |b| {
-        if !video.probe(b)?.has_fonts {
-            return Ok(Vec::new());
-        }
-        let settings = &b.settings().transcode;
-        transcode::fonts(settings, &video.input(b), &fonts_dir(b, &video))
-    })
-    .await
+    json(backend, move |b| Ok(video.fonts(b)?.names.clone())).await
 }
 
 async fn font(State(backend): Of, Path((key, name)): Path<(String, String)>) -> Answer<Response> {
@@ -368,7 +372,7 @@ async fn font(State(backend): Of, Path((key, name)): Path<(String, String)>) -> 
         return Err(Failure::missing("There's no such font."));
     }
     work(backend, move |b| {
-        let font = std::fs::read(fonts_dir(b, &video).join(name))?;
+        let font = std::fs::read(video.fonts(b)?.dir.path().join(name))?;
         let headers = [
             (CONTENT_TYPE, "application/octet-stream"),
             (CACHE_CONTROL, "private, max-age=86400"),
