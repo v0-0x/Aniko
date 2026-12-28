@@ -3,6 +3,7 @@
 use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::thread;
 use std::time::Duration;
@@ -35,12 +36,20 @@ pub fn fetch(
     }
 }
 
+/// What a program means by a line among its errors.
+enum Said {
+    Nothing,
+    Complaint,
+    /// What it makes isn't worth having any more, though it goes on.
+    Useless,
+}
+
 /// Runs a program to its end, and reads what it says as it goes. Returns the
 /// last thing it complained about when it fails.
 fn follow(
     run: &Run,
     command: &mut Command,
-    is_complaint: fn(&str) -> bool,
+    understand: impl Fn(&str) -> Said + Sync,
     mut read: impl FnMut(&str) + Send,
 ) -> Result<()> {
     command
@@ -53,21 +62,25 @@ fn follow(
     let output = program.child().stdout.take();
     let errors = program.child().stderr.take();
     let complaint = Mutex::new(String::new());
+    let is_useless = AtomicBool::new(false);
     let status = thread::scope(|scope| {
         scope.spawn(|| lines(output, &mut read));
         scope.spawn(|| {
             lines(errors, |line| {
-                if is_complaint(line) {
+                let said = understand(line);
+                if !matches!(said, Said::Nothing) && !is_useless.load(Ordering::Acquire) {
                     line.clone_into(&mut complaint.lock().unwrap_or_else(PoisonError::into_inner));
+                    is_useless.store(matches!(said, Said::Useless), Ordering::Release);
                 }
             });
         });
-        program.wait(|| run.is_stopped())
+        program.wait(|| run.is_stopped() || is_useless.load(Ordering::Acquire))
     })?;
     let complaint = complaint
         .into_inner()
         .unwrap_or_else(PoisonError::into_inner);
     match status {
+        _ if is_useless.into_inner() && !run.is_stopped() => Err(Error(complaint)),
         Some(status) if status.success() => Ok(()),
         Some(status) if complaint.is_empty() => Err(Error(format!("{name} failed: {status}"))),
         Some(_) => Err(Error(complaint)),
@@ -88,8 +101,17 @@ fn lines(from: Option<impl Read>, mut read: impl FnMut(&str)) {
 
 // --- yt-dlp ---------------------------------------------------------------------
 
+/// How often it tries to get each part of a video again.
+const TRIES: &str = "20";
+
 static YT_DLP_PROGRESS: LazyLock<Regex> =
     LazyLock::new(|| regex(r"^SABIKO\|\s*([\d.]+)%\|([^|]*)\|(.*)$"));
+
+static YT_DLP_PARTS: LazyLock<Regex> = LazyLock::new(|| regex(r"Total fragments: (\d+)"));
+/// It tries to get one for the last time.
+static YT_DLP_LAST_TRY: LazyLock<Regex> =
+    LazyLock::new(|| regex(&format!(r"Retrying fragment (\d+) \({TRIES}/")));
+static YT_DLP_MISSING: LazyLock<Regex> = LazyLock::new(|| regex(r"fragment (\d+) not found"));
 
 fn with_yt_dlp(
     downloads: &Downloads,
@@ -101,7 +123,9 @@ fn with_yt_dlp(
     let mut command = command(program);
     command
         .args(["--newline", "--no-colors", "--no-playlist", "--no-mtime"])
-        .args(["-N", "8", "--fragment-retries", "20", "--retries", "10"])
+        .args(["-N", "8", "--fragment-retries", TRIES, "--retries", "10"])
+        // By itself it leaves out what it can't get, and says it went well.
+        .arg("--no-skip-unavailable-fragments")
         .args(["--merge-output-format", "mp4", "--progress-template"])
         .arg("download:SABIKO|%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s")
         .arg("-o")
@@ -118,7 +142,11 @@ fn with_yt_dlp(
     }
     // After "--" comes an address, never one of its options.
     command.args(["--", &stream.url]);
+    let mut parts = 0;
+    let mut missing = None;
     let read = |line: &str| {
+        parts = read_part(&YT_DLP_PARTS, line).unwrap_or(parts);
+        missing = missing.or_else(|| read_part(&YT_DLP_LAST_TRY, line));
         if let Some((progress, speed, left)) = read_yt_dlp(line) {
             downloads.update(run, |d| {
                 d.progress = progress;
@@ -127,7 +155,30 @@ fn with_yt_dlp(
             });
         }
     };
-    follow(run, &mut command, |line| line.contains("ERROR"), read)
+    // Of the errors after a missing part, that one says nothing about it.
+    let understand = |line: &str| match line {
+        line if line.contains("ERROR") && !line.contains("write to closed file") => Said::Complaint,
+        _ => Said::Nothing,
+    };
+    follow(run, &mut command, understand, read).map_err(|e| {
+        let is_part = e.0.contains("Giving up") || e.0.contains("unable to continue");
+        match read_part(&YT_DLP_MISSING, &e.0).or(missing) {
+            _ if !is_part || parts == 0 => e,
+            Some(part) => is_missing(&format!("Part {part} of {parts} of the video")),
+            None => is_missing("A part of the video"),
+        }
+    })
+}
+
+fn is_missing(what: &str) -> Error {
+    Error(format!(
+        "{what} couldn't be downloaded, so it wasn't saved. Try again, or download it from another source."
+    ))
+}
+
+/// The part of the video that a line is about.
+fn read_part(pattern: &Regex, line: &str) -> Option<u32> {
+    pattern.captures(line)?[1].parse().ok()
 }
 
 fn read_yt_dlp(line: &str) -> Option<(f32, String, String)> {
@@ -154,12 +205,15 @@ fn with_ffmpeg(
     let length = playlist_length(stream).or_else(|| probe_length(run, program, stream));
     let mut command = command(program);
     command
-        .args(["-y", "-nostdin", "-hide_banner", "-loglevel", "error"])
+        .args(["-y", "-nostdin", "-hide_banner"])
+        // Parts of the stream it can't get are only a warning to it.
+        .args(["-loglevel", "level+warning"])
         .args(["-progress", "pipe:1"])
         .args(input_options(program, stream))
         .args(["-i", &stream.url, "-map", "0:v?", "-map", "0:a?"])
         .args(["-c", "copy", "-movflags", "+faststart"])
         .arg(to);
+    let mut so_far = 0.0;
     // How many times faster than it plays.
     let mut pace = 0.0;
     let read = |line: &str| match line.split_once('=') {
@@ -168,6 +222,7 @@ fn with_ffmpeg(
             if let Ok(done) = value.parse::<f64>().map(|us| us / 1e6)
                 && done >= 0.0
             {
+                so_far = done;
                 downloads.update(run, |d| show_ffmpeg(d, done, length, pace));
             }
         }
@@ -178,7 +233,33 @@ fn with_ffmpeg(
         }
         _ => {}
     };
-    follow(run, &mut command, |_| true, read)
+    let tries_again = hls_has(program, "seg_max_retry");
+    let understand = |line: &str| match line {
+        line if is_cut(line, tries_again) => Said::Useless,
+        line if line.contains("[error]") || line.contains("[fatal]") => Said::Complaint,
+        _ => Said::Nothing,
+    };
+    follow(run, &mut command, understand, read).map_err(|e| {
+        if is_cut(&e.0, tries_again) {
+            is_missing(&format!(
+                "A part of the video after about {}",
+                clock(so_far)
+            ))
+        } else {
+            Error(e.0.replace("[error] ", "").replace("[fatal] ", ""))
+        }
+    })
+}
+
+/// Whether ffmpeg says that it goes on without a part of the stream. Newer
+/// versions, which can try again, say so once they gave it up.
+fn is_cut(line: &str, tries_again: bool) -> bool {
+    let is_left_out = if tries_again {
+        line.contains("failed too many times, skipping")
+    } else {
+        line.contains("Failed to open segment")
+    };
+    is_left_out || line.contains("Stream ends prematurely")
 }
 
 fn show_ffmpeg(download: &mut Download, done: f64, length: Option<f64>, pace: f64) {
@@ -197,7 +278,9 @@ fn show_ffmpeg(download: &mut Download, done: f64, length: Option<f64>, pace: f6
 fn input_options(program: &Path, stream: &Stream) -> Vec<String> {
     let mut options = Vec::new();
     let mut add = |name: &str, value: &str| options.extend([name.to_owned(), value.to_owned()]);
-    if is_picky(program) {
+    // From 7.1 on it refuses the parts of a stream that are named like
+    // something else, unless told not to.
+    if hls_has(program, "extension_picky") {
         add("-extension_picky", "0");
     }
     if !stream.referrer.is_empty() {
@@ -214,17 +297,21 @@ fn input_options(program: &Path, stream: &Stream) -> Vec<String> {
     options
 }
 
-/// ffmpeg from 7.1 on refuses the parts of a stream that are named like
-/// something else, unless told not to; older ones don't know the option.
-fn is_picky(program: &Path) -> bool {
-    static IS_PICKY: Mutex<Option<bool>> = Mutex::new(None);
-    let mut known = IS_PICKY.lock().unwrap_or_else(PoisonError::into_inner);
-    *known.get_or_insert_with(|| {
+/// Whether this ffmpeg has an option for streams in parts: older ones don't
+/// know them all.
+fn hls_has(program: &Path, option: &str) -> bool {
+    static HELP: Mutex<Option<String>> = Mutex::new(None);
+    let mut known = HELP.lock().unwrap_or_else(PoisonError::into_inner);
+    let help = known.get_or_insert_with(|| {
         let help = command(program)
             .args(["-hide_banner", "-h", "demuxer=hls"])
             .output();
-        help.is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("extension_picky"))
-    })
+        help.map_or_else(
+            |_| String::new(),
+            |o| String::from_utf8_lossy(&o.stdout).into_owned(),
+        )
+    });
+    help.contains(option)
 }
 
 fn probe_length(run: &Run, ffmpeg: &Path, stream: &Stream) -> Option<f64> {
@@ -238,7 +325,7 @@ fn probe_length(run: &Run, ffmpeg: &Path, stream: &Stream) -> Option<f64> {
     let read = |line: &str| {
         *length.lock().unwrap_or_else(PoisonError::into_inner) = line.parse().ok();
     };
-    follow(run, &mut command, |_| true, read).ok()?;
+    follow(run, &mut command, |_| Said::Complaint, read).ok()?;
     let length = *length.lock().unwrap_or_else(PoisonError::into_inner);
     length.filter(|l| *l > 0.0)
 }
@@ -291,7 +378,12 @@ fn read_playlist(text: &str) -> Option<Playlist> {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write;
+    use std::net::TcpListener;
+
     use super::*;
+    use crate::db::Db;
+    use crate::desktop::Window;
 
     #[test]
     fn reads_what_yt_dlp_says() {
@@ -302,6 +394,99 @@ mod tests {
         let unknown = read_yt_dlp("SABIKO|0.0%|Unknown B/s|Unknown").unwrap();
         assert_eq!(unknown, (0.0, String::new(), String::new()));
         assert_eq!(read_yt_dlp("[hlsnative] Total fragments: 5"), None);
+    }
+
+    #[test]
+    fn tells_what_is_missing() {
+        let retry =
+            "[download] Got error: HTTP Error 404: Not Found. Retrying fragment 6 (20/20)...";
+        assert_eq!(read_part(&YT_DLP_LAST_TRY, retry), Some(6));
+        let earlier = retry.replace("(20/", "(2/");
+        assert_eq!(read_part(&YT_DLP_LAST_TRY, &earlier), None);
+        let gone = "ERROR: fragment 6 not found, unable to continue";
+        assert_eq!(read_part(&YT_DLP_MISSING, gone), Some(6));
+        let opening = "[hls @ 0x55] [warning] Failed to open segment 5 of playlist 0";
+        assert!(is_cut(opening, false) && !is_cut(opening, true));
+        let gave_up =
+            "[hls @ 0x55] [warning] Segment 5 of playlist 0 failed too many times, skipping";
+        assert!(is_cut(gave_up, true));
+        let cut = "[http @ 0x55] [error] Stream ends prematurely at 51042, should be 102084";
+        assert!(is_cut(cut, true));
+        assert!(!is_cut("[mpegts @ 0x55] [warning] Packet corrupt", false));
+    }
+
+    /// A stream of three parts. One of them may not be there, or only half.
+    fn serve(part: Vec<u8>, missing: &'static str, cut: &'static str) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}/a.m3u8", listener.local_addr().unwrap());
+        thread::spawn(move || {
+            for mut connection in listener.incoming().flatten() {
+                let mut asked = String::new();
+                let mut request = BufReader::new(&connection);
+                request.read_line(&mut asked).unwrap();
+                let mut line = String::from("-");
+                while !line.trim().is_empty() {
+                    line.clear();
+                    request.read_line(&mut line).unwrap();
+                }
+                let path = asked.split(' ').nth(1).unwrap_or_default();
+                let playlist = "#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXTINF:1,\n0.ts\n#EXTINF:1,\n\
+                                1.ts\n#EXTINF:1,\n2.ts\n#EXT-X-ENDLIST\n";
+                let (status, body) = match path {
+                    "/a.m3u8" => ("200 OK", playlist.as_bytes()),
+                    path if path == missing => ("404 Not Found", &b""[..]),
+                    _ => ("200 OK", part.as_slice()),
+                };
+                let length = body.len();
+                let body = &body[..if path == cut { length / 2 } else { length }];
+                let head = format!(
+                    "HTTP/1.1 {status}\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n"
+                );
+                let _ = connection.write_all(&[head.as_bytes(), body].concat());
+            }
+        });
+        address
+    }
+
+    #[test]
+    #[ignore = "it runs yt-dlp and ffmpeg"]
+    fn keeps_nothing_with_a_part_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        let part = dir.path().join("part.ts");
+        let made = command(find_program("ffmpeg").unwrap())
+            .args([
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc=size=320x180:rate=24:duration=1",
+            ])
+            .args(["-c:v", "mpeg2video"])
+            .arg(&part)
+            .output();
+        assert!(made.unwrap().status.success());
+        let part = std::fs::read(part).unwrap();
+        let downloads = Downloads::new(Arc::new(Db::in_memory()), Window::default());
+        downloads.add(Download::default()).unwrap();
+        let run = downloads.next().unwrap();
+        let get = |downloader, missing, cut| {
+            // Every download has a folder of its own.
+            let folder = tempfile::tempdir().unwrap();
+            let to = folder.path().join("video.mp4");
+            let stream = Stream {
+                url: serve(part.clone(), missing, cut),
+                ..Stream::default()
+            };
+            fetch(&downloads, &run, downloader, &stream, &to).map_err(|e| e.0)?;
+            Ok::<_, String>(to.is_file())
+        };
+        for downloader in [Downloader::Auto, Downloader::Ffmpeg] {
+            assert_eq!(get(downloader, "", ""), Ok(true), "{downloader:?}");
+            for (missing, cut) in [("/1.ts", ""), ("/2.ts", ""), ("", "/1.ts")] {
+                let said = get(downloader, missing, cut);
+                let said = said.unwrap_err();
+                assert!(said.contains("couldn't be downloaded"), "{said}");
+            }
+        }
     }
 
     #[test]

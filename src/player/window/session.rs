@@ -8,27 +8,23 @@ use std::time::Instant;
 use egui::TextureId;
 use serde::Deserialize;
 
-use super::mpv::{Event, Format, Mpv, Value};
+use super::mpv::{self, Event, Format, Mpv, Value};
 use super::render::{Graphics, Renderer};
 use crate::aniskip::{self, Skip, SkipKind};
 use crate::backend::Backend;
-use crate::history;
 use crate::jobs::Task;
 use crate::paths;
 use crate::player::Source;
-use crate::player::recovery::{Cause, Stop};
+use crate::player::recovery::{Cause, End, RECONNECT, Stop};
 use crate::player::request::Request;
 use crate::player::tracker::Tracker;
 use crate::player::tracks::{
-    self, SubChoice, Track, TrackKind, delay_key, header_list, read_tracks,
+    self, SubChoice, Track, TrackKind, delay_key, header_list, read_tracks, read_waiting_tracks,
 };
 use crate::settings::{SubtitleBackground, SubtitlePosition, SubtitleStyle};
 use crate::theme;
 use crate::torrents::stream;
 use crate::util::Result;
-
-/// A stream over this long before its end, in seconds, isn't over.
-const EARLY: f64 = 20.0;
 
 /// The folder with the font of subtitles, which mpv reads from a file.
 fn own_fonts() -> Result<String> {
@@ -126,6 +122,11 @@ struct Playing {
     skipped: Vec<f64>,
     /// The subtitles to go back to when they're turned on again.
     last_subtitles: Option<i64>,
+    /// How many of its subtitle files mpv still has to open. None show until
+    /// then, unless some are picked by hand.
+    adding: usize,
+    /// The file's kind, as mpv names it.
+    format: String,
 }
 
 /// The player: made once, when something is first played, and kept.
@@ -135,6 +136,8 @@ pub struct Player {
     pub(super) mpv: Mpv,
     pub(super) backend: Arc<Backend>,
     playing: Option<Playing>,
+    /// The number of what's playing, for mpv's answers.
+    number: u64,
     pub(super) state: State,
     /// What was skipped just now, until it was told.
     said: Option<SkipKind>,
@@ -184,7 +187,6 @@ impl Player {
             ("demuxer-max-bytes", "128MiB"),
             ("demuxer-max-back-bytes", "48MiB"),
             ("network-timeout", "20"),
-            // A connection that's cut is made again where it was.
             ("stream-lavf-o", RECONNECT),
         ];
         let wake = {
@@ -221,6 +223,7 @@ impl Player {
             mpv,
             backend,
             playing: None,
+            number: mpv::FIRST_ASKED,
             said: None,
             state: State {
                 speed: 1.0,
@@ -242,6 +245,9 @@ impl Player {
 
     pub fn play(&mut self, request: Request) {
         self.stop();
+        // What there's still to tell of the file before isn't about this one.
+        self.update();
+        self.number += 1;
         self.state.waiting = true;
         self.mpv.set("start", &format!("{:.3}", request.start));
         self.mpv.set("referrer", &request.stream.referrer);
@@ -252,6 +258,9 @@ impl Player {
         let is_torrent = request.torrent.is_some();
         self.mpv
             .set("cache", if is_torrent { "yes" } else { "auto" });
+        // The file's own subtitles wait for those in other files.
+        let has_more = request.other_subtitles().next().is_some();
+        self.mpv.set("sid", if has_more { "no" } else { "auto" });
         self.mpv.set_flag("pause", false);
         self.mpv.command(&["loadfile", &request.stream.url]);
         self.playing = Some(Playing {
@@ -261,6 +270,8 @@ impl Player {
             finding_skips: None,
             skipped: Vec::new(),
             last_subtitles: None,
+            adding: 0,
+            format: String::new(),
         });
     }
 
@@ -425,7 +436,8 @@ impl Player {
     }
 
     /// Shows subtitles from a file of the user's own.
-    pub fn add_subtitles(&self, file: &Path) {
+    pub fn add_subtitles(&mut self, file: &Path) {
+        self.pick_subtitles();
         self.mpv
             .command(&["sub-add", &file.to_string_lossy(), "select"]);
     }
@@ -433,6 +445,9 @@ impl Player {
     /// Switches a track by hand, which its anime's next episodes follow.
     /// `None` turns subtitles off.
     pub fn choose_track(&mut self, kind: TrackKind, id: Option<i64>) {
+        if kind == TrackKind::Sub {
+            self.pick_subtitles();
+        }
         self.select(kind, id);
         let Some(playing) = &self.playing else {
             return;
@@ -458,6 +473,13 @@ impl Player {
         });
         if let Err(e) = saved {
             crate::log!("tracks: {e}");
+        }
+    }
+
+    /// Those picked by hand stay, whatever else is still opened.
+    fn pick_subtitles(&mut self) {
+        if let Some(playing) = &mut self.playing {
+            playing.adding = 0;
         }
     }
 
@@ -509,12 +531,14 @@ impl Player {
             match event {
                 Event::Property(name, value) => self.set_property(name, value),
                 Event::FileLoaded => self.file_loaded(),
-                Event::Finished if self.playing.is_some() => {
-                    outcome = Some(if self.has_ended_early() {
-                        self.stopped("The video stopped early.".to_owned(), Cause::EndedEarly)
-                    } else {
-                        self.finished();
-                        Outcome::Finished
+                Event::Done(number) if number == self.number => self.subtitles_added(),
+                Event::Finished if self.playing.as_ref().is_some_and(|p| p.is_loaded) => {
+                    outcome = Some(match self.ended_early() {
+                        Some(reason) => self.stopped(reason.to_owned(), Cause::EndedEarly),
+                        None => {
+                            self.finished();
+                            Outcome::Finished
+                        }
                     });
                 }
                 Event::Failed(reason) if self.playing.is_some() => {
@@ -524,7 +548,7 @@ impl Player {
                     };
                     outcome = Some(self.stopped(reason, cause));
                 }
-                Event::Finished | Event::Failed(_) => {}
+                Event::Finished | Event::Failed(_) | Event::Done(_) => {}
                 Event::Picture(picture) => self.save_screenshot(picture),
             }
         }
@@ -567,14 +591,11 @@ impl Player {
         self.state.duration = self.mpv.number("duration").unwrap_or(0.0);
         self.state.tracks = read_tracks(&self.mpv.text("track-list").unwrap_or_default());
         self.state.chapters = read_chapters(&self.mpv.text("chapter-list").unwrap_or_default());
+        playing.format = self.mpv.text("file-format").unwrap_or_default();
         let request = &playing.request;
-        let subtitles = &request.stream.subtitles;
-        if !subtitles.is_empty() {
-            self.mpv.command(&["sub-add", subtitles, "select"]);
-        }
-        for file in &request.subtitles {
-            let file = file.to_string_lossy();
-            self.mpv.command(&["sub-add", &file, "auto"]);
+        for file in request.other_subtitles() {
+            self.mpv.ask(&["sub-add", &file, "auto"], self.number);
+            playing.adding += 1;
         }
         let delay = request
             .tracked()
@@ -586,19 +607,44 @@ impl Player {
         if let Some(id) = choice.audio {
             self.select(TrackKind::Audio, Some(id));
         }
-        match choice.sub {
+        if self.playing.as_ref().is_some_and(|p| p.adding == 0) {
+            self.show_subtitles(choice.sub);
+        }
+    }
+
+    fn show_subtitles(&mut self, choice: Option<SubChoice>) {
+        match choice {
             Some(SubChoice::Track(id)) => self.select(TrackKind::Sub, Some(id)),
             Some(SubChoice::Off) => self.select(TrackKind::Sub, None),
             None => {}
         }
     }
 
-    /// Some sites cut a stream off, which looks like its end.
-    fn has_ended_early(&self) -> bool {
-        let is_stream = self
-            .request()
-            .is_some_and(|r| r.source == history::Source::Online);
-        is_stream && self.state.position < self.state.duration - EARLY
+    /// One of its subtitle files is open, or can't be. After the last, it's
+    /// chosen from all there are.
+    fn subtitles_added(&mut self) {
+        let Some(playing) = self.playing.as_mut().filter(|p| p.adding > 0) else {
+            return;
+        };
+        playing.adding -= 1;
+        if playing.adding == 0 {
+            let waiting = read_waiting_tracks(&self.mpv.text("track-list").unwrap_or_default());
+            let choice = tracks::choose_for(&self.backend, &playing.request, &waiting);
+            self.state.tracks = waiting;
+            self.show_subtitles(choice.sub);
+        }
+    }
+
+    /// Why what's over now can't be at its end.
+    fn ended_early(&self) -> Option<&'static str> {
+        let playing = self.playing.as_ref()?;
+        let end = End {
+            request: &playing.request,
+            position: self.state.position,
+            duration: self.state.duration,
+            format: &playing.format,
+        };
+        end.is_early().then(|| end.reason())
     }
 
     /// It stopped before its end: remembers where.
@@ -697,10 +743,6 @@ impl Player {
         }
     }
 }
-
-/// For what ffmpeg reads from the web.
-const RECONNECT: &str =
-    "reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_delay_max=5";
 
 fn read_chapters(json: &str) -> Vec<Chapter> {
     serde_json::from_str(json).unwrap_or_default()

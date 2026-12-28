@@ -1,5 +1,6 @@
 //! From what the user wants to watch to something mpv can open.
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -15,9 +16,9 @@ use crate::providers::TorrentResult;
 use crate::settings::{PlaybackSettings, Screen};
 use crate::share::Playable;
 use crate::torrents;
-use crate::torrents::stream::Streamer;
+use crate::torrents::stream::{Streamer, Wanted};
 use crate::util::text::{first_non_empty, folded};
-use crate::util::{Error, Result, files};
+use crate::util::{Error, Result, files, unix_now};
 
 /// What to watch.
 #[derive(Debug, Clone, PartialEq)]
@@ -128,10 +129,22 @@ impl Request {
         (self.source == Source::Local || self.torrent.is_some()) && !self.stream.headers.is_empty()
     }
 
+    /// It's a file on this computer: nothing about it gets better by itself.
+    pub fn is_here(&self) -> bool {
+        self.source == Source::Local && !self.is_shared()
+    }
+
     /// The source after the one that plays.
     pub fn next_source(&self) -> Option<&Stream> {
         let at = self.sources.iter().position(|s| *s == self.stream)?;
         self.sources.get(at + 1)
+    }
+
+    /// The addresses of the subtitles that aren't in the video's own file.
+    pub fn other_subtitles(&self) -> impl Iterator<Item = Cow<'_, str>> {
+        let streamed = Some(Cow::from(&self.stream.subtitles));
+        let files = self.subtitles.iter().map(|file| file.to_string_lossy());
+        streamed.into_iter().filter(|s| !s.is_empty()).chain(files)
     }
 
     /// The same from another source, or from another time.
@@ -235,6 +248,12 @@ fn next_episode(backend: &Backend, request: &Request, id: MediaId, episode: i32)
     if total > 0 && next > total {
         return None;
     }
+    let play = request.other(id, next);
+    let is_here =
+        || matches!(play, Play::Torrent(..)) || backend.files().episode(id, next).is_some();
+    if !is_out(request.media.as_ref()?, next, unix_now()) && !is_here() {
+        return None;
+    }
     let episodes = episodes::known(&backend.db, id);
     let info = episodes.as_ref().and_then(|e| e.get(next));
     let number = format!("Episode {next}");
@@ -243,11 +262,18 @@ fn next_episode(backend: &Backend, request: &Request, id: MediaId, episode: i32)
     let number_too = (!name.is_empty()).then_some(number.as_str());
     let detail: Vec<_> = number_too.into_iter().chain(skipped).collect();
     Some(Next {
-        play: request.other(id, next),
+        play,
         title: first_non_empty([name, &number]).to_owned(),
         detail: detail.join(" · "),
         image: info.map_or_else(String::new, |i| i.image.clone()),
     })
+}
+
+/// Whether an episode was shown by `now`, as far as that's known: what's known
+/// of the anime may be some days old, and more be out since.
+fn is_out(media: &Media, episode: i32, now: i64) -> bool {
+    let next = media.next_airing_episode.as_ref();
+    next.is_none_or(|next| episode < next.episode || next.airing_at <= now)
 }
 
 /// Whether it's that file, whatever its path is like. Only looks at the disk
@@ -329,9 +355,12 @@ fn from_torrent(
         ));
     }
     let media = backend.media(id)?;
-    let magnet = torrents::magnet(backend, &torrent.result)?;
+    let magnet = || torrents::magnet(backend, &torrent.result);
     let (stream, episodes) = if Streamer::IS_HERE {
-        let opened = backend.torrents.streamer.open(&magnet, episode)?;
+        // Its page has the seasons before it, too.
+        let details = backend.anilist.known_details(id);
+        let wanted = Wanted::of(details.as_ref().unwrap_or(&media), episode);
+        let opened = backend.torrents.streamer.open(magnet, &wanted)?;
         let stream = Stream {
             url: opened.url,
             ..Stream::default()
@@ -340,7 +369,7 @@ fn from_torrent(
     } else {
         let there = backend
             .sharing
-            .play_torrent_there(backend, &magnet, episode)?;
+            .play_torrent_there(backend, &magnet()?, episode)?;
         (there.stream, torrent.episodes.clone())
     };
     Ok(Request {
@@ -375,4 +404,30 @@ fn resume_at(backend: &Backend, id: MediaId, episode: i32) -> f64 {
     }
     let watched = backend.history.of(id);
     watched.get(&episode).map_or(0.0, |w| w.resume_at())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::anilist::AiringEpisode;
+
+    #[test]
+    fn knows_what_is_out() {
+        let mut media = Media {
+            episodes: Some(12),
+            ..Media::default()
+        };
+        assert!(is_out(&media, 12, 1000));
+        media.next_airing_episode = Some(AiringEpisode {
+            airing_at: 2000,
+            episode: 6,
+            media: None,
+        });
+        assert!(is_out(&media, 5, 1000));
+        assert!(!is_out(&media, 6, 1000));
+        assert!(!is_out(&media, 7, 1000));
+        // Nobody asked AniList since.
+        assert!(is_out(&media, 6, 2000));
+        assert!(is_out(&media, 7, 900_000));
+    }
 }

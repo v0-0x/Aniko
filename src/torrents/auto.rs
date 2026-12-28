@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use super::release::plain_resolution;
 use super::search::search_words;
+use super::season::Season;
 use super::{magnet, provider, send};
 use crate::anilist::{Media, MediaId, MediaKind};
 use crate::backend::{Backend, NoticeKind};
@@ -238,6 +239,7 @@ fn run_rule(backend: &Backend, rule: &Rule) -> Result<usize> {
 struct Search {
     media: Arc<Media>,
     title: String,
+    season: Option<Season>,
     progress: i32,
     /// The episodes that are here, or were downloaded before.
     have: HashSet<i32>,
@@ -270,6 +272,7 @@ impl Search {
         let results = provider(backend, &rule.provider).search(&text)?;
         let numbers: HashSet<i32> = results.iter().filter_map(|r| r.episode_number).collect();
         Ok(Self {
+            season: Season::of(&media, &title),
             title,
             progress: entry.map_or(0, |e| e.progress),
             have: backend
@@ -375,11 +378,14 @@ fn skip(rule: &Rule, search: &Search, last: i32, result: &TorrentResult) -> Opti
     if result.seeders < rule.min_seeders {
         return because("Too few seeders");
     }
-    let title = library::parse_release(&result.name).title;
+    let release = library::parse_release(&result.name);
     let is_in_name =
         || normalize_title(&result.name).contains(normalize_title(&search.title).as_str());
-    if similarity(&title, &search.title) < 0.75 && !is_in_name() {
+    if similarity(&release.title, &search.title) < 0.75 && !is_in_name() {
         return because("Other title");
+    }
+    if search.season.as_ref().is_some_and(|s| s.is_other(&release)) {
+        return because("Other season");
     }
     if group_rank(rule, result).is_none() {
         return because("Other group");
@@ -456,6 +462,7 @@ fn last_episode(media: &Media, now: i64) -> i32 {
 mod tests {
     use super::*;
     use crate::torrents::release::describe;
+    use crate::torrents::season::tests::anime;
 
     const NOW: i64 = 1_700_000_000;
 
@@ -471,11 +478,10 @@ mod tests {
     }
 
     fn search(results: Vec<TorrentResult>) -> Search {
+        let media = anime(&["Sousou no Frieren", "Frieren"], 12, None);
         Search {
-            media: Arc::new(Media {
-                episodes: Some(12),
-                ..Media::default()
-            }),
+            season: Season::of(&media, "Frieren"),
+            media: Arc::new(media),
             title: "Frieren".into(),
             progress: 1,
             have: HashSet::from([3]),
@@ -520,6 +526,12 @@ mod tests {
             ("[A] Frieren (01-12) [1080p]", "Batch"),
             ("[A] Frieren [1080p]", "No episode number"),
             ("[A] Bleach - 02 [1080p]", "Other title"),
+            ("Frieren S01E02 1080p WEB H264-A", "Grab"),
+            ("[A] Frieren S2 - 02 [1080p]", "Other season"),
+            (
+                "[A] Sousou no Frieren 2nd Season - 02 [1080p]",
+                "Other season",
+            ),
         ] {
             assert_eq!(verdict_of(&rule, name), expected, "{name}");
         }

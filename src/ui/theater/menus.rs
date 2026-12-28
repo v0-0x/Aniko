@@ -74,7 +74,7 @@ impl Theater {
         let dropped = ui.input(|i| i.raw.dropped_files.clone());
         for file in dropped {
             if is_subtitles(file.path())
-                && let Some(player) = &self.player
+                && let Some(player) = &mut self.player
             {
                 player.add_subtitles(file.path());
             }
