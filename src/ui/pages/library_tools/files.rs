@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use egui::{RichText, Sense, vec2};
+use egui::{Id, RichText, Sense, UiBuilder, vec2};
 use lucide_icons::Icon;
 
 use crate::anilist::MediaId;
@@ -111,7 +111,12 @@ impl Files {
         ui.add_space(8.0);
         if !shown.is_empty() {
             framed_rows(ui, HEIGHT, shown.len(), |ui, index| {
-                show_row(ui, cx, shown[index]);
+                // By the file and not its place: that changes when others
+                // come, and what's being typed stays with its file.
+                let row = shown[index];
+                let id = Id::unique(("file", &row.file.path));
+                let builder = UiBuilder::new().scope_id(id).max_rect(ui.max_rect());
+                show_row(&mut ui.new_child(builder), cx, row);
             });
         }
     }
