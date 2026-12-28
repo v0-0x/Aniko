@@ -1,7 +1,7 @@
 // Reading a manga: pages side by side like the book, one by one, or as one
 // long strip.
 
-import { api, attempt, el, fill, icon, iconButton, loading, menu, query, state } from "./ui.js";
+import { api, attempt, el, fill, icon, iconButton, loading, menu, query, state, word } from "./ui.js";
 
 /** How many pages tell whether a chapter comes in strips. */
 const SAMPLE = 6;
@@ -212,6 +212,7 @@ export async function reader(root, [id, provider, chapterId]) {
     previous.disabled = at.chapter === 0;
     next.disabled = at.chapter === chapters.length - 1;
     sheets.forEach((s) => s.image && (s.image.src = ""));
+    sheets = [];
     fill(title, el("strong", null, name(chapter())));
     fill(stage, loading());
     left.hidden = true;
@@ -221,7 +222,7 @@ export async function reader(root, [id, provider, chapterId]) {
     try {
       const pages = await api(`manga/${id}/pages` + query(ask));
       if (mine !== turn) return;
-      sheets = [];
+      if (!pages) throw new Error("This chapter has no pages.");
       for (let page = 0; page < pages; page += 1) {
         sheets.push({ address: `/api/manga/${id}/page` + query(Object.assign({ page: String(page) }, ask)), look: null, image: null });
       }
@@ -237,13 +238,17 @@ export async function reader(root, [id, provider, chapterId]) {
       isStrip = strips * 2 > looks.length;
       if (isStrip !== wasStrip || mode === "double") show();
     } catch (e) {
-      if (mine === turn) fill(stage, el("p.said", null, e.message));
+      if (mine === turn) fill(stage, missing(e.message, () => openChapter(at)));
     }
   };
   const goOn = () => at.chapter + 1 < chapters.length && openChapter({ chapter: at.chapter + 1, page: 0 });
   const goBack = (page) => at.chapter > 0 && openChapter({ chapter: at.chapter - 1, page });
 
-  /** Loads a page. It's tried again when it's wanted again. */
+  /** What stands where a chapter or a page would. */
+  const missing = (text, again) => el("div.missing-page", null, el("p.said", null, text), word("refresh", "Try again", again));
+
+  /** Loads a page, and gives whether it's there. It's tried again when it's
+   * wanted again. */
   const load = (sheet) => {
     if (sheet.loading) return sheet.loading;
     const image = new Image();
@@ -253,11 +258,11 @@ export async function reader(root, [id, provider, chapterId]) {
     sheet.loading = new Promise((done) => {
       image.addEventListener("load", () => {
         sheet.look = lookAt(image);
-        done();
+        done(true);
       });
       image.addEventListener("error", () => {
         sheet.loading = null;
-        done();
+        done(false);
       });
     });
     image.src = sheet.address;
@@ -295,6 +300,7 @@ export async function reader(root, [id, provider, chapterId]) {
 
   let watch = null;
   const show = () => {
+    if (!sheets.length) return;
     if (watch) watch.disconnect();
     watch = null;
     const isLong = isStrip || mode === "long-strip";
@@ -305,6 +311,9 @@ export async function reader(root, [id, provider, chapterId]) {
     if (isLong) showStrip();
     else showSpread();
   };
+
+  /** What wasn't seen isn't read. */
+  const isWhole = (spread) => spread.every((p) => sheets[p].image && sheets[p].image.naturalWidth > 0);
 
   const showSpread = () => {
     const all = spreads();
@@ -325,19 +334,28 @@ export async function reader(root, [id, provider, chapterId]) {
       });
     const shape = (p) => (sheets[p].look ? sheets[p].look.ratio : USUAL);
     const wide = pages.reduce((sum, p) => sum + shape(p), 0);
+    const isLastSpread = index === all.length - 1;
     pages.forEach((p) => {
-      sheets[p].image.style.width = (shape(p) / wide) * 100 + "%";
-      load(sheets[p]);
+      const { image } = sheets[p];
+      const width = (shape(p) / wide) * 100 + "%";
+      image.style.width = width;
+      load(sheets[p]).then((isThere) => {
+        if (mine !== turn || !image.isConnected) return;
+        if (isThere) return void (isLastSpread && keepPlace(spread, isWhole(spread)));
+        const instead = missing("This page couldn't be loaded.", showSpread);
+        instead.style.width = width;
+        image.replaceWith(instead);
+      });
     });
     fill(stage, el("div.spread", { class: pages.length > 1 ? "of-two" : "" }, pages.map((p) => sheets[p].image)));
     const isFirst = index === 0 && at.chapter === 0;
-    const isLast = index === all.length - 1 && at.chapter === chapters.length - 1;
+    const isLast = isLastSpread && at.chapter === chapters.length - 1;
     const isRtl = direction === "rtl";
     left.hidden = isRtl ? isLast : isFirst;
     right.hidden = isRtl ? isFirst : isLast;
     left.setAttribute("aria-label", isRtl ? "Next page" : "Previous page");
     right.setAttribute("aria-label", isRtl ? "Previous page" : "Next page");
-    keepPlace(spread, index === all.length - 1);
+    keepPlace(spread, isLastSpread && isWhole(spread));
     // A phone's memory doesn't hold a whole volume.
     sheets.forEach((sheet, p) => {
       if (sheet.image && (p < spread[0] - 6 || p > spread[0] + 12) && p >= SAMPLE) {
@@ -347,6 +365,7 @@ export async function reader(root, [id, provider, chapterId]) {
     });
   };
   const turnPage = (isForward) => {
+    if (!sheets.length) return;
     const all = spreads();
     const index = Math.max(0, all.findIndex((s) => s[s.length - 1] >= at.page));
     const next = all[index + (isForward ? 1 : -1)];
@@ -355,6 +374,13 @@ export async function reader(root, [id, provider, chapterId]) {
       showSpread();
     } else if (isForward) goOn();
     else goBack(Number.MAX_SAFE_INTEGER);
+  };
+
+  const bring = async (sheet, leaf) => {
+    if (leaf.contains(sheet.image)) return;
+    const isThere = await load(sheet);
+    leaf.classList.toggle("wait", !isThere);
+    fill(leaf, isThere ? sheet.image : missing("This page couldn't be loaded.", () => bring(sheet, leaf)));
   };
 
   const showStrip = () => {
@@ -371,10 +397,7 @@ export async function reader(root, [id, provider, chapterId]) {
         seen.forEach((s) => {
           const sheet = sheets[Number(s.target.dataset.page)];
           if (!s.isIntersecting || !sheet) return;
-          load(sheet).then(() => {
-            s.target.classList.remove("wait");
-            if (!s.target.firstChild && sheet.image) s.target.append(sheet.image);
-          });
+          bring(sheet, s.target);
         }),
       { root: stage, rootMargin: "2500px" },
     );
