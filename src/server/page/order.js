@@ -1,8 +1,11 @@
 // A franchise's watch order: the story's, the release order, and its movies
 // apart. The story's can be changed; that's kept with the user's settings.
 
-import { api, attempt, el, fill, filled, icon, iconButton, chip, picture, plural, word } from "./ui.js";
+import {
+  api, attempt, chip, dialog, el, field, fill, filled, icon, iconButton, offer, picture, plural, state, toast, word,
+} from "./ui.js";
 import { formatName } from "./cards.js";
+import { app } from "./shell.js";
 
 const VIEWS = [["story", "Story"], ["release", "Release"], ["movies", "Movies"]];
 
@@ -102,6 +105,7 @@ export function watchOrder(media) {
         order = await load(edit);
         show();
       });
+    const edited = () => ({ order: all.map((one) => one.media.id), hidden: Array.from(hidden) });
     draw();
     fill(
       box,
@@ -111,12 +115,34 @@ export function watchOrder(media) {
       el(
         "div.buttons",
         null,
-        filled("check", "Save", () => save({ order: all.map((one) => one.media.id), hidden: Array.from(hidden) }), { class: "small" }),
+        filled("check", "Save", () => save(edited()), { class: "small" }),
         word(null, "Cancel", show, { class: "small quiet" }),
         order.isEdited && word("undo", "Back to Aniko's order", () => save(null), { class: "small quiet" }),
+        word("flag", "Report wrong order", () => report(edited()), { class: "small quiet" }),
       ),
+      el("p.note", null, "Report wrong order saves a file to attach to a bug report."),
     );
   };
+
+  /** Asks what's wrong, and keeps that with both orders in a file. */
+  const report = (edit) =>
+    dialog(
+      ["Report wrong order", "Saves a file with both orders, to attach to a bug report."],
+      (body, close) => {
+        const note = field("What's wrong with it? (optional)", "", null, { maxlength: 4000 });
+        const save = async () => {
+          if (!(await attempt(() => api(`anime/${media.id}/order/report`, { edit, note: note.value })))) return;
+          close();
+          const said = "Report saved in the folder watch-order-reports";
+          if (state.app.isHere && !app) offer(said, "Open folder", () => attempt(() => api("computer/open", {})));
+          else toast(`${said}, where Aniko keeps its data`);
+        };
+        note.addEventListener("keydown", (e) => e.key === "Enter" && save());
+        body.append(note, el("footer", null, filled("check", "Save the file", save), word(null, "Cancel", close, { class: "quiet" })));
+      },
+      null,
+      460,
+    );
 
   // --- showing it ---
 

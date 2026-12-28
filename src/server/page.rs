@@ -76,6 +76,7 @@ const ICONS: &[(&str, Icon)] = &[
     ("film", Icon::Film),
     ("filter", Icon::SlidersHorizontal),
     ("first", Icon::ChevronsLeft),
+    ("flag", Icon::Flag),
     ("folder", Icon::HardDrive),
     ("folderInput", Icon::FolderInput),
     ("folderOpen", Icon::FolderOpen),
