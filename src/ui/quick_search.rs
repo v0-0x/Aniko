@@ -46,7 +46,8 @@ impl QuickSearch {
     pub fn show(&mut self, ui: &Context, cx: &mut Cx<'_>) -> bool {
         self.search(ui, cx);
         let is_typed = self.text.trim().chars().count() > 1;
-        let found: Vec<Arc<Media>> = match self.found.get().filter(|_| is_typed) {
+        let is_shown = is_typed && self.found.error().is_none();
+        let found: Vec<Arc<Media>> = match self.found.get().filter(|_| is_shown) {
             Some(page) => page.media.clone(),
             None => Vec::new(),
         };
@@ -61,7 +62,9 @@ impl QuickSearch {
         self.chosen = self.chosen.min(found.len().saturating_sub(1));
         let is_moved = self.chosen != before;
         let is_entered = pressed(Key::Enter);
-        let mut opened = found.get(self.chosen).filter(|_| is_entered).cloned();
+        let is_current = self.is_current();
+        let chosen = found.get(self.chosen).filter(|_| is_current);
+        let mut opened = chosen.filter(|_| is_entered).cloned();
         // Without anything to open, the search page looks further.
         let text = self.text.trim().to_owned();
         let mut looks_further = is_entered && opened.is_none() && !text.is_empty();
@@ -86,7 +89,7 @@ impl QuickSearch {
                     list.show(ui, |ui| {
                         ui.set_width(WIDTH - 2.0 * LIST_SIDE);
                         for (index, media) in found.iter().enumerate() {
-                            let is_chosen = index == self.chosen;
+                            let is_chosen = is_current && index == self.chosen;
                             let response = row(ui, cx, media, is_chosen);
                             if is_chosen && is_moved {
                                 response.scroll_to_me(None);
@@ -124,6 +127,11 @@ impl QuickSearch {
             cx.open_media(media);
         }
         opened.is_none() && !shown.should_close()
+    }
+
+    /// What was found is what's typed now, not what was before.
+    fn is_current(&self) -> bool {
+        self.wait_until == 0.0 && !self.found.is_loading() && self.found.error().is_none()
     }
 
     fn head(&mut self, ui: &mut egui::Ui, cx: &Cx<'_>) {
