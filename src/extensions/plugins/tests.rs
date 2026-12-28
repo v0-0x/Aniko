@@ -229,9 +229,7 @@ fn adds_buttons_and_pages() {
 
 #[test]
 fn hears_what_happens() {
-    let (extension, plugin) = plugin(
-        &json!({}),
-        r#"
+    let code = r#"
         const tray = ctx.newTray({})
         const seen = ctx.state("nothing")
         tray.render(() => tray.stack([tray.text(seen.get())]))
@@ -240,8 +238,8 @@ fn hears_what_happens() {
             e.next()
             throw new Error("a mistake")
         })
-        "#,
-    );
+        "#;
+    let (extension, plugin) = plugin(&json!({ "scopes": ["anilist"] }), code);
     let about = json!({ "mediaId": 21, "progress": 3 });
     plugin.hook("onPostUpdateEntryProgress", &about);
     wait_for_text(&plugin, "21: 3");
@@ -256,6 +254,13 @@ fn hears_what_happens() {
         log.iter()
             .any(|line| line.level == "error" && line.text.contains("a mistake"))
     );
+
+    // One that may not read the lists isn't told of changes to them.
+    let (_extension, plugin) = self::plugin(&json!({}), code);
+    wait_for_text(&plugin, "nothing");
+    plugin.hook("onPostUpdateEntryProgress", &about);
+    std::thread::sleep(Duration::from_millis(200));
+    wait_for_text(&plugin, "nothing");
 }
 
 #[test]

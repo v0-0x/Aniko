@@ -3,7 +3,7 @@
 use egui::{Rect, Stroke, Ui, vec2};
 use lucide_icons::Icon;
 
-use crate::extensions::permissions::{ANILIST_TOKEN, Permissions, describe};
+use crate::extensions::permissions::{ANILIST_TOKEN, LIMITS, Permissions, describe};
 use crate::ui::theme::{self, Theme};
 use crate::ui::widgets::{Hint, icon, low_row, words};
 
@@ -21,7 +21,11 @@ pub fn show(ui: &mut Ui, permissions: &Permissions) {
             ui.add_space(BETWEEN);
             title(ui, "Network");
             let font = theme::sans(14.0);
-            words(ui, domains.join(", "), font, theme.muted, 20.0);
+            if permissions.is_for_any_site() {
+                words(ui, "Any website", font, theme.warning(), 20.0);
+            } else {
+                words(ui, domains.join(", "), font, theme.muted, 20.0);
+            }
             let why = permissions.allow.network_access.reasoning.trim();
             if !why.is_empty() {
                 ui.add_space(4.0);
@@ -46,7 +50,7 @@ pub fn show(ui: &mut Ui, permissions: &Permissions) {
             warn(ui, "Not supported", &text);
         }
         ui.add_space(BETWEEN);
-        let mut note = "Plugins can't reach your files, terminal or local network.".to_owned();
+        let mut note = LIMITS.to_owned();
         if permissions.has(ANILIST_TOKEN) {
             note += " This plugin can read your AniList token and act as you on AniList.";
         }

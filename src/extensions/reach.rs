@@ -4,6 +4,7 @@
 
 use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 
+use percent_encoding::{AsciiSet, CONTROLS, utf8_percent_encode};
 use url::{Host, Url};
 
 use crate::util::{Error, Result};
@@ -25,6 +26,37 @@ const READABLE: [&str; 14] = [
     "*.gstatic.com",
     "*.googleapis.com",
 ];
+
+/// Where the pictures of anime are that plugins get the addresses of.
+const PICTURES: [&str; 5] = [
+    "*.anilist.co",
+    "artworks.thetvdb.com",
+    "image.tmdb.org",
+    "media.kitsu.app",
+    "i.ytimg.com",
+];
+
+/// What would end a part of a page's policy, or of the attribute it's in.
+const IN_POLICY: AsciiSet = CONTROLS
+    .add(b' ')
+    .add(b'"')
+    .add(b'\'')
+    .add(b'&')
+    .add(b',')
+    .add(b';')
+    .add(b'?')
+    .add(b'#');
+
+fn is_one_of(places: &[&str], host: &str, path: &str) -> bool {
+    places.iter().any(|place| Place::new(place).has(host, path))
+}
+
+/// Whether a manifest means all of the internet with that, however it's
+/// written.
+pub fn is_everywhere(rule: &str) -> bool {
+    let place = Place::new(rule);
+    place.host == "*" || place.has_subdomains && !place.host.contains('.')
+}
 
 /// Where one extension may go.
 #[derive(Debug, Clone, Default)]
@@ -48,15 +80,58 @@ impl Reach {
             return Ok(());
         };
         let is_asked_for = asked_for.iter().any(|place| place.has(&host, url.path()));
-        let is_readable = || {
-            READABLE
-                .iter()
-                .any(|p| Place::new(p).has(&host, url.path()))
-        };
-        if is_asked_for || (is_reading && is_readable()) {
+        if is_asked_for || (is_reading && is_one_of(&READABLE, &host, url.path())) {
             return Ok(());
         }
-        Err(Error(format!("it wasn't allowed to reach {host}")))
+        Err(refused(&host))
+    }
+
+    /// The same for a picture it shows.
+    pub fn check_picture(&self, url: &Url) -> Result<()> {
+        let is_known = |host: String| is_one_of(&PICTURES, &host, url.path());
+        if host(url).is_ok_and(is_known) {
+            return Ok(());
+        }
+        self.check(url, true)
+    }
+
+    /// The same for a connection of one of its pages, of which only the host
+    /// is known. What it's for is up to the page's [`Self::policy`].
+    pub fn check_host(&self, host: &str) -> Result<()> {
+        let Some(asked_for) = &self.asked_for else {
+            return Ok(());
+        };
+        let places = READABLE.iter().chain(&PICTURES).map(|p| Place::new(p));
+        let mut places = places.chain(asked_for.iter().cloned());
+        if places.any(|place| place.has_host(host)) {
+            return Ok(());
+        }
+        Err(refused(host))
+    }
+
+    /// What a page of its own may load, as pages are told: anything from the
+    /// places it asked for, and from those that everyone may read only what
+    /// can't be told anything.
+    pub fn policy(&self) -> String {
+        let sources = |places: &mut dyn Iterator<Item = Place>, scheme: &str| {
+            let sources = places.filter_map(|place| place.source(scheme));
+            sources.fold(String::new(), |all, one| all + " " + &one)
+        };
+        let known = |places: &[&str]| {
+            let places = places.iter().map(|p| Place::new(p));
+            sources(&mut { places }, "http")
+        };
+        let asked_for = self.asked_for.as_deref().unwrap_or_default();
+        let own = sources(&mut asked_for.iter().cloned(), "http");
+        let sockets = sources(&mut asked_for.iter().cloned(), "ws");
+        let (readable, pictures) = (known(&READABLE), known(&PICTURES));
+        let forms = if own.is_empty() { " 'none'" } else { &own };
+        format!(
+            "default-src data: blob:{own}; connect-src data: blob:{own}{sockets}; form-action{forms}; \
+             script-src data: blob: 'unsafe-inline' 'unsafe-eval'{own}{readable}; \
+             style-src data: blob: 'unsafe-inline'{own}{readable}; font-src data: blob:{own}{readable}; \
+             media-src data: blob:{own}{readable}; img-src data: blob:{own}{readable}{pictures}"
+        )
     }
 
     /// Whether it's asking AniList something, which takes even that as a
@@ -86,42 +161,70 @@ impl Reach {
 /// `*.example.com`, `https://example.com/api/`.
 #[derive(Debug, Clone)]
 struct Place {
-    /// Without the `*.`.
+    /// Without the `*.`; `*` for any.
     host: String,
     has_subdomains: bool,
-    /// All below it when it ends with a slash, or else only itself.
+    /// As it's written. All below it when it ends with a slash, or else only
+    /// itself.
     path: String,
 }
 
 impl Place {
     fn new(rule: &str) -> Self {
-        let rule = rule.trim().to_lowercase();
-        let rule = rule.split_once("://").map_or(&*rule, |(_, rest)| rest);
+        let rule = rule.trim();
+        let rule = rule.split_once("://").map_or(rule, |(_, rest)| rest);
         let at = rule.find('/').unwrap_or(rule.len());
         let (host, path) = rule.split_at(at);
         let path = if path.is_empty() { "/" } else { path };
-        let host = host.split(':').next().unwrap_or("");
+        let host = host.split(':').next().unwrap_or("").to_lowercase();
         let base = host.strip_prefix("*.");
         Self {
-            host: base.unwrap_or(host).to_owned(),
+            host: base.unwrap_or(&host).to_owned(),
             has_subdomains: base.is_some(),
             path: path.to_owned(),
         }
     }
 
-    /// The path is as [`Url`] has it, without any `..`.
-    fn has(&self, host: &str, path: &str) -> bool {
+    fn has_host(&self, host: &str) -> bool {
         let parent = host.strip_suffix(&*self.host);
         let is_below = parent.is_some_and(|parent| parent.ends_with('.'));
-        let is_host = self.host == "*" || host == self.host || (self.has_subdomains && is_below);
-        let path = path.to_lowercase();
-        let is_path = if self.path.ends_with('/') {
-            format!("{path}/").starts_with(&self.path)
-        } else {
-            path.trim_end_matches('/') == self.path
-        };
-        is_host && is_path
+        self.host == "*" || host == self.host || (self.has_subdomains && is_below)
     }
+
+    /// The path is as [`Url`] has it, without any `..`.
+    fn has(&self, host: &str, path: &str) -> bool {
+        let (path, own) = (path.to_lowercase(), self.path.to_lowercase());
+        let is_path = if own.ends_with('/') {
+            format!("{path}/").starts_with(&own)
+        } else {
+            path.trim_end_matches('/') == own
+        };
+        self.has_host(host) && is_path
+    }
+
+    /// The same as the policies of pages have it. `http` and `ws` stand for
+    /// what's encrypted too.
+    fn source(&self, scheme: &str) -> Option<String> {
+        if self.host == "*" {
+            return Some(format!("{scheme}: {scheme}s:"));
+        }
+        let is_name = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | '_');
+        if self.host.is_empty() || !self.host.chars().all(is_name) {
+            return None;
+        }
+        let path = utf8_percent_encode(&self.path, &IN_POLICY).to_string();
+        let at = |host: &str| format!("{scheme}://{host}:*{path}");
+        let own = at(&self.host);
+        Some(if self.has_subdomains {
+            format!("{own} {}", at(&format!("*.{}", self.host)))
+        } else {
+            own
+        })
+    }
+}
+
+fn refused(host: &str) -> Error {
+    Error(format!("it wasn't allowed to reach {host}"))
 }
 
 fn not_public() -> Error {
@@ -259,6 +362,72 @@ mod tests {
         let all = Reach::only(&["*".to_owned()]);
         assert!(all.check(&url("https://any.example/"), false).is_ok());
         assert!(all.check(&url("http://127.0.0.1/"), true).is_err());
+    }
+
+    #[test]
+    fn knows_all_of_the_internet() {
+        for rule in [
+            "*",
+            " * ",
+            "https://*",
+            "*/",
+            "*:443",
+            "*.*",
+            "http://*/a",
+            "*.com",
+        ] {
+            assert!(is_everywhere(rule), "{rule}");
+        }
+        for rule in ["*.a.example", "a.example", "https://a.example/*", ""] {
+            assert!(!is_everywhere(rule), "{rule}");
+        }
+    }
+
+    #[test]
+    fn keeps_plugins_pages_where_they_may_go() {
+        let reach = Reach::only(&["*.a.example", "https://b.example/Api/"].map(str::to_owned));
+        let leads = |host| reach.check_host(host).is_ok();
+        assert!(leads("x.a.example") && leads("b.example") && leads("fonts.googleapis.com"));
+        assert!(!leads("evil.example"));
+        let shows = |address| reach.check_picture(&url(address)).is_ok();
+        assert!(shows("https://s4.anilist.co/a.jpg") && shows("https://a.example/a.png"));
+        assert!(!shows("https://evil.example/?token") && !shows("http://127.0.0.1/a.png"));
+
+        let policy = reach.policy();
+        let part = |name: &str| {
+            let mut parts = policy.split("; ");
+            parts
+                .find_map(|part| part.strip_prefix(name))
+                .unwrap()
+                .to_owned()
+        };
+        let own = "http://a.example:*/ http://*.a.example:*/ http://b.example:*/Api/";
+        assert_eq!(part("form-action "), own);
+        assert_eq!(part("default-src "), format!("data: blob: {own}"));
+        assert!(part("connect-src ").contains("ws://b.example:*/Api/"));
+        assert!(!part("connect-src ").contains("github"));
+        assert!(part("img-src ").contains("http://*.anilist.co:*/"));
+        assert!(
+            Reach::only(&["*".to_owned()])
+                .policy()
+                .contains("connect-src data: blob: http: https: ws: wss:")
+        );
+    }
+
+    #[test]
+    fn cant_be_talked_into_another_policy() {
+        let odd = [
+            "a.example; script-src *",
+            "a.example/;img-src *",
+            "b.example/&#59; img-src *",
+            "\"><script>",
+        ];
+        let policy = Reach::only(&odd.map(str::to_owned)).policy();
+        assert_eq!(
+            policy.matches(';').count(),
+            Reach::only(&[]).policy().matches(';').count()
+        );
+        assert!(!policy.contains(['"', '&', '<']) && !policy.contains(" *"));
     }
 
     #[test]

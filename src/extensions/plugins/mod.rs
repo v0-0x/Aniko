@@ -96,9 +96,12 @@ impl Plugin {
         self.runtime.event(to_json(event));
     }
 
-    /// Runs what the plugin has for when something happened in the app.
+    /// Runs what the plugin has for when something happened to the user's
+    /// lists, when it may know them.
     pub fn hook(&self, name: &'static str, about: &Value) {
-        self.runtime.hook(name, about.to_string());
+        if self.reads_lists {
+            self.runtime.hook(name, about.to_string());
+        }
     }
 
     /// Gives it the user's anime, for which plugins wait.

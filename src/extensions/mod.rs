@@ -167,7 +167,8 @@ impl Extensions {
         }
     }
 
-    /// Runs what plugins have for when something happened in the app.
+    /// Runs what plugins have for when something happened to the user's
+    /// lists.
     pub fn hook(&self, name: &'static str, about: &Value) {
         for plugin in self.plugins().iter() {
             plugin.hook(name, about);
