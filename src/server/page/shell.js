@@ -3,8 +3,20 @@
 
 import { state, topmost } from "./ui.js";
 
+const bridge = window.SabikoApp || null;
+
+/** What the app wants to see: extensions' frames have its bridge too. */
+let pass = "";
+
 /** What the app can be asked for; nothing in a browser. */
-export const app = window.SabikoApp || null;
+export const app = bridge && {
+  isTv: () => bridge.isTv(),
+  hasVideo: () => bridge.hasVideo(),
+  video: (json) => bridge.video(pass, json),
+  videoFacts: () => bridge.videoFacts(pass),
+  install: () => bridge.install(pass),
+  fillScreen: (isFull) => bridge.fillScreen(pass, isFull),
+};
 
 /** Whether the app plays videos itself, behind the page. */
 export const hasOwnPlayer = Boolean(app && app.hasVideo());
@@ -71,8 +83,13 @@ function key(name) {
 
 const tell = (name) => (detail) => dispatchEvent(new CustomEvent(name, { detail }));
 
-export function startShell() {
+/** Over once the app listens to the page. */
+export async function startShell() {
   if (!app) return;
   window.sabiko = { back, key, video: tell("native-video"), paused: tell("app-paused"), resumed: tell("app-resumed") };
   if (state.isTv) layOut();
+  await new Promise((resolve) => {
+    window.sabiko.givePass = (given) => resolve((pass = given));
+    bridge.askForPass();
+  });
 }
