@@ -30,12 +30,21 @@ use crate::util::{Error, Result, unix_now};
 const TOKEN: &str = "anilist_token";
 const VIEWER: &str = "anilist_viewer";
 const QUEUE: &str = "anilist_pending:";
+/// Whose login ended by itself.
+const EXPIRED: &str = "anilist_expired";
 const DISCOVER: &str = "discover";
 
 const MINUTE: Duration = Duration::from_secs(60);
 const HOUR: Duration = Duration::from_secs(3600);
 const DAY: Duration = Duration::from_secs(24 * 3600);
 const YEAR: Duration = Duration::from_secs(365 * 24 * 3600);
+
+/// From when on a change has waited, and one made elsewhere since is newer.
+/// Computers' clocks differ by less.
+const WAITED: i64 = 10 * 60;
+
+/// How long a change is tried that AniList refuses without saying it's wrong.
+const GIVE_UP: i64 = 30 * 24 * 3600;
 
 /// The most ids AniList takes in one search.
 pub(super) const BATCH: usize = 50;
@@ -79,14 +88,56 @@ struct SavedList {
 struct QueuedChange {
     user_id: i64,
     media_id: MediaId,
+    /// What came from watching. The entry may have moved on elsewhere: this
+    /// never takes it back.
     update: EntryUpdate,
+    /// What the user set. Older ones have it above.
+    #[serde(default)]
+    by_hand: EntryUpdate,
     delete: bool,
     media: Arc<Media>,
     /// When it last changed, in nanoseconds: they're sent in that order.
     at: u128,
-    /// It has waited for AniList to be reachable, so the entry may have moved
-    /// on elsewhere since.
-    delayed: bool,
+    /// How often it couldn't be sent: the others go first then.
+    #[serde(default)]
+    tries: u32,
+}
+
+/// What happens to an entry of the list.
+enum Change {
+    Watched(EntryUpdate),
+    ByHand(EntryUpdate),
+    Removed,
+}
+
+impl QueuedChange {
+    /// When it last changed, in seconds.
+    fn changed_at(&self) -> i64 {
+        (self.at / 1_000_000_000) as i64
+    }
+
+    fn waited(&self) -> i64 {
+        unix_now() - self.changed_at()
+    }
+
+    /// What it changes of the entry as AniList has it; `None` for nothing.
+    fn update_of(&self, current: Option<&ListEntry>) -> Option<EntryUpdate> {
+        let (mut watched, mut by_hand) = (self.update.clone(), self.by_hand.clone());
+        let is_newer = |entry: &ListEntry| entry.updated_at > self.changed_at();
+        if self.waited() > WAITED && current.is_some_and(is_newer) {
+            watched = by_hand.merged_with(watched);
+            by_hand = EntryUpdate::default();
+        }
+        let mut current = current.cloned();
+        if let Some(entry) = &mut current {
+            by_hand.apply_to(entry);
+        }
+        let update = match progress::without_stale(watched, current.as_ref()) {
+            Some(watched) => by_hand.merged_with(watched),
+            None => by_hand,
+        };
+        Some(update).filter(|update| !update.is_empty())
+    }
 }
 
 /// The user's anime and manga.
@@ -240,6 +291,7 @@ impl AniList {
             token: Some(token.to_owned()),
         };
         let viewer = client.viewer()?;
+        self.db.delete_kv(EXPIRED)?;
         self.db.set_kv(TOKEN, token)?;
         self.db.set_kv(VIEWER, &viewer)?;
         self.social.forget();
@@ -272,10 +324,25 @@ impl AniList {
     /// Ends the session whose token AniList rejected, unless it's over already.
     pub(super) fn expire(&self, number: u64) {
         if self.session().number == number
-            && let Err(e) = self.logout()
+            && let Err(e) = self.lose_login()
         {
             crate::log!("anilist: {e}");
         }
+    }
+
+    /// Logs out without the user wanting to: what changes from now on goes to
+    /// the account too, once it's logged in again.
+    pub fn lose_login(&self) -> Result<()> {
+        if let Some(viewer) = self.viewer() {
+            self.db.set_kv(EXPIRED, &viewer.id)?;
+            // To still know what's on the account's list.
+            for kind in MediaKind::ALL {
+                let list = self.whole_list(kind);
+                let media = list.entries().iter().map(|e| Arc::clone(&e.media));
+                self.remember(&media.collect::<Vec<_>>());
+            }
+        }
+        self.logout()
     }
 
     // --- the lists --------------------------------------------------------
@@ -340,9 +407,13 @@ impl AniList {
         self.with_queued(user_id, kind, saved)
     }
 
-    /// Changes the list, at once. Logged in, the change is also queued:
-    /// [`Self::send_queued`] is what sends it.
+    /// Changes the list as the user says, at once. Logged in, the change is
+    /// also queued: [`Self::send_queued`] is what sends it.
     pub fn update(&self, update: EntryUpdate) -> Result<()> {
+        self.change(update, Change::ByHand)
+    }
+
+    fn change(&self, update: EntryUpdate, of: impl Fn(EntryUpdate) -> Change) -> Result<()> {
         let media = self.known_media(update.media_id).ok_or_else(|| {
             Error::new("AniList can't be reached to look it up. Try again in a moment.")
         })?;
@@ -354,8 +425,15 @@ impl AniList {
         update.apply_to(&mut entry);
         entry.updated_at = unix_now();
         match viewer {
-            Some(viewer) => self.queue(viewer.id, media, update, false)?,
-            None => self.save_local(&entry)?,
+            Some(viewer) => self.queue(viewer.id, media, of(update))?,
+            None => {
+                self.save_local(&entry)?;
+                if let Some(id) = self.db.get_kv(EXPIRED) {
+                    // The list here isn't the account's: that's never taken
+                    // back by it.
+                    self.queue(id, media, Change::Watched(update))?;
+                }
+            }
         }
         self.replace_list(kind, |list| list.with(entry));
         Ok(())
@@ -368,7 +446,7 @@ impl AniList {
         };
         let kind = entry.media.kind();
         match self.viewer() {
-            Some(viewer) => self.queue(viewer.id, entry.media, EntryUpdate::default(), true)?,
+            Some(viewer) => self.queue(viewer.id, entry.media, Change::Removed)?,
             None => {
                 self.remove_local_entry(id)?;
                 let at = changed_after(entry.updated_at * 1000);
@@ -407,7 +485,7 @@ impl AniList {
     fn update_if_some(&self, update: Option<EntryUpdate>) -> Result<bool> {
         let changed = update.is_some();
         if let Some(update) = update {
-            self.update(update)?;
+            self.change(update, Change::Watched)?;
         }
         Ok(changed)
     }
@@ -417,7 +495,7 @@ impl AniList {
     fn queued(&self, user_id: i64) -> Vec<QueuedChange> {
         let mut changes: Vec<QueuedChange> = self.db.kv_with_prefix(QUEUE);
         changes.retain(|c| c.user_id == user_id);
-        changes.sort_by_key(|c| c.at);
+        changes.sort_by_key(|c| (c.tries, c.at));
         changes
     }
 
@@ -428,28 +506,31 @@ impl AniList {
     }
 
     /// Queues a change, over the one already waiting for the same anime.
-    fn queue(
-        &self,
-        user_id: i64,
-        media: Arc<Media>,
-        update: EntryUpdate,
-        delete: bool,
-    ) -> Result<()> {
+    fn queue(&self, user_id: i64, media: Arc<Media>, change: Change) -> Result<()> {
         let id = media.id;
-        let earlier = self.queued_for(user_id, id).filter(|c| !c.delete);
+        let earlier = self.queued_for(user_id, id);
+        let is_removed = earlier.as_ref().is_some_and(|c| c.delete);
+        let earlier = earlier.filter(|c| !c.delete);
+        let (watched, by_hand) = earlier.map(|c| (c.update, c.by_hand)).unwrap_or_default();
+        let delete = matches!(change, Change::Removed);
+        let (update, by_hand) = match change {
+            Change::Removed => Default::default(),
+            // It begins anew, whatever AniList still has of it.
+            Change::Watched(update) if is_removed => (EntryUpdate::default(), update),
+            Change::Watched(update) => (watched.merged_with(update), by_hand),
+            Change::ByHand(update) => (watched.without(&update), by_hand.merged_with(update)),
+        };
         let change = QueuedChange {
             user_id,
             media_id: id,
-            delayed: earlier.as_ref().is_some_and(|c| c.delayed),
-            update: match earlier {
-                Some(earlier) if !delete => earlier.update.merged_with(update),
-                _ => update,
-            },
+            update,
+            by_hand,
             delete,
             media: Arc::new(media.lite()),
             at: SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map_or(0, |d| d.as_nanos()),
+            tries: 0,
         };
         self.db.set_kv(&format!("{QUEUE}{id}"), &change)
     }
@@ -463,12 +544,7 @@ impl AniList {
                 continue;
             }
             let current = list.find(change.media_id).cloned();
-            let update = if change.delayed {
-                progress::without_stale(change.update, current.as_ref())
-            } else {
-                Some(change.update)
-            };
-            if let Some(update) = update {
+            if let Some(update) = change.update_of(current.as_ref()) {
                 let mut entry = current.unwrap_or_else(|| new_entry(change.media));
                 update.apply_to(&mut entry);
                 list = list.with(entry);
@@ -482,61 +558,94 @@ impl AniList {
         self.viewer().map_or(0, |v| self.queued(v.id).len())
     }
 
-    /// Sends the queued changes, oldest first. Those AniList can't be reached
-    /// for stay; one it refuses is dropped, and that is an error.
+    /// Sends the queued changes, oldest first. Those that can't be sent now
+    /// stay, and go last the next time; one that's wrong is dropped, and that
+    /// is an error.
     pub fn send_queued(&self) -> Result<()> {
         let _sending = self.sending.lock().unwrap_or_else(PoisonError::into_inner);
-        let (number, client, viewer) = {
-            let s = self.session();
-            let Some(viewer) = s.viewer.clone() else {
-                return Ok(());
-            };
-            let token = s.token.clone();
-            (s.number, Client { token }, viewer)
+        let (number, client, viewer) = self.account();
+        let Some(viewer) = viewer else {
+            return Ok(());
         };
-        let mut refused = None;
+        let mut wrong = None;
+        let mut has_failed = false;
         for change in self.queued(viewer.id) {
             match send(&client, &change) {
-                Ok(()) => {}
+                Ok(entry) => {
+                    if self.drop_queued(&change)?
+                        && let Some(entry) = entry
+                    {
+                        self.show_sent(number, &change, entry);
+                    }
+                }
                 Err(ApiError::Unauthorized) => {
                     self.expire(number);
                     return Err(ApiError::Unauthorized.into());
                 }
-                Err(ApiError::Unreachable(_)) => {
-                    self.mark_delayed(viewer.id)?;
-                    return Ok(());
+                Err(e) if is_final(&e, &change) => {
+                    self.drop_queued(&change)?;
+                    wrong = Some(e);
                 }
-                Err(e) => refused = Some(e),
+                Err(e) => {
+                    crate::log!("anilist: {}: {e}", change.media_id);
+                    self.put_last(&change)?;
+                    // Refused, it may be only this one.
+                    let is_alone = matches!(e, ApiError::Refused(_)) && !has_failed;
+                    if !is_alone {
+                        break;
+                    }
+                    has_failed = true;
+                }
             }
-            self.drop_queued(&change)?;
         }
-        match refused {
-            Some(e) => Err(e.into()),
-            None => Ok(()),
-        }
+        wrong.map_or(Ok(()), |e| Err(e.into()))
     }
 
-    fn mark_delayed(&self, user_id: i64) -> Result<()> {
-        for change in self.queued(user_id).into_iter().filter(|c| !c.delayed) {
-            let key = format!("{QUEUE}{}", change.media_id);
-            self.db.set_kv(
-                &key,
-                &QueuedChange {
-                    delayed: true,
-                    ..change
-                },
-            )?;
+    /// Shows an entry as AniList has it once a change was sent: it may have
+    /// been further there.
+    fn show_sent(&self, number: u64, change: &QueuedChange, entry: ListEntry) {
+        let mut session = self.session();
+        if session.number != number {
+            return;
         }
-        Ok(())
+        let kind = change.media.kind();
+        let known = session.lists.find(change.media_id);
+        let media = known.map_or(&change.media, |known| &known.media);
+        let entry = ListEntry {
+            media: Arc::clone(media),
+            ..entry
+        };
+        let list = session.lists.of(kind).with(entry);
+        session.lists.replace(kind, list);
+        session.changes += 1;
     }
 
-    /// Removes a change once sent, unless it changed again meanwhile.
-    fn drop_queued(&self, sent: &QueuedChange) -> Result<()> {
+    /// Whether a change is still as it was when it was sent.
+    fn is_queued(&self, sent: &QueuedChange) -> bool {
         let now = self.queued_for(sent.user_id, sent.media_id);
-        if now.is_some_and(|now| now.at == sent.at) {
+        now.is_some_and(|now| now.at == sent.at)
+    }
+
+    fn put_last(&self, change: &QueuedChange) -> Result<()> {
+        if !self.is_queued(change) {
+            return Ok(());
+        }
+        let change = QueuedChange {
+            tries: change.tries.saturating_add(1),
+            ..change.clone()
+        };
+        self.db
+            .set_kv(&format!("{QUEUE}{}", change.media_id), &change)
+    }
+
+    /// Removes a change once sent, unless it changed again meanwhile. Says
+    /// whether it did.
+    fn drop_queued(&self, sent: &QueuedChange) -> Result<bool> {
+        let is_done = self.is_queued(sent);
+        if is_done {
             self.db.delete_kv(&format!("{QUEUE}{}", sent.media_id))?;
         }
-        Ok(())
+        Ok(is_done)
     }
 
     // --- the lists without an account -------------------------------------
@@ -720,19 +829,32 @@ impl AniList {
     }
 
     pub fn search(&self, params: &SearchParams) -> Result<MediaPage> {
-        let mut page = self.search_all(params)?;
+        let mut page = self.search_all(params, 30 * MINUTE, false)?;
         self.keep_allowed(&mut page.media, true);
         Ok(page)
     }
 
-    fn search_all(&self, params: &SearchParams) -> Result<MediaPage> {
+    /// The same to find the anime of files. Kept for days: every scan asks it
+    /// again for those whose anime isn't found.
+    pub fn search_for_files(&self, params: &SearchParams, refresh: bool) -> Result<MediaPage> {
+        let mut page = self.search_all(params, 3 * DAY, refresh)?;
+        self.keep_allowed(&mut page.media, true);
+        Ok(page)
+    }
+
+    fn search_all(
+        &self,
+        params: &SearchParams,
+        keep: Duration,
+        refresh: bool,
+    ) -> Result<MediaPage> {
         let key = format!("search:{}", to_json(params));
-        if let Some(page) = self.db.cached(&key) {
+        if !refresh && let Some(page) = self.db.cached(&key) {
             return Ok(page);
         }
         match self.client().search(params) {
             Ok(page) => {
-                self.db.cache(&key, &page, 30 * MINUTE);
+                self.db.cache(&key, &page, keep);
                 self.remember(&page.media);
                 Ok(page)
             }
@@ -845,16 +967,34 @@ fn new_entry(media: Arc<Media>) -> ListEntry {
     }
 }
 
-fn send(client: &Client, change: &QueuedChange) -> Result<(), ApiError> {
-    if !change.delete && !change.delayed {
-        return client.save_entry(&change.update);
+/// Whether AniList will never take a change.
+fn is_final(e: &ApiError, change: &QueuedChange) -> bool {
+    match e {
+        ApiError::Invalid(_) | ApiError::NotFound => true,
+        ApiError::Refused(_) => change.waited() > GIVE_UP,
+        ApiError::Unauthorized | ApiError::Unreachable(_) => false,
+    }
+}
+
+/// Sends a change. Gives the entry as AniList has it then, when it was asked.
+fn send(client: &Client, change: &QueuedChange) -> Result<Option<ListEntry>, ApiError> {
+    if !change.delete && change.update.is_empty() && change.waited() <= WAITED {
+        client.save_entry(&change.by_hand)?;
+        return Ok(None);
     }
     let current = client.list_entry(change.user_id, change.media_id)?;
     if change.delete {
-        return current.map_or(Ok(()), |entry| client.delete_entry(entry.id));
+        current.map_or(Ok(()), |entry| client.delete_entry(entry.id))?;
+        return Ok(None);
     }
-    progress::without_stale(change.update.clone(), current.as_ref())
-        .map_or(Ok(()), |update| client.save_entry(&update))
+    let update = change.update_of(current.as_ref());
+    let mut entry = current.unwrap_or_else(|| new_entry(Arc::clone(&change.media)));
+    if let Some(update) = update {
+        client.save_entry(&update)?;
+        update.apply_to(&mut entry);
+        entry.updated_at = unix_now();
+    }
+    Ok(Some(entry))
 }
 
 /// The token in what was pasted: the token itself, or an address with it.
@@ -951,14 +1091,14 @@ mod tests {
         assert_eq!(anilist.queued_count(), 1);
         let queued = anilist.queued_for(7, 1).unwrap();
         assert_eq!(
-            (queued.update.progress, queued.update.score),
+            (queued.update.progress, queued.by_hand.score),
             (Some(3), Some(90.0))
         );
 
         // Still shown after a restart, and gone once sent.
         let reopened = AniList::new(Arc::clone(&anilist.db));
         assert_eq!(reopened.list().find(1).unwrap().progress, 3);
-        reopened.drop_queued(&queued).unwrap();
+        assert_eq!(reopened.drop_queued(&queued), Ok(true));
         assert_eq!(reopened.queued_count(), 0);
     }
 
@@ -968,8 +1108,132 @@ mod tests {
         anilist.finished_episode(1, 3).unwrap();
         let sent = anilist.queued_for(7, 1).unwrap();
         anilist.finished_episode(1, 4).unwrap();
-        anilist.drop_queued(&sent).unwrap();
+        assert_eq!(anilist.drop_queued(&sent), Ok(false));
         assert_eq!(anilist.queued_for(7, 1).unwrap().update.progress, Some(4));
+    }
+
+    fn entry(status: Status, progress: i32) -> ListEntry {
+        ListEntry {
+            status,
+            progress,
+            ..new_entry(Arc::new(media(1, 12)))
+        }
+    }
+
+    fn by_hand(status: Option<Status>, progress: Option<i32>) -> EntryUpdate {
+        EntryUpdate {
+            media_id: 1,
+            status,
+            progress,
+            ..EntryUpdate::default()
+        }
+    }
+
+    #[test]
+    fn only_the_user_takes_progress_back() {
+        let there = entry(Status::Current, 10);
+        let sent = |anilist: &AniList| {
+            let update = anilist.queued_for(7, 1).unwrap().update_of(Some(&there));
+            update.map(|u| (u.status, u.progress))
+        };
+        let anilist = offline(Some(7));
+        anilist.finished_episode(1, 5).unwrap();
+        assert_eq!(sent(&anilist), None);
+        // Setting something else doesn't make the rest the user's word.
+        let paused = by_hand(Some(Status::Paused), None);
+        anilist.update(paused).unwrap();
+        assert_eq!(sent(&anilist), Some((Some(Status::Paused), None)));
+        anilist.update(by_hand(None, Some(3))).unwrap();
+        assert_eq!(sent(&anilist), Some((Some(Status::Paused), Some(3))));
+        // Watching goes on from there.
+        anilist.finished_episode(1, 4).unwrap();
+        assert_eq!(sent(&anilist), Some((Some(Status::Current), Some(4))));
+        let completed = by_hand(Some(Status::Completed), Some(10));
+        anilist.update(completed).unwrap();
+        assert_eq!(sent(&anilist), Some((Some(Status::Completed), Some(10))));
+    }
+
+    #[test]
+    fn what_was_set_long_ago_gives_way_to_newer_changes() {
+        let anilist = offline(Some(7));
+        anilist.update(by_hand(None, Some(3))).unwrap();
+        let mut queued = anilist.queued_for(7, 1).unwrap();
+        queued.at -= 3600 * 1_000_000_000;
+        let there = |updated_at| ListEntry {
+            updated_at,
+            ..entry(Status::Current, 10)
+        };
+        let progress = |current| queued.update_of(Some(&current)).map(|u| u.progress);
+        assert_eq!(progress(there(unix_now() - 7200)), Some(Some(3)));
+        assert_eq!(progress(there(unix_now() - 60)), None);
+    }
+
+    #[test]
+    fn what_comes_after_taking_it_off_the_list_begins_anew() {
+        let anilist = offline(Some(7));
+        anilist.finished_episode(1, 8).unwrap();
+        anilist.remove(1).unwrap();
+        anilist.finished_episode(1, 1).unwrap();
+        let queued = anilist.queued_for(7, 1).unwrap();
+        let sent = queued.update_of(Some(&entry(Status::Current, 8)));
+        assert_eq!(sent.unwrap().progress, Some(1));
+    }
+
+    #[test]
+    fn reads_changes_queued_by_older_versions() {
+        let anilist = offline(Some(7));
+        let older = serde_json::json!({
+            "userId": 7, "mediaId": 1, "update": {"mediaId": 1, "progress": 5},
+            "delete": false, "media": {"id": 1}, "at": 5, "delayed": true,
+        });
+        anilist.db.set_kv("anilist_pending:1", &older).unwrap();
+        let queued = anilist.queued_for(7, 1).unwrap();
+        let sent = |progress| queued.update_of(Some(&entry(Status::Current, progress)));
+        assert_eq!(sent(4).unwrap().progress, Some(5));
+        assert_eq!(sent(6), None);
+    }
+
+    #[test]
+    fn what_cant_be_sent_goes_behind_the_others() {
+        let anilist = offline(Some(7));
+        anilist.db.cache(&lite_key(2), &media(2, 12), DAY);
+        anilist.finished_episode(1, 3).unwrap();
+        anilist.finished_episode(2, 3).unwrap();
+        let first = anilist.queued(7).remove(0);
+        assert_eq!(first.media_id, 1);
+        anilist.put_last(&first).unwrap();
+        let order: Vec<_> = anilist.queued(7).iter().map(|c| c.media_id).collect();
+        assert_eq!(order, [2, 1]);
+
+        let off = ApiError::Refused("Temporarily disabled".into());
+        assert!(!is_final(&off, &first));
+        assert!(is_final(&ApiError::Invalid("validation".into()), &first));
+        let old = QueuedChange { at: 0, ..first };
+        assert!(is_final(&off, &old));
+        assert!(!is_final(&ApiError::Unreachable("no network".into()), &old));
+    }
+
+    #[test]
+    fn what_is_watched_after_a_login_expired_waits_for_the_next() {
+        let anilist = offline(Some(7));
+        let listed = entry(Status::Current, 4);
+        anilist.replace_list(MediaKind::Anime, |list| list.with(listed));
+        anilist.db.clear_cache().unwrap();
+        anilist.expire(anilist.account().0);
+        assert!(anilist.viewer().is_none());
+        anilist.finished_episode(1, 5).unwrap();
+        assert_eq!(anilist.entry(1).unwrap().progress, 5);
+        // By hand too, it's of the list here and not of the account's.
+        anilist.update(by_hand(None, Some(2))).unwrap();
+        let queued = anilist.queued_for(7, 1).unwrap();
+        assert_eq!(queued.update_of(Some(&entry(Status::Current, 4))), None);
+        assert_eq!(anilist.saved_lists(7).find(1).unwrap().progress, 2);
+
+        // Logged out by the user, it isn't the account's.
+        let anilist = offline(Some(7));
+        anilist.logout().unwrap();
+        anilist.finished_episode(1, 5).unwrap();
+        assert!(anilist.queued_for(7, 1).is_none());
     }
 
     #[test]

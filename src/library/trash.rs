@@ -34,6 +34,8 @@ pub struct Item {
     is_at: PathBuf,
     /// Where its subtitle files were, and where they are.
     subtitles: BTreeMap<PathBuf, PathBuf>,
+    /// Where the drive it's on begins; not known of older ones.
+    drive: Option<PathBuf>,
 }
 
 /// What became of some files: how many it went well for, and why it didn't
@@ -89,17 +91,53 @@ impl Trash {
         let mut items = self.load();
         let mut outcome = Outcome::default();
         for path in paths {
-            let moved = check(&files, &items, path).and_then(|file| put_away(file, roots));
-            let size = moved.as_ref().map_or(0, |item| item.file.size);
-            let moved = moved.and_then(|item| {
-                items.push(item);
-                // After each: one that isn't in the list would be lost.
-                self.save(&items)?;
+            let file = check(&files, &items, path);
+            let size = file.as_ref().map_or(0, |file| file.size);
+            let moved = file.and_then(|file| {
+                self.put_away(file, roots, &mut items)?;
                 store.forget(path)
             });
             outcome.note(size, moved);
         }
         Ok(outcome)
+    }
+
+    fn put_away(&self, file: &LocalFile, roots: &[PathBuf], items: &mut Vec<Item>) -> Result<()> {
+        let path = &file.path;
+        // In the library folder it's in, or next to it if that's another drive.
+        let roots = roots.iter().filter(|root| path.starts_with(root));
+        let root = roots.max_by_key(|root| root.components().count());
+        let mut result = Err(Error::new("It isn't in a folder."));
+        for dir in root.map(PathBuf::as_path).into_iter().chain(path.parent()) {
+            result = self.move_to(file, &dir.join(FOLDER), items);
+            if result.is_ok() {
+                break;
+            }
+        }
+        result.map_err(|e| Error(format!("{} couldn't be moved: {e}", file.name())))
+    }
+
+    /// Moves a file to a trash folder. It's in the list before it's moved: one
+    /// that isn't would be lost there.
+    fn move_to(&self, file: &LocalFile, trash: &Path, items: &mut Vec<Item>) -> Result<()> {
+        make_trash(trash)?;
+        let item = Item::new(file, trash)?;
+        items.push(item.clone());
+        let moved = self
+            .save(items)
+            .and_then(|()| Ok(fs::rename(&file.path, &item.is_at)?));
+        if let Err(e) = moved {
+            items.pop();
+            self.save(items)?;
+            remove_if_empty(trash);
+            return Err(e);
+        }
+        for (from, to) in &item.subtitles {
+            if let Err(e) = fs::rename(from, to) {
+                crate::log!("trash: {}: {e}", from.display());
+            }
+        }
+        Ok(())
     }
 
     /// Puts files back where they were, matched as they were.
@@ -183,52 +221,45 @@ fn check<'f>(files: &'f [LocalFile], gone: &[Item], path: &Path) -> Result<&'f L
     }
 }
 
-fn put_away(file: &LocalFile, roots: &[PathBuf]) -> Result<Item> {
-    let path = &file.path;
-    // In the library folder it's in, or next to it if that's another drive.
-    let roots = roots.iter().filter(|root| path.starts_with(root));
-    let root = roots.max_by_key(|root| root.components().count());
-    let mut result = Err(Error::new("It isn't in a folder."));
-    for dir in root.map(PathBuf::as_path).into_iter().chain(path.parent()) {
-        result = move_to(file, &dir.join(FOLDER));
-        if result.is_ok() {
-            break;
+impl Item {
+    /// A file as it will be in a trash folder.
+    fn new(file: &LocalFile, trash: &Path) -> Result<Self> {
+        let mut id = [0; 6];
+        getrandom::fill(&mut id).map_err(|e| Error(e.to_string()))?;
+        let id: String = id.iter().map(|byte| format!("{byte:02x}")).collect();
+        let place = |path: &Path| {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            trash.join(format!("{id}-{name}"))
+        };
+        // The list can't have names that aren't text: those stay where they are.
+        let subtitles = subtitles_of(&file.path).into_iter();
+        let subtitles = subtitles.filter(|path| path.to_str().is_some());
+        Ok(Self {
+            is_at: place(&file.path),
+            subtitles: subtitles.map(|from| (from.clone(), place(&from))).collect(),
+            file: file.clone(),
+            deleted_at: unix_now(),
+            drive: files::drive_of(trash),
+        })
+    }
+
+    /// Whether the drive it's on is there.
+    fn has_drive(&self) -> bool {
+        match &self.drive {
+            Some(drive) => files::is_drive(drive),
+            None => self.is_at.parent().is_some_and(Path::exists),
         }
     }
-    result.map_err(|e| Error(format!("{} couldn't be moved: {e}", file.name())))
 }
 
-fn move_to(file: &LocalFile, trash: &Path) -> Result<Item> {
+fn make_trash(trash: &Path) -> Result<()> {
     fs::create_dir_all(trash)?;
     files::hide(trash);
     let note = trash.join(NOTE);
     if !note.exists() {
         fs::write(&note, NOTE_TEXT)?;
     }
-    let mut id = [0; 6];
-    getrandom::fill(&mut id).map_err(|e| Error(e.to_string()))?;
-    let id: String = id.iter().map(|byte| format!("{byte:02x}")).collect();
-    let place = |path: &Path| {
-        let name = path.file_name().unwrap_or_default().to_string_lossy();
-        trash.join(format!("{id}-{name}"))
-    };
-    // Looked for while the video is still there to tell them by.
-    let subtitles = subtitles_of(&file.path);
-    let is_at = place(&file.path);
-    if let Err(e) = fs::rename(&file.path, &is_at) {
-        remove_if_empty(trash);
-        return Err(e.into());
-    }
-    let moved = subtitles.into_iter().filter_map(|from| {
-        let to = place(&from);
-        fs::rename(&from, &to).ok().map(|()| (from, to))
-    });
-    Ok(Item {
-        subtitles: moved.collect(),
-        file: file.clone(),
-        deleted_at: unix_now(),
-        is_at,
-    })
+    Ok(())
 }
 
 fn put_back(item: &Item) -> Result<()> {
@@ -237,6 +268,13 @@ fn put_back(item: &Item) -> Result<()> {
         let path = path.display();
         return Err(Error(format!("There's another file at {path} now.")));
     }
+    // Before any folder is made where its drive should be.
+    if fs::symlink_metadata(&item.is_at).is_err() && !item.has_drive() {
+        let name = item.file.name();
+        return Err(Error(format!(
+            "{name} couldn't be moved back: its drive isn't connected."
+        )));
+    }
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
     }
@@ -244,6 +282,7 @@ fn put_back(item: &Item) -> Result<()> {
         .map_err(|e| Error(format!("{} couldn't be moved back: {e}", item.file.name())))?;
     for (from, to) in &item.subtitles {
         if fs::symlink_metadata(from).is_err()
+            && fs::symlink_metadata(to).is_ok()
             && let Err(e) = fs::rename(to, from)
         {
             crate::log!("trash: {}: {e}", from.display());
@@ -258,7 +297,7 @@ fn delete(item: &Item) -> Result<()> {
     match fs::remove_file(&item.is_at) {
         Ok(()) => {}
         // Its drive may only be unplugged: it stays in the list until then.
-        Err(e) if e.kind() == ErrorKind::NotFound && !has_drive(item) => {
+        Err(e) if e.kind() == ErrorKind::NotFound && !item.has_drive() => {
             let text = format!("{name} couldn't be deleted: its drive isn't connected.");
             return Err(Error(text));
         }
@@ -274,12 +313,6 @@ fn delete(item: &Item) -> Result<()> {
     }
     item.is_at.parent().inspect(|dir| remove_if_empty(dir));
     Ok(())
-}
-
-/// Whether the folder its trash is in is there.
-fn has_drive(item: &Item) -> bool {
-    let folder = item.is_at.parent().and_then(Path::parent);
-    folder.is_some_and(Path::exists)
 }
 
 /// Removes a trash folder that has nothing but its note left.
@@ -420,6 +453,53 @@ mod tests {
         assert_eq!(library.trash.items().len(), 1);
         assert_eq!(library.trash.empty().unwrap().bytes, 10);
         assert!(!library.path(FOLDER).exists());
+    }
+
+    #[test]
+    fn keeps_whats_on_a_drive_that_isnt_there() {
+        let library = Library::new(&["1.mkv", "2.mkv"]);
+        library.put("1.mkv");
+        library.put("2.mkv");
+        let mut items = library.trash.load();
+        // One is on a drive that belongs in this folder, the other is from
+        // before that was kept.
+        items[0].drive = Some(library.dir.path().to_owned());
+        items[1].drive = None;
+        library.trash.save(&items).unwrap();
+        let away = library.path("away");
+        fs::rename(library.path(FOLDER), &away).unwrap();
+
+        let outcome = library.trash.empty().unwrap();
+        assert_eq!((outcome.done, outcome.failed), (0, 2));
+        let outcome = library.trash.restore(&library.store, &items).unwrap();
+        assert_eq!((outcome.done, outcome.failed), (0, 2));
+
+        fs::rename(&away, library.path(FOLDER)).unwrap();
+        assert_eq!(library.trash.empty().unwrap().done, 2);
+        assert_eq!(library.trash.items(), []);
+    }
+
+    #[test]
+    fn forgets_what_was_deleted_elsewhere() {
+        let library = Library::new(&["1.mkv"]);
+        library.put("1.mkv");
+        fs::remove_dir_all(library.path(FOLDER)).unwrap();
+        assert_eq!(library.trash.empty().unwrap().done, 1);
+        assert_eq!(library.trash.items(), []);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn leaves_subtitles_whose_name_isnt_text() {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt;
+
+        let library = Library::new(&["1.mkv", "1.en.ass"]);
+        let odd = library.dir.path().join(OsStr::from_bytes(b"1.\xe9.ass"));
+        fs::write(&odd, "x").unwrap();
+        assert_eq!(library.put("1.mkv").done, 1);
+        assert!(odd.exists() && !library.path("1.en.ass").exists());
+        assert_eq!(library.trash.items().len(), 1);
     }
 
     #[test]

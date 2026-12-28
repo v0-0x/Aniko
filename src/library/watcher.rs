@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher as _};
 
@@ -13,6 +13,9 @@ use crate::settings::LibrarySettings;
 /// Changes come in bursts (a download being written, a folder moved in): a
 /// scan starts once they've stopped for this long.
 const SETTLE: Duration = Duration::from_secs(4);
+
+/// How long to wait for them to stop: a long download never does.
+const PATIENCE: Duration = Duration::from_secs(60);
 
 /// Watches the library folders until dropped.
 pub struct Watcher {
@@ -55,7 +58,7 @@ impl Watcher {
             }
             watcher
         });
-        thread::spawn(move || report(&receiver, changed));
+        thread::spawn(move || report(&receiver, SETTLE, PATIENCE, changed));
         Self { _watcher: watcher }
     }
 }
@@ -74,10 +77,11 @@ fn is_change(kind: EventKind) -> bool {
     )
 }
 
-fn report(events: &Receiver<()>, changed: impl Fn()) {
+fn report(events: &Receiver<()>, settle: Duration, patience: Duration, changed: impl Fn()) {
     while events.recv().is_ok() {
-        loop {
-            match events.recv_timeout(SETTLE) {
+        let first = Instant::now();
+        while first.elapsed() < patience {
+            match events.recv_timeout(settle) {
                 Ok(()) => {}
                 Err(RecvTimeoutError::Timeout) => break,
                 Err(RecvTimeoutError::Disconnected) => return,
@@ -106,6 +110,20 @@ mod tests {
         let _watcher = Watcher::start(&settings, move || _ = sender.send(()));
         fs::write(show.join("1.mkv"), "x").unwrap();
         assert!(changes.recv_timeout(SETTLE * 4).is_ok());
+    }
+
+    #[test]
+    fn doesnt_wait_forever_for_changes_to_stop() {
+        let (sender, events) = mpsc::channel();
+        let (said, changes) = mpsc::channel();
+        let millis = Duration::from_millis;
+        thread::spawn(move || report(&events, millis(500), millis(200), || _ = said.send(())));
+        let started = Instant::now();
+        while changes.try_recv().is_err() {
+            assert!(started.elapsed() < Duration::from_secs(20));
+            sender.send(()).unwrap();
+            thread::sleep(millis(20));
+        }
     }
 
     #[test]

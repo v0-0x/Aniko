@@ -2,6 +2,7 @@
 //! and in Settings.
 
 use std::collections::VecDeque;
+use std::io::Write;
 use std::sync::{Mutex, PoisonError};
 
 /// How many lines are kept.
@@ -16,7 +17,8 @@ macro_rules! log {
 }
 
 pub fn add(text: String) {
-    eprintln!("{text}");
+    // The terminal may be closed by now; `eprintln!` would panic.
+    let _ = writeln!(std::io::stderr(), "{text}");
     let mut lines = LINES.lock().unwrap_or_else(PoisonError::into_inner);
     if lines.len() == KEEP {
         lines.pop_front();

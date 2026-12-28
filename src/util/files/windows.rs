@@ -53,6 +53,12 @@ pub fn space(folder: &Path) -> Option<(u64, u64)> {
     (size > 0).then_some((size, free))
 }
 
+/// Drives have letters. One in a folder instead can't be read once it's gone,
+/// which tells as much.
+pub fn is_mounted(_: &Path, _: &Path) -> bool {
+    false
+}
+
 /// Hides a folder in Explorer.
 pub fn hide(folder: &Path) {
     let folder = wide(folder);

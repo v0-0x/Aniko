@@ -40,12 +40,7 @@ impl Languages {
 /// was ever chosen for.
 pub fn choose(backend: &Arc<Backend>, id: MediaId, mode: StreamMode) -> Result<()> {
     backend.tracks.save_stream_mode(id, mode)?;
-    let settings = backend.settings();
-    if settings.ani_cli.default_mode != mode {
-        let mut settings = (*settings).clone();
-        settings.ani_cli.default_mode = mode;
-        backend.save_settings(settings);
-    }
+    backend.change_settings(|settings| settings.ani_cli.default_mode = mode);
     Ok(())
 }
 

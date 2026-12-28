@@ -15,7 +15,7 @@ use crate::backend::Backend;
 use crate::downloads::{QUALITIES, download_dir};
 use crate::server::guard::Caller;
 use crate::server::home;
-use crate::server::reply::{Answer, Failure, json, only_here};
+use crate::server::reply::{Answer, Failure, json, only_here, work};
 use crate::server::transcode;
 use crate::settings::{HwAccel, Settings};
 use crate::util::Error;
@@ -253,10 +253,14 @@ async fn change(
     Extension(caller): Extension<Caller>,
     Json(changes): Json<Value>,
 ) -> Answer<Json<Value>> {
-    let settings = changed(&backend.settings(), &changes, caller)?;
-    json(backend, move |b| {
-        b.save_settings(settings);
-        Ok(shown(&b.settings(), caller.is_here()))
+    work(backend, move |b| {
+        let mut answer = Ok(());
+        b.change_settings(|settings| match changed(settings, &changes, caller) {
+            Ok(new) => *settings = new,
+            Err(e) => answer = Err(e),
+        });
+        answer?;
+        Ok(Json(shown(&b.settings(), caller.is_here())))
     })
     .await
 }

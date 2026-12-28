@@ -391,10 +391,12 @@ pub fn index(
         let entries = fs::read_dir(dir)
             .map_err(|e| Error(format!("{}: {}", dir.display(), why_unreadable(&e))))?;
         for path in entries.flatten().map(|entry| entry.path()) {
-            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+                continue;
+            };
             let is_skipped = name.starts_with('.')
                 || !is_video(&path)
-                || ignored_by(&name, &settings.ignore_patterns).is_some();
+                || ignored_by(name, &settings.ignore_patterns).is_some();
             if is_skipped {
                 continue;
             }
