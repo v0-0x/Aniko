@@ -4,7 +4,9 @@
 use std::sync::Arc;
 
 use axum::extract::State;
-use axum::http::StatusCode;
+use axum::http::header::SET_COOKIE;
+use axum::http::{HeaderValue, StatusCode};
+use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Extension, Json, Router};
 use qrcodegen::{QrCode, QrCodeEcc};
@@ -15,7 +17,8 @@ use crate::backend::Backend;
 use crate::downloads::{QUALITIES, download_dir};
 use crate::server::guard::Caller;
 use crate::server::home;
-use crate::server::reply::{Answer, Failure, json, only_here};
+use crate::server::login::cookie;
+use crate::server::reply::{Answer, Failure, json, only_here, work};
 use crate::server::transcode;
 use crate::settings::{HwAccel, Settings};
 use crate::util::Error;
@@ -252,11 +255,22 @@ async fn change(
     State(backend): Of,
     Extension(caller): Extension<Caller>,
     Json(changes): Json<Value>,
-) -> Answer<Json<Value>> {
+) -> Answer<Response> {
     let settings = changed(&backend.settings(), &changes, caller)?;
-    json(backend, move |b| {
+    work(backend, move |b| {
+        let before = b.settings();
         b.save_settings(settings);
-        Ok(shown(&b.settings(), caller.is_here()))
+        let after = b.settings();
+        let mut answer = Json(shown(&after, caller.is_here())).into_response();
+        // Who chose the password needn't give it right away.
+        if after.server.password != before.server.password
+            && let Some(session) = b.server.session(b)
+        {
+            let cookie =
+                HeaderValue::try_from(cookie(&session)).map_err(|e| Error(e.to_string()))?;
+            answer.headers_mut().insert(SET_COOKIE, cookie);
+        }
+        Ok(answer)
     })
     .await
 }

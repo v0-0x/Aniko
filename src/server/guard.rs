@@ -1,7 +1,9 @@
 //! Who may ask the server for something.
 //!
 //! - Nobody on the internet, and other devices at home only if the settings
-//!   let them, once they gave the password if there's one.
+//!   let them.
+//! - Whoever may, also at this computer, only once they gave the password if
+//!   there's one: others may have an account on it too.
 //! - Only under the names this computer goes by: another site's own name,
 //!   pointed at this computer, doesn't lead here (DNS rebinding).
 //! - No other site's page, neither to read nor to change something.
@@ -167,7 +169,7 @@ impl Asked<'_> {
             let shown = self.cookie(login::COOKIE);
             session.is_some_and(|s| shown.is_some_and(|c| login::is_same(c, s)))
         };
-        let needs_password = !caller.is_here() && !settings.server.password.is_empty();
+        let needs_password = !settings.server.password.is_empty();
         // The page itself has nothing to hide, and asks for the password.
         let is_open = !self.is_api() || self.uri.path() == LOGIN;
         if needs_password && !is_open && !is_known() {
@@ -358,19 +360,20 @@ mod tests {
     }
 
     #[test]
-    fn asks_other_devices_for_the_password() {
+    fn asks_for_the_password() {
         let locked = |settings: &mut Settings| {
             open(settings);
             settings.server.password = "secret".into();
         };
         let get = |from, path, headers| check(locked, from, Method::GET, path, headers);
-        assert!(get("127.0.0.1", "/api/status", &[]).is_ok());
+        assert_eq!(get("127.0.0.1", "/api/status", &[]), Err(Refusal::Password));
         assert_eq!(get(HOME, "/api/status", &[]), Err(Refusal::Password));
         let cookie = |value| [("cookie", value)];
         let wrong = cookie("sabiko_session=guess");
         assert_eq!(get(HOME, "/api/status", &wrong), Err(Refusal::Password));
         let right = cookie("a=b; sabiko_session=known");
         assert!(get(HOME, "/api/status", &right).is_ok());
+        assert!(get("127.0.0.1", "/api/status", &right).is_ok_and(Caller::is_here));
         // To be able to give it.
         assert!(get(HOME, "/", &[]).is_ok());
         assert!(get(HOME, LOGIN, &[]).is_ok());

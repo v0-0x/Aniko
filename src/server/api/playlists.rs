@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use axum::extract::{Path, State};
 use axum::routing::{delete, get, post};
-use axum::{Json, Router};
+use axum::{Extension, Json, Router};
 use serde::Deserialize;
 
 use super::Of;
@@ -14,7 +14,8 @@ use crate::backend::Backend;
 use crate::episodes;
 use crate::online::{self, Via};
 use crate::playlists::{self, Item, Playlist};
-use crate::server::reply::{Answer, json};
+use crate::server::guard::Caller;
+use crate::server::reply::{Answer, json, may_delete};
 use crate::settings::StreamMode;
 use crate::util::Result;
 
@@ -103,7 +104,12 @@ async fn rename(
     json(backend, move |b| playlists::rename(&b.db, &id, &new.name)).await
 }
 
-async fn remove(State(backend): Of, Path(id): Path<String>) -> Answer<Json<()>> {
+async fn remove(
+    State(backend): Of,
+    Extension(caller): Extension<Caller>,
+    Path(id): Path<String>,
+) -> Answer<Json<()>> {
+    may_delete(caller, &backend)?;
     json(backend, move |b| playlists::delete(&b.db, &id)).await
 }
 

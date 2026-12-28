@@ -19,7 +19,7 @@ use crate::backup::{self, Backup};
 use crate::db::to_json;
 use crate::kept::{self, Kept};
 use crate::server::guard::Caller;
-use crate::server::reply::{Answer, json, only_here, work};
+use crate::server::reply::{Answer, json, may_delete, only_here, work};
 use crate::util::{Error, log};
 
 pub fn routes() -> Router<Arc<Backend>> {
@@ -114,7 +114,11 @@ async fn delete_pictures(State(backend): Of) -> Answer<Json<()>> {
     json(backend, |_| kept::delete_pictures()).await
 }
 
-async fn forget_history(State(backend): Of) -> Answer<Json<()>> {
+async fn forget_history(
+    State(backend): Of,
+    Extension(caller): Extension<Caller>,
+) -> Answer<Json<()>> {
+    may_delete(caller, &backend)?;
     json(backend, |b| {
         b.history.clear()?;
         b.changed();

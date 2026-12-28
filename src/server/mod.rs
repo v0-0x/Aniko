@@ -9,6 +9,8 @@ mod login;
 mod page;
 mod proxy;
 mod reply;
+#[cfg(test)]
+mod tests;
 pub mod transcode;
 mod videos;
 

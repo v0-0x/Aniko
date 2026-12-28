@@ -14,9 +14,9 @@ use crate::backend::Backend;
 use crate::episodes;
 use crate::providers::{TorrentQuery, TorrentResult};
 use crate::server::guard::Caller;
-use crate::server::reply::{Answer, json, only_here};
+use crate::server::reply::{Answer, json, may_delete, only_here};
 use crate::settings::TorrentClientKind;
-use crate::torrents::client::{ClientError, Torrent};
+use crate::torrents::client::{ClientError, Torrent, is_hash};
 use crate::torrents::{self, search::magnet_of};
 use crate::util::Error;
 
@@ -183,10 +183,17 @@ struct Files {
 
 async fn act(
     State(backend): Of,
+    Extension(caller): Extension<Caller>,
     Path((hash, act)): Path<(String, String)>,
     Json(ask): Json<Files>,
 ) -> Answer<Json<()>> {
+    if act == "remove" {
+        may_delete(caller, &backend)?;
+    }
     json(backend, move |b| {
+        if !is_hash(&hash) {
+            return Err(Error::new("There's no such torrent."));
+        }
         let client = b.torrents.client(&b.settings())?;
         match act.as_str() {
             "pause" => client.pause(&hash),

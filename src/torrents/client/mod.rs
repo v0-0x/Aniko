@@ -113,6 +113,12 @@ pub trait TorrentClient: Send + Sync {
     fn remove(&self, hash: &str, with_files: bool) -> Result<()>;
 }
 
+/// Whether something is one torrent's hash. Clients also take words that stand
+/// for all they have.
+pub fn is_hash(text: &str) -> bool {
+    matches!(text.len(), 40 | 64) && text.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 /// The client the settings say, with how it's reached.
 pub fn chosen(settings: &Settings) -> Option<(TorrentClientKind, &TorrentClientConfig)> {
     let config = match settings.torrent.default_client {
@@ -145,6 +151,20 @@ fn address(config: &TorrentClientConfig) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tells_a_hash_from_a_word_for_all() {
+        assert!(is_hash(&"a1".repeat(20)) && is_hash(&"A1".repeat(32)));
+        for odd in [
+            "all",
+            "",
+            "recently-active",
+            &"a1".repeat(21),
+            &"g1".repeat(20),
+        ] {
+            assert!(!is_hash(odd), "{odd}");
+        }
+    }
 
     #[test]
     fn makes_the_address() {

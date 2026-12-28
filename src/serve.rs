@@ -70,7 +70,13 @@ pub fn run(
         lan: options.lan,
         key: env::var(KEY).ok().filter(|key| !key.is_empty()),
     });
+    backend.server.follow(&backend);
+    if let Some(trouble) = backend.server.trouble() {
+        let hint = "If something else uses it, maybe another Sabiko, choose another with --port.";
+        return Err(format!("{trouble}. {hint}").into());
+    }
     backend.start();
+    // The app for Android waits for this line before it trusts the port.
     let port = backend.server.port(&backend);
     println!("Sabiko's page: http://localhost:{port}");
     if options.until_input_ends {

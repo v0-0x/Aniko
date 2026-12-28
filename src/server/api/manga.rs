@@ -7,7 +7,7 @@ use axum::http::StatusCode;
 use axum::http::header::CACHE_CONTROL;
 use axum::response::Response;
 use axum::routing::{get, post};
-use axum::{Json, Router};
+use axum::{Extension, Json, Router};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -18,7 +18,8 @@ use crate::anilist::{MediaId, MediaKind};
 use crate::backend::Backend;
 use crate::manga::{self, Job, LOCAL, Match, Place, Position, Start, Volume};
 use crate::providers::{Chapter, FoundManga};
-use crate::server::reply::{Answer, Failure, json, work};
+use crate::server::guard::Caller;
+use crate::server::reply::{Answer, Failure, json, may_delete, work};
 use crate::util::{Error, Result};
 
 /// Chapters pages can be asked for of at once, at most.
@@ -290,9 +291,11 @@ async fn cancel(
 /// Deletes downloaded chapters.
 async fn delete(
     State(backend): Of,
+    Extension(caller): Extension<Caller>,
     Path(id): Path<MediaId>,
     Json(ask): Json<Chapters>,
 ) -> Answer<Json<()>> {
+    may_delete(caller, &backend)?;
     json(backend, move |b| {
         let library = manga::library(&b.settings().manga);
         let here = library.chapters(id);

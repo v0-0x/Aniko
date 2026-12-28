@@ -19,7 +19,7 @@ use crate::backend::Backend;
 use crate::notifications::{self, List, News};
 use crate::searches;
 use crate::server::guard::{Caller, LOGIN};
-use crate::server::login::{COOKIE, is_same};
+use crate::server::login::{cookie, is_same};
 use crate::server::reply::{Answer, Failure, json, only_here, work};
 use crate::settings::Holiday;
 use crate::theme::Theme;
@@ -27,9 +27,6 @@ use crate::util::Error;
 
 /// Whoever guesses passwords waits this long for every one.
 const WRONG_PASSWORD_WAIT: Duration = Duration::from_secs(1);
-/// How long a device needn't give the password again, in seconds.
-const REMEMBER: u32 = 365 * 86_400;
-
 pub fn routes() -> Router<Arc<Backend>> {
     Router::new()
         .route(LOGIN, post(login))
@@ -71,9 +68,7 @@ async fn login(
         Ok(b.server.session(b).ok_or_else(failed)?)
     })
     .await?;
-    let cookie =
-        format!("{COOKIE}={session}; Path=/; Max-Age={REMEMBER}; HttpOnly; SameSite=Strict");
-    Ok(([(SET_COOKIE, cookie)], Json(())).into_response())
+    Ok(([(SET_COOKIE, cookie(&session))], Json(())).into_response())
 }
 
 /// Asked for every few seconds: whether something is out of date, and what
