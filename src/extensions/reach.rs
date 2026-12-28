@@ -224,8 +224,10 @@ impl Place {
     }
 }
 
-fn refused(host: &str) -> Error {
-    Error(format!("it wasn't allowed to reach {host}"))
+pub fn refused(host: &str) -> Error {
+    Error(format!(
+        "it wasn't allowed to reach {host}: its manifest doesn't have that domain"
+    ))
 }
 
 fn not_public() -> Error {

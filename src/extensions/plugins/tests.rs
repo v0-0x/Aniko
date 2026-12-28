@@ -248,7 +248,7 @@ fn opens_only_sites_it_may_reach() {
     assert_eq!(wishes, [Wish::OpenUrl("https://a.example/".to_owned())]);
     let log = extension.log_lines();
     for host in ["evil.example", "worse.example"] {
-        assert!(log.iter().any(|line| line.text.ends_with(host)), "{log:?}");
+        assert!(log.iter().any(|line| line.text.contains(host)), "{log:?}");
     }
 }
 

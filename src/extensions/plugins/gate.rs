@@ -8,7 +8,7 @@ use url::Url;
 
 use super::tree::{Node, Part};
 use crate::extensions::lock;
-use crate::extensions::reach::Reach;
+use crate::extensions::reach::{self, Reach};
 use crate::extensions::runtime::Log;
 use crate::util::{Error, Result};
 
@@ -39,7 +39,12 @@ impl Gate {
     /// Refuses to open a site that it may not reach: the address could tell
     /// that site anything.
     pub fn check_site(&self, address: &str) -> Result<()> {
-        self.reach.check(&parse(address)?, true)
+        let url = parse(address)?;
+        self.reach.check(&url, true).map_err(|e| {
+            self.tell("A link", &e);
+            let host = url.host_str().unwrap_or(address);
+            Error(format!("It isn't allowed to open {host}"))
+        })
     }
 
     fn check_picture(&self, address: &str) -> Result<()> {
@@ -56,11 +61,11 @@ impl Gate {
             if let Some(picture) = &mut node.style.picture {
                 self.clean_picture(picture);
             }
+            node.style.picture.take_if(|picture| picture.is_empty());
             match &mut node.part {
                 Part::Picture { url, .. } => self.clean_picture(url),
-                Part::Link { url, .. } => {
-                    let is_allowed = self.check_site(url);
-                    self.clean_address(url, "a link", is_allowed);
+                Part::Link { url, .. } if !url.is_empty() && self.check_site(url).is_err() => {
+                    url.clear();
                 }
                 Part::Html(html) => *html = self.guarded(html),
                 _ => {}
@@ -69,15 +74,10 @@ impl Gate {
     }
 
     pub fn clean_picture(&self, address: &mut String) {
-        let is_allowed = self.check_picture(address);
-        self.clean_address(address, "a picture", is_allowed);
-    }
-
-    fn clean_address(&self, address: &mut String, what: &str, is_allowed: Result<()>) {
         if !address.is_empty()
-            && let Err(e) = is_allowed
+            && let Err(e) = self.check_picture(address)
         {
-            self.tell(what, &e);
+            self.tell("A picture", &e);
             address.clear();
         }
     }
@@ -100,18 +100,15 @@ impl Gate {
 
     /// Notes what one of its pages couldn't load, as the browser says.
     pub fn blocked(&self, address: &str) {
-        let host = parse(address).and_then(|url| crate::extensions::reach::host(&url));
+        let host = parse(address).and_then(|url| reach::host(&url));
         // Others are of parts of the page itself.
         if let Ok(host) = host {
-            self.tell(
-                "a page",
-                &Error(format!("it wasn't allowed to reach {host}")),
-            );
+            self.tell("A page", &reach::refused(&host));
         }
     }
 
     fn tell(&self, what: &str, why: &Error) {
-        let text = format!("{what}: {why}. Only domains in its manifest are.");
+        let text = format!("{what}: {why}");
         let mut told = lock(&self.told);
         if told.len() < MOST_TOLD && told.insert(text.clone()) {
             self.log.add("warn", text);

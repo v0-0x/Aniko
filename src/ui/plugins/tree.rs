@@ -144,6 +144,7 @@ impl Tree<'_> {
                     super::open_url(ui.ctx(), url);
                 }
             }
+            Part::Picture { url, .. } if url.is_empty() => {}
             Part::Picture {
                 url,
                 text,
