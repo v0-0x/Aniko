@@ -344,4 +344,15 @@ fn keeps_history_in_step() {
         (&["Desk".to_owned()][..], 0)
     );
     assert_eq!(position(&host, 1), Some(60.0));
+
+    // What's cleared stays so, and what's watched after that still comes.
+    guest.history.clear().unwrap();
+    guest.sharing.sync_now(&guest).unwrap();
+    assert!(guest.history.all().is_empty());
+    std::thread::sleep(Duration::from_millis(1100));
+    watch(&host, 3, 30.0);
+    ask_until(&guest, || position(&guest, 3) == Some(30.0));
+    watch(&guest, 4, 45.0);
+    ask_until(&guest, || position(&host, 4) == Some(45.0));
+    assert_eq!(guest.history.all().len(), 2);
 }
