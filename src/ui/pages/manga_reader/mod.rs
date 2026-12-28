@@ -309,7 +309,7 @@ impl MangaReaderPage {
             return;
         };
         // These tell how it's to be shown, wherever it was opened.
-        open.sheets.want(0..SAMPLE);
+        open.sheets.want_looks(0..SAMPLE);
         let strip = open.strip.get_or_insert_with(|| Strip::at(page));
         let id = self.reading.get().map(|r| &r.chapters[self.at.chapter].id);
         let seen = ui
@@ -352,7 +352,7 @@ impl MangaReaderPage {
         let sheets = &mut open.sheets;
         sheets.want(spread.iter().copied());
         sheets.want(last + 1..last + 5);
-        sheets.want(0..SAMPLE);
+        sheets.want_looks(0..SAMPLE);
         sheets.want(first.saturating_sub(2)..first);
         sheets.keep(first.saturating_sub(4)..last + 7);
 

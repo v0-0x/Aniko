@@ -121,6 +121,12 @@ impl Sheets {
         }
     }
 
+    /// Loads those of these pages it isn't known of what they look like.
+    pub fn want_looks(&mut self, pages: Range<usize>) {
+        let unknown: Vec<usize> = pages.filter(|index| self.look(*index).is_none()).collect();
+        self.want(unknown);
+    }
+
     /// Lets go of the pictures of the pages that aren't in `near`.
     pub fn keep(&mut self, near: Range<usize>) {
         for (index, sheet) in self.sheets.iter_mut().enumerate() {
@@ -213,5 +219,15 @@ mod tests {
         let sizes: Vec<_> = tiles.iter().map(|tile| tile.resolution()).collect();
         assert_eq!(sizes, [[10, 100], [10, 100], [10, 50]]);
         assert_eq!(tiles[2].pixels()[0].r(), 200);
+    }
+
+    #[test]
+    fn a_page_whose_look_is_known_isnt_loaded_for_it_again() {
+        let pages = (0..2).map(|n| Page::File("/none.cbz".into(), n)).collect();
+        let mut sheets = Sheets::new(&egui::Context::default(), Window::default(), pages);
+        sheets.sheets[0].look = Some(PageLook::at(&RgbaImage::new(2, 3)));
+        sheets.want_looks(0..2);
+        assert!(matches!(sheets.sheets[0].state, State::Idle));
+        assert!(matches!(sheets.sheets[1].state, State::Loading(_)));
     }
 }

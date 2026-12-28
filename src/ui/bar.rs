@@ -120,15 +120,28 @@ impl Bar<'_> {
                 (route, name, icon, count)
             })
             .collect();
-        let (shown, more) = pages.split_at(fitting(rect.width()));
+        // As wide as the icons were the last time: they come after the pages.
+        let icons_id = ui.scope_id().with("icons");
+        let icons: f32 = ui.data(|d| d.get_temp(icons_id)).unwrap_or(0.0);
+        let room = content.with_min_x(content.left() + BRAND);
+        let room = room.with_max_x(content.right() - icons);
+        let widths = |shown: usize| {
+            let (shown, more) = pages.split_at(shown);
+            let hidden_count = more.iter().map(|(.., count)| count).sum();
+            let links = shown
+                .iter()
+                .map(|(_, name, _, count)| link_width(ui, name, *count));
+            links.sum::<f32>() + link_width(ui, "More", hidden_count) + MORE_MARK
+        };
+        let usual = fitting(rect.width());
+        let fit = (0..=usual).rev().find(|n| widths(*n) <= room.width());
+        let fit = fit.unwrap_or(0);
+        let width = widths(fit);
+        let (shown, more) = pages.split_at(fit);
         let hidden_count = more.iter().map(|(.., count)| count).sum();
-        let width = shown
-            .iter()
-            .map(|(_, name, _, count)| link_width(ui, name, *count))
-            .sum::<f32>()
-            + link_width(ui, "More", hidden_count)
-            + MORE_MARK;
-        let left = (content.center().x - width / 2.0).max(content.left() + 150.0);
+        let left = (content.center().x - width / 2.0)
+            .min(room.right() - width)
+            .max(room.left());
         let middle = Rect::from_min_size(pos2(left, rect.top()), vec2(width, BAR_HEIGHT));
         ui.scope_builder(egui::UiBuilder::new().max_rect(middle), |ui| {
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
@@ -172,6 +185,11 @@ impl Bar<'_> {
                 }
                 bell::show(ui, cx);
                 themes::show(ui, cx);
+                let now = content.right() - ui.min_rect().left();
+                if now != icons {
+                    ui.data_mut(|d| d.insert_temp(icons_id, now));
+                    ui.ctx().request_repaint();
+                }
                 plugins::icons(ui, cx, self.route, middle.right());
             });
         });
@@ -216,6 +234,8 @@ impl Bar<'_> {
     }
 }
 
+/// Room for the name, and the arrow back.
+const BRAND: f32 = 150.0;
 /// Room for the arrow next to More.
 const MORE_MARK: f32 = 18.0;
 
