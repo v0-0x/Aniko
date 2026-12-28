@@ -29,6 +29,11 @@ const WIDTH: f32 = 638.0;
 const SIDE: f32 = 20.0;
 const LIST_SIDE: f32 = 8.0;
 const RADIUS: u8 = 10;
+/// How high the row with the field is, and the one below what was found.
+const HEAD: f32 = 64.0;
+const ADVANCED: f32 = 45.0;
+/// Between it and the window's sides, at least.
+const AROUND: f32 = 16.0;
 
 #[derive(Default)]
 pub struct QuickSearch {
@@ -69,7 +74,9 @@ impl QuickSearch {
         let text = self.text.trim().to_owned();
         let mut looks_further = is_entered && opened.is_none() && !text.is_empty();
 
-        let height = ui.content_rect().height();
+        let window = ui.content_rect().size();
+        let (width, height) = (WIDTH.min(window.x - 2.0 * AROUND), window.y);
+        let list_height = (height * 0.6).min(height * 0.88 - HEAD - ADVANCED - 3.0 * LIST_SIDE);
         let area = Modal::default_area(Id::unique("quick search"))
             .anchor(Align2::CENTER_TOP, vec2(0.0, height * 0.12));
         let frame = Frame::popup(&ui.global_style())
@@ -81,13 +88,13 @@ impl QuickSearch {
             .frame(frame)
             .backdrop_color(behind(Theme::of(ui)))
             .show(ui, |ui| {
-                ui.set_width(WIDTH);
+                ui.set_width(width);
                 ui.spacing_mut().item_spacing.y = 0.0;
                 self.head(ui, cx);
                 let list = Frame::new().inner_margin(LIST_SIDE);
                 let list = |ui: &mut egui::Ui| {
                     list.show(ui, |ui| {
-                        ui.set_width(WIDTH - 2.0 * LIST_SIDE);
+                        ui.set_width(width - 2.0 * LIST_SIDE);
                         for (index, media) in found.iter().enumerate() {
                             let is_chosen = is_current && index == self.chosen;
                             let response = row(ui, cx, media, is_chosen);
@@ -109,7 +116,7 @@ impl QuickSearch {
                         }
                     });
                 };
-                scrolled_at(height * 0.6).show(ui, list);
+                scrolled_at(list_height).show(ui, list);
                 if !text.is_empty() {
                     looks_further |= advanced(ui, &text);
                 }
@@ -135,14 +142,12 @@ impl QuickSearch {
     }
 
     fn head(&mut self, ui: &mut egui::Ui, cx: &Cx<'_>) {
-        const HEIGHT: f32 = 64.0;
         let theme = Theme::of(ui.ctx());
-        let (rect, _) = ui.allocate_exact_size(vec2(WIDTH, HEIGHT + 1.0), Sense::hover());
+        let (rect, _) =
+            ui.allocate_exact_size(vec2(ui.available_width(), HEAD + 1.0), Sense::hover());
         let painter = ui.painter();
         painter.hline(rect.x_range(), rect.bottom() - 0.5, theme.line());
-        let space = rect
-            .with_max_y(rect.top() + HEIGHT)
-            .shrink2(vec2(SIDE, 0.0));
+        let space = rect.with_max_y(rect.top() + HEAD).shrink2(vec2(SIDE, 0.0));
         let at = pos2(space.left() + 10.0, space.center().y + 0.5);
         paint_icon(painter, at, Icon::Search, 20.0, theme.faint);
 
@@ -257,7 +262,8 @@ fn say_how(ui: &mut egui::Ui) {
 /// What leads to the search page, with the same words. Says whether to go.
 fn advanced(ui: &mut egui::Ui, text: &str) -> bool {
     let theme = Theme::of(ui.ctx());
-    let (rect, response) = ui.allocate_exact_size(vec2(WIDTH, 45.0), Sense::click());
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(ui.available_width(), ADVANCED), Sense::click());
     let label = format!("Advanced search for “{text}”");
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, &label));
     let hover = ui.ctx().animate_bool(response.id, response.hovered());

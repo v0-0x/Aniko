@@ -409,17 +409,22 @@ fn facts(rule: &Rule) -> String {
     facts.join(" · ")
 }
 
-/// How wide what's in the dialogs is, and a half of it.
+/// How wide what's in the dialogs is.
 const WIDTH: f32 = 570.0;
-const HALF: f32 = (WIDTH - 16.0) / 2.0;
+
+/// How wide each of two things next to each other is.
+fn half(ui: &egui::Ui) -> f32 {
+    (ui.available_width() - 16.0) / 2.0
+}
 
 /// Two things to fill in next to each other.
 fn beside(ui: &mut egui::Ui, add: [&mut dyn FnMut(&mut egui::Ui); 2]) {
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = 16.0;
+        let width = half(ui);
         for add in add {
             ui.vertical(|ui| {
-                ui.set_width(HALF);
+                ui.set_width(width);
                 add(ui);
             });
         }
@@ -475,7 +480,7 @@ impl Editing {
         ui.add_space(12.0);
         let help = "The title used in torrent names.";
         labeled(ui, "Comparison title", help, |ui| {
-            text_field(ui, &mut self.rule.title, "", WIDTH);
+            text_field(ui, &mut self.rule.title, "", f32::INFINITY);
         });
         ui.add_space(12.0);
         beside(
@@ -511,7 +516,7 @@ impl Editing {
                     labeled(ui, "Size (MB)", "", |ui| {
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 8.0;
-                            let width = (HALF - 8.0) / 2.0;
+                            let width = (ui.available_width() - 8.0) / 2.0;
                             for (size, hint) in self.sizes.iter_mut().zip(["Min", "Max"]) {
                                 number_field(ui, size, hint, width);
                             }
@@ -521,7 +526,7 @@ impl Editing {
                 &mut |ui| {
                     let help = "Minutes, for a preferred release";
                     labeled(ui, "Wait before grabbing", help, |ui| {
-                        number_field(ui, &mut self.delay, "0", HALF);
+                        number_field(ui, &mut self.delay, "0", f32::INFINITY);
                     });
                 },
             ],
@@ -531,7 +536,7 @@ impl Editing {
             [
                 &mut |ui| {
                     labeled(ui, "Minimum seeders", "", |ui| {
-                        number_field(ui, &mut self.seeders, "", HALF);
+                        number_field(ui, &mut self.seeders, "", f32::INFINITY);
                     });
                 },
                 &mut |ui| {
@@ -541,16 +546,18 @@ impl Editing {
                     ];
                     let chosen = &mut self.rule.episode_type;
                     labeled(ui, "Episodes", "", |ui| {
-                        dropdown_of(ui, "episodes", HALF, chosen, &wanted);
+                        let width = ui.available_width();
+                        dropdown_of(ui, "episodes", width, chosen, &wanted);
                     });
                 },
             ],
         );
         ui.vertical(|ui| {
-            ui.set_width(HALF);
+            ui.set_width(half(ui));
             labeled(ui, "Provider", "", |ui| {
                 let chosen = &mut self.rule.provider;
-                dropdown_of(ui, "provider", HALF, chosen, &self.providers);
+                let width = ui.available_width();
+                dropdown_of(ui, "provider", width, chosen, &self.providers);
             });
         });
     }
@@ -559,7 +566,7 @@ impl Editing {
 /// Words with commas between them to fill in.
 fn words(ui: &mut egui::Ui, name: &str, help: &str, text: &mut String) {
     labeled(ui, name, help, |ui| {
-        text_field(ui, text, "", HALF);
+        text_field(ui, text, "", f32::INFINITY);
     });
 }
 
