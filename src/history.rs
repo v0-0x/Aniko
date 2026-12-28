@@ -143,6 +143,31 @@ impl History {
         Ok(saved.into_iter().next())
     }
 
+    /// The same for what was watched at `time`, unless something newer is
+    /// known.
+    pub fn save_late(
+        &self,
+        (media_id, episode): (MediaId, i32),
+        position: f64,
+        duration: f64,
+        source: Source,
+        time: i64,
+    ) -> Result<Option<Entry>> {
+        if position < MIN_POSITION {
+            return Ok(None);
+        }
+        let entry = Entry {
+            media_id,
+            episode,
+            position,
+            duration,
+            source: source.as_str().to_owned(),
+            updated_at: time,
+            ..Entry::default()
+        };
+        Ok(self.merge(vec![entry])?.pop())
+    }
+
     /// Up to `limit` stored after what had this number, in the order they
     /// were.
     pub fn after(&self, seq: i64, limit: i64) -> Vec<Entry> {
@@ -269,6 +294,22 @@ fn read_entry(row: &Row<'_>) -> rusqlite::Result<Entry> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_comes_late_doesnt_undo_what_came_since() {
+        let history = History::new(Arc::new(Db::in_memory()));
+        let now = unix_now();
+        let late = |position, time| {
+            let saved = history.save_late((1, 1), position, 1400.0, Source::Online, time);
+            saved.unwrap().map(|entry| entry.updated_at)
+        };
+        assert_eq!(late(300.0, now - 60), Some(now - 60));
+        assert_eq!(late(200.0, now - 90), None);
+        assert_eq!(late(1.0, now), None);
+        history.save((1, 1), 900.0, 1400.0, Source::Local).unwrap();
+        assert_eq!(late(400.0, now - 30), None);
+        assert_eq!(history.latest(9)[0].position, 900.0);
+    }
 
     #[test]
     fn keeps_in_step_with_another() {

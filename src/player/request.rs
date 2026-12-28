@@ -12,7 +12,7 @@ use crate::library::{Host, LocalFile};
 use crate::online::{self, Stream, Via};
 use crate::playlists::Playlist;
 use crate::providers::TorrentResult;
-use crate::settings::PlaybackSettings;
+use crate::settings::{PlaybackSettings, Screen};
 use crate::share::Playable;
 use crate::torrents;
 use crate::torrents::stream::Streamer;
@@ -112,6 +112,15 @@ impl Request {
     pub fn tracked(&self) -> Option<(MediaId, i32)> {
         let media = self.media.as_ref()?;
         (self.episode > 0).then_some((media.id, self.episode))
+    }
+
+    /// Whether the user wants it in an mpv of its own.
+    pub fn plays_outside(&self, settings: &PlaybackSettings) -> bool {
+        let screen = match self.source {
+            Source::Local => settings.screen,
+            Source::Online => settings.stream_screen,
+        };
+        (screen == Screen::Mpv) != self.is_elsewhere
     }
 
     /// It's another computer's file, so the connection to it can be lost.

@@ -30,7 +30,9 @@ import { extensions } from "./extensions.js";
 import { barIcons, pluginPage, startPlugins } from "./plugins.js";
 import { player } from "./player.js";
 import { permission, tell } from "./alerts.js";
+import { showNow } from "./outside.js";
 import { turnSearch } from "./quicksearch.js";
+import { sendKept } from "./unsent.js";
 import { server } from "./server.js";
 import { startRemote } from "./remote.js";
 import { startShell } from "./shell.js";
@@ -380,9 +382,11 @@ async function lookForNews() {
   try {
     const status = await api("status");
     document.body.classList.remove("away");
+    sendKept();
     tell(status.said);
     // The rest is for when it's seen.
     if (document.hidden) return;
+    showNow(status.mpv);
     const before = state.status;
     state.status = status;
     showScan(status.scan);

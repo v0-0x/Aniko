@@ -9,6 +9,7 @@ import { head, overArt } from "./media.js";
 import { addFiles, filesOf, ignore, match, unmatch } from "./match.js";
 import { online } from "./online.js";
 import { watchOrder } from "./order.js";
+import { elsewhere } from "./outside.js";
 import { slot } from "./plugins.js";
 import { torrents } from "./torrents.js";
 
@@ -186,6 +187,7 @@ function libraryTab(media, found, library) {
         ? { icon: "play", label: resumeAt > 0 ? "Resume" : "Play", act: () => go(address) }
         : hasAired && state.app.hasOnline && { icon: "play", label: "Watch online", act: library.online },
       file && resumeAt > 0 && { icon: "retry", label: "Play from the beginning", act: () => go(address + "?start=0") },
+      file && elsewhere(address),
       !file && { icon: "magnet", label: "Find torrents", act: () => library.torrents(number) },
       file && { icon: "listPlus", label: "Add to playlist…", act: () => addToPlaylist([item(episode)]) },
       file && number < last && {

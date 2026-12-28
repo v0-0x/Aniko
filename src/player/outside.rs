@@ -55,6 +55,8 @@ pub struct Outside {
     asked: AtomicU64,
     /// Held by whoever plays: the one before gets to save where it stopped.
     turn: Mutex<()>,
+    /// Why what was asked for last didn't play.
+    trouble: Mutex<Option<String>>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -73,6 +75,10 @@ enum End {
 impl Outside {
     pub fn now(&self) -> Option<Now> {
         lock(&self.playing).as_ref().map(|p| p.now.clone())
+    }
+
+    pub fn trouble(&self) -> Option<String> {
+        lock(&self.trouble).clone()
     }
 
     pub fn command(&self, command: Value) {
@@ -105,8 +111,13 @@ impl Outside {
 /// comes after it if the settings say so.
 pub fn play(backend: &Arc<Backend>, request: Request) {
     let backend = Arc::clone(backend);
+    *lock(&backend.outside.trouble) = None;
     thread::spawn(move || {
         let outside = &backend.outside;
+        let failed = |why: String| {
+            *lock(&outside.trouble) = Some(why.clone());
+            backend.notify(NoticeKind::Error, why);
+        };
         let number = outside.give_way();
         let _turn = lock(&outside.turn);
         let mut next = Some(request);
@@ -121,18 +132,17 @@ pub fn play(backend: &Arc<Backend>, request: Request) {
             match run(&backend, request) {
                 Ok(End::Failed(_)) if other.is_some() => next = other,
                 Ok(End::Failed(reason)) => {
-                    let text = format!("mpv couldn't play it: {reason}");
-                    backend.notify(NoticeKind::Error, text);
+                    failed(format!("mpv couldn't play it: {reason}"));
                 }
                 Ok(End::Finished) => {
                     let prepared = after.map(|after| prepare(&backend, &after.play));
                     match prepared.transpose() {
                         Ok(request) => next = request,
-                        Err(e) => backend.notify(NoticeKind::Error, e.to_string()),
+                        Err(e) => failed(e.to_string()),
                     }
                 }
                 Ok(End::Closed) => {}
-                Err(e) => backend.notify(NoticeKind::Error, e.to_string()),
+                Err(e) => failed(e.to_string()),
             }
         }
         if outside.asked.load(Ordering::SeqCst) == number {

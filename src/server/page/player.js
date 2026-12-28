@@ -2,13 +2,15 @@
 
 import {
   api, attempt, clock, closeAll, el, fill, filled, filledIcon, icon, iconButton, later, menu, picture,
-  plural, state, toast, topmost, word,
+  plural, query, state, toast, topmost, word,
 } from "./ui.js";
 import { Plain, Styled, loadFonts, readVtt } from "./ass.js";
 import { move } from "./remote.js";
-import { Source, caps, inSoftware } from "./source.js";
+import { Source, caps, unseen } from "./source.js";
 import { Native } from "./native.js";
-import { app, hasOwnPlayer } from "./shell.js";
+import { app, ownPlayer } from "./shell.js";
+import { canPlayOutside, opening } from "./outside.js";
+import { keep } from "./unsent.js";
 import { openEpisodes } from "./playerepisodes.js";
 import { SeekBar } from "./seekbar.js";
 import { keepTorrent, torrentOf } from "./torrents.js";
@@ -22,7 +24,7 @@ const USUAL_SPEEDS = [0.75, 1, 1.25, 1.5, 2];
 const isTouched = () => !state.isTv && (Boolean(app) || matchMedia("(pointer: coarse)").matches);
 
 /** What can be played here: anything by the app's player. */
-const playable = () => (hasOwnPlayer ? "native" : caps());
+const playable = () => (ownPlayer.isOn() ? "native" : caps());
 
 /** What's to be played, from the page's address. */
 function wantedOf([kind, first, second, provider, mode]) {
@@ -51,7 +53,10 @@ function addressOf(play) {
 }
 
 /** The next one takes this one's place: going back leaves the player. */
-const goTo = (play, start) => location.replace(addressOf(play) + (start == null ? "" : `?start=${start}`));
+function goTo(play, start) {
+  const screen = new URLSearchParams(location.hash.split("?")[1]).get("screen");
+  location.replace(addressOf(play) + query({ start, screen }));
+}
 
 /** The sign for 10 seconds on or back, with its 10. */
 const ten = (symbol) => el("span.ten", null, icon(symbol));
@@ -74,9 +79,16 @@ export async function player(root, params, asked) {
   const wanted = wantedOf(params);
   const text = wanted.kind === "torrent" ? "Getting the video from other people. That may take a minute." : null;
   fill(root, el("div.player.on-dark.active.waiting", null, el("header", null, iconButton("back", "Back", () => history.back())), el("div.middle", null, el("i.spinner.big"), text && el("p", null, text))));
-  const info = await api("play", { play: wanted, caps: playable() });
+  const start = asked.get("start") ? Number(asked.get("start")) : null;
+  const info = await api("play", { play: wanted, caps: playable(), start, screen: app ? "here" : asked.get("screen") });
+  if (info.isOutside) opening();
   if (!root.isConnected) return {};
-  if (asked.get("start")) info.start = Number(asked.get("start"));
+  if (info.isOutside) {
+    // There's nothing to see here, and nothing to go back to from a link.
+    if (history.state.behind > 0) history.back();
+    else location.replace("#/");
+    return {};
+  }
   let theater = null;
   /** Another source of the same is another video. */
   const show = (info) => {
@@ -110,7 +122,7 @@ class Theater {
       end: () => this.end(),
       tracks: (tracks, sub) => this.takeTracks(tracks, sub),
     };
-    const native = hasOwnPlayer && new Native(info, on);
+    const native = ownPlayer.isOn() && new Native(info, on);
     this.isNative = Boolean(native);
     this.video = native ? native.video : el("video", { playsinline: true, preload: "auto" });
     this.build();
@@ -294,11 +306,40 @@ class Theater {
     this.said.textContent = text || "";
   }
 
+  /** The same video, opened anew. */
+  async reopen(start) {
+    const caps = playable();
+    const { source } = this.info;
+    const info = await api("play", { play: this.wanted, caps, start, screen: "here" });
+    if (source == null || info.source === source || source >= info.sources.length) return info;
+    return api(`video/${info.key}/source`, { source, at: start, caps });
+  }
+
+  /** Goes on with it after Aniko forgot it: it was started anew since, or
+   * has played many others. */
+  async comeBack() {
+    const { at } = this.source;
+    this.cameBackAt = Date.now();
+    this.info.key = (await this.reopen(at)).key;
+    if (!this.isShut) this.source.reload(at);
+  }
+
+  /** Has it done about the video, which may have been forgotten. */
+  async ask(what, body) {
+    try {
+      return await api(this.source.path(what), body);
+    } catch (e) {
+      if (e.status !== 410) throw e;
+    }
+    this.info.key = (await this.reopen(this.source.at)).key;
+    return api(this.source.path(what), body);
+  }
+
   /** Goes on from another of the places it can be watched from. */
   async choose(source) {
     const asked = { source, at: this.source.at, caps: playable() };
     try {
-      const info = await api(this.source.path("source"), asked);
+      const info = await this.ask("source", asked);
       if (!this.isShut) this.change(Object.assign(info, { isChanged: true }));
     } catch (e) {
       this.sayFailed(e);
@@ -306,7 +347,13 @@ class Theater {
   }
 
   fail(error) {
-    const { sources, source } = this.info;
+    const { from, sources, source } = this.info;
+    if (error.status === 410) {
+      // Another device's torrent isn't taken back unasked.
+      const isRecent = Date.now() - (this.cameBackAt || 0) < 30000;
+      if (from === "torrent" || isRecent) return this.sayFailed(error);
+      return this.comeBack().catch((e) => this.sayFailed(e));
+    }
     const next = source == null ? null : sources[source + 1];
     if (next == null) return this.sayFailed(error);
     toast(`That source doesn't work. Trying ${next || "the next"}…`, true);
@@ -319,14 +366,20 @@ class Theater {
     const again = () => {
       this.box.classList.remove("failed");
       this.failure.remove();
-      this.source.tries = 0;
-      this.source.load(this.source.at);
+      this.wait(true);
+      if (error.status === 410) this.comeBack().catch((e) => this.sayFailed(e));
+      else this.source.reload(this.source.at);
     };
+    const buttons = [
+      word(null, "Close", () => this.back()),
+      canPlayOutside() && word(null, "Open in mpv", () => this.goOutside()),
+      filled(null, "Try again", again),
+    ];
     if (this.failure) this.failure.remove();
     this.failure = el(
       "div.failure",
       null,
-      el("div", null, el("h2", null, "Playback failed"), el("p", null, error.message), el("div.buttons", null, word(null, "Close", () => this.back()), filled(null, "Try again", again))),
+      el("div", null, el("h2", null, "Playback failed"), el("p", null, error.message), el("div.buttons", null, buttons)),
     );
     this.box.append(this.failure);
     this.failure.querySelector(".filled").focus();
@@ -669,7 +722,7 @@ class Theater {
     const isFree = from !== "list" && !this.source.isDirect;
     const canConvert = !this.isNative && ["file", "shared", "torrent"].includes(from) && this.source.shown !== "transcode";
     const { volumeBoost } = this.settings;
-    const isSoftware = inSoftware.get();
+    const { isSoftware } = this.source;
     const speeds = USUAL_SPEEDS.map((speed) => [speed + "×", () => this.setSpeed(speed), speed === this.speed]);
     const others = sources.map((name, i) => ({ label: name || `Source ${i + 1}`, isOn: i === source, act: () => this.choose(i) }));
     menu(
@@ -679,11 +732,12 @@ class Theater {
         "line",
         { icon: "previous", label: "Start over", act: () => this.seek(0) },
         previous ? { icon: "backward", label: "Previous episode", act: () => goTo(previous) } : [],
-        state.app.isHere && !app ? { icon: "screen", label: "Continue in mpv", act: () => this.goOutside() } : [],
+        canPlayOutside() ? { icon: "screen", label: "Continue in mpv", act: () => this.goOutside() } : [],
         this.isNative ? [] : { icon: "camera", label: "Screenshot", act: () => this.screenshot() },
         { icon: "volume", label: "Volume boost", isOn: volumeBoost, act: () => this.boost(!volumeBoost) },
         { icon: "numbers", label: "Stats", isOn: !this.stats.hidden, act: () => this.showStats(this.stats.hidden) },
-        canConvert || isFree ? ["line", { heading: "If it won't play right" }] : [],
+        canConvert || isFree || ownPlayer.isThere ? ["line", { heading: "If it won't play right" }] : [],
+        ownPlayer.isThere ? { label: "Android's video player", isOn: this.isNative, act: () => this.turnOwnPlayer() } : [],
         canConvert ? { label: "Convert the video", act: () => this.source.convert() } : [],
         isFree ? { label: "Convert in software", isOn: isSoftware, act: () => this.source.setSoftware(!isSoftware) } : [],
       ),
@@ -702,7 +756,25 @@ class Theater {
 
   /** In an mpv with a window of its own, on this computer. */
   async goOutside() {
-    if (await attempt(() => api(this.source.path("mpv"), { at: this.source.at }))) this.back();
+    if (!(await attempt(() => this.ask("mpv", { at: this.source.at })))) return;
+    this.back();
+    opening();
+  }
+
+  /** The app's own player or the browser's, from now on. What the browser
+   * didn't show is forgotten once it needn't. */
+  async turnOwnPlayer() {
+    const isOn = !this.isNative;
+    const { at } = this.source;
+    ownPlayer.set(isOn);
+    if (isOn) unseen.forget();
+    toast(`Android's video player turned ${isOn ? "on" : "off"} on this device`);
+    try {
+      const info = await this.reopen(at);
+      if (!this.isShut) this.change(Object.assign(info, { isChanged: true }));
+    } catch (e) {
+      this.sayFailed(e);
+    }
   }
 
   showStats(isShown) {
@@ -853,7 +925,10 @@ class Theater {
     if (this.hasEnded && !hasEnded) return;
     const body = JSON.stringify({ position: at, duration, is_stopped: isStopped, has_ended: Boolean(hasEnded) });
     const headers = { "Content-Type": "application/json" };
-    fetch("/api/" + this.source.path("progress"), { method: "POST", keepalive: true, headers, body }).catch(() => {});
+    // Kept until it's surely there: Aniko may be away, or have forgotten it.
+    const forget = keep(this.info, hasEnded ? duration : at, duration);
+    fetch("/api/" + this.source.path("progress"), { method: "POST", keepalive: true, headers, body })
+      .then((answer) => answer.ok && forget(), () => {});
   }
 
   // --- what's done with it ----------------------------------------------------------------------------------------------
