@@ -60,9 +60,8 @@ impl Theater {
             self.take_screenshot(cx.backend);
         }
         if pressed(Key::I) {
-            let mut settings = cx.settings.clone();
-            settings.playback.stats ^= true;
-            cx.backend.save_settings(settings);
+            cx.backend
+                .change_settings(|settings| settings.playback.stats ^= true);
         }
         if pressed(Key::N) {
             return self.go_on(ui, cx, true);

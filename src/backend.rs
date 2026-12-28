@@ -104,6 +104,9 @@ pub struct Backend {
     is_quitting: AtomicBool,
     tray: Mutex<Option<Tray>>,
     settings: RwLock<Arc<Settings>>,
+    /// Held while settings are changed: what another one changes meanwhile
+    /// mustn't be undone.
+    changing_settings: Mutex<()>,
     files: RwLock<Arc<Index>>,
     /// Goes up with every change to the list, library or history: what was
     /// made of them before is out of date.
@@ -153,18 +156,16 @@ impl Backend {
         let window = Window::default();
         let db = Arc::new(Db::open(&dir.join("sabiko.db"))?);
         let mut notices = Vec::new();
-        if let Some(aniko) = paths::aniko_db() {
-            match import::import_once(&db, &aniko) {
-                Ok(true) => notices.push(Notice::new(
-                    NoticeKind::Success,
-                    "Copied your library, history and settings from Aniko",
-                )),
-                Ok(false) => {}
-                Err(e) => notices.push(Notice::new(
-                    NoticeKind::Error,
-                    format!("Aniko's data couldn't be copied: {e}"),
-                )),
-            }
+        match import::import_once(&db, paths::aniko_db().as_deref()) {
+            Ok(true) => notices.push(Notice::new(
+                NoticeKind::Success,
+                "Copied your library, history and settings from Aniko",
+            )),
+            Ok(false) => {}
+            Err(e) => notices.push(Notice::new(
+                NoticeKind::Error,
+                format!("Aniko's data couldn't be copied: {e}"),
+            )),
         }
         let library = library::Store::new(Arc::clone(&db));
         let settings = Settings::load(&db);
@@ -199,6 +200,7 @@ impl Backend {
             is_quitting: AtomicBool::new(false),
             tray: Mutex::default(),
             settings: RwLock::new(Arc::new(settings)),
+            changing_settings: Mutex::default(),
             files: RwLock::default(),
             revision: AtomicU64::new(1),
             scan: Mutex::default(),
@@ -395,18 +397,36 @@ impl Backend {
         read(&self.settings)
     }
 
-    /// Saves changed settings, and does what they call for.
-    pub fn save_settings(self: &Arc<Self>, mut settings: Settings) {
+    /// Puts these settings in place of all there are.
+    pub fn save_settings(self: &Arc<Self>, settings: Settings) {
+        self.change_settings(|now| *now = settings);
+    }
+
+    /// Saves what was changed in `edited`, a copy of `before`. What else
+    /// changed since that copy was made stays.
+    pub fn save_edited_settings(self: &Arc<Self>, before: &Settings, edited: Settings) {
+        self.change_settings(|now| *now = now.with_edits(before, edited));
+    }
+
+    /// Changes settings as they are now, and does what that calls for.
+    /// Settings that can't be saved stay as they were.
+    pub fn change_settings(self: &Arc<Self>, change: impl FnOnce(&mut Settings)) {
         // Parental controls come from who shares with this computer.
-        settings.sharing.enabled |= self.sharing.controls().is_some();
-        let old = self.settings();
-        if *old == settings {
-            return;
-        }
-        self.report(settings.save(&self.db));
-        let library = settings.library.clone();
-        http::set_offline(settings.offline);
-        replace(&self.settings, settings);
+        let is_shared = self.sharing.controls().is_some();
+        let (old, library) = {
+            let _changing = lock(&self.changing_settings);
+            let old = self.settings();
+            let mut settings = (*old).clone();
+            change(&mut settings);
+            settings.sharing.enabled |= is_shared;
+            if *old == settings || self.report(settings.save(&self.db)).is_none() {
+                return;
+            }
+            let library = settings.library.clone();
+            http::set_offline(settings.offline);
+            replace(&self.settings, settings);
+            (old, library)
+        };
         self.changed();
         if library.off != old.library.off {
             self.reload_files();
@@ -499,7 +519,10 @@ impl Backend {
         let result = library::scan(
             &self.db,
             &self.library,
-            &OnAniList(&self.anilist),
+            &OnAniList {
+                anilist: &self.anilist,
+                refresh: full,
+            },
             &settings.library,
             full,
             |progress| {
@@ -814,6 +837,8 @@ impl Backend {
 
     fn send_changes(&self) {
         self.report(self.anilist.send_queued());
+        // It may show more of an entry now, from another device.
+        self.changed();
         notifications::note_waiting(self);
     }
 
@@ -901,12 +926,13 @@ impl Backend {
 
     pub fn logout(&self) {
         self.sharing.account_changed(&self.db, false);
-        self.drop_login();
+        self.report(self.anilist.logout());
+        self.changed();
     }
 
     /// Logs out without it being the user's own doing.
     pub fn drop_login(&self) {
-        self.report(self.anilist.logout());
+        self.report(self.anilist.lose_login());
         self.changed();
     }
 
@@ -942,11 +968,15 @@ fn describe(result: &ScanResult) -> Option<String> {
 }
 
 /// The scanner's anime come from the user's list and AniList's search.
-struct OnAniList<'a>(&'a AniList);
+struct OnAniList<'a> {
+    anilist: &'a AniList,
+    /// Whether to ask again what was asked in the last days.
+    refresh: bool,
+}
 
 impl Catalogue for OnAniList<'_> {
     fn listed(&self) -> Vec<Arc<Media>> {
-        let list = self.0.list();
+        let list = self.anilist.list();
         list.entries()
             .iter()
             .map(|e| Arc::clone(&e.media))
@@ -961,7 +991,7 @@ impl Catalogue for OnAniList<'_> {
             per_page: 10,
             ..SearchParams::default()
         };
-        match self.0.search(&params) {
+        match self.anilist.search_for_files(&params, self.refresh) {
             Ok(page) => Some(page.media),
             Err(e) => {
                 crate::log!("anilist: {e}");
@@ -971,6 +1001,52 @@ impl Catalogue for OnAniList<'_> {
     }
 
     fn details(&self, id: MediaId) -> Option<Arc<Media>> {
-        self.0.details(id, false).ok()
+        self.anilist.details(id, false).ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_changed_at_once_all_stay() {
+        let dir = tempfile::tempdir().unwrap();
+        let backend = &Backend::open_in(dir.path()).unwrap();
+        backend.change_settings(|s| s.library.off = true);
+        let before = backend.settings();
+        let folders: Vec<PathBuf> = (0..40).map(|n| format!("/anime/{n}").into()).collect();
+        thread::scope(|scope| {
+            for folders in folders.chunks(10) {
+                scope.spawn(move || {
+                    for folder in folders {
+                        backend.change_settings(|s| _ = s.library.add_folder(folder.clone()));
+                    }
+                });
+            }
+        });
+        let mut edited = (*before).clone();
+        edited.ui.theme = "black".into();
+        backend.save_edited_settings(&before, edited);
+
+        let saved = Settings::load(&backend.db);
+        assert_eq!(saved, *backend.settings());
+        assert_eq!(saved.ui.theme, "black");
+        assert_eq!(saved.library.folders.len(), folders.len());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_whose_name_isnt_text_changes_nothing() {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let backend = Backend::open_in(dir.path()).unwrap();
+        let before = backend.settings();
+        let odd = PathBuf::from(OsStr::from_bytes(b"/anime\xe9"));
+        backend.change_settings(|s| s.library.download_dir = odd);
+        assert_eq!(*backend.settings(), *before);
+        assert_eq!(backend.take_notices().len(), 1);
     }
 }

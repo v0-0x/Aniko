@@ -92,9 +92,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx<'_>) {
 }
 
 fn change(cx: &Cx<'_>, change: impl FnOnce(&mut Settings)) {
-    let mut settings = cx.settings.clone();
-    change(&mut settings);
-    cx.backend.save_settings(settings);
+    cx.backend.change_settings(change);
 }
 
 fn toggle_mute(cx: &Cx<'_>) {

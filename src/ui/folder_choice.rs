@@ -47,10 +47,9 @@ pub fn browse(ui: &mut egui::Ui, cx: &Cx<'_>) -> Option<PathBuf> {
 pub fn choose_library(cx: &Cx<'_>) {
     cx.backend.run(|b| {
         if let Some(folder) = rfd::FileDialog::new().pick_folder() {
-            let mut settings = (*b.settings()).clone();
-            if settings.library.add_folder(folder) {
-                b.save_settings(settings);
-            }
+            b.change_settings(|settings| {
+                settings.library.add_folder(folder);
+            });
         }
     });
 }

@@ -252,6 +252,7 @@ async fn change_list<T: Serialize + Send + 'static>(
             if let Err(e) = b.anilist.send_queued() {
                 crate::log!("anilist: {e}");
             }
+            b.changed();
         });
         Ok(result)
     })

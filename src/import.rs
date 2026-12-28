@@ -92,10 +92,28 @@ const LISTS: [Table; 1] = [(
     "key LIKE 'playlist:%' OR key LIKE 'watch-order:%'",
 )];
 
-/// Copies Aniko's data unless that was done before. Says whether it did.
-pub fn import_once(db: &Db, aniko_db: &Path) -> Result<bool> {
+/// Whether Sabiko has something of the user's that Aniko's would replace.
+fn is_used(db: &Db) -> Result<bool> {
+    let has_rows = "SELECT EXISTS(SELECT 1 FROM watch_history)
+        OR EXISTS(SELECT 1 FROM local_files) OR EXISTS(SELECT 1 FROM local_list)
+        OR EXISTS(SELECT 1 FROM kv WHERE key = 'anilist_token')";
+    let has_rows = db.conn().query_row(has_rows, [], |r| r.get(0))?;
+    Ok(has_rows || Settings::are_saved(db))
+}
+
+/// Copies Aniko's data on the first start, if there is any. Says whether it
+/// did. An Aniko installed later is left alone: its data would replace what's
+/// here by then.
+pub fn import_once(db: &Db, aniko_db: Option<&Path>) -> Result<bool> {
+    let is_first = db.get_kv::<bool>(IMPORTED).is_none();
+    let Some(aniko_db) = aniko_db.filter(|_| !is_first || !is_used(db).unwrap_or(true)) else {
+        for done in [IMPORTED, IMPORTED_REST, IMPORTED_LISTS] {
+            db.set_kv(done, &true)?;
+        }
+        return Ok(false);
+    };
     let mut has_copied = false;
-    if db.get_kv::<bool>(IMPORTED).is_none() {
+    if is_first {
         if let Some(settings) = import(db, aniko_db, &TABLES)? {
             settings.save(db)?;
         }
@@ -267,8 +285,8 @@ mod tests {
             .unwrap();
 
         let db = Db::in_memory();
-        assert_eq!(import_once(&db, &aniko_path), Ok(true));
-        assert_eq!(import_once(&db, &aniko_path), Ok(false));
+        assert_eq!(import_once(&db, Some(&aniko_path)), Ok(true));
+        assert_eq!(import_once(&db, Some(&aniko_path)), Ok(false));
 
         let settings = Settings::load(&db);
         assert_eq!(
@@ -293,5 +311,26 @@ mod tests {
             .query_row("SELECT COUNT(*) FROM watch_history", [], |r| r.get(0))
             .unwrap();
         assert_eq!(rows, 1);
+    }
+
+    #[test]
+    fn leaves_what_is_here_when_aniko_comes_later() {
+        let dir = tempfile::tempdir().unwrap();
+        let aniko_path = dir.path().join("aniko.db");
+        let aniko = Db::open(&aniko_path).unwrap();
+        aniko.set_kv("anilist_token", "of aniko").unwrap();
+        let token = |db: &Db| db.get_kv::<String>("anilist_token");
+
+        // Used since before this was noted.
+        let used = Db::in_memory();
+        used.set_kv("anilist_token", "of sabiko").unwrap();
+        assert_eq!(import_once(&used, Some(&aniko_path)), Ok(false));
+        assert_eq!(token(&used).as_deref(), Some("of sabiko"));
+
+        // Installed after the first start.
+        let new = Db::in_memory();
+        assert_eq!(import_once(&new, None), Ok(false));
+        assert_eq!(import_once(&new, Some(&aniko_path)), Ok(false));
+        assert_eq!(token(&new), None);
     }
 }

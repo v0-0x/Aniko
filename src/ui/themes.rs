@@ -37,7 +37,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx<'_>) {
                 let mut settings = cx.settings.clone();
                 menu_of(ui, cx, &mut settings.ui, holiday);
                 if settings != *cx.settings {
-                    cx.backend.save_settings(settings);
+                    cx.backend.save_edited_settings(cx.settings, settings);
                 }
             });
         });

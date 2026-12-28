@@ -32,9 +32,7 @@ pub fn tell_once(backend: &Arc<Backend>, chosen: Holiday) {
         return;
     }
     backend.offer(text, label, move |b| {
-        let mut settings = (*b.settings()).clone();
-        settings.ui.holiday = other;
-        b.save_settings(settings);
+        b.change_settings(|settings| settings.ui.holiday = other);
     });
 }
 

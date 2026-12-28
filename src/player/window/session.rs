@@ -627,9 +627,9 @@ impl Player {
     }
 
     fn save_volume(&self) {
-        let mut settings = (*self.backend.settings()).clone();
-        settings.playback.volume = self.state.volume;
-        self.backend.save_settings(settings);
+        let volume = self.state.volume;
+        self.backend
+            .change_settings(|settings| settings.playback.volume = volume);
     }
 
     fn save_position(&self) {
