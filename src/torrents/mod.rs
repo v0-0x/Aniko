@@ -6,6 +6,7 @@ pub mod client;
 mod nyaa;
 pub mod release;
 pub mod search;
+pub mod season;
 pub mod serve;
 pub mod stream;
 
