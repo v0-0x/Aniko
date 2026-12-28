@@ -332,6 +332,8 @@ mod tests {
         history.merge(vec![old.clone()]).unwrap();
         let sent = history.latest(1)[0].seq;
         history.clear().unwrap();
+        // The numbers follow a clock that counts milliseconds.
+        std::thread::sleep(std::time::Duration::from_millis(5));
         // Another computer still has it, but what's watched there now comes.
         assert!(history.merge(vec![old.clone()]).unwrap().is_empty());
         let later = Entry {
