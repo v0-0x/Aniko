@@ -5,7 +5,7 @@ use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use super::{Opened, Status};
+use super::{Opened, Status, Wanted};
 use crate::player::Source;
 use crate::torrents::serve::Served;
 use crate::util::{Error, Result};
@@ -20,7 +20,7 @@ impl Streamer {
         Self
     }
 
-    pub fn open(&self, _: &str, _: i32) -> Result<Opened> {
+    pub fn open(&self, _: impl FnOnce() -> Result<String>, _: &Wanted) -> Result<Opened> {
         Err(Error::new("This device doesn't play torrents itself."))
     }
 

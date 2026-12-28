@@ -1,6 +1,8 @@
 //! Playing a torrent while it downloads. The torrent and its files go once
 //! something else is played: nothing of it stays.
 
+use std::cmp::Reverse;
+use std::collections::BTreeSet;
 use std::io::{self, SeekFrom};
 use std::net::Ipv6Addr;
 use std::path::{Path, PathBuf};
@@ -15,10 +17,10 @@ use librqbit::{
 };
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeek, AsyncSeekExt};
 use tokio::runtime::Runtime;
-use tokio::sync::Notify;
+use tokio::sync::{Notify, watch};
 
-use super::{Opened, PROTOCOL, Status};
-use crate::library::{self, Kind};
+use super::{Opened, PROTOCOL, Status, Wanted};
+use crate::library::{self, Kind, Parsed};
 use crate::player::Source;
 use crate::torrents::serve::Served;
 use crate::util::http::check_online;
@@ -32,12 +34,50 @@ pub struct Streamer {
     dir: PathBuf,
     /// Made when a torrent is first played.
     engine: Mutex<Option<Arc<Engine>>>,
+    /// How often one was to be opened or stopped: only the last counts.
+    asked: watch::Sender<u64>,
+}
+
+/// One that's being opened, until something else is asked for.
+struct Turn {
+    number: u64,
+    newest: watch::Receiver<u64>,
+}
+
+impl Turn {
+    fn new(asked: &watch::Sender<u64>) -> Self {
+        let mut number = 0;
+        asked.send_modify(|newest| {
+            *newest += 1;
+            number = *newest;
+        });
+        Self {
+            number,
+            newest: asked.subscribe(),
+        }
+    }
+
+    fn check(&self) -> Result<()> {
+        if *self.newest.borrow() == self.number {
+            Ok(())
+        } else {
+            Err(Error::new("Stopped."))
+        }
+    }
+
+    async fn is_over(&self) {
+        let mut newest = self.newest.clone();
+        // It fails when there's nobody left to ask.
+        let _ = newest.wait_for(|newest| *newest != self.number).await;
+    }
 }
 
 struct Engine {
     runtime: Runtime,
     session: Arc<Session>,
     playing: Mutex<Option<Playing>>,
+    /// Held while another takes its place.
+    changing: tokio::sync::Mutex<()>,
 }
 
 struct Playing {
@@ -68,11 +108,14 @@ impl Streamer {
         Self {
             dir,
             engine: Mutex::default(),
+            asked: watch::Sender::default(),
         }
     }
 
-    fn engine(&self) -> Result<Arc<Engine>> {
+    fn engine(&self, turn: &Turn) -> Result<Arc<Engine>> {
         let mut engine = lock(&self.engine);
+        // Nobody would stop it.
+        turn.check()?;
         if let Some(engine) = &*engine {
             return Ok(Arc::clone(engine));
         }
@@ -80,15 +123,18 @@ impl Streamer {
         Ok(Arc::clone(engine.insert(new)))
     }
 
-    /// Finds out what's in a torrent, and starts downloading an episode of
-    /// it, or its largest video when none is that episode's.
-    pub fn open(&self, magnet: &str, episode: i32) -> Result<Opened> {
+    /// Finds out what's in a torrent, and starts downloading what's wanted of
+    /// it. Gives up once another is opened, or all is stopped, even while
+    /// `magnet` still finds its address.
+    pub fn open(&self, magnet: impl FnOnce() -> Result<String>, wanted: &Wanted) -> Result<Opened> {
+        let turn = Turn::new(&self.asked);
         check_online()?;
-        let engine = self.engine()?;
+        let magnet = magnet()?;
+        let engine = self.engine(&turn)?;
         let link = AddTorrent::from_url(magnet);
         engine.runtime.block_on(async {
             tokio::select! {
-                opened = engine.open(link, episode, None) => opened,
+                opened = engine.open(link, wanted, None, &turn) => opened,
                 () = engine.session.cancellation_token().cancelled() => {
                     Err(Error::new("Stopped."))
                 }
@@ -115,6 +161,7 @@ impl Streamer {
 
     /// Forgets the torrent that was played, and stops downloading.
     pub fn stop(&self) {
+        self.asked.send_modify(|newest| *newest += 1);
         // Held until it's over: a new one would use the same folder.
         let mut engine = lock(&self.engine);
         if let Some(engine) = engine.take() {
@@ -156,14 +203,16 @@ impl Engine {
             runtime,
             session,
             playing: Mutex::default(),
+            changing: tokio::sync::Mutex::default(),
         })
     }
 
     async fn open(
         &self,
         link: AddTorrent<'_>,
-        episode: i32,
+        wanted: &Wanted,
         peers: Option<Vec<std::net::SocketAddr>>,
+        turn: &Turn,
     ) -> Result<Opened> {
         let failed = |e| Error(format!("The torrent can't be played: {e:#}"));
         let details = AddTorrentOptions {
@@ -172,8 +221,11 @@ impl Engine {
             ..AddTorrentOptions::default()
         };
         let details = self.session.add_torrent(link, Some(details));
-        let details = tokio::time::timeout(DETAILS_TIMEOUT, details)
-            .await
+        let details = tokio::select! {
+            details = tokio::time::timeout(DETAILS_TIMEOUT, details) => details,
+            () = turn.is_over() => return Err(Error::new("Stopped.")),
+        };
+        let details = details
             .map_err(|_| {
                 Error::new("Nobody told in time what's in this torrent. It may have no one left who has it: try another.")
             })?
@@ -183,16 +235,20 @@ impl Engine {
         };
         let hash = details.info_hash.as_string();
         let files = files_of(&details);
-        let index =
-            pick(&files, episode).ok_or_else(|| Error::new("There's no video in this torrent."))?;
+        let index = pick(&files, wanted)?;
         let name = files[index].path.file_name().unwrap_or_default();
         let opened = Opened {
             url: format!("{PROTOCOL}://{hash}/{index}"),
             name: name.to_string_lossy().into_owned(),
             size: files[index].size,
-            episodes: episodes_of(&files),
+            episodes: episodes_of(&files, wanted)
+                .into_iter()
+                .map(|(n, _)| n)
+                .collect(),
         };
 
+        let _changing = self.changing.lock().await;
+        turn.check()?;
         let before = lock(&self.playing).take();
         if let Some(before) = before {
             if before.hash == hash {
@@ -355,26 +411,86 @@ fn is_video(path: &Path) -> bool {
     VIDEOS.contains(&extension.to_lowercase().as_str())
 }
 
-fn episode_of(file: &File) -> Option<i32> {
-    let parsed = library::parse(&file.path, &[]);
-    let is_episode = is_video(&file.path) && parsed.kind == Kind::Main && parsed.episode >= 0;
-    is_episode.then_some(parsed.episode)
+/// What a file's name and folders say.
+fn parsed(file: &File) -> Parsed {
+    library::parse(&file.path, &[PathBuf::new()])
 }
 
-fn episodes_of(files: &[File]) -> Vec<i32> {
-    let mut episodes: Vec<i32> = files.iter().filter_map(episode_of).collect();
+/// The episodes there are of the wanted season, with the first file of each.
+fn episodes_of(files: &[File], wanted: &Wanted) -> Vec<(i32, usize)> {
+    let videos = files.iter().enumerate().filter(|(_, f)| is_video(&f.path));
+    let videos: Vec<_> = videos
+        .map(|(index, file)| (index, parsed(file)))
+        .filter(|(_, p)| p.episode >= 0)
+        .collect();
+    let of_kind = |kind| -> Vec<(i32, i32, usize)> {
+        let found = videos.iter().filter(|(_, p)| p.kind == kind);
+        found
+            .map(|(index, p)| (p.season, p.episode, *index))
+            .collect()
+    };
+    let mut found = of_kind(Kind::Main);
+    if found.is_empty() {
+        found = of_kind(Kind::Special);
+    }
+    let seasons = found.iter().map(|(season, ..)| *season);
+    let named: BTreeSet<i32> = seasons.filter(|season| *season > 0).collect();
+    let last = found.iter().map(|(_, episode, _)| *episode).max();
+    let is_across = named.iter().all(|season| *season == 1)
+        && wanted.before > 0
+        && wanted.length > 0
+        && last == Some(wanted.before + wanted.length);
+    if is_across {
+        // "Show - 13" is the first of the second season.
+        found.retain(|(_, episode, _)| *episode > wanted.before);
+        for (_, episode, _) in &mut found {
+            *episode -= wanted.before;
+        }
+    } else if let Some(season) = wanted.season.filter(|_| !named.is_empty()) {
+        let has_unnamed = found.iter().any(|(of, ..)| *of == 0);
+        // Not everyone gives later seasons the same number.
+        let is_only_other = named.len() == 1 && !named.contains(&1) && season > 1 && !has_unnamed;
+        found.retain(|(of, ..)| {
+            if named.contains(&season) {
+                *of == season || (*of == 0 && season == 1)
+            } else {
+                *of == 0 || is_only_other
+            }
+        });
+    }
+    let mut episodes: Vec<_> = found.into_iter().map(|(_, n, index)| (n, index)).collect();
     episodes.sort_unstable();
-    episodes.dedup();
+    episodes.dedup_by_key(|(episode, _)| *episode);
     episodes
 }
 
-/// The file of an episode, or the largest video.
-fn pick(files: &[File], episode: i32) -> Option<usize> {
-    let is_it = |f: &File| episode > 0 && episode_of(f) == Some(episode);
-    files.iter().position(is_it).or_else(|| {
-        let videos = files.iter().enumerate().filter(|(_, f)| is_video(&f.path));
-        videos.max_by_key(|(_, f)| f.size).map(|(index, _)| index)
-    })
+/// The file of what's wanted: the episode's, or the only one there is.
+fn pick(files: &[File], wanted: &Wanted) -> Result<usize> {
+    let episode = wanted.episode;
+    let episodes = episodes_of(files, wanted);
+    if let Some((_, index)) = episodes.iter().find(|(n, _)| episode > 0 && *n == episode) {
+        return Ok(*index);
+    }
+    let all = files.iter().enumerate().filter(|(_, f)| is_video(&f.path));
+    let (extras, mut videos): (Vec<_>, Vec<_>) =
+        all.partition(|(_, file)| parsed(file).kind == Kind::Extra);
+    if videos.is_empty() {
+        videos = extras;
+    }
+    videos.sort_by_key(|(_, file)| Reverse(file.size));
+    let Some((largest, rest)) = videos.split_first() else {
+        return Err(Error::new("There's no video in this torrent."));
+    };
+    // There can be samples and the like next to a film.
+    let has_numbers = videos.iter().any(|(_, file)| parsed(file).episode >= 0);
+    let stands_out = rest.iter().all(|(_, file)| file.size < largest.1.size / 4);
+    let is_only_one = rest.is_empty() || (stands_out && !has_numbers);
+    if is_only_one || episode <= 0 || wanted.is_movie {
+        return Ok(largest.0);
+    }
+    Err(Error(format!(
+        "Episode {episode} isn't in this torrent. Try another one."
+    )))
 }
 
 #[cfg(test)]
@@ -392,6 +508,35 @@ mod tests {
         }
     }
 
+    fn episode(episode: i32) -> Wanted {
+        Wanted {
+            episode,
+            ..Wanted::default()
+        }
+    }
+
+    /// Of a second season, after one that's as long.
+    fn of_second(n: i32) -> Wanted {
+        Wanted {
+            season: Some(2),
+            length: 12,
+            before: 12,
+            ..episode(n)
+        }
+    }
+
+    fn numbers(files: &[File], wanted: &Wanted) -> Vec<i32> {
+        let episodes = episodes_of(files, wanted).into_iter();
+        episodes.map(|(n, _)| n).collect()
+    }
+
+    /// Files called like this, `#` being their numbers.
+    fn files(name: &str, numbers: std::ops::RangeInclusive<i32>) -> Vec<File> {
+        numbers
+            .map(|n| file(&name.replace('#', &format!("{n:02}")), 9))
+            .collect()
+    }
+
     #[test]
     fn picks_the_episode() {
         let files = [
@@ -401,11 +546,100 @@ mod tests {
             file("[A] Show/Extras/[A] Show - NCOP 03.mkv", 1),
             file("[A] Show/[A] Show - Movie.mkv", 50),
         ];
-        assert_eq!(pick(&files, 2), Some(1));
-        assert_eq!(pick(&files, 3), Some(4));
-        assert_eq!(pick(&files, 0), Some(4));
-        assert_eq!(episodes_of(&files), [1, 2]);
-        assert_eq!(pick(&[file("a.txt", 9)], 1), None);
+        assert_eq!(pick(&files, &episode(2)).unwrap(), 1);
+        assert!(pick(&files, &episode(3)).is_err());
+        assert_eq!(pick(&files, &episode(0)).unwrap(), 4);
+        assert_eq!(numbers(&files, &episode(1)), [1, 2]);
+        assert!(pick(&[file("a.txt", 9)], &episode(1)).is_err());
+    }
+
+    #[test]
+    fn plays_what_is_alone_whatever_its_number() {
+        let film = [
+            file(
+                "Film.2016.1080p.BluRay-GRP/Film.2016.1080p.BluRay-GRP.mkv",
+                900,
+            ),
+            file("Film.2016.1080p.BluRay-GRP/Sample/sample.mkv", 9),
+            file("Film.2016.1080p.BluRay-GRP/Extras/Trailer.mkv", 800),
+        ];
+        assert_eq!(pick(&film, &episode(1)).unwrap(), 0);
+        let across = [file("[SubsPlease] Jujutsu Kaisen - 30 (1080p).mkv", 9)];
+        assert_eq!(pick(&across, &of_second(6)).unwrap(), 0);
+        let films = [file("Films/First.mkv", 8), file("Films/Second.mkv", 9)];
+        assert!(pick(&films, &episode(1)).is_err());
+        let is_movie = Wanted {
+            is_movie: true,
+            ..episode(1)
+        };
+        assert_eq!(pick(&films, &is_movie).unwrap(), 1);
+        let ovas = files("[A] Show OVA - #.mkv", 1..=2);
+        assert_eq!(pick(&ovas, &episode(2)).unwrap(), 1);
+    }
+
+    #[test]
+    fn picks_from_the_right_season() {
+        let first = |n| Wanted {
+            season: Some(1),
+            ..episode(n)
+        };
+        let named = [
+            files("Show.S01E#.1080p.BluRay.mkv", 1..=12),
+            files("Show.S02E#.1080p.BluRay.mkv", 1..=11),
+        ]
+        .concat();
+        let in_folders = [
+            files("Season 1/Show - #.mkv", 1..=12),
+            files("Season 2/Show - #.mkv", 1..=11),
+        ]
+        .concat();
+        let first_unnamed = [
+            files("[A] Show/[A] Show - #.mkv", 1..=12),
+            files("[A] Show S2/[A] Show S2 - #.mkv", 1..=11),
+        ]
+        .concat();
+        for files in [named, in_folders, first_unnamed] {
+            assert_eq!(pick(&files, &of_second(5)).unwrap(), 16);
+            assert_eq!(pick(&files, &first(5)).unwrap(), 4);
+            assert_eq!(numbers(&files, &of_second(5)), Vec::from_iter(1..=11));
+            // Not known: as they come.
+            assert_eq!(pick(&files, &episode(5)).unwrap(), 4);
+            assert!(pick(&files, &of_second(12)).is_err());
+        }
+    }
+
+    #[test]
+    fn numbers_across_seasons_and_other_ways_to_count() {
+        for name in ["[A] Show - #.mkv", "Show S01E#.mkv"] {
+            let across = files(name, 1..=24);
+            assert_eq!(pick(&across, &of_second(5)).unwrap(), 16);
+            assert_eq!(numbers(&across, &of_second(5)), Vec::from_iter(1..=12));
+        }
+        let second_half = files("[A] Show - #.mkv", 13..=24);
+        assert_eq!(pick(&second_half, &of_second(5)).unwrap(), 4);
+        // The torrent's name says the season, or nobody does.
+        let unnamed = files("[A] Show - #.mkv", 1..=12);
+        assert_eq!(pick(&unnamed, &of_second(5)).unwrap(), 4);
+        // It's the third for others, but never the first.
+        let third = files("Show S03E#.mkv", 1..=12);
+        assert_eq!(pick(&third, &of_second(5)).unwrap(), 4);
+        let first = files("Show S01E#.mkv", 1..=12);
+        assert!(pick(&first, &of_second(5)).is_err());
+    }
+
+    #[test]
+    fn only_the_last_one_asked_for_is_opened() {
+        let dir = tempfile::tempdir().unwrap();
+        let streamer = Streamer::new(dir.path().join("torrents"));
+        let first = Turn::new(&streamer.asked);
+        assert!(first.check().is_ok());
+        let second = Turn::new(&streamer.asked);
+        assert!(first.check().is_err() && second.check().is_ok());
+        assert!(streamer.engine(&first).is_err());
+        streamer.stop();
+        // It was closed before the torrent was even looked up.
+        assert!(streamer.engine(&second).is_err());
+        assert!(lock(&streamer.engine).is_none());
     }
 
     #[test]
@@ -435,12 +669,15 @@ mod tests {
         let cache = tempfile::tempdir().unwrap();
         let engine = Arc::new(Engine::start(cache.path(), false).unwrap());
         let magnet = Magnet::from_id20(torrent.info_hash(), Vec::new(), None).to_string();
-        let open = |episode| {
+        let asked = watch::Sender::default();
+        let open_as = |n, turn: &Turn| {
             let peers = vec![SocketAddr::from((Ipv4Addr::LOCALHOST, port))];
             let link = AddTorrent::from_url(magnet.as_str());
-            let opened = engine.open(link, episode, Some(peers));
-            engine.runtime.block_on(opened).unwrap()
+            let wanted = episode(n);
+            let opened = engine.open(link, &wanted, Some(peers), turn);
+            engine.runtime.block_on(opened)
         };
+        let open = |n| open_as(n, &Turn::new(&asked)).unwrap();
         let read = |reader: &Reader| {
             let mut bytes = vec![0; 1000];
             let n = reader.read(&mut bytes).unwrap();
@@ -459,7 +696,10 @@ mod tests {
         assert!(reader.read(&mut [0; 10]).is_err());
         drop(reader);
 
+        // One that's no longer wanted leaves what plays alone.
+        let late = Turn::new(&asked);
         let second = open(2);
+        assert!(open_as(1, &late).is_err());
         assert!(Arc::clone(&engine).reader(&first.url).is_none());
         let reader = Arc::clone(&engine).reader(&second.url).unwrap();
         let bytes = read(&reader);

@@ -10,7 +10,7 @@ use crate::server::random_key;
 use crate::server::transcode::{Input, Probe, probe};
 use crate::settings::TranscodeSettings;
 use crate::torrents::serve::Served;
-use crate::torrents::stream::{Reader, Status, Streamer};
+use crate::torrents::stream::{Reader, Status, Streamer, Wanted};
 use crate::util::Result;
 
 /// One that nobody read for this long is given up.
@@ -65,7 +65,11 @@ impl Streaming {
     /// unless it's the same.
     pub fn open(&self, owner: &str, magnet: &str, episode: i32) -> Result<Arc<Streamed>> {
         let _one_at_a_time = lock(&self.opening);
-        let opened = self.streamer.open(magnet, episode)?;
+        let wanted = Wanted {
+            episode,
+            ..Wanted::default()
+        };
+        let opened = self.streamer.open(|| Ok(magnet.to_owned()), &wanted)?;
         let mut playing = lock(&self.playing);
         let same = playing.as_ref();
         if let Some(same) = same.filter(|s| s.url == opened.url && s.owner == owner) {

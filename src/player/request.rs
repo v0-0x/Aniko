@@ -15,7 +15,7 @@ use crate::providers::TorrentResult;
 use crate::settings::PlaybackSettings;
 use crate::share::Playable;
 use crate::torrents;
-use crate::torrents::stream::Streamer;
+use crate::torrents::stream::{Streamer, Wanted};
 use crate::util::text::{first_non_empty, folded};
 use crate::util::{Error, Result, files};
 
@@ -320,9 +320,12 @@ fn from_torrent(
         ));
     }
     let media = backend.media(id)?;
-    let magnet = torrents::magnet(backend, &torrent.result)?;
+    let magnet = || torrents::magnet(backend, &torrent.result);
     let (stream, episodes) = if Streamer::IS_HERE {
-        let opened = backend.torrents.streamer.open(&magnet, episode)?;
+        // Its page has the seasons before it, too.
+        let details = backend.anilist.known_details(id);
+        let wanted = Wanted::of(details.as_ref().unwrap_or(&media), episode);
+        let opened = backend.torrents.streamer.open(magnet, &wanted)?;
         let stream = Stream {
             url: opened.url,
             ..Stream::default()
@@ -331,7 +334,7 @@ fn from_torrent(
     } else {
         let there = backend
             .sharing
-            .play_torrent_there(backend, &magnet, episode)?;
+            .play_torrent_there(backend, &magnet()?, episode)?;
         (there.stream, torrent.episodes.clone())
     };
     Ok(Request {
