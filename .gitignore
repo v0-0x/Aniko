@@ -1,6 +1,7 @@
 /target
 /packaging/arch/*
 !/packaging/arch/PKGBUILD
+!/packaging/arch/build.sh
 !/packaging/arch/try.sh
 # Keys never belong in the repository.
 *.jks

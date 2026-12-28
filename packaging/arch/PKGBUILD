@@ -1,5 +1,5 @@
-# Sabiko, built from the checkout this file is in:
-#     cd packaging/arch && makepkg -si
+# Sabiko, built from the checkout this file is in: ./build.sh, or makepkg -si
+# to build it like a release and run its tests.
 pkgname=sabiko-git
 pkgver=0.1.0
 pkgrel=1
