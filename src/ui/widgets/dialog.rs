@@ -1,8 +1,8 @@
 //! Something to answer or to look at before going on, over everything else.
 
 use egui::{
-    Align, CornerRadius, Frame, Id, Layout, Margin, Modal, ModalResponse, Rect, ScrollArea, Stroke,
-    Ui, UiBuilder, Vec2, vec2,
+    Align, Context, CornerRadius, Frame, Id, Layout, Margin, Modal, ModalResponse, Popup, Rect,
+    ScrollArea, Stroke, Ui, UiBuilder, Vec2, vec2,
 };
 use lucide_icons::Icon;
 
@@ -18,6 +18,18 @@ const BOTTOM: f32 = 20.0;
 const BELOW_TITLE: f32 = 20.0;
 /// The same below its buttons, and above them.
 const AT_BUTTONS: f32 = 14.0;
+
+/// Whether a dialog or the search lies over everything else, which has none of
+/// the keys then.
+pub fn is_covered(ui: &Context) -> bool {
+    ui.memory(|m| m.top_modal_layer().is_some())
+}
+
+/// Whether single keys are for the page: nothing is open on it, and no text
+/// is being typed.
+pub fn has_keys(ui: &Context) -> bool {
+    !is_covered(ui) && !Popup::is_any_open(ui) && !ui.text_edit_focused()
+}
 
 /// `width` is that of what's in it.
 pub fn dialog(

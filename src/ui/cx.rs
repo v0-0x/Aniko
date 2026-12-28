@@ -21,6 +21,7 @@ pub enum Action {
     /// Instead of the page that's open.
     Replace(Route),
     Back,
+    Forward,
     Play(Play),
     LogIn,
     /// Asks which playlist to put these in.
