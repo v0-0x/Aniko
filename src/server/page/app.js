@@ -318,8 +318,12 @@ async function open() {
     if (before !== location.hash) scrollTo(0, scrolled[location.hash] || 0);
   } catch (e) {
     if (mine !== visit) return;
-    const again = filled("refresh", "Try again", open);
-    fill(root, el("div.content", null, empty("info", "This couldn't be loaded", e.message, again)));
+    // There's no player or reader now, whose place the bars leave free.
+    document.body.classList.remove("full");
+    const back = behind > 0 && word("back", "Back", () => history.back());
+    const answers = el("div.buttons", null, back, filled("refresh", "Try again", open));
+    fill(root, el("div.content", null, empty("info", "This couldn't be loaded", e.message, answers)));
+    answers.lastChild.focus({ preventScroll: true });
   }
 }
 
