@@ -38,6 +38,9 @@ const START_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// How often it's looked at how many torrents are downloading.
 const COUNT_EVERY: Duration = Duration::from_secs(10);
+/// How long the auto downloader waits after the start: the list and the
+/// network may not be there right away.
+const FIRST_CHECK_AFTER: Duration = Duration::from_secs(60);
 
 pub struct Torrents {
     /// The client in use, and the settings it was made with.
@@ -114,16 +117,22 @@ impl Torrents {
 pub fn start(backend: &Arc<Backend>) {
     let backend = Arc::downgrade(backend);
     let work = move || {
-        let mut checked = Instant::now();
+        let started = Instant::now();
+        let mut checked = None;
         while let Some(backend) = backend.upgrade() {
             update_count(&backend);
             let settings = &backend.settings().torrent;
             let every = Duration::from_secs(60 * u64::from(settings.auto_download_minutes.max(5)));
-            if settings.auto_downloader && checked.elapsed() >= every {
+            let is_due = is_due(
+                started.elapsed(),
+                checked.as_ref().map(Instant::elapsed),
+                every,
+            );
+            if settings.auto_downloader && is_due {
                 if let Err(e) = auto::run(&backend) {
                     crate::log!("auto downloader: {e}");
                 }
-                checked = Instant::now();
+                checked = Some(Instant::now());
             }
             drop(backend);
             thread::sleep(COUNT_EVERY);
@@ -132,6 +141,11 @@ pub fn start(backend: &Arc<Backend>) {
     if let Err(e) = thread::Builder::new().name("torrents".into()).spawn(work) {
         crate::log!("torrents: {e}");
     }
+}
+
+/// Whether the auto downloader is to look again, or for the first time.
+fn is_due(running: Duration, checked: Option<Duration>, every: Duration) -> bool {
+    checked.map_or(running >= FIRST_CHECK_AFTER, |ago| ago >= every)
 }
 
 fn update_count(backend: &Backend) {
@@ -356,6 +370,15 @@ pub fn open_folder(path: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn looks_for_episodes_soon_after_the_start() {
+        let minutes = |n: u64| Duration::from_secs(60 * n);
+        assert!(!is_due(minutes(0), None, minutes(20)));
+        assert!(is_due(minutes(1), None, minutes(20)));
+        assert!(!is_due(minutes(30), Some(minutes(19)), minutes(20)));
+        assert!(is_due(minutes(30), Some(minutes(20)), minutes(20)));
+    }
 
     #[test]
     fn splits_commands() {
