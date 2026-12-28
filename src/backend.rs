@@ -153,18 +153,16 @@ impl Backend {
         let window = Window::default();
         let db = Arc::new(Db::open(&dir.join("sabiko.db"))?);
         let mut notices = Vec::new();
-        if let Some(aniko) = paths::aniko_db() {
-            match import::import_once(&db, &aniko) {
-                Ok(true) => notices.push(Notice::new(
-                    NoticeKind::Success,
-                    "Copied your library, history and settings from Aniko",
-                )),
-                Ok(false) => {}
-                Err(e) => notices.push(Notice::new(
-                    NoticeKind::Error,
-                    format!("Aniko's data couldn't be copied: {e}"),
-                )),
-            }
+        match import::import_once(&db, paths::aniko_db().as_deref()) {
+            Ok(true) => notices.push(Notice::new(
+                NoticeKind::Success,
+                "Copied your library, history and settings from Aniko",
+            )),
+            Ok(false) => {}
+            Err(e) => notices.push(Notice::new(
+                NoticeKind::Error,
+                format!("Aniko's data couldn't be copied: {e}"),
+            )),
         }
         let library = library::Store::new(Arc::clone(&db));
         let settings = Settings::load(&db);
