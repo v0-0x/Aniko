@@ -27,6 +27,7 @@ export async function anime(root, [id], asked) {
     const [media, found] = await Promise.all([api(`media/${id}${refresh ? "?refresh=true" : ""}`), api(`anime/${id}/episodes`)]);
     return { media, found };
   };
+  const streams = online(id);
   const tagOf = ({ number }) => (filler.filler.includes(number) ? "filler" : filler.recap.includes(number) ? "recap" : null);
 
   const show = ({ media, found }) => {
@@ -76,7 +77,7 @@ export async function anime(root, [id], asked) {
         };
         return libraryTab(media, found, library);
       },
-      online: () => kept.online || online(media, found),
+      online: () => kept.online || streams.show(media, found),
       torrents: () => kept.torrents || torrents(media, found, wanted),
       details: () => kept.details || details(media),
     }[shown];
