@@ -1,6 +1,7 @@
 //! Playing a torrent while it downloads. The torrent and its files go once
 //! something else is played: nothing of it stays.
 
+use std::future::Future;
 use std::io::{self, SeekFrom};
 use std::net::Ipv6Addr;
 use std::path::{Path, PathBuf};
@@ -14,7 +15,7 @@ use librqbit::{
     ListenerOptions, ManagedTorrent, Session, SessionOptions,
 };
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeek, AsyncSeekExt};
-use tokio::runtime::Runtime;
+use tokio::runtime::{Handle, Runtime};
 use tokio::sync::Notify;
 
 use super::{Opened, PROTOCOL, Status};
@@ -27,6 +28,9 @@ use crate::util::{Error, Result};
 /// How long to wait for someone to tell what's in a torrent.
 const DETAILS_TIMEOUT: Duration = Duration::from_secs(90);
 
+/// How long the engine's last work may take once it's over.
+const LAST_WORK: Duration = Duration::from_secs(10);
+
 pub struct Streamer {
     /// Where torrents are kept while they're played.
     dir: PathBuf,
@@ -35,9 +39,38 @@ pub struct Streamer {
 }
 
 struct Engine {
-    runtime: Runtime,
+    runtime: Threads,
     session: Arc<Session>,
     playing: Mutex<Option<Playing>>,
+}
+
+/// What an engine runs on. The last one to let go of it may be a thread that
+/// serves browsers, which isn't allowed to wait for these to end.
+struct Threads {
+    handle: Handle,
+    /// Until it's over.
+    runtime: Option<Runtime>,
+}
+
+impl Threads {
+    fn block_on<F: Future>(&self, work: F) -> F::Output {
+        self.handle.block_on(work)
+    }
+
+    /// Ends them, and waits until nothing uses a file any more.
+    fn end(mut self) {
+        if let Some(runtime) = self.runtime.take() {
+            runtime.shutdown_timeout(LAST_WORK);
+        }
+    }
+}
+
+impl Drop for Threads {
+    fn drop(&mut self) {
+        if let Some(runtime) = self.runtime.take() {
+            runtime.shutdown_background();
+        }
+    }
 }
 
 struct Playing {
@@ -46,6 +79,17 @@ struct Playing {
     files: Vec<File>,
     /// Which of the files is played.
     index: usize,
+}
+
+impl Playing {
+    fn url(&self) -> String {
+        url_of(&self.hash, self.index)
+    }
+}
+
+/// The address of a torrent's file.
+fn url_of(hash: &str, index: usize) -> String {
+    format!("{PROTOCOL}://{hash}/{index}")
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -102,6 +146,16 @@ impl Streamer {
         engine.reader(url)
     }
 
+    /// Whether what [`Self::open`] gave the address of is still played, and
+    /// whether something reads it.
+    pub fn plays(&self, url: &str) -> Option<bool> {
+        let engine = lock(&self.engine);
+        let engine = engine.as_ref()?;
+        let playing = lock(&engine.playing);
+        let is_it = playing.as_ref().is_some_and(|p| p.url() == url);
+        is_it.then(|| Arc::strong_count(engine) > 1)
+    }
+
     /// Serves the same at an address other programs can read.
     pub fn serve(self: &Arc<Self>, url: &str) -> Result<Served> {
         let (streamer, url) = (Arc::clone(self), url.to_owned());
@@ -120,7 +174,9 @@ impl Streamer {
         if let Some(engine) = engine.take() {
             engine.stop();
             // Windows keeps folders whose files are open.
-            drop(engine);
+            if let Some(engine) = Arc::into_inner(engine) {
+                engine.runtime.end();
+            }
             let _ = std::fs::remove_dir_all(&self.dir);
         }
     }
@@ -152,6 +208,10 @@ impl Engine {
         let session = runtime
             .block_on(Session::new_with_opts(dir.to_owned(), options))
             .map_err(|e| Error(format!("Torrents can't be played: {e:#}")))?;
+        let runtime = Threads {
+            handle: runtime.handle().clone(),
+            runtime: Some(runtime),
+        };
         Ok(Self {
             runtime,
             session,
@@ -187,7 +247,7 @@ impl Engine {
             pick(&files, episode).ok_or_else(|| Error::new("There's no video in this torrent."))?;
         let name = files[index].path.file_name().unwrap_or_default();
         let opened = Opened {
-            url: format!("{PROTOCOL}://{hash}/{index}"),
+            url: url_of(&hash, index),
             name: name.to_string_lossy().into_owned(),
             size: files[index].size,
             episodes: episodes_of(&files),
@@ -248,8 +308,7 @@ impl Engine {
             let playing = lock(&self.playing);
             let playing = playing.as_ref()?;
             let index = playing.index;
-            let expected = format!("{PROTOCOL}://{}/{index}", playing.hash);
-            if url != expected {
+            if url != playing.url() {
                 return None;
             }
             let size = playing.files.get(index)?.size;
@@ -466,8 +525,15 @@ mod tests {
         assert!(!bytes.is_empty());
         assert!(content(2).zip(&bytes).all(|(a, b)| a == *b));
         assert!(engine.status().unwrap().progress > 0.0);
-        drop(reader);
         engine.stop();
         assert!(!cache.path().join(torrent.info_hash().as_string()).exists());
+        assert!(reader.read(&mut [0; 10]).is_err());
+
+        // What's left of it goes with a browser's request, on a thread that
+        // may not wait.
+        drop(engine);
+        let server = Runtime::new().unwrap();
+        let end = server.spawn(async move { drop(reader) });
+        server.block_on(end).unwrap();
     }
 }

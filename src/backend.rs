@@ -306,6 +306,15 @@ impl Backend {
         self.anilist.viewer().is_some() || Settings::are_saved(&self.db)
     }
 
+    /// Stops downloading what was played from a torrent, unless a browser still
+    /// plays it.
+    pub fn forget_torrent(&self) {
+        let streamer = &self.torrents.streamer;
+        if !self.server.plays_torrent(streamer) {
+            streamer.stop();
+        }
+    }
+
     /// Ends Sabiko, also if it's to keep running without its window.
     pub fn quit(&self) {
         self.is_quitting.store(true, Ordering::Release);

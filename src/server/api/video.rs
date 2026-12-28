@@ -22,7 +22,7 @@ use crate::server::login::random_key;
 use crate::server::proxy;
 use crate::server::reply::{Answer, Failure, json, only_here, work};
 use crate::server::transcode::{self, How, Start};
-use crate::server::videos::{From, Progress, Video, Wanted};
+use crate::server::videos::{From, Progress, Reading, Video, Wanted};
 use crate::share::{Awake, RemoteFile, Sending};
 use crate::util::{Error, Result};
 
@@ -72,10 +72,8 @@ struct Play {
 async fn play(State(backend): Of, Json(ask): Json<Play>) -> Answer<Json<Value>> {
     json(backend, move |b| {
         let play = ask.play.into_play(b)?;
-        let video = b
-            .server
-            .videos
-            .add(prepare(b, &play)?, ask.caps == NATIVE)?;
+        let request = prepare(b, &play)?;
+        let video = b.server.open_video(b, request, ask.caps == NATIVE)?;
         Ok(video.describe(b, &ask.caps))
     })
     .await
@@ -100,10 +98,8 @@ async fn choose_source(
     json(backend, move |b| {
         let source = video.request.sources.get(ask.source);
         let source = source.ok_or_else(|| Error::new("It has no such source."))?;
-        let video = (b.server.videos).add(
-            video.request.at(source.clone(), ask.at.max(0.0)),
-            ask.caps == NATIVE,
-        )?;
+        let request = video.request.at(source.clone(), ask.at.max(0.0));
+        let video = b.server.open_video(b, request, ask.caps == NATIVE)?;
         Ok(video.describe(b, &ask.caps))
     })
     .await
@@ -141,7 +137,7 @@ async fn file(
 ) -> Answer<Response> {
     let video = find(&backend, &key)?;
     work(backend, move |b| {
-        let kept = awake(b, caller);
+        let kept = (awake(b, caller), Reading::of(&video));
         match video.from {
             From::Web(_) => {
                 let target = proxy::parse(video.path())?;
@@ -153,7 +149,8 @@ async fn file(
             }
             From::Torrent => {
                 let reader = b.torrents.streamer.reader(video.path());
-                let gone = || Failure::new(StatusCode::GONE, "Another torrent is playing now.");
+                let gone =
+                    || Failure::new(StatusCode::GONE, "This torrent was stopped. Play it again.");
                 let source = Box::new(reader.ok_or_else(gone)?);
                 Ok(send(&headers, kind_of(video.path()), source, kept))
             }

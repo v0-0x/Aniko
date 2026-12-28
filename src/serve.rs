@@ -83,6 +83,7 @@ pub fn run(
     wait_for_end(&backend);
     backend.sharing.stop(&backend);
     backend.server.stop();
+    backend.torrents.streamer.stop();
     backend.downloads.close();
     if backend.is_restarting() {
         // The next one is to be the one that runs.

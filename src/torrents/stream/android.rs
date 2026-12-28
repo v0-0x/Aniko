@@ -28,6 +28,10 @@ impl Streamer {
         None
     }
 
+    pub fn plays(&self, _: &str) -> Option<bool> {
+        None
+    }
+
     pub fn serve(self: &Arc<Self>, _: &str) -> Result<Served> {
         Err(Error::new("This device doesn't play torrents itself."))
     }

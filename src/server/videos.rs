@@ -3,7 +3,9 @@
 
 use std::collections::VecDeque;
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -22,6 +24,7 @@ use crate::player::{Play, Request, TorrentPlay, TrackKind, delay_key};
 use crate::playlists;
 use crate::providers::TorrentResult;
 use crate::settings::StreamMode;
+use crate::torrents::stream::Streamer;
 use crate::util::{Error, Result};
 
 /// How many videos are remembered: players that are paused come back to
@@ -31,6 +34,11 @@ const KEEP: usize = 24;
 /// How long what's in a stream may take to be found out: a torrent's parts
 /// have to come first.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(90);
+
+/// How long after a browser's last word a torrent goes on: a player that's
+/// paused may say nothing.
+const TORRENT_IDLE: Duration = Duration::from_secs(10 * 60);
+const TORRENT_CHECK: Duration = Duration::from_secs(30);
 
 /// Something to play, as the page asks for it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -153,6 +161,26 @@ pub struct Video {
     found: Mutex<Vec<Track>>,
     probe: OnceLock<Probe>,
     tracker: Mutex<Tracker>,
+    /// When something of it was asked for last, and how many read it now.
+    used: Mutex<Instant>,
+    readers: AtomicUsize,
+}
+
+/// Its file is being read for as long as this is there.
+pub struct Reading(Arc<Video>);
+
+impl Reading {
+    pub fn of(video: &Arc<Video>) -> Self {
+        video.readers.fetch_add(1, Ordering::Relaxed);
+        Self(Arc::clone(video))
+    }
+}
+
+impl Drop for Reading {
+    fn drop(&mut self) {
+        *lock(&self.0.used) = Instant::now();
+        self.0.readers.fetch_sub(1, Ordering::Relaxed);
+    }
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -186,7 +214,7 @@ impl Default for Progress {
 pub struct Videos(Mutex<VecDeque<Arc<Video>>>);
 
 impl Videos {
-    pub fn add(&self, request: Request, is_native: bool) -> Result<Arc<Video>> {
+    fn add(&self, request: Request, is_native: bool) -> Result<Arc<Video>> {
         let url = &request.stream.url;
         let from = if url.starts_with(crate::torrents::stream::PROTOCOL) {
             From::Torrent
@@ -205,6 +233,8 @@ impl Videos {
             found: Mutex::default(),
             probe: OnceLock::new(),
             tracker: Mutex::default(),
+            used: Mutex::new(Instant::now()),
+            readers: AtomicUsize::default(),
         });
         let mut videos = lock(&self.0);
         videos.push_back(Arc::clone(&video));
@@ -218,8 +248,19 @@ impl Videos {
         let mut videos = lock(&self.0);
         let place = videos.iter().position(|video| video.key == key)?;
         let video = videos.remove(place)?;
+        *lock(&video.used) = Instant::now();
         videos.push_back(Arc::clone(&video));
         Some(video)
+    }
+
+    /// Whether a browser plays what's at an address, or asked for something
+    /// of it this short a time ago.
+    fn is_played(&self, address: &str, idle: Duration) -> bool {
+        let videos = lock(&self.0);
+        let mut of_it = videos.iter().filter(|video| video.path() == address);
+        of_it.any(|video| {
+            video.readers.load(Ordering::Relaxed) > 0 || lock(&video.used).elapsed() < idle
+        })
     }
 }
 
@@ -565,15 +606,58 @@ fn no_subtitles() -> Error {
 }
 
 impl Server {
+    /// Gives a video that's to be played a key.
+    pub fn open_video(
+        &self,
+        backend: &Arc<Backend>,
+        request: Request,
+        is_native: bool,
+    ) -> Result<Arc<Video>> {
+        let video = self.videos.add(request, is_native)?;
+        if video.from == From::Torrent {
+            end_unused(backend, video.path().to_owned());
+        }
+        Ok(video)
+    }
+
     /// The video a key is for.
     pub fn video(&self, key: &str) -> Option<Arc<Video>> {
         self.videos.get(key)
     }
+
+    /// Whether a browser plays the torrent that's downloaded.
+    pub fn plays_torrent(&self, streamer: &Streamer) -> bool {
+        let videos: Vec<_> = lock(&self.videos.0).iter().cloned().collect();
+        videos.iter().any(|video| {
+            let path = video.path();
+            streamer.plays(path).is_some() && self.videos.is_played(path, TORRENT_IDLE)
+        })
+    }
+}
+
+/// Stops a torrent once no browser plays it any more, nor anything else:
+/// browsers don't say when they're closed.
+fn end_unused(backend: &Arc<Backend>, address: String) {
+    let backend = Arc::downgrade(backend);
+    thread::spawn(move || {
+        loop {
+            thread::sleep(TORRENT_CHECK);
+            let Some(b) = backend.upgrade() else { return };
+            match b.torrents.streamer.plays(&address) {
+                // Another took its place.
+                None => return,
+                Some(is_read) if is_read || b.server.videos.is_played(&address, TORRENT_IDLE) => {}
+                Some(_) => return b.torrents.streamer.stop(),
+            }
+        }
+    });
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::history::Source;
+    use crate::online::Stream;
 
     #[test]
     fn asks_for_what_can_be_played() {
@@ -585,5 +669,44 @@ mod tests {
         };
         let via = Via { provider, mode };
         assert_eq!(Wanted::of(&Play::Online(5, 2, via)), wanted);
+    }
+
+    fn request(address: &str) -> Request {
+        Request {
+            media: None,
+            episode: 0,
+            title: String::new(),
+            source: Source::Online,
+            stream: Stream {
+                url: address.to_owned(),
+                ..Stream::default()
+            },
+            sources: Vec::new(),
+            subtitles: Vec::new(),
+            start: 0.0,
+            via: Via {
+                provider: String::new(),
+                mode: StreamMode::Sub,
+            },
+            torrent: None,
+            previous: None,
+            next: None,
+            is_elsewhere: false,
+        }
+    }
+
+    #[test]
+    fn knows_what_browsers_play() {
+        let videos = Videos::default();
+        let address = "torrent://ab/1";
+        let video = videos.add(request(address), false).unwrap();
+        assert!(video.from == From::Torrent && videos.is_played(address, TORRENT_IDLE));
+        assert!(!videos.is_played("torrent://ab/2", TORRENT_IDLE));
+        assert!(!videos.is_played(address, Duration::ZERO));
+        // A paused player's request stays open, and says nothing.
+        let reading = Reading::of(&video);
+        assert!(videos.is_played(address, Duration::ZERO));
+        drop(reading);
+        assert!(!videos.is_played(address, Duration::ZERO));
     }
 }

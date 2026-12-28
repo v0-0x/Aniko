@@ -113,6 +113,7 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
     let left = run(&mut main_thread, &backend, &program, in_background)?;
     backend.sharing.stop(&backend);
     backend.server.stop();
+    backend.torrents.streamer.stop();
     backend.downloads.close();
     if backend.is_restarting() {
         // The next one is to be the one that runs.
