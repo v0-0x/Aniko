@@ -574,10 +574,19 @@ pub fn pages(
 fn file_pages(backend: &Arc<Backend>, file: &Path) -> Result<Vec<Page>> {
     if Host::parse(file).is_some() {
         let pages = backend.sharing.manga_pages(backend, file)?;
-        return Ok(pages.into_iter().map(Page::Shared).collect());
+        return with_pages(pages.into_iter().map(Page::Shared).collect());
     }
     let count = archive::Archive::open(file)?.page_count();
-    Ok((0..count).map(|n| Page::File(file.to_owned(), n)).collect())
+    with_pages((0..count).map(|n| Page::File(file.to_owned(), n)).collect())
+}
+
+fn with_pages(pages: Vec<Page>) -> Result<Vec<Page>> {
+    if pages.is_empty() {
+        let text =
+            "This chapter's file has no pictures in it. Replace the file or read another chapter.";
+        return Err(Error::new(text));
+    }
+    Ok(pages)
 }
 
 fn online_pages(backend: &Backend, provider_id: &str, chapter: &str) -> Result<Vec<ChapterPage>> {
