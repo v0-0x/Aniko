@@ -48,6 +48,8 @@ pub struct Session {
     pub id: String,
     pub start: f64,
     pub method: Method,
+    /// Whether the video is converted too.
+    pub is_full: bool,
 }
 
 /// A session, as its thread and those who serve it see it.
@@ -93,6 +95,7 @@ impl Hls {
             id: id.clone(),
             start: wanted.start,
             method: wanted.plan.method(),
+            is_full: !wanted.plan.copies_video(),
         };
         let dir = self.dir.join(&id);
         fs::create_dir_all(&dir)?;

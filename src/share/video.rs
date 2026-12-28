@@ -126,6 +126,7 @@ impl Wish {
             method: method(self.text("method")),
             burn: self.number("sub"),
             software: self.text("encoder") == "software",
+            full: false,
         }
     }
 }
@@ -252,8 +253,13 @@ async fn converted(
     let begin = move || {
         let settings = &b.settings().transcode;
         let probe = video.probe(&b)?;
-        let plan = wish.how().plan(settings, &probe, false)?;
-        transcode::convert(settings, plan, &probe, &video.input(), wish.time("start"))
+        let start = wish.time("start");
+        let how = How {
+            full: b.server.unsure.has(wish.text("path"), start),
+            ..wish.how()
+        };
+        let plan = how.plan(settings, &probe, false)?;
+        transcode::convert(settings, plan, &probe, &video.input(), start)
     };
     Ok(send_converted(begin, kept).await?)
 }
@@ -270,8 +276,12 @@ async fn seek_point(
         let could_copy = plan.copies_video();
         let input = video.input();
         let (start, plan) = transcode::start(settings, plan, &input, probe.clock, wish.time("t"));
+        let is_unsure = could_copy && !plan.copies_video();
+        if is_unsure {
+            b.server.unsure.add(wish.text("path"), start);
+        }
         // Said only when it's another than the player's.
-        let is_changed = how.burn.is_some() || could_copy && !plan.copies_video();
+        let is_changed = how.burn.is_some() || is_unsure;
         Ok(Json(
             if is_changed && how.method != Some(Method::Transcode) {
                 json!({ "start": start, "method": Method::Transcode })
@@ -356,6 +366,7 @@ async fn open_parts(
             method: method(&wish.method),
             burn: wish.sub,
             software: false,
+            full: false,
         };
         let (settings, input) = (b.settings().transcode.clone(), video.input());
         let probe = video.probe(b)?;

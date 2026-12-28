@@ -660,7 +660,7 @@ class Theater {
   showOptions(anchor) {
     const { from, sources, source, previous } = this.info;
     const isFree = from !== "list" && !this.source.isDirect;
-    const canConvert = !this.isNative && ["file", "shared", "torrent"].includes(from) && this.source.shown !== "transcode";
+    const canConvert = !this.isNative && ["file", "shared", "torrent"].includes(from) && !this.source.isConverted;
     const { volumeBoost } = this.settings;
     const isSoftware = inSoftware.get();
     const speeds = USUAL_SPEEDS.map((speed) => [speed + "×", () => this.setSpeed(speed), speed === this.speed]);

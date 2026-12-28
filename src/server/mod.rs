@@ -24,7 +24,7 @@ use tokio::task::JoinHandle;
 pub use self::login::random_key;
 
 use self::login::Tries;
-use self::transcode::{Hls, Thumbs};
+use self::transcode::{Hls, Thumbs, Unsure};
 use self::videos::Videos;
 use crate::backend::{Backend, NoticeKind};
 use crate::settings::Settings;
@@ -124,6 +124,7 @@ pub struct Server {
     videos: Videos,
     pub hls: Hls,
     pub thumbs: Thumbs,
+    pub unsure: Unsure,
     dir: PathBuf,
 }
 
@@ -146,6 +147,7 @@ impl Server {
             videos: Videos::default(),
             hls: Hls::new(dir.join("parts")),
             thumbs: Thumbs::default(),
+            unsure: Unsure::default(),
             dir,
         }
     }

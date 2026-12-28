@@ -59,6 +59,9 @@ export class Source {
     this.burn = null;
     /** What the server is asked for, once the first way didn't work. */
     this.method = null;
+    /** Whether all of it is to be converted, and whether it is now. */
+    this.isFull = false;
+    this.isConverted = false;
     this.isDirect = this.playsDirectly();
     /** Where in the video what's played now starts. */
     this.base = 0;
@@ -119,17 +122,19 @@ export class Source {
     if (this.isDirect) {
       this.base = 0;
       this.shown = "direct";
+      this.isConverted = false;
       this.video.src = "/api/" + this.path("file");
       this.whenReady(mine, () => {
         if (at > 0) this.video.currentTime = at;
       });
     } else {
-      const asked = { at, audio: this.audio, burn: this.burn, caps: caps(), method: this.method };
+      const asked = { at, audio: this.audio, burn: this.burn, caps: caps(), method: this.method, full: this.isFull };
       try {
         const start = needsParts ? await this.openParts(asked, mine) : await this.openStream(asked, before);
         if (mine !== this.turn) return;
         this.base = start.start;
         this.shown = start.method;
+        this.isConverted = start.full;
         this.length = start.duration || this.length;
         this.video.src = start.address;
         this.whenReady(mine, () => {
@@ -172,13 +177,14 @@ export class Source {
 
   async openStream(asked, before) {
     if (inSoftware.get()) asked.software = 1;
+    asked.full = asked.full ? 1 : null;
     let start = await api(this.path("start", asked));
     while (before != null && start.start <= before + 1 && asked.at < start.duration - STEP) {
       asked.at += STEP;
       start = await api(this.path("start", asked));
     }
     // The server says how it's to be; it may have had to choose again.
-    Object.assign(asked, { at: start.start, method: start.method });
+    Object.assign(asked, { at: start.start, method: start.method, full: start.full ? 1 : null });
     return Object.assign({ address: "/api/" + this.path("stream", asked) }, start);
   }
 
@@ -251,8 +257,9 @@ export class Source {
       this.method = this.info.method === "direct" ? "remux" : null;
       return true;
     }
-    if (this.method !== "transcode") {
+    if (!this.isConverted) {
       this.method = "transcode";
+      this.isFull = true;
       return true;
     }
     if (inSoftware.get()) return false;
@@ -265,6 +272,7 @@ export class Source {
     const { at } = this;
     this.isDirect = false;
     this.method = "transcode";
+    this.isFull = true;
     this.load(at);
   }
 
@@ -317,7 +325,7 @@ export class Source {
       if (!hasNone && this.isDirect) return;
       const at = this.at;
       const format = this.info.video && this.info.video.format;
-      if (this.shown !== "transcode" && format && format !== "h264") {
+      if (!this.isConverted && format && format !== "h264") {
         localStorage.setItem("no-picture", JSON.stringify(failed().concat(format)));
         this.isDirect = false;
         this.method = "transcode";

@@ -21,7 +21,7 @@ pub use convert::{Conversion, convert};
 pub use hls::{Hls, Start};
 pub use plan::{Caps, How, Method, Plan, decide};
 pub use probe::{Probe, Stream, probe, probe_file};
-pub use seek::start;
+pub use seek::{Unsure, start};
 pub use subtitles::{
     embedded_as_ass, embedded_as_vtt, external_file, external_subtitles, fonts,
     read as read_subtitles, to_vtt,

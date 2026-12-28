@@ -199,7 +199,13 @@ async fn start(
     json(backend, move |b| {
         let plan = video.plan(b, &ask.how, false)?;
         let (start, plan) = video.start(b, plan, ask.at);
-        Ok(json!({"start": start, "method": plan.method(), "duration": video.probe(b)?.duration}))
+        Ok(json!({
+            "start": start,
+            "method": plan.method(),
+            // To be asked for again: only so it starts there.
+            "full": !plan.copies_video(),
+            "duration": video.probe(b)?.duration,
+        }))
     })
     .await
 }
@@ -222,6 +228,7 @@ fn read(query: &[(String, String)]) -> Answer<At> {
             audio: number("audio").unwrap_or(0),
             burn: number("burn"),
             software: get("software") == Some("1"),
+            full: get("full") == Some("1"),
             method,
         },
     })
@@ -281,6 +288,7 @@ async fn open_parts(
             "id": session.id,
             "start": session.start,
             "method": session.method,
+            "full": session.is_full,
             "duration": video.probe(b)?.duration,
             "address": format!("/api/video/{}/parts/{}/index.m3u8", video.key, session.id),
         }))
