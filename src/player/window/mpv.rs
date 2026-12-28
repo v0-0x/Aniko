@@ -40,14 +40,19 @@ pub enum Event {
     Property(&'static str, Value),
     /// What [`Mpv::ask_for_picture`] asked for, if there is one.
     Picture(Option<RgbaImage>),
+    /// What [`Mpv::ask`] asked for was done, or can't be.
+    Done(u64),
 }
 
 /// Told, from any thread, when something is new.
 pub type Notify = Box<dyn Fn() + Send + Sync>;
 
-/// The number the answer to `screenshot-raw` comes with. All others are of
-/// commands nobody waits for.
+/// The number the answers to commands come with that nobody waits for, and the
+/// one of `screenshot-raw`.
+const NOTHING: u64 = 0;
 const PICTURE: u64 = 1;
+/// The first one for [`Mpv::ask`].
+pub const FIRST_ASKED: u64 = 2;
 
 pub struct Mpv {
     pub(super) lib: &'static Lib,
@@ -140,7 +145,13 @@ impl Mpv {
     }
 
     pub fn command(&self, args: &[&str]) {
-        self.send(args, 0);
+        self.send(args, NOTHING);
+    }
+
+    /// Like [`Self::command`], and says when it's done: as an
+    /// [`Event::Done`] with that number, from [`FIRST_ASKED`] on.
+    pub fn ask(&self, args: &[&str], number: u64) {
+        self.send(args, number);
     }
 
     /// Has the picture that's shown now, with its subtitles, come as an
@@ -261,6 +272,9 @@ impl Mpv {
                         unsafe { picture::read(&answer.result) }
                     });
                     return Some(Event::Picture(picture.flatten()));
+                }
+                ffi::EVENT_COMMAND_REPLY if event.reply_userdata >= FIRST_ASKED => {
+                    return Some(Event::Done(event.reply_userdata));
                 }
                 ffi::EVENT_LOG_MESSAGE => {
                     // SAFETY: what `data` is for this event.

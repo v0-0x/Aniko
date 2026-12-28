@@ -1,5 +1,6 @@
 //! From what the user wants to watch to something mpv can open.
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -119,10 +120,22 @@ impl Request {
         (self.source == Source::Local || self.torrent.is_some()) && !self.stream.headers.is_empty()
     }
 
+    /// It's a file on this computer: nothing about it gets better by itself.
+    pub fn is_here(&self) -> bool {
+        self.source == Source::Local && !self.is_shared()
+    }
+
     /// The source after the one that plays.
     pub fn next_source(&self) -> Option<&Stream> {
         let at = self.sources.iter().position(|s| *s == self.stream)?;
         self.sources.get(at + 1)
+    }
+
+    /// The addresses of the subtitles that aren't in the video's own file.
+    pub fn other_subtitles(&self) -> impl Iterator<Item = Cow<'_, str>> {
+        let streamed = Some(Cow::from(&self.stream.subtitles));
+        let files = self.subtitles.iter().map(|file| file.to_string_lossy());
+        streamed.into_iter().filter(|s| !s.is_empty()).chain(files)
     }
 
     /// The same from another source, or from another time.

@@ -427,11 +427,46 @@ pub fn delay_key(id: MediaId) -> String {
     format!("sub-delay:{id}")
 }
 
+/// What mpv tells of a track.
+#[derive(Deserialize)]
+struct Listed {
+    #[serde(flatten)]
+    track: Track,
+    #[serde(default)]
+    external: bool,
+    #[serde(default)]
+    default: bool,
+}
+
 pub(super) fn read_tracks(json: &str) -> Vec<Track> {
-    serde_json::from_str(json).unwrap_or_else(|e| {
+    listed(json).into_iter().map(|t| t.track).collect()
+}
+
+/// The same while mpv shows no subtitles because it was told to wait: those
+/// it would show by itself count as selected.
+pub(super) fn read_waiting_tracks(json: &str) -> Vec<Track> {
+    let mut all = listed(json);
+    let subs = all.iter_mut().filter(|t| t.track.kind == TrackKind::Sub);
+    if let Some(shown) = subs.min_by_key(|t| (!t.external, t.track.is_signs(), !t.default)) {
+        shown.track.selected = true;
+    }
+    all.into_iter().map(|t| t.track).collect()
+}
+
+fn listed(json: &str) -> Vec<Listed> {
+    let mut all: Vec<Listed> = serde_json::from_str(json).unwrap_or_else(|e| {
         crate::log!("tracks: {e}");
         Vec::new()
-    })
+    });
+    for file in all.iter_mut().filter(|t| t.external) {
+        // Not every mpv reads it from names like "Show - 01.eng.srt".
+        let track = &mut file.track;
+        let code = track.title.rsplit('.').nth(1).unwrap_or_default();
+        if track.lang.is_empty() && language(code).is_some() {
+            track.lang = code.to_owned();
+        }
+    }
+    all
 }
 
 /// Headers as mpv's lists are written: with commas between them, and those of
@@ -458,6 +493,23 @@ mod tests {
             forced: false,
             selected: false,
         }
+    }
+
+    #[test]
+    fn reads_what_mpv_lists() {
+        let own = r#"{"id":1,"type":"sub","lang":"spa"},{"id":2,"type":"sub","lang":"ger","default":true}"#;
+        let signs = r#"{"id":3,"type":"sub","title":"Show.signs.ass","external":true}"#;
+        let english = r#"{"id":4,"type":"sub","title":"Show - 01.eng.srt","external":true}"#;
+        let shown = |json: &str| {
+            let tracks = read_waiting_tracks(json);
+            tracks.iter().find(|t| t.selected).map(|t| t.id)
+        };
+        assert_eq!(shown(&format!("[{own}]")), Some(2));
+        assert_eq!(shown(&format!("[{own},{signs},{english}]")), Some(4));
+        assert_eq!(shown("[]"), None);
+        let tracks = read_tracks(&format!("[{own},{signs},{english}]"));
+        assert!(tracks.iter().all(|t| !t.selected));
+        assert_eq!((&*tracks[2].lang, &*tracks[3].lang), ("", "eng"));
     }
 
     fn dual_audio() -> Vec<Track> {

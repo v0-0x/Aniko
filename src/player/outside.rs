@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::recovery::{self, Cause, RECONNECT, Recovery, Remedy, Stop};
 use super::request::{Request, prepare};
 use super::tracker::Tracker;
 use super::tracks::{self, SubChoice, Track, TrackKind, header_list, read_tracks};
@@ -62,12 +63,12 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// How an mpv ended.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 enum End {
     /// It played all of the file.
     Finished,
     Closed,
-    Failed(String),
+    Stopped(Stop),
 }
 
 impl Outside {
@@ -109,22 +110,21 @@ pub fn play(backend: &Arc<Backend>, request: Request) {
         let outside = &backend.outside;
         let number = outside.give_way();
         let _turn = lock(&outside.turn);
+        let is_wanted = || outside.asked.load(Ordering::SeqCst) == number;
+        let mut recovery = Recovery::default();
         let mut next = Some(request);
-        while let Some(request) = next.take() {
-            if outside.asked.load(Ordering::SeqCst) != number {
+        while let Some(request) = next.take().map(Arc::new) {
+            if !is_wanted() {
                 return;
             }
-            let after = request.next.clone();
-            let after = after.filter(|n| n.starts_by_itself(&backend.settings().playback));
-            let other = request.next_source().cloned();
-            let other = other.map(|source| request.at(source, request.start));
-            match run(&backend, request) {
-                Ok(End::Failed(_)) if other.is_some() => next = other,
-                Ok(End::Failed(reason)) => {
-                    let text = format!("mpv couldn't play it: {reason}");
-                    backend.notify(NoticeKind::Error, text);
+            match run(&backend, &request) {
+                Ok(End::Stopped(stop)) => {
+                    next = go_on(&backend, &request, stop, &mut recovery, is_wanted);
                 }
                 Ok(End::Finished) => {
+                    recovery = Recovery::default();
+                    let after = request.next.as_ref();
+                    let after = after.filter(|n| n.starts_by_itself(&backend.settings().playback));
                     let prepared = after.map(|after| prepare(&backend, &after.play));
                     match prepared.transpose() {
                         Ok(request) => next = request,
@@ -135,10 +135,44 @@ pub fn play(backend: &Arc<Backend>, request: Request) {
                 Err(e) => backend.notify(NoticeKind::Error, e.to_string()),
             }
         }
-        if outside.asked.load(Ordering::SeqCst) == number {
+        if is_wanted() {
             backend.torrents.streamer.stop();
         }
     });
+}
+
+/// What may help when it stopped before its end, as in Sabiko's window. Waits
+/// for as long as that takes, unless something else is played by then.
+fn go_on(
+    backend: &Backend,
+    request: &Request,
+    stop: Stop,
+    recovery: &mut Recovery,
+    is_wanted: impl Fn() -> bool,
+) -> Option<Request> {
+    let say = |kind, text: &str| backend.notify(kind, text);
+    match recovery.remedy(&stop, request) {
+        Remedy::Again(wait) => {
+            say(NoticeKind::Info, "Connection lost. Trying again in mpv…");
+            let stopped = Instant::now();
+            while stopped.elapsed() < wait && is_wanted() {
+                thread::sleep(Duration::from_millis(50));
+            }
+            Some(request.at(request.stream.clone(), stop.at))
+        }
+        Remedy::OtherSource => {
+            let source = request.next_source()?;
+            Some(request.at(source.clone(), stop.at))
+        }
+        Remedy::GiveUp => {
+            let text = match stop.cause {
+                Cause::EndedEarly => stop.reason,
+                _ => format!("mpv couldn't play it: {}", stop.reason),
+            };
+            say(NoticeKind::Error, &text);
+            None
+        }
+    }
 }
 
 /// The arguments mpv is started with.
@@ -168,11 +202,13 @@ fn arguments(
         let headers = header_list(&stream.headers);
         arguments.push(format!("--http-header-fields={headers}"));
     }
-    if !stream.subtitles.is_empty() {
-        arguments.push(format!("--sub-file={}", stream.subtitles));
+    // What's here, or served from here, can't be cut off.
+    if !request.is_here() && (request.torrent.is_none() || request.is_shared()) {
+        let options = RECONNECT.split(',');
+        arguments.extend(options.map(|option| format!("--stream-lavf-o-append={option}")));
     }
-    let more = request.subtitles.iter();
-    arguments.extend(more.map(|file| format!("--sub-file={}", file.display())));
+    let subtitles = request.other_subtitles();
+    arguments.extend(subtitles.map(|file| format!("--sub-file={file}")));
     if settings.mpv.fullscreen {
         arguments.push("--fs".to_owned());
     }
@@ -189,7 +225,7 @@ fn send(socket: &mut Socket, command: Value) {
 }
 
 /// Plays one thing, and returns once its window is closed.
-fn run(backend: &Arc<Backend>, request: Request) -> Result<End> {
+fn run(backend: &Arc<Backend>, request: &Arc<Request>) -> Result<End> {
     let settings = backend.settings();
     let program = find_program(&settings.mpv.path).ok_or_else(|| {
         Error::new(
@@ -198,7 +234,7 @@ fn run(backend: &Arc<Backend>, request: Request) -> Result<End> {
     })?;
     let dir = tempfile::Builder::new().prefix("sabiko-mpv").tempdir()?;
     let socket = socket::address(dir.path());
-    let title = title(&request, &settings);
+    let title = title(request, &settings);
     let torrent = request.torrent.as_ref();
     let served = torrent.map(|_| backend.torrents.streamer.serve(&request.stream.url));
     let served = served.transpose()?;
@@ -208,24 +244,23 @@ fn run(backend: &Arc<Backend>, request: Request) -> Result<End> {
     };
     let mut command = command(program);
     command
-        .args(arguments(&settings, &request, &url, &title, &socket))
+        .args(arguments(&settings, request, &url, &title, &socket))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
     let mut mpv =
         Running::start(&mut command).map_err(|e| Error(format!("mpv couldn't be started: {e}")))?;
     let connection = connect(&mut mpv, &socket)?;
-    let request = Arc::new(request);
     let now = Now {
         position: request.start,
         duration: 0.0,
         paused: false,
-        request: Arc::clone(&request),
+        request: Arc::clone(request),
     };
     let commands = connection.try_clone()?;
     *lock(&backend.outside.playing) = Some(Playing { now, commands });
     backend.redraw();
-    let end = Follower::new(backend, request).follow(connection);
+    let end = Follower::new(backend, Arc::clone(request)).follow(connection);
     *lock(&backend.outside.playing) = None;
     backend.changed();
     // Its window is closed, or its socket is: either way it's over.
@@ -281,6 +316,8 @@ struct Follower<'a> {
     tracker: Tracker,
     position: f64,
     duration: f64,
+    /// The file's kind, as mpv names it.
+    format: String,
     tracks: Vec<Track>,
     loaded_at: Option<Instant>,
     /// The tracks to play were chosen.
@@ -300,6 +337,7 @@ impl<'a> Follower<'a> {
             request,
             tracker: Tracker::default(),
             duration: 0.0,
+            format: String::new(),
             tracks: Vec::new(),
             loaded_at: None,
             has_chosen: false,
@@ -311,7 +349,15 @@ impl<'a> Follower<'a> {
     }
 
     fn follow(mut self, mut connection: Socket) -> End {
-        let watched = ["time-pos", "duration", "pause", "track-list", "aid", "sid"];
+        let watched = [
+            "time-pos",
+            "duration",
+            "file-format",
+            "pause",
+            "track-list",
+            "aid",
+            "sid",
+        ];
         for (id, name) in watched.iter().enumerate() {
             send(&mut connection, json!(["observe_property", id + 1, name]));
         }
@@ -326,8 +372,8 @@ impl<'a> Follower<'a> {
                     // Its tracks are gone, which isn't a choice.
                     self.picked = None;
                     match event.reason.as_str() {
-                        "eof" => end = End::Finished,
-                        "error" => end = End::Failed(event.file_error),
+                        "eof" => end = self.over(),
+                        "error" => end = End::Stopped(self.broke(event.file_error)),
                         _ => {}
                     }
                 }
@@ -339,12 +385,48 @@ impl<'a> Follower<'a> {
         end
     }
 
+    /// There's nothing more of it.
+    fn over(&self) -> End {
+        let end = recovery::End {
+            request: &self.request,
+            position: self.position,
+            duration: self.duration,
+            format: &self.format,
+        };
+        if end.is_early() {
+            End::Stopped(Stop {
+                reason: end.reason().to_owned(),
+                at: self.position,
+                cause: Cause::EndedEarly,
+            })
+        } else {
+            End::Finished
+        }
+    }
+
+    fn broke(&self, reason: String) -> Stop {
+        Stop {
+            reason,
+            at: self.position,
+            cause: match self.duration > 0.0 {
+                true => Cause::Broke,
+                false => Cause::NeverStarted,
+            },
+        }
+    }
+
     fn changed(&mut self, name: &str, value: &Value) {
         let number = value.as_f64();
         match name {
             // Without a value, the file has just ended.
             "time-pos" => self.position = number.unwrap_or(self.position),
             "duration" => self.duration = number.unwrap_or(self.duration),
+            // Like the others, it's gone before the end is told.
+            "file-format" => {
+                if let Some(format) = value.as_str() {
+                    self.format = format.to_owned();
+                }
+            }
             "track-list" if value.is_array() => self.tracks = read_tracks(&value.to_string()),
             "aid" => self.track_changed(TrackKind::Audio, value.as_i64()),
             "sid" => self.track_changed(TrackKind::Sub, value.as_i64()),
