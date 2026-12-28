@@ -158,9 +158,8 @@ impl MangaReaderPage {
     fn mode_menu(&mut self, ui: &mut egui::Ui, cx: &Cx<'_>, window: Rect) {
         let manga = &cx.settings.manga;
         let save = |change: &dyn Fn(&mut MangaSettings)| {
-            let mut settings = cx.settings.clone();
-            change(&mut settings.manga);
-            cx.backend.save_settings(settings);
+            cx.backend
+                .change_settings(|settings| change(&mut settings.manga));
         };
         menu_label(ui, "Reading mode");
         for (mode, label, _) in MODES {

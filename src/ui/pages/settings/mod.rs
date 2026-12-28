@@ -120,7 +120,7 @@ impl Page for SettingsPage {
             ui.allocate_rect(all.with_max_y(bottom), Sense::hover());
         });
         if settings != *cx.settings {
-            cx.backend.save_settings(settings);
+            cx.backend.save_edited_settings(cx.settings, settings);
         }
     }
 }

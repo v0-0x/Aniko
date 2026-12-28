@@ -152,9 +152,9 @@ impl ExtensionsPage {
                     let field = icon_field(ui, Icon::Globe, &mut address, "", width);
                     let is_new = address.trim() != cx.settings.extensions.marketplace_url;
                     if field.lost_focus() && is_new {
-                        let mut settings = cx.settings.clone();
-                        settings.extensions.marketplace_url = address.trim().to_owned();
-                        cx.backend.save_settings(settings);
+                        cx.backend.change_settings(|settings| {
+                            settings.extensions.marketplace_url = address.trim().to_owned();
+                        });
                         self.load_again(cx);
                     }
                     let reload = Button::icon(Icon::RefreshCw, "Reload").look(Look::Word);

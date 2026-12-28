@@ -982,6 +982,17 @@ impl Settings {
         serde_json::from_value(good).unwrap_or_default()
     }
 
+    /// These with what's different in `edited`, a copy of `before`.
+    pub fn with_edits(&self, before: &Self, edited: Self) -> Self {
+        let merge = || {
+            let mut now = serde_json::to_value(self)?;
+            let before = serde_json::to_value(before)?;
+            take_edits(&mut now, &before, serde_json::to_value(&edited)?);
+            serde_json::from_value(now)
+        };
+        merge().unwrap_or(edited)
+    }
+
     pub fn are_saved(db: &Db) -> bool {
         db.get_kv::<Value>(KEY).is_some()
     }
@@ -1034,6 +1045,23 @@ impl Settings {
     }
 }
 
+/// Takes over what's different in `edited`, setting by setting.
+fn take_edits(now: &mut Value, before: &Value, edited: Value) {
+    match (now, edited) {
+        (Value::Object(now), Value::Object(edited)) => {
+            for (name, value) in edited {
+                take_edits(
+                    now.entry(&name).or_insert(Value::Null),
+                    &before[&name],
+                    value,
+                );
+            }
+        }
+        (now, edited) if *before != edited => *now = edited,
+        _ => {}
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1045,6 +1073,21 @@ mod tests {
         assert_eq!(ui.card_size, CardSize::Medium);
         assert_eq!(ui.title_language, TitleLanguage::Romaji);
         assert_eq!(ui.theme, "black");
+    }
+
+    #[test]
+    fn edits_leave_what_changed_meanwhile() {
+        let before = Settings::default();
+        let mut now = before.clone();
+        now.ui.theme = "black".into();
+        now.library.folders = vec!["/anime".into()];
+        let mut edited = before.clone();
+        edited.ui.accent = "#ffffff".into();
+        edited.offline = true;
+        let mut both = now.clone();
+        both.ui.accent = "#ffffff".into();
+        both.offline = true;
+        assert_eq!(now.with_edits(&before, edited), both);
     }
 
     #[test]

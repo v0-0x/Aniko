@@ -14,7 +14,7 @@ use super::{Sleep, Theater};
 use crate::library::{SUBTITLE_EXTENSIONS, is_subtitles};
 use crate::online::{self, ANI_CLI, Via};
 use crate::player::{Fit, Play, Request, TrackKind};
-use crate::settings::{StreamMode, SubtitleSize};
+use crate::settings::{Settings, StreamMode, SubtitleSize};
 use crate::ui::cx::Cx;
 use crate::ui::theme::{self, RADIUS, Theme};
 use crate::ui::widgets::{Item, menu, menu_choice, menu_item, menu_label, menu_line, scrolled_at};
@@ -146,7 +146,7 @@ impl Theater {
             player.choose_track(kind, id);
         }
         if settings != *cx.settings {
-            cx.backend.save_settings(settings);
+            cx.backend.save_edited_settings(cx.settings, settings);
         }
         if wants_file && self.choosing.is_none() {
             let choose = |_: &_| {
@@ -202,7 +202,7 @@ impl Theater {
         self.sleep = sleep;
         if settings != *cx.settings {
             settings.playback.volume = player.state().volume;
-            cx.backend.save_settings(settings);
+            cx.backend.save_edited_settings(cx.settings, settings);
             player.set_volume(player.state().volume);
         }
         match choice {
@@ -213,9 +213,8 @@ impl Theater {
             Some(Choice::Source(index)) => self.play_source(index),
             Some(Choice::Via(via)) => self.watch_via(ui, cx, via),
             Some(Choice::Quality(quality)) => {
-                let mut settings = cx.settings.clone();
-                settings.ani_cli.quality = quality;
-                cx.backend.save_settings(settings);
+                let change = |settings: &mut Settings| settings.ani_cli.quality = quality;
+                cx.backend.change_settings(change);
                 self.ask_again(ui, cx);
             }
         }

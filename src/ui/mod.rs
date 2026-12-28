@@ -370,9 +370,8 @@ impl App {
             is_pressed(Key::Num0).then_some(1.0)
         };
         if let Some(scale) = scale {
-            let mut settings = (*self.backend.settings()).clone();
-            settings.ui.scale = scale;
-            self.backend.save_settings(settings);
+            self.backend
+                .change_settings(|settings| settings.ui.scale = scale);
         }
     }
 }

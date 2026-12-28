@@ -11,7 +11,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::util::{Result, unix_now};
+use crate::util::{Error, Result, unix_now};
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -204,7 +204,8 @@ impl Db {
     }
 
     pub fn set_kv<T: Serialize + ?Sized>(&self, key: &str, value: &T) -> Result<()> {
-        let raw = to_json(value);
+        let raw =
+            serde_json::to_string(value).map_err(|e| Error(format!("That can't be saved: {e}")))?;
         self.conn().execute(
             "INSERT INTO kv(key, value) VALUES(?1, ?2)
              ON CONFLICT(key) DO UPDATE SET value = excluded.value",

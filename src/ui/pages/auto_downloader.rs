@@ -10,7 +10,7 @@ use crate::anilist::{Media, MediaId};
 use crate::backend::{Backend, NoticeKind};
 use crate::jobs::{Fetch, Task};
 use crate::routes::Section;
-use crate::settings::{Settings, TorrentClientKind};
+use crate::settings::TorrentClientKind;
 use crate::torrents::auto::{self, Candidate, Grabbed, Rule, Verdict, Wanted};
 use crate::torrents::{self};
 use crate::ui::cx::{Action, Cx, Page, Route};
@@ -239,13 +239,11 @@ impl AutoDownloaderPage {
             self.running = Some(cx.backend.run(run_now));
         }
         ui.add_space(4.0);
-        let mut settings: Settings = cx.settings.clone();
+        let mut is_on = cx.settings.torrent.auto_downloader;
         let every = format!("Checks every {minutes} minutes");
-        if switch(ui, &mut settings.torrent.auto_downloader)
-            .hint(every)
-            .changed()
-        {
-            cx.backend.save_settings(settings);
+        if switch(ui, &mut is_on).hint(every).changed() {
+            cx.backend
+                .change_settings(|settings| settings.torrent.auto_downloader = is_on);
         }
         ui.add_space(2.0);
         let color = Theme::of(ui.ctx()).muted;

@@ -104,6 +104,9 @@ pub struct Backend {
     is_quitting: AtomicBool,
     tray: Mutex<Option<Tray>>,
     settings: RwLock<Arc<Settings>>,
+    /// Held while settings are changed: what another one changes meanwhile
+    /// mustn't be undone.
+    changing_settings: Mutex<()>,
     files: RwLock<Arc<Index>>,
     /// Goes up with every change to the list, library or history: what was
     /// made of them before is out of date.
@@ -197,6 +200,7 @@ impl Backend {
             is_quitting: AtomicBool::new(false),
             tray: Mutex::default(),
             settings: RwLock::new(Arc::new(settings)),
+            changing_settings: Mutex::default(),
             files: RwLock::default(),
             revision: AtomicU64::new(1),
             scan: Mutex::default(),
@@ -393,18 +397,36 @@ impl Backend {
         read(&self.settings)
     }
 
-    /// Saves changed settings, and does what they call for.
-    pub fn save_settings(self: &Arc<Self>, mut settings: Settings) {
+    /// Puts these settings in place of all there are.
+    pub fn save_settings(self: &Arc<Self>, settings: Settings) {
+        self.change_settings(|now| *now = settings);
+    }
+
+    /// Saves what was changed in `edited`, a copy of `before`. What else
+    /// changed since that copy was made stays.
+    pub fn save_edited_settings(self: &Arc<Self>, before: &Settings, edited: Settings) {
+        self.change_settings(|now| *now = now.with_edits(before, edited));
+    }
+
+    /// Changes settings as they are now, and does what that calls for.
+    /// Settings that can't be saved stay as they were.
+    pub fn change_settings(self: &Arc<Self>, change: impl FnOnce(&mut Settings)) {
         // Parental controls come from who shares with this computer.
-        settings.sharing.enabled |= self.sharing.controls().is_some();
-        let old = self.settings();
-        if *old == settings {
-            return;
-        }
-        self.report(settings.save(&self.db));
-        let library = settings.library.clone();
-        http::set_offline(settings.offline);
-        replace(&self.settings, settings);
+        let is_shared = self.sharing.controls().is_some();
+        let (old, library) = {
+            let _changing = lock(&self.changing_settings);
+            let old = self.settings();
+            let mut settings = (*old).clone();
+            change(&mut settings);
+            settings.sharing.enabled |= is_shared;
+            if *old == settings || self.report(settings.save(&self.db)).is_none() {
+                return;
+            }
+            let library = settings.library.clone();
+            http::set_offline(settings.offline);
+            replace(&self.settings, settings);
+            (old, library)
+        };
         self.changed();
         if library.off != old.library.off {
             self.reload_files();
@@ -970,5 +992,51 @@ impl Catalogue for OnAniList<'_> {
 
     fn details(&self, id: MediaId) -> Option<Arc<Media>> {
         self.0.details(id, false).ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_changed_at_once_all_stay() {
+        let dir = tempfile::tempdir().unwrap();
+        let backend = &Backend::open_in(dir.path()).unwrap();
+        backend.change_settings(|s| s.library.off = true);
+        let before = backend.settings();
+        let folders: Vec<PathBuf> = (0..40).map(|n| format!("/anime/{n}").into()).collect();
+        thread::scope(|scope| {
+            for folders in folders.chunks(10) {
+                scope.spawn(move || {
+                    for folder in folders {
+                        backend.change_settings(|s| _ = s.library.add_folder(folder.clone()));
+                    }
+                });
+            }
+        });
+        let mut edited = (*before).clone();
+        edited.ui.theme = "black".into();
+        backend.save_edited_settings(&before, edited);
+
+        let saved = Settings::load(&backend.db);
+        assert_eq!(saved, *backend.settings());
+        assert_eq!(saved.ui.theme, "black");
+        assert_eq!(saved.library.folders.len(), folders.len());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_whose_name_isnt_text_changes_nothing() {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let backend = Backend::open_in(dir.path()).unwrap();
+        let before = backend.settings();
+        let odd = PathBuf::from(OsStr::from_bytes(b"/anime\xe9"));
+        backend.change_settings(|s| s.library.download_dir = odd);
+        assert_eq!(*backend.settings(), *before);
+        assert_eq!(backend.take_notices().len(), 1);
     }
 }
