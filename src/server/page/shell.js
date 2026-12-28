@@ -6,8 +6,14 @@ import { state, topmost } from "./ui.js";
 /** What the app can be asked for; nothing in a browser. */
 export const app = window.SabikoApp || null;
 
-/** Whether the app plays videos itself, behind the page. */
-export const hasOwnPlayer = Boolean(app && app.hasVideo());
+const OWN = "own-player";
+
+/** The app's player, behind the page: it can be switched off on a device. */
+export const ownPlayer = {
+  isThere: Boolean(app && app.hasVideo()),
+  isOn: () => ownPlayer.isThere && localStorage.getItem(OWN) !== "0",
+  set: (isOn) => localStorage.setItem(OWN, isOn ? "1" : "0"),
+};
 
 const SYSTEMS = { linux: "Linux", macos: "macOS", windows: "Windows", android: "Android" };
 

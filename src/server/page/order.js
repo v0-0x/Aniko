@@ -1,8 +1,11 @@
 // A franchise's watch order: the story's, the release order, and its movies
 // apart. The story's can be changed; that's kept with the user's settings.
 
-import { api, attempt, el, fill, filled, icon, iconButton, chip, picture, plural, word } from "./ui.js";
+import {
+  api, attempt, chip, dialog, el, field, fill, filled, icon, iconButton, offer, picture, plural, state, toast, word,
+} from "./ui.js";
 import { formatName } from "./cards.js";
+import { app } from "./shell.js";
 
 const VIEWS = [["story", "Story"], ["release", "Release"], ["movies", "Movies"]];
 
@@ -68,24 +71,32 @@ export function watchOrder(media) {
     let all = order.story.slice();
     const hidden = new Set(all.filter((one) => one.isHidden).map((one) => one.media.id));
     const lines = el("ol.card");
+    /** Draws them again, with a remote on the same button of the line `at`. */
+    const drawAt = (at, button) => {
+      draw();
+      lines.children[at].querySelectorAll("button")[button].focus();
+    };
     const move = (index, by) => {
+      if (!all[index + by]) return;
       all.splice(index + by, 0, all.splice(index, 1)[0]);
-      draw();
+      drawAt(index + by, by < 0 ? 0 : 1);
     };
-    const turn = (id) => {
+    const turn = (index) => {
+      const { id } = all[index].media;
       if (!hidden.delete(id)) hidden.add(id);
-      draw();
+      drawAt(index, 2);
     };
+    // At the ends they do nothing but stay: a remote would lose its place.
+    const small = (isOff) => ({ class: isOff ? "small off" : "small", "aria-disabled": isOff && "true" });
     const draw = () =>
       fill(
         lines,
         all.map((one, i) => {
-          const { id } = one.media;
-          const isHidden = hidden.has(id);
+          const isHidden = hidden.has(one.media.id);
           return line(Object.assign({}, one, { isHidden }), i + 1, [
-            iconButton("up", "Move up", () => move(i, -1), { class: "small", disabled: i === 0 }),
-            iconButton("down", "Move down", () => move(i, 1), { class: "small", disabled: i === all.length - 1 }),
-            iconButton(isHidden ? "eye" : "eyeOff", isHidden ? "Show it" : "Hide it", () => turn(id), { class: "small" }),
+            iconButton("up", "Move up", () => move(i, -1), small(i === 0)),
+            iconButton("down", "Move down", () => move(i, 1), small(i === all.length - 1)),
+            iconButton(isHidden ? "eye" : "eyeOff", isHidden ? "Show it" : "Hide it", () => turn(i), small(false)),
           ]);
         }),
       );
@@ -94,6 +105,7 @@ export function watchOrder(media) {
         order = await load(edit);
         show();
       });
+    const edited = () => ({ order: all.map((one) => one.media.id), hidden: Array.from(hidden) });
     draw();
     fill(
       box,
@@ -103,12 +115,34 @@ export function watchOrder(media) {
       el(
         "div.buttons",
         null,
-        filled("check", "Save", () => save({ order: all.map((one) => one.media.id), hidden: Array.from(hidden) }), { class: "small" }),
+        filled("check", "Save", () => save(edited()), { class: "small" }),
         word(null, "Cancel", show, { class: "small quiet" }),
         order.isEdited && word("undo", "Back to Aniko's order", () => save(null), { class: "small quiet" }),
+        word("flag", "Report wrong order", () => report(edited()), { class: "small quiet" }),
       ),
+      el("p.note", null, "Report wrong order saves a file to attach to a bug report."),
     );
   };
+
+  /** Asks what's wrong, and keeps that with both orders in a file. */
+  const report = (edit) =>
+    dialog(
+      ["Report wrong order", "Saves a file with both orders, to attach to a bug report."],
+      (body, close) => {
+        const note = field("What's wrong with it? (optional)", "", null, { maxlength: 4000 });
+        const save = async () => {
+          if (!(await attempt(() => api(`anime/${media.id}/order/report`, { edit, note: note.value })))) return;
+          close();
+          const said = "Report saved in the folder watch-order-reports";
+          if (state.app.isHere && !app) offer(said, "Open folder", () => attempt(() => api("computer/open", {})));
+          else toast(`${said}, where Aniko keeps its data`);
+        };
+        note.addEventListener("keydown", (e) => e.key === "Enter" && save());
+        body.append(note, el("footer", null, filled("check", "Save the file", save), word(null, "Cancel", close, { class: "quiet" })));
+      },
+      null,
+      460,
+    );
 
   // --- showing it ---
 

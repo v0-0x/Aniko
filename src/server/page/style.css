@@ -1916,6 +1916,80 @@ button.piece:focus-visible {
   margin-top: 12px;
 }
 
+/* What plays in an mpv of its own. */
+.now-playing {
+  position: fixed;
+  z-index: 20;
+  bottom: calc(var(--phone) + 20px);
+  left: 50%;
+  width: 560px;
+  max-width: 92vw;
+  padding: 12px;
+  border: 1px solid var(--strong);
+  border-radius: 10px;
+  background: var(--panel);
+  box-shadow: 0 18px 50px -18px rgba(0, 0, 0, 0.55);
+  transform: translateX(-50%);
+}
+
+.now-playing > div {
+  display: flex;
+  align-items: center;
+}
+
+.now-playing > div > div {
+  flex: 1;
+  min-width: 0;
+  margin-right: 12px;
+}
+
+.now-playing small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+}
+
+.now-playing a {
+  display: block;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.now-playing a[href]:hover {
+  text-decoration: underline;
+}
+
+.now-playing .symbol {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  margin-left: 4px;
+  border-radius: 50%;
+  font-size: 16px;
+}
+
+.now-playing .main,
+.now-playing .main:hover {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.now-playing > div + div {
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.now-playing .progress {
+  flex: 1;
+  margin: 0 12px;
+}
+
 /* The password, over everything. */
 .lock {
   position: fixed;
@@ -2001,6 +2075,7 @@ img.picture.shown {
 
 .full .bar,
 .full .phone,
+.full .now-playing,
 .full .scan {
   display: none;
 }

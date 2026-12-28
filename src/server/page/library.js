@@ -9,6 +9,7 @@ import { has } from "./browse.js";
 import { addLibraryFolder } from "./folders.js";
 import { whose } from "./devices.js";
 import { upload } from "./upload.js";
+import { elsewhere } from "./outside.js";
 
 export const scan = () => attempt(() => api("library/scan", { full: false }), "Looking for new files");
 
@@ -29,7 +30,8 @@ const FORMATS = { Series: "TV series", Movie: "Movies", Extra: "OVAs, ONAs & spe
 
 const listName = (list) => (list === "None" ? "Not on my list" : statusName(list.On));
 const toPage = (media) => (location.hash = address(media));
-const playFile = (path) => (location.hash = "/play/file/" + encodeURIComponent(path));
+const fileAt = (path) => "/play/file/" + encodeURIComponent(path);
+const playFile = (path) => (location.hash = fileAt(path));
 const isMovie = (media) => media.format === "MOVIE";
 
 /** Episodes that came on the same day. */
@@ -37,7 +39,7 @@ function newCard({ media, episodes, isOne, added, path, isWatched }) {
   const name = isMovie(media) ? "Movie" : `${isOne ? "Episode" : "Episodes"} ${episodes}`;
   const card = el(
     "a.episode",
-    { href: "#/play/file/" + encodeURIComponent(path) },
+    { href: "#" + fileAt(path) },
     el("span.still.can", { class: isWatched ? "watched" : "" }, picture(media.banner || media.cover), el("i.go", null, filledIcon("play"))),
     el("strong", null, isWatched && icon("check"), el("span", null, media.title)),
     el("em", null, el("span", null, `${name} · added ${ago(added)}`), icon("drive")),
@@ -45,6 +47,7 @@ function newCard({ media, episodes, isOne, added, path, isWatched }) {
   const show = (anchor) =>
     menu(anchor, [
       { icon: "play", label: "Play", act: () => playFile(path) },
+      elsewhere(fileAt(path)),
       { icon: "info", label: "Anime page", act: () => toPage(media) },
     ]);
   onHold(card, show);

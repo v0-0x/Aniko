@@ -22,7 +22,8 @@ use crate::server::login::random_key;
 use crate::server::proxy;
 use crate::server::reply::{Answer, Failure, json, only_here, work};
 use crate::server::transcode::{self, How, Start};
-use crate::server::videos::{From, Progress, Video, Wanted};
+use crate::server::videos::{From, Late, Progress, Video, Wanted};
+use crate::settings::Screen;
 use crate::share::{Awake, RemoteFile, Sending};
 use crate::util::{Error, Result};
 
@@ -31,6 +32,8 @@ type Of = State<Arc<Backend>>;
 pub fn routes() -> Router<Arc<Backend>> {
     Router::new()
         .route("/api/play", post(play))
+        .route("/api/watched", post(watched_late))
+        .route("/api/mpv", post(control_mpv))
         .route("/api/video/{key}/file", get(file))
         .route("/api/video/{key}/web/{name}", get(web))
         .route("/api/video/{key}/start", get(start))
@@ -67,18 +70,62 @@ struct Play {
     play: Wanted,
     #[serde(default)]
     caps: String,
+    /// Instead of where it was left.
+    start: Option<f64>,
+    /// Instead of the player in the settings.
+    screen: Option<Screen>,
 }
 
-async fn play(State(backend): Of, Json(ask): Json<Play>) -> Answer<Json<Value>> {
+/// Opens a video for the page, or in an mpv of its own on this computer.
+async fn play(
+    State(backend): Of,
+    Extension(caller): Extension<Caller>,
+    Json(ask): Json<Play>,
+) -> Answer<Json<Value>> {
+    if ask.screen == Some(Screen::Mpv) {
+        only_here(caller)?;
+    }
     json(backend, move |b| {
         let play = ask.play.into_play(b)?;
-        let video = b
-            .server
-            .videos
-            .add(prepare(b, &play)?, ask.caps == NATIVE)?;
+        let mut request = prepare(b, &play)?;
+        request.start = ask.start.map_or(request.start, |start| start.max(0.0));
+        if caller.is_here() {
+            let usual = || request.plays_outside(&b.settings().playback);
+            if ask
+                .screen
+                .map_or_else(usual, |screen| screen == Screen::Mpv)
+            {
+                outside::play(b, request);
+                return Ok(json!({"isOutside": true}));
+            }
+        }
+        let video = b.server.videos.add(request, ask.caps == NATIVE)?;
         Ok(video.describe(b, &ask.caps))
     })
     .await
+}
+
+/// What a player watched while Sabiko was away, or had forgotten its video.
+async fn watched_late(State(backend): Of, Json(late): Json<Late>) -> Answer<Json<()>> {
+    json(backend, move |b| late.keep(b)).await
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "do", rename_all = "lowercase")]
+enum Control {
+    Toggle,
+    Seek { by: f64 },
+    Stop,
+}
+
+/// The buttons for the mpv that plays on this computer.
+async fn control_mpv(State(backend): Of, Json(control): Json<Control>) -> Json<()> {
+    match control {
+        Control::Toggle => backend.outside.toggle_pause(),
+        Control::Seek { by } => backend.outside.seek_by(by),
+        Control::Stop => backend.outside.stop(),
+    }
+    Json(())
 }
 
 #[derive(Deserialize)]

@@ -30,6 +30,7 @@ pub fn routes() -> Router<Arc<Backend>> {
         .route("/api/anime/{id}/episodes", get(episode_list))
         .route("/api/anime/{id}/filler", get(find_filler))
         .route("/api/anime/{id}/order", get(order).post(change_order))
+        .route("/api/anime/{id}/order/report", post(report_order))
         .route("/api/anime/{id}/hide", post(hide).delete(show))
         .route("/api/anime/{id}/audio", get(audio).post(choose_audio))
         .route("/api/entry", post(update))
@@ -234,6 +235,27 @@ async fn change_order(
         watch_order::find(b, id, false)?.save_edit(&b.db, edit.as_ref())?;
         let order = watch_order::find(b, id, false)?;
         Ok(describe_order(&Cards::new(b), &order))
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+struct Report {
+    edit: Edit,
+    #[serde(default)]
+    note: String,
+}
+
+/// Keeps what's found and what the user made of it in a file, for a report
+/// that it's wrong.
+async fn report_order(
+    State(backend): Of,
+    Path(id): Path<MediaId>,
+    Json(report): Json<Report>,
+) -> Answer<Json<()>> {
+    json(backend, move |b| {
+        watch_order::save_report(b, id, &report.edit, &report.note)?;
+        Ok(())
     })
     .await
 }

@@ -41,6 +41,7 @@ const SAME_WITHIN: i64 = 600;
 
 const MAX_SYSTEM: usize = 50;
 const MAX_SHOWS: usize = 40;
+const MAX_SAID: usize = 20;
 
 /// What a piece of news is about: how it's marked, and where it leads.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -141,11 +142,34 @@ pub struct Notifications {
     is_in_front: AtomicBool,
     /// Held while the log is changed.
     log: Mutex<()>,
+    /// What was said last, for the pages of browsers: each with its number.
+    said: Mutex<Vec<(i64, News)>>,
 }
 
 impl Notifications {
     pub fn set_in_front(&self, is_in_front: bool) {
         self.is_in_front.store(is_in_front, Ordering::Relaxed);
+    }
+
+    /// What was said since what has that number, the last one last.
+    pub fn said_after(&self, number: i64) -> Vec<(i64, News)> {
+        let said = self.said.lock().unwrap_or_else(PoisonError::into_inner);
+        let new = said.iter().filter(|(n, _)| *n > number);
+        new.cloned().collect()
+    }
+
+    /// Its number is the time, so that they go on after a restart.
+    fn keep_said(&self, news: &News, now: i64) {
+        let mut said = self.said.lock().unwrap_or_else(PoisonError::into_inner);
+        let last = said.last().map_or(0, |(number, _)| *number);
+        let news = News {
+            at: now,
+            ..news.clone()
+        };
+        said.push((now.max(last + 1), news));
+        if said.len() > MAX_SAID {
+            said.remove(0);
+        }
     }
 }
 
@@ -420,6 +444,7 @@ fn look_for_episodes(backend: &Backend) {
             let news = News {
                 title: entry.media.title(language).to_owned(),
                 text,
+                image: entry.media.cover().to_owned(),
                 media: Some((MediaKind::Anime, entry.media_id)),
                 ..News::default()
             };
@@ -473,6 +498,7 @@ fn untold<'e>(
 /// Says something on the desktop, unless the user sees the window. A click
 /// on it shows the window, and what it's about.
 pub fn say(backend: &Backend, news: &News) {
+    backend.notifications.keep_said(news, unix_now());
     if backend.notifications.is_in_front.load(Ordering::Relaxed) {
         return;
     }
@@ -502,6 +528,27 @@ mod tests {
             .map(|news| (news.at, news.text.as_str()))
             .collect();
         assert_eq!(texts, [(1600, "a"), (1001, "b"), (1000, "a")]);
+    }
+
+    #[test]
+    fn pages_hear_what_was_said_since() {
+        let notifications = Notifications::default();
+        let news = |text: &str| News {
+            text: text.to_owned(),
+            ..News::default()
+        };
+        notifications.keep_said(&news("a"), 1000);
+        // In the same second it still comes after.
+        notifications.keep_said(&news("b"), 1000);
+        let texts = |number| -> Vec<String> {
+            let said = notifications.said_after(number);
+            said.into_iter().map(|(_, news)| news.text).collect()
+        };
+        assert_eq!(texts(0), ["a", "b"]);
+        assert_eq!(texts(1000), ["b"]);
+        assert!(texts(1001).is_empty());
+        (0..50).for_each(|_| notifications.keep_said(&news("c"), 2000));
+        assert_eq!(notifications.said_after(0).len(), MAX_SAID);
     }
 
     #[test]

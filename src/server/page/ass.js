@@ -114,7 +114,7 @@ function readEvent(row, order) {
     vertical: parseInt(row.marginv, 10) || 0,
     parts: split(text),
     // Drawn again and again, as it changes while it's shown.
-    isMoving: /\\(t\s*\(|move|fad|k)/i.test(text),
+    isMoving: /\\(t\s*\(|move|fad)/i.test(text),
   };
 }
 

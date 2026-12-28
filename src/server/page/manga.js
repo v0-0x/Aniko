@@ -142,13 +142,21 @@ export async function manga(root, [id]) {
     else if (found) fill(panel, chapters());
   };
 
+  /** Counts searches: one that took long doesn't come after the next. */
+  let turn = 0;
   const find = async (ask) => {
+    const mine = (turn += 1);
+    let all;
     try {
-      found = await api(`manga/${id}/chapters` + query(ask || {}));
-      draw();
+      all = await api(`manga/${id}/chapters` + query(ask || {}));
     } catch (e) {
-      fill(panel, empty("alert", "Couldn't load chapters", e.message, word(null, "Try again", () => find(ask))));
+      // Another provider may do better.
+      const none = { providers: [], jobs: [], chapters: [], next: null, matched: null, isLocal: false };
+      all = Object.assign({}, found, ask, none, { providers: (found && found.providers) || [], error: e.message });
     }
+    if (mine !== turn) return;
+    found = all;
+    draw();
   };
   const later = () => find();
 
@@ -267,7 +275,7 @@ export async function manga(root, [id]) {
         { icon: "wand", label: "Change match", act: match },
       ]);
     const missing = found.error
-      ? empty("alert", "Couldn't load chapters", found.error, word(null, "Retry", later))
+      ? empty("alert", "Couldn't load chapters", found.error, word(null, "Retry", () => find({ provider: found.provider })))
       : providers.length
         ? empty("search", "No match found", "This provider doesn't have it, or has it by another name.", filled(null, "Search manually", match))
         : empty("puzzle", "No manga provider installed", null, filled(null, "Marketplace", () => go("/extensions?tab=marketplace")));

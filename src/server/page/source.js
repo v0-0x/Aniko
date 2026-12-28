@@ -20,13 +20,21 @@ const FORMATS = [
   ["vp9-10", "vp09.02.40.10"],
 ];
 
-/** Formats this device said it plays, and then showed nothing of. */
-const failed = () => JSON.parse(localStorage.getItem("no-picture") || "[]");
+/** Formats this device said it plays, and then showed nothing of until they
+ * were converted. */
+export const unseen = {
+  get: () => JSON.parse(localStorage.getItem("unseen-formats") || "[]"),
+  add: (format) => localStorage.setItem("unseen-formats", JSON.stringify(unseen.get().concat(format))),
+  forget: () => localStorage.removeItem("unseen-formats"),
+};
 
 export const inSoftware = {
-  get: () => localStorage.getItem("software-video") === "1",
-  set: (isOn) => localStorage.setItem("software-video", isOn ? "1" : "0"),
+  get: () => localStorage.getItem("convert-in-software") === "1",
+  set: (isOn) => localStorage.setItem("convert-in-software", isOn ? "1" : "0"),
 };
+
+// They were set by videos that failed for other reasons too.
+["no-picture", "software-video"].forEach((name) => localStorage.removeItem(name));
 
 /** What this browser plays, for the server to know what to convert. */
 export function caps() {
@@ -35,7 +43,7 @@ export function caps() {
   const can = ([name, codec]) =>
     // Android says so of 10-bit H.264, and only plays its sound.
     !(isAndroid && name === "h264-10") &&
-    !failed().includes(name) &&
+    !unseen.get().includes(name) &&
     video.canPlayType(`video/mp4; codecs="${codec}"`) !== "";
   const names = ["h264"].concat(FORMATS.filter(can).map(([name]) => name));
   if (isChromium && !isAndroid) names.push("mkv");
@@ -60,6 +68,13 @@ export class Source {
     /** What the server is asked for, once the first way didn't work. */
     this.method = null;
     this.isDirect = this.playsDirectly();
+    this.isSoftware = inSoftware.get();
+    /** What's only known for other videos once it's seen to help this one. */
+    this.guess = {};
+    /** The way it last played. */
+    this.worked = this.way;
+    /** Whether it's to stay paused when it's loaded again. */
+    this.isPaused = false;
     /** Where in the video what's played now starts. */
     this.base = 0;
     this.length = info.duration || 0;
@@ -71,9 +86,21 @@ export class Source {
     this.listeners = {
       error: () => this.failed(),
       ended: () => this.ended(),
-      playing: () => this.watch(),
+      // It's paused by an error too: that's not to stay.
+      pause: () => (this.isPaused = !this.video.error),
+      play: () => (this.isPaused = false),
+      playing: () => {
+        this.worked = this.way;
+        this.watch();
+      },
     };
     Object.keys(this.listeners).forEach((name) => video.addEventListener(name, this.listeners[name]));
+  }
+
+  /** How it's played now. */
+  get way() {
+    const { isDirect, method, isSoftware } = this;
+    return { isDirect, method, isSoftware };
   }
 
   path(what, asked) {
@@ -110,8 +137,7 @@ export class Source {
    */
   async load(at, before) {
     const mine = (this.turn += 1);
-    const isPaused = this.wasStarted && this.video.paused && !this.video.ended;
-    this.wasStarted = true;
+    const isPaused = this.isPaused && !this.video.ended;
     this.wanted = at;
     clearTimeout(this.again);
     clearTimeout(this.watching);
@@ -147,6 +173,13 @@ export class Source {
     this.on.change();
   }
 
+  /** Loads it once more, the way it last played. */
+  reload(at) {
+    Object.assign(this, this.worked, { tries: 0, guess: {} });
+    this.isDirect = this.isDirect && this.burn == null && this.audio === 0;
+    return this.load(at);
+  }
+
   play() {
     const started = this.video.play();
     // Not before a click, in some browsers: the button is there for that.
@@ -171,7 +204,7 @@ export class Source {
   }
 
   async openStream(asked, before) {
-    if (inSoftware.get()) asked.software = 1;
+    if (this.isSoftware) asked.software = 1;
     let start = await api(this.path("start", asked));
     while (before != null && start.start <= before + 1 && asked.at < start.duration - STEP) {
       asked.at += STEP;
@@ -184,7 +217,7 @@ export class Source {
 
   async openParts(asked, mine) {
     this.closeParts();
-    const how = Object.assign({}, asked, { client: this.client, software: inSoftware.get() });
+    const how = Object.assign({}, asked, { client: this.client, software: this.isSoftware });
     const parts = await api(this.path("parts"), how);
     if (mine !== this.turn) {
       api(this.path("parts/" + parts.id), undefined, "DELETE").catch(() => {});
@@ -238,6 +271,8 @@ export class Source {
 
   setSoftware(isOn) {
     inSoftware.set(isOn);
+    this.isSoftware = isOn;
+    this.guess = {};
     this.isDirect = this.isDirect && !isOn;
     this.load(this.at);
   }
@@ -255,8 +290,9 @@ export class Source {
       this.method = "transcode";
       return true;
     }
-    if (inSoftware.get()) return false;
-    inSoftware.set(true);
+    if (this.isSoftware) return false;
+    this.isSoftware = true;
+    this.guess = { isSoftware: true };
     return true;
   }
 
@@ -313,19 +349,29 @@ export class Source {
       this.tries = 0;
       const quality = this.video.getVideoPlaybackQuality ? this.video.getVideoPlaybackQuality() : null;
       const hasNone = !this.video.videoWidth || (quality && quality.totalVideoFrames === 0);
-      if (!hasNone && !isGrey(this.video)) return;
+      if (!hasNone && !isGrey(this.video)) return void this.learn();
       if (!hasNone && this.isDirect) return;
       const at = this.at;
       const format = this.info.video && this.info.video.format;
       if (this.shown !== "transcode" && format && format !== "h264") {
-        localStorage.setItem("no-picture", JSON.stringify(failed().concat(format)));
+        this.guess = { unseen: format };
         this.isDirect = false;
         this.method = "transcode";
         this.load(at);
-      } else if (this.nextWay()) {
-        this.load(at);
+      } else {
+        // It's as grey converted.
+        this.guess = {};
+        if (this.nextWay()) this.load(at);
       }
     }, 4000);
+  }
+
+  /** There's a picture: what brought it helps the next videos too. */
+  learn() {
+    const { unseen: format, isSoftware } = this.guess;
+    if (format) unseen.add(format);
+    if (isSoftware) inSoftware.set(true);
+    this.guess = {};
   }
 
   close() {

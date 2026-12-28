@@ -1,7 +1,7 @@
 // The app's own player, mpv, in place of the browser's: it plays every kind of
 // file as it is and draws the subtitles, on a surface behind the page.
 
-import { api, later, query } from "./ui.js";
+import { Refused, api, later, query } from "./ui.js";
 import { app } from "./shell.js";
 
 /** How long to wait before the next try, in seconds. */
@@ -113,6 +113,12 @@ export class Native {
     this.setDelay(this.delay);
     if (this.look) this.setLook(this.look);
     this.on.change();
+  }
+
+  /** Loads it once more. */
+  reload(at) {
+    this.tries = 0;
+    this.load(at);
   }
 
   play() {
@@ -296,7 +302,7 @@ export class Native {
     if (!answer) return this.retry(new Error("Aniko doesn't answer."));
     if (answer.ok) return this.on.fail(new Error("This video can't be played. " + reason));
     const said = await answer.json().catch(() => ({}));
-    const error = new Error(said.error || "The video can't be reached.");
+    const error = new Refused(said.error || "The video can't be reached.", answer.status);
     return answer.status === 410 ? this.on.fail(error) : this.retry(error);
   }
 

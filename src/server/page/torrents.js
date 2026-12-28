@@ -5,6 +5,7 @@ import {
   ago, api, attempt, el, empty, field, fill, filled, go, iconButton, loading, menu, onHold, plural, query, select,
   signed, size, state, toast, toggle, word,
 } from "./ui.js";
+import { elsewhere } from "./outside.js";
 
 const RESOLUTIONS = [["", "Any"], ["2160", "2160p"], ["1080", "1080p"], ["720", "720p"], ["480", "480p"]];
 
@@ -79,10 +80,17 @@ export function torrents(media, known, wanted) {
 
   const send = (all) =>
     attempt(() => api(`anime/${media.id}/torrents`, all.map((one) => one.result)), `Sent ${plural(all.length, "torrent")} to the torrent client`);
-  const play = ({ result }) => {
-    const number = result.episodeNumber || ask.episode;
-    keepTorrent(media.id, { result, episodes: [] });
-    go(`/play/torrent/${media.id}/${media.format === "MOVIE" ? 1 : number}`);
+  /** The ways to play one: the player finds the torrent by its anime. */
+  const streams = ({ result }) => {
+    const path = `/play/torrent/${media.id}/${media.format === "MOVIE" ? 1 : result.episodeNumber || ask.episode}`;
+    const kept = (item) => {
+      const act = () => {
+        keepTorrent(media.id, { result, episodes: [] });
+        item.act();
+      };
+      return Object.assign({}, item, { act });
+    };
+    return [{ icon: "play", label: "Stream", act: () => go(path) }, elsewhere(path, true, "Stream")].filter(Boolean).map(kept);
   };
 
   const line = (one, providers) => {
@@ -105,12 +113,11 @@ export function torrents(media, known, wanted) {
     const copy = async () => {
       if (await attempt(() => navigator.clipboard.writeText(one.magnet))) toast("Magnet link copied");
     };
-    const items = [
-      one.hasMagnet && { icon: "play", label: "Stream", act: () => play(one) },
+    const items = (one.hasMagnet ? streams(one) : []).concat([
       result.link && /^https?:/.test(result.link) && { icon: "open", label: "Open page", act: () => window.open(result.link, "_blank", "noopener") },
       // Browsers only copy for pages of this computer or with https.
       one.hasMagnet && navigator.clipboard && { icon: "copy", label: "Copy magnet", act: copy },
-    ].filter(Boolean);
+    ]).filter(Boolean);
     const tone = result.seeders > 20 ? "good" : result.seeders > 0 ? "warning" : "bad";
     const row = el(
       "div.line",

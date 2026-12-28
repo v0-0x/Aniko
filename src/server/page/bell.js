@@ -7,7 +7,7 @@ const TABS = [["shows", "Shows"], ["system", "System"]];
 const TOPIC_ICONS = { downloaded: "download", scan: "folderSearch", autoDownload: "rss", update: "refresh", waiting: "cloudOff" };
 
 /** The page a piece of news leads to. */
-function pageOf({ topic, media }) {
+export function pageOf({ topic, media }) {
   const pages = { downloadFailed: "downloads", scan: "library", scanFailed: "library", autoDownload: "auto", update: "settings?tab=updates" };
   if (pages[topic]) return "/" + pages[topic];
   return media && `/${media.isManga ? "manga" : "anime"}/${media.id}`;

@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use axum::extract::State;
+use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::http::header::SET_COOKIE;
 use axum::response::{IntoResponse, Response};
@@ -17,6 +17,7 @@ use super::{Of, themes};
 use crate::anilist::{MediaKind, user_address};
 use crate::backend::Backend;
 use crate::notifications::{self, List, News};
+use crate::player::outside::Now;
 use crate::searches;
 use crate::server::guard::{Caller, LOGIN};
 use crate::server::login::{COOKIE, is_same};
@@ -41,6 +42,7 @@ pub fn routes() -> Router<Arc<Backend>> {
         .route("/api/anilist/sync", post(sync))
         .route("/api/news", get(news).delete(clear_news))
         .route("/api/news/seen", post(see_news))
+        .route("/api/news/said", get(said))
 }
 
 #[derive(Deserialize)]
@@ -91,7 +93,25 @@ async fn status(State(backend): Of) -> Json<Value> {
         "hasServer": backend.sharing.has_hub(),
         "canSync": !backend.sharing.company().is_empty(),
         "canUpload": !backend.sharing.takers().is_empty(),
+        "mpv": backend.outside.now().map(|now| describe_now(&backend, &now)),
+        "mpvTrouble": backend.outside.trouble(),
+        "said": backend.notifications.said_after(0).last().map_or(0, |(number, _)| *number),
     }))
+}
+
+/// What plays in mpv, for a bar like the window's.
+fn describe_now(backend: &Backend, now: &Now) -> Value {
+    let request = &now.request;
+    let language = backend.settings().ui.title_language;
+    json!({
+        "id": request.media.as_ref().map(|media| media.id),
+        "title": request.media.as_ref().map(|media| media.title(language)),
+        "episode": request.episode,
+        "name": request.title,
+        "position": now.position,
+        "duration": now.duration,
+        "isPaused": now.paused,
+    })
 }
 
 async fn app(State(backend): Of, Extension(caller): Extension<Caller>) -> Answer<Json<Value>> {
@@ -227,6 +247,18 @@ async fn news(State(backend): Of) -> Answer<Json<Value>> {
         }))
     })
     .await
+}
+
+#[derive(Deserialize)]
+struct After {
+    after: i64,
+}
+
+/// What was said on the desktop since the page last asked, for the page to
+/// say it too.
+async fn said(State(backend): Of, Query(ask): Query<After>) -> Json<Vec<Value>> {
+    let said = backend.notifications.said_after(ask.after);
+    Json(said.iter().map(|(_, news)| describe(news)).collect())
 }
 
 #[derive(Deserialize)]

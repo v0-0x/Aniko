@@ -673,3 +673,110 @@
   height: 24px;
   margin-left: 6px;
 }
+
+/* --- looking for an anime from anywhere -------------------------------------------------- */
+
+.dialog.quick {
+  align-self: flex-start;
+  width: 640px;
+  max-width: 94vw;
+  max-height: 76vh;
+  margin-top: 12vh;
+}
+
+.dialog.quick > header {
+  display: none;
+}
+
+.dialog.quick > .body {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+
+.quick-field {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: 64px;
+  padding: 0 20px;
+  border-bottom: 1px solid var(--thin);
+}
+
+.quick-field > .icon {
+  margin-right: 12px;
+  color: var(--faint);
+  font-size: 20px;
+}
+
+.quick-field > .field {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: none !important;
+  background: none;
+  font-size: 18px;
+}
+
+.quick-field > .choices {
+  flex: none;
+  flex-wrap: nowrap;
+  margin-left: 12px;
+}
+
+.quick .found-media {
+  flex: 1;
+  min-height: 72px;
+  margin: 0;
+  padding: 8px;
+  overflow-y: auto;
+}
+
+.quick .found-media > button {
+  flex: none;
+}
+
+.quick .found-media > button > .icon {
+  visibility: hidden;
+  margin: 0 8px;
+  color: var(--muted);
+}
+
+.quick .found-media > .on {
+  background: rgba(var(--veil), 0.07);
+}
+
+.quick .found-media > .on > .icon {
+  visibility: visible;
+}
+
+.quick .found-media > p {
+  padding: 24px 0;
+}
+
+.quick .found-media > .word {
+  align-self: center;
+  margin-bottom: 16px;
+}
+
+.quick .more-of-it {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 20px;
+  border-top: 1px solid var(--thin);
+  color: var(--muted);
+}
+
+.quick .more-of-it[hidden] {
+  display: none;
+}
+
+.quick .more-of-it:hover {
+  background: rgba(var(--veil), 0.04);
+  color: var(--text);
+}

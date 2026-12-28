@@ -386,17 +386,22 @@ function pointed(e, node) {
 export function onHold(node, act) {
   let timer = 0;
   let wasHeld = false;
+  let isTouched = false;
   // An iPhone has a menu of its own for links.
   node.style.webkitTouchCallout = "none";
   const stop = () => clearTimeout(timer);
   node.addEventListener("contextmenu", (e) => {
     e.preventDefault();
+    stop();
     if (!wasHeld) act(pointed(e, node));
+    // Some browsers say so of a touch, sooner or later than the timer.
+    wasHeld = isTouched;
   });
   node.addEventListener(
     "touchstart",
     (e) => {
       wasHeld = false;
+      isTouched = true;
       const at = pointed(e.touches[0], node);
       timer = setTimeout(() => {
         wasHeld = true;
@@ -406,8 +411,10 @@ export function onHold(node, act) {
     { passive: true },
   );
   ["touchmove", "touchcancel"].forEach((name) => node.addEventListener(name, stop, { passive: true }));
+  node.addEventListener("touchcancel", () => (isTouched = false));
   node.addEventListener("touchend", (e) => {
     stop();
+    isTouched = false;
     // Or else it's a click on what's over the page now, which closes that.
     if (wasHeld) e.preventDefault();
     wasHeld = false;

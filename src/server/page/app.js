@@ -29,6 +29,10 @@ import { settings } from "./settings.js";
 import { extensions } from "./extensions.js";
 import { barIcons, pluginPage, startPlugins } from "./plugins.js";
 import { player } from "./player.js";
+import { permission, tell } from "./alerts.js";
+import { showNow } from "./outside.js";
+import { turnSearch } from "./quicksearch.js";
+import { sendKept } from "./unsent.js";
 import { server } from "./server.js";
 import { startRemote } from "./remote.js";
 import { startShell } from "./shell.js";
@@ -318,8 +322,12 @@ async function open() {
     if (before !== location.hash) scrollTo(0, scrolled[location.hash] || 0);
   } catch (e) {
     if (mine !== visit) return;
-    const again = filled("refresh", "Try again", open);
-    fill(root, el("div.content", null, empty("info", "This couldn't be loaded", e.message, again)));
+    // There's no player or reader now, whose place the bars leave free.
+    document.body.classList.remove("full");
+    const back = behind > 0 && word("back", "Back", () => history.back());
+    const answers = el("div.buttons", null, back, filled("refresh", "Try again", open));
+    fill(root, el("div.content", null, empty("info", "This couldn't be loaded", e.message, answers)));
+    answers.lastChild.focus({ preventScroll: true });
   }
 }
 
@@ -370,10 +378,15 @@ function focused() {
 let revision = null;
 
 async function lookForNews() {
-  if (document.hidden) return;
+  if (document.hidden && permission() !== "granted") return;
   try {
     const status = await api("status");
     document.body.classList.remove("away");
+    sendKept();
+    tell(status.said);
+    // The rest is for when it's seen.
+    if (document.hidden) return;
+    showNow(status.mpv);
     const before = state.status;
     state.status = status;
     showScan(status.scan);
@@ -503,6 +516,13 @@ async function start() {
   addEventListener("scroll", onScroll, { passive: true });
   addEventListener("keydown", (e) => {
     if (e.key === "Escape" && closeLast()) e.stopImmediatePropagation();
+    // Before the player's own keys: it has a K too.
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "k" && !document.querySelector(".lock")) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      turnSearch();
+      return;
+    }
     const isTyping = /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName);
     if (e.key === "/" && !isTyping && !document.body.classList.contains("full")) {
       e.preventDefault();

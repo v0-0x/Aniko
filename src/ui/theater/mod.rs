@@ -24,13 +24,12 @@ use self::small::Floating;
 use crate::backend::{Backend, NoticeKind};
 use crate::desktop::{OnAir, Order};
 use crate::discord::{self, Activity};
-use crate::history::Source;
 use crate::jobs::Task;
 use crate::player::outside::{self, Now};
 use crate::player::{
     Cause, Graphics, Outcome, Play, Player, Previews, Recovery, Remedy, Request, Stop, prepare,
 };
-use crate::settings::{PlaybackSettings, Screen, SubtitleStyle};
+use crate::settings::{Screen, SubtitleStyle};
 use crate::util::Result;
 use crate::util::format::clock;
 
@@ -302,7 +301,7 @@ impl Theater {
     ) {
         let is_resumed = from.is_none() && request.start > RESUME_TOLD_FROM;
         request.start = from.unwrap_or(request.start);
-        if plays_outside(&backend.settings().playback, &request) {
+        if request.plays_outside(&backend.settings().playback) {
             self.leave(ui);
             return outside::play(backend, request);
         }
@@ -577,15 +576,6 @@ impl Theater {
         ui.request_repaint_after(Duration::from_secs_f64(left));
         Some(clock(player.request()?.start))
     }
-}
-
-/// Whether the user wants it in an mpv of its own.
-fn plays_outside(settings: &PlaybackSettings, request: &Request) -> bool {
-    let screen = match request.source {
-        Source::Local => settings.screen,
-        Source::Online => settings.stream_screen,
-    };
-    (screen == Screen::Mpv) != request.is_elsewhere
 }
 
 fn is_fullscreen(ui: &Context) -> bool {

@@ -5,6 +5,7 @@ import {
   signed, state, word,
 } from "./ui.js";
 import { addToPlaylist, episodeCard } from "./cards.js";
+import { elsewhere } from "./outside.js";
 
 const QUALITIES = [["best", "Best"], ["1080", "1080p"], ["720", "720p"], ["480", "480p"], ["worst", "Smallest"]];
 
@@ -17,20 +18,38 @@ function languages(mode, onchange) {
 
 const waiting = () => el("div.episodes", null, [1, 2, 3, 4, 5, 6].map(() => el("span.still.waiting")));
 
-export function online(media, known) {
+/** What's found stays while `show` is told of the anime as it's now. */
+export function online(id) {
   const box = el("div.files", null, waiting());
+  let [media, known] = [null, null];
   let found = null;
+  let isLooking = false;
+  /** Counts searches: one that took long doesn't come after the next. */
+  let turn = 0;
 
   /** Looks where it was watched last, or where `via` says. */
   const find = async (via, refresh) => {
-    fill(box, found && controls(true), waiting());
+    const mine = (turn += 1);
+    isLooking = true;
+    if (found) Object.assign(found, via);
+    fill(box, found && controls(), waiting());
+    let failure = null;
     try {
-      found = await api(`online/${media.id}` + query(Object.assign({ refresh: refresh || null }, via)));
-      show();
+      const all = await api(`online/${id}` + query(Object.assign({ refresh: refresh || null }, via)));
+      if (mine !== turn) return;
+      found = all;
     } catch (e) {
-      fill(box, empty("alert", "Couldn't load episodes", e.message, word(null, "Try again", () => find(via))));
+      if (mine !== turn) return;
+      failure = e.message;
     }
+    isLooking = false;
+    if (!failure) return void draw();
+    // Another place or language may do better.
+    if (found) Object.assign(found, { episodes: null, title: null, isUnsure: false, error: failure });
+    if (found) draw();
+    else fill(box, failed(failure, via));
   };
+  const failed = (text, via) => empty("alert", "Couldn't load episodes", text, word(null, "Try again", () => find(via)));
   const via = () => ({ provider: found.provider, mode: found.mode });
 
   const byHand = () =>
@@ -108,7 +127,7 @@ export function online(media, known) {
     });
   };
 
-  const controls = (isLooking) => {
+  const controls = () => {
     const providers = found.providers.map((one) => [one.id, one.id === "ani-cli" ? "ani-cli (built-in)" : one.name]);
     const has = found.episodes && found.episodes.length > 0;
     const note = found.title && `Matched ${found.title}`;
@@ -146,6 +165,7 @@ export function online(media, known) {
       onDownload: () => queue([number]),
       items: [
         { icon: "play", label: episode.resumeAt > 0 ? "Resume" : "Play", act: () => go(address) },
+        elsewhere(address, true),
         { icon: "listPlus", label: "Add to playlist…", act: () => addToPlaylist([item(episode)]) },
         rest.length > 1 && { icon: "listEnd", label: "Add the rest of the season…", act: () => addToPlaylist(rest.map(item)) },
         { icon: "download", label: "Download", act: () => queue([number]) },
@@ -153,14 +173,21 @@ export function online(media, known) {
     });
   };
 
-  const show = () => {
+  const draw = () => {
     const episodes = found.episodes || [];
     const name = (found.providers.find((one) => one.id === found.provider) || { name: found.provider }).name;
     const instead = found.error
-      ? empty("alert", "Couldn't load episodes", found.error, word(null, "Try again", () => find(via())))
+      ? failed(found.error, via())
       : empty("search", "No match found", `Nothing on ${name}${found.mode === "dub" ? " in dub" : ""}.`, filled(null, "Search manually", byHand));
     fill(box, controls(), episodes.length ? grid("episodes", episodes, card) : instead);
   };
-  find({});
-  return box;
+  return {
+    show: (now, episodes) => {
+      const isFirst = !media;
+      [media, known] = [now, episodes];
+      if (isFirst) find({});
+      else if (found && !isLooking) draw();
+      return box;
+    },
+  };
 }

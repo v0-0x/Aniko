@@ -9,6 +9,7 @@ import { head, overArt } from "./media.js";
 import { addFiles, filesOf, ignore, match, unmatch } from "./match.js";
 import { online } from "./online.js";
 import { watchOrder } from "./order.js";
+import { elsewhere } from "./outside.js";
 import { slot } from "./plugins.js";
 import { torrents } from "./torrents.js";
 
@@ -27,6 +28,7 @@ export async function anime(root, [id], asked) {
     const [media, found] = await Promise.all([api(`media/${id}${refresh ? "?refresh=true" : ""}`), api(`anime/${id}/episodes`)]);
     return { media, found };
   };
+  const streams = online(id);
   const tagOf = ({ number }) => (filler.filler.includes(number) ? "filler" : filler.recap.includes(number) ? "recap" : null);
 
   const show = ({ media, found }) => {
@@ -76,7 +78,7 @@ export async function anime(root, [id], asked) {
         };
         return libraryTab(media, found, library);
       },
-      online: () => kept.online || online(media, found),
+      online: () => kept.online || streams.show(media, found),
       torrents: () => kept.torrents || torrents(media, found, wanted),
       details: () => kept.details || details(media),
     }[shown];
@@ -185,6 +187,7 @@ function libraryTab(media, found, library) {
         ? { icon: "play", label: resumeAt > 0 ? "Resume" : "Play", act: () => go(address) }
         : hasAired && state.app.hasOnline && { icon: "play", label: "Watch online", act: library.online },
       file && resumeAt > 0 && { icon: "retry", label: "Play from the beginning", act: () => go(address + "?start=0") },
+      file && elsewhere(address),
       !file && { icon: "magnet", label: "Find torrents", act: () => library.torrents(number) },
       file && { icon: "listPlus", label: "Add to playlist…", act: () => addToPlaylist([item(episode)]) },
       file && number < last && {

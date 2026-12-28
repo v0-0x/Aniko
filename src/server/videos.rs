@@ -15,6 +15,7 @@ use super::transcode::{self, Caps, How, Input, Method, Plan, Probe};
 use super::{Server, guard};
 use crate::aniskip::{self, Skip};
 use crate::backend::Backend;
+use crate::history::Source;
 use crate::online::Via;
 use crate::player::tracker::Tracker;
 use crate::player::tracks::{self, SubChoice, Track};
@@ -22,7 +23,7 @@ use crate::player::{Play, Request, TorrentPlay, TrackKind, delay_key};
 use crate::playlists;
 use crate::providers::TorrentResult;
 use crate::settings::StreamMode;
-use crate::util::{Error, Result};
+use crate::util::{Error, Result, unix_now};
 
 /// How many videos are remembered: players that are paused come back to
 /// theirs.
@@ -178,6 +179,54 @@ impl Default for Progress {
             is_stopped: true,
             has_ended: false,
         }
+    }
+}
+
+/// What a player says later, as Sabiko wasn't there or doesn't know its video
+/// any more.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Late {
+    id: i64,
+    episode: i32,
+    position: f64,
+    duration: f64,
+    is_online: bool,
+    /// How long ago that was, in seconds: its clock may be another.
+    ago: i64,
+}
+
+impl Late {
+    /// Does what it means for the list and the history, unless something
+    /// newer is known.
+    pub fn keep(&self, backend: &Arc<Backend>) -> Result<()> {
+        let (position, duration) = (self.position.min(self.duration), self.duration);
+        if self.episode <= 0 || duration <= 0.0 {
+            return Ok(());
+        }
+        let source = if self.is_online {
+            Source::Online
+        } else {
+            Source::Local
+        };
+        let episode = (self.id, self.episode);
+        let at = unix_now().saturating_sub(self.ago.max(0));
+        let saved = backend
+            .history
+            .save_late(episode, position, duration, source, at)?;
+        let Some(entry) = saved else {
+            return Ok(());
+        };
+        backend.sharing.watched(backend, &entry);
+        let threshold = backend.settings().playback.completion_threshold;
+        let due = Tracker::default().at(Instant::now(), position, duration, threshold);
+        if due.finished {
+            backend.finished_episode(self.id, self.episode);
+        } else if due.started {
+            backend.started_watching(self.id);
+        }
+        backend.changed();
+        Ok(())
     }
 }
 
