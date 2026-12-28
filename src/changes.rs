@@ -1,7 +1,7 @@
 //! What's new in Sabiko, the newest first: shown once after an update. New
 //! notes get the next id.
 
-use crate::routes::{Route, Section};
+use crate::routes::{Route, Section, ToolsTab};
 
 pub struct Release {
     pub id: u32,
@@ -17,6 +17,57 @@ pub struct Change {
 }
 
 pub const RELEASES: &[Release] = &[
+    Release {
+        id: 4,
+        title: "Beta 4",
+        changes: &[
+            Change {
+                title: "Many repairs",
+                text: "Every part of Aniko was gone through, and what was broken or missing next to the old Aniko was fixed or added. The main things are below.",
+                page: None,
+            },
+            Change {
+                title: "Your progress is safe",
+                text: "Watching an episode never takes AniList back when you're further on another device. What you change offline, while AniList is down or after your login ended is kept and sent later.",
+                page: Some(Route::Lists),
+            },
+            Change {
+                title: "Better matching",
+                text: "More episode names are recognized. Matches made by hand stay with a drive that wasn't connected, unmatching can be undone, and new files show up while a download still runs.",
+                page: Some(Route::LibraryTools(ToolsTab::Unmatched)),
+            },
+            Change {
+                title: "Downloads you can trust",
+                text: "One with a part missing fails instead of being saved. Torrents play the season you asked for, and the auto downloader leaves other seasons alone.",
+                page: Some(Route::AutoDownloader),
+            },
+            Change {
+                title: "Playing in a browser",
+                text: "Subtitles in a video show right away and stay in step after seeking, long videos don't fill the drive, and watching goes on after Aniko restarts. On its own computer the page can play in mpv.",
+                page: Some(Route::SettingsAt(Section::Network)),
+            },
+            Change {
+                title: "Everything within reach",
+                text: "Rows move with a touchpad, Shift and the wheel, or Tab. Dialogs and the bar fit when everything is shown larger, and what you typed in the settings is kept when you leave.",
+                page: Some(Route::Home),
+            },
+            Change {
+                title: "The network password counts here too",
+                text: "A browser on this computer is asked for it once. Without one, your other devices can't delete torrents, chapters, history, playlists or download rules.",
+                page: Some(Route::SettingsAt(Section::Network)),
+            },
+            Change {
+                title: "Is this device yours?",
+                text: "Aniko asks before it keeps in step with another device that says it's on your AniList account. Cleared history stays cleared, and parental controls stay when a device is removed.",
+                page: Some(Route::SettingsAt(Section::Devices)),
+            },
+            Change {
+                title: "Plugins keep to what you allowed",
+                text: "Their pictures, links and pages only reach the sites they asked for, and they see your lists and files only if you let them. If something of one is missing, its log says which site it lacks.",
+                page: Some(Route::Extensions),
+            },
+        ],
+    },
     Release {
         id: 3,
         title: "Beta 3",
