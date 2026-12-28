@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use egui::scroll_area::ScrollBarVisibility;
 use egui::{
-    Color32, CursorIcon, Direction, Frame, Galley, Pos2, Rect, Response, Role, Sense, Shape,
-    Stroke, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2,
+    Color32, CursorIcon, Direction, FocusDirection, Frame, Galley, Pos2, Rect, Response, Role,
+    Sense, Shape, Stroke, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2,
 };
 use lucide_icons::Icon;
 
@@ -157,7 +157,7 @@ pub fn with_end<R>(
 }
 
 /// A row of equally large things. Arrows at its ends move it sideways: they're
-/// there while it's pointed at.
+/// there while it's pointed at. So does a wheel that goes sideways.
 pub fn row(
     ui: &mut Ui,
     name: &str,
@@ -201,8 +201,19 @@ fn row_of(
     let id = ui.scope_id().with(("row", name));
     let step = size.x + gap;
     let furthest = (count as f32 * step - gap - available).max(0.0);
-    let offset: f32 = ui.data(|d| d.get_temp(id)).unwrap_or(0.0);
-    let time = ui.style().animation_time * 2.0;
+    let kept: f32 = ui.data(|d| d.get_temp(id)).unwrap_or(0.0);
+    let turned = if ui.rect_contains_pointer(area) {
+        sideways(ui)
+    } else {
+        0.0
+    };
+    let offset = (kept + turned).clamp(0.0, furthest);
+    // What a hand moves follows it at once.
+    let time = if turned == 0.0 {
+        ui.style().animation_time * 2.0
+    } else {
+        0.0
+    };
     let shown = ui
         .ctx()
         .animate_value_with_time(id.with("shown"), offset, time);
@@ -212,11 +223,14 @@ fn row_of(
     let arrival = Arrival::of(ui, name);
     let first = ((shown - OVER) / step).max(0.0) as usize;
     let last = (((shown + available + OVER) / step).ceil() as usize).min(count);
-    for index in first..last {
+    // Also the ones next to those: a key can go on to them.
+    for index in first.saturating_sub(1)..(last + 1).min(count) {
         let x = area.left() + index as f32 * step - shown;
         let rect = Rect::from_min_size(pos2(x, area.top()), size);
         arrival.show(&mut row, index, rect, |ui, rect| show(ui, index, rect));
     }
+
+    let reached = reached_by_key(ui, area.expand2(vec2(step, 0.0)));
 
     let is_near =
         arrows == Arrows::OnPictures || ui.rect_contains_pointer(area.expand2(vec2(24.0, OVER)));
@@ -247,16 +261,53 @@ fn row_of(
         Arrows::OnPictures => (24.0, step.max((available / step).floor() * step)),
     };
     let mut target = offset;
+    let whole = |offset: f32| whole_step(offset, step, furthest);
+    if let Some(at) = reached {
+        let start = ((at.x - area.left() + shown) / step).floor() * step;
+        if start < offset {
+            target = whole(start);
+        } else if start + size.x > offset + available {
+            target = (start + size.x - available).clamp(0.0, furthest);
+        }
+    }
     let (has_before, has_after) = (offset > 2.0, offset < furthest - 2.0);
     if arrow(has_before, area.left() + inset, Icon::ChevronLeft, "Back") {
-        target -= page;
+        target = whole(offset - page);
     }
     if arrow(has_after, area.right() - inset, Icon::ChevronRight, "More") {
-        target += page;
+        target = whole(offset + page);
     }
-    // It stops at the start of one of them.
-    let target = (target / step).round() * step;
-    ui.data_mut(|d| d.insert_temp(id, target.clamp(0.0, furthest)));
+    ui.data_mut(|d| d.insert_temp(id, target));
+}
+
+/// How far a wheel or a touchpad goes sideways, taken from what's around. One
+/// that rather goes up or down is the page's.
+fn sideways(ui: &Ui) -> f32 {
+    ui.input_mut(|i| {
+        let by = i.smooth_scroll_delta;
+        if by.x.abs() <= by.y.abs() {
+            return 0.0;
+        }
+        i.smooth_scroll_delta.x = 0.0;
+        -by.x
+    })
+}
+
+/// The middle of what the keyboard has just gone to, if that's in `area`.
+fn reached_by_key(ui: &Ui, area: Rect) -> Option<Pos2> {
+    let id = ui.memory(|m| {
+        let is_by_key = m.focused_via()? != FocusDirection::None;
+        m.focused().filter(|_| is_by_key)
+    })?;
+    let reached = ui.ctx().read_response(id)?;
+    let at = reached.rect.center();
+    let is_here = reached.layer_id == ui.layer_id() && area.contains(at);
+    (is_here && reached.gained_focus()).then_some(at)
+}
+
+/// Where a row stops: at the start of one of its things, or at its end.
+fn whole_step(offset: f32, step: f32, furthest: f32) -> f32 {
+    ((offset / step).round() * step).clamp(0.0, furthest)
 }
 
 fn row_arrow(ui: &mut Ui, center: Pos2, symbol: Icon, label: &str) -> bool {
@@ -592,4 +643,67 @@ pub fn low_row<R>(ui: &mut Ui, height: f32, add: impl FnOnce(&mut Ui) -> R) -> R
         ui.horizontal(add).inner
     })
     .inner
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_row_stops_at_its_things_and_at_its_end() {
+        assert_eq!(whole_step(200.0, 176.0, 500.0), 176.0);
+        assert_eq!(whole_step(-90.0, 176.0, 500.0), 0.0);
+        // Also where that's less than half a thing further.
+        assert_eq!(whole_step(420.0, 420.0, 120.0), 120.0);
+        assert_eq!(whole_step(600.0, 176.0, 580.0), 528.0);
+        assert_eq!(whole_step(700.0, 176.0, 580.0), 580.0);
+    }
+
+    /// Shows a row of three things of 400 in a window 1120 wide, and gives
+    /// where the last of them is.
+    fn last_of(ui: &egui::Context, events: Vec<egui::Event>) -> Rect {
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1120.0, 400.0))),
+            events,
+            ..egui::RawInput::default()
+        };
+        let mut last = Rect::NOTHING;
+        let mut shown = ui.run_ui(input, |ui| {
+            ui.style_mut().animation_time = 0.0;
+            episode_row(ui, "row", 3, vec2(400.0, 200.0), |ui, index, rect| {
+                ui.interact(rect, ui.scope_id().with(index), Sense::click());
+                last = rect;
+            });
+        });
+        shown.textures_delta.clear();
+        last
+    }
+
+    fn key(key: egui::Key) -> Vec<egui::Event> {
+        let event = |pressed| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        vec![event(true), event(false)]
+    }
+
+    #[test]
+    fn a_row_follows_the_keyboard_to_its_end() {
+        let ui = egui::Context::default();
+        theme::Theme::default().apply(&ui, false);
+        theme::install_fonts(&ui);
+        let before = last_of(&ui, Vec::new());
+        for _ in 0..3 {
+            last_of(&ui, key(egui::Key::Tab));
+        }
+        for _ in 0..5 {
+            last_of(&ui, Vec::new());
+        }
+        let after = last_of(&ui, Vec::new());
+        assert!(before.right() > 1120.0);
+        assert!(after.right() <= 1120.0, "{after:?}");
+    }
 }
