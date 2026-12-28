@@ -43,10 +43,12 @@ impl Listed {
 pub fn all(backend: &Backend) -> Result<Vec<Listed>> {
     let folders = backend.folders()?.into_iter();
     let mut folders: Vec<_> = folders.map(|f| Listed::new(backend, f)).collect();
+    let is_gone = |id: MediaId| backend.anilist.known_media(id).is_none();
     // Stable: within these, they stay in the order of their names.
-    folders.sort_by_key(|listed| match listed.matches.len() {
-        0 => 0,
-        1 if listed.folder.unmatched() + listed.folder.new == 0 => 2,
+    folders.sort_by_key(|listed| match listed.matches.as_slice() {
+        [] => 0,
+        [(id, ..)] if is_gone(*id) => 0,
+        [_] if listed.folder.unmatched() + listed.folder.new == 0 => 2,
         _ => 1,
     });
     Ok(folders)

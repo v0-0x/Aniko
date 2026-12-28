@@ -93,8 +93,10 @@ pub struct Home {
     pub lists: HashMap<Status, Vec<Card>>,
     /// Anime with files here, with or without being on the list.
     pub library: Vec<Card>,
-    /// How many more there are that AniList wasn't asked about yet.
+    /// How many more there are that AniList couldn't be asked about yet, and
+    /// how many it doesn't have.
     pub unknown: usize,
+    pub gone: usize,
     /// The same with what's on the disk.
     pub shelf: Arc<Shelf>,
     /// Manga by status.
@@ -138,9 +140,11 @@ pub fn home(backend: &Backend) -> Home {
         .media_ids()
         .filter(|id| list.find(*id).is_none())
         .collect();
-    let count = others.len();
-    let others = backend.anilist.media_batch(&others);
-    let unknown = count - others.len();
+    let asked = others;
+    let others = backend.anilist.media_batch(&asked);
+    let missing = asked.into_iter().filter(|id| !others.contains_key(id));
+    let (gone, unknown): (Vec<MediaId>, Vec<MediaId>) =
+        missing.partition(|id| backend.anilist.is_gone(*id));
     let card = |media: &Arc<Media>, entry: Option<&ListEntry>| {
         let here = files.episodes(media.id);
         let updated = entry.map_or(0, |e| e.updated_at);
@@ -174,7 +178,8 @@ pub fn home(backend: &Backend) -> Home {
         to_continue: to_continue(backend, &list, &files, &history),
         lists,
         library,
-        unknown,
+        unknown: unknown.len(),
+        gone: gone.len(),
         shelf,
         manga: manga_lists(backend, language),
         news: notifications::all(backend),

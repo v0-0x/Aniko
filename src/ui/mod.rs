@@ -115,20 +115,40 @@ impl Visit {
 struct Mine {
     home: Option<Home>,
     revision: Option<u64>,
+    /// When they were asked for last.
+    asked_at: f64,
     task: Option<Task<Home>>,
 }
 
 impl Mine {
-    fn update(&mut self, backend: &Arc<Backend>) {
+    fn update(&mut self, ui: &egui::Context, backend: &Arc<Backend>) {
         if let Some(home) = self.task.as_ref().and_then(Task::take) {
             self.home = Some(home);
             self.task = None;
         }
-        let revision = backend.revision();
-        if self.revision != Some(revision) && self.task.is_none() {
+        if self.task.is_some() {
+            return;
+        }
+        let (revision, now) = (backend.revision(), ui.input(|i| i.time));
+        if self.revision != Some(revision) || self.is_to_ask_again(ui, backend, now) {
             self.revision = Some(revision);
+            self.asked_at = now;
             self.task = Some(backend.run(|b| views::home(b)));
         }
+    }
+
+    /// While some couldn't be looked up, for want of a connection.
+    fn is_to_ask_again(&self, ui: &egui::Context, backend: &Backend, now: f64) -> bool {
+        const PAUSE: f64 = 30.0;
+        let has_unknown = self.home.as_ref().is_some_and(|home| home.unknown > 0);
+        if !has_unknown || backend.settings().offline {
+            return false;
+        }
+        let left = self.asked_at + PAUSE - now;
+        if left > 0.0 {
+            ui.request_repaint_after(Duration::from_secs_f64(left));
+        }
+        left <= 0.0
     }
 }
 
@@ -382,7 +402,7 @@ impl eframe::App for App {
         self.theater.update(ui, &self.backend);
         let is_in_front = ui.input(|i| i.focused);
         self.backend.notifications.set_in_front(is_in_front);
-        self.mine.update(&self.backend);
+        self.mine.update(ui, &self.backend);
         self.theater.tell(&self.backend);
         Awake::keep(&self.backend, self.theater.is_playing());
         if self.backend.is_restarting() {
