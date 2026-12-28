@@ -12,7 +12,7 @@ use crate::util::text::{normalize_title, regex, sequel_markers, similarity_norma
 
 /// Goes up when matching gets better: files matched automatically before are
 /// then matched again, once.
-pub const MATCHER_VERSION: u32 = 1;
+pub const MATCHER_VERSION: u32 = 2;
 
 /// A match on the user's own list this good is taken without a search.
 const SURE: f64 = 0.92;

@@ -89,17 +89,35 @@ pub fn parse(path: &Path, roots: &[PathBuf]) -> Parsed {
             }
         }
     }
-    parsed.kind = if in_extras_folder || EXTRAS_FILE.is_match(&stem) {
+    let named = kind_named(&with_spaces(&stem), parsed.episode, name.numbers_season);
+    parsed.kind = if in_extras_folder || named == Kind::Extra {
         Kind::Extra
-    } else if in_special_folder || name.half_episode || SPECIAL_FILE.is_match(&stem) {
+    } else if in_special_folder || name.half_episode {
         Kind::Special
     } else {
-        Kind::Main
+        named
     };
     if parsed.title.is_empty() {
         parsed.title.clone_from(&parsed.folder_title);
     }
     parsed
+}
+
+/// What a file's name says it is. Words like "ending" are also in the titles
+/// of anime and episodes: with a number, they only count by themselves.
+fn kind_named(stem: &str, episode: i32, numbers_season: bool) -> Kind {
+    let (is_extra, is_special) = match (episode, numbers_season) {
+        (_, true) => (false, false),
+        (..0, _) => (EXTRAS_WORD.is_match(stem), SPECIAL_WORD.is_match(stem)),
+        _ => (EXTRAS_ALONE.is_match(stem), SPECIAL_ALONE.is_match(stem)),
+    };
+    if is_extra || EXTRAS_FILE.is_match(stem) {
+        Kind::Extra
+    } else if is_special || SPECIAL_FILE.is_match(stem) || SPECIAL_NUMBER.is_match(stem) {
+        Kind::Special
+    } else {
+        Kind::Main
+    }
 }
 
 /// What the name of a torrent says about what's in it.
@@ -167,8 +185,15 @@ patterns! {
     EXTRAS_FOLDER = r"(?i)^(?:nc|ncop|nced|creditless|op(?:ening)?s?|ed(?:ing)?s?|menus?|pv|cm|trailers?)$";
 
     // --- what kind of video it is
-    EXTRAS_FILE = r"(?i)\b(?:NC[\s_-]?(?:OP|ED)\d*|creditless|clean\s+(?:op|ed)|opening|ending|menu|preview|trailer|teaser|PV\d*|CM\d*)\b";
-    SPECIAL_FILE = r"(?i)\b(?:OVA|OAD|special|SP\d+|S00E\d+)\b";
+    EXTRAS_FILE = r"(?i)\b(?:NC[\s_-]?(?:OP|ED)\d*|creditless|clean\s+(?:op|ed))\b";
+    EXTRAS_WORD = r"(?i)\b(?:opening|ending|menu|preview|trailer|teaser|PV\d*|CM\d*)\b";
+    /// Between dashes or brackets, or right before a number.
+    EXTRAS_ALONE = r"(?i)(?:(?:^|[-–\[\](){}])\s*(?:opening|ending|menu|preview|trailer|teaser|PV|CM)|\b(?:opening|ending|menu|preview|trailer|teaser|PV|CM)\s*\d{1,3}(?:v\d)?)\s*(?:$|[-–\[\](){}])";
+    SPECIAL_FILE = r"(?i)\b(?:OVA|OAD|SP\d+|S00E\d+)\b";
+    SPECIAL_WORD = r"(?i)\bspecial\b";
+    SPECIAL_ALONE = r"(?i)(?:^|[-–\[\](){}])\s*special\s*(?:$|[-–\[\](){}])";
+    /// "Show Special - 01", but not "Special A - 01".
+    SPECIAL_NUMBER = r"(?i)\bspecial[\s\-–\[\](){}]*(?:S\d{1,2}E)?\d{1,3}(?:v\d)?\b";
 
     // --- names, with their brackets cut out (each leaves a `|`)
     BRACKETS = r"\[([^\[\]]*)\]|\(([^()]*)\)|\{([^{}]*)\}|【([^】]*)】";
@@ -176,6 +201,8 @@ patterns! {
     CROSS_EPISODE = r"(?i)\b(\d{1,2})x(\d{2,3})(?:v\d)?\b";
     NAMED_EPISODE = r"(?i)\b(?:episode|ep|e)[\s.]*(\d{1,4})(\.\d)?(?:v\d)?\b";
     DASH_EPISODE = r"(?i)(?:^|\s)[-–]\s*(\d{1,4})(\.\d)?(?:v\d)?(?:\s*[-~]\s*\d{1,4})?(?:\s*END)?(?:\s|\||$)";
+    /// One after what describes the file: "Show BD - 01".
+    LATE_EPISODE = r"(?i)\s[-–]\s*(\d{1,4})(\.\d)?(?:v\d)?(?:\s*END)?\s*(?:\||$|[-–]\s)";
     HASH_EPISODE = r"#(\d{1,4})(\.\d)?\b";
     /// "Show - NCOP 01", "Show OVA 2".
     TYPED_EPISODE = r"(?i)\b(?:NCOP|NCED|OP|ED|OVA|OAD|ONA|SP|specials?)[\s-]*(\d{1,3})(\.\d)?\b";
@@ -210,6 +237,8 @@ struct Name {
     episode: Option<i32>,
     /// Recaps are numbered 12.5: not one of the anime's own episodes.
     half_episode: bool,
+    /// The number is written with its season's: S01E02.
+    numbers_season: bool,
     episode_title: String,
     release_group: String,
     resolution: String,
@@ -261,10 +290,20 @@ fn parse_name(raw: &str, source: Source) -> Name {
         title_end = episode.start;
         name.episode = Some(episode.number);
         name.half_episode = episode.half;
+        name.numbers_season = episode.season.is_some();
         name.season = name.season.or(episode.season);
         name.episode_title = episode_title(&described[episode.end..]);
     } else if source == Source::File {
         name.episode = bracketed_episode;
+        if name.episode.is_none()
+            && let Some(late) = find_late_episode(&body)
+        {
+            name.episode = Some(late.number);
+            name.half_episode = late.half;
+            name.numbers_season = late.season.is_some();
+            name.season = name.season.or(late.season);
+            name.episode_title = episode_title(&body[late.end..]);
+        }
     }
 
     if let Some(m) = SEASON.captures(&described[..title_end]) {
@@ -316,20 +355,26 @@ fn read_bracket(inner: &str, at_start: bool, name: &mut Name, episode: &mut Opti
     }
 }
 
+fn find_with_season(text: &str) -> Option<Episode> {
+    let patterns = [&*SEASON_EPISODE, &CROSS_EPISODE];
+    let m = patterns.into_iter().find_map(|p| p.captures(text))?;
+    Some(Episode {
+        start: m.get_match().start(),
+        end: m.get_match().end(),
+        number: m[2].parse().ok()?,
+        half: m.len() > 3 && m.get(3).is_some(),
+        season: m[1].parse().ok(),
+    })
+}
+
+/// The episode number where there are others too, like a video's size.
+fn find_late_episode(text: &str) -> Option<Episode> {
+    find_with_season(text).or_else(|| numbered(&LATE_EPISODE.captures(text)?))
+}
+
 /// The episode number: the clearest way of writing one that's there.
 fn find_episode(text: &str) -> Option<Episode> {
-    let with_season = [&*SEASON_EPISODE, &CROSS_EPISODE]
-        .into_iter()
-        .find_map(|pattern| pattern.captures(text))
-        .and_then(|m| {
-            Some(Episode {
-                start: m.get_match().start(),
-                end: m.get_match().end(),
-                number: m[2].parse().ok()?,
-                half: m.len() > 3 && m.get(3).is_some(),
-                season: m[1].parse().ok(),
-            })
-        });
+    let with_season = find_with_season(text);
     if with_season.is_some() {
         return with_season;
     }
@@ -443,6 +488,68 @@ mod tests {
                 "{path}\n{p:?}"
             );
         }
+    }
+
+    #[test]
+    fn words_in_titles_say_nothing_about_the_file() {
+        use Kind::{Extra, Main, Special};
+        #[rustfmt::skip]
+        let cases = [
+            ("Bocchi the Rock!/Season 1/Bocchi the Rock! - S01E07 - A Special Day.mkv", 7, Main),
+            ("Bleach/Season 1/Bleach - S01E20 - The Ending.mkv", 20, Main),
+            ("Haikyu/Season 1/Haikyu!! - S01E03 - The Opening Match.mkv", 3, Main),
+            ("Shokugeki no Souma - S01E05 - The Secret Menu.mkv", 5, Main),
+            ("Show.S01E05.The.Special.One.1080p.WEB-DL.mkv", 5, Main),
+            ("Show/Show - Episode 01 - Preview of Things.mkv", 1, Main),
+            ("[Group] Show - 07 - A Special Day [1080p].mkv", 7, Main),
+            ("Special A/[Group] Special A - 05 [720p].mkv", 5, Main),
+            ("Special A/Special A 05.mkv", 5, Main),
+            ("[Group] Happy Ending - 05.mkv", 5, Main),
+            ("[Group] Show - Opening 1 [1080p].mkv", 1, Extra),
+            ("Show Ending 02.mkv", 2, Extra),
+            ("[Group] Show - PV1 [1080p].mkv", -1, Extra),
+            ("[Group] Show - 05 [Preview].mkv", 5, Extra),
+            ("Show - Trailer.mkv", -1, Extra),
+            ("[Group] Show - NCED 2 [1080p].mkv", 2, Extra),
+            ("Show - S01E05 - NCOP.mkv", 5, Extra),
+            ("[Group] Show Special - 01 [1080p].mkv", 1, Special),
+            ("[Group][Show Special][04][1080p].mkv", 4, Special),
+            ("Show Special 3.mkv", 3, Special),
+            ("Show - Special.mkv", -1, Special),
+            ("[Group] Show OVA - 02.mkv", 2, Special),
+            ("Show - S00E03 - The Ending.mkv", 3, Special),
+        ];
+        for (path, episode, kind) in cases {
+            let p = read(&format!("/lib/{path}"));
+            assert_eq!((p.episode, p.kind), (episode, kind), "{path}\n{p:?}");
+        }
+    }
+
+    #[test]
+    fn finds_the_number_after_what_describes_the_file() {
+        #[rustfmt::skip]
+        let cases = [
+            ("High School DxD Uncensored - 05.mkv", "High School DxD", 0, 5),
+            ("[Group] High School DxD BD - 05 [1080p].mkv", "High School DxD", 0, 5),
+            ("Naruto Dual Audio - 012.mkv", "Naruto", 0, 12),
+            ("Show/Show 1080p - 05.mkv", "Show", 0, 5),
+            ("Show 1080p - 05v2 - The Title.mkv", "Show", 0, 5),
+            ("Fullmetal Alchemist Brotherhood Complete - 12.mkv", "Fullmetal Alchemist Brotherhood", 0, 12),
+            ("Show 1080p BluRay S02E03.mkv", "Show", 2, 3),
+            // These have none.
+            ("Your.Name.2016.1080p.WEB.H.264.mkv", "Your Name", 0, -1),
+            ("Your.Name.2016.1080p.BluRay.DDP5.1.x264-GRP.mkv", "Your Name", 0, -1),
+            ("Akira 1080p x264 - 10bit.mkv", "Akira", 0, -1),
+            ("Show Batch 1080p - 12 Episodes.mkv", "Show", 0, -1),
+            ("Show BD 1080p 01-12.mkv", "Show", 0, -1),
+        ];
+        for (path, title, season, episode) in cases {
+            let p = read(&format!("/lib/{path}"));
+            let read = (p.title.as_str(), p.season, p.episode);
+            assert_eq!(read, (title, season, episode), "{path}\n{p:?}");
+        }
+        let p = read("/lib/Show 1080p - 05v2 - The Title.mkv");
+        assert_eq!(p.episode_title, "The Title");
     }
 
     #[test]
