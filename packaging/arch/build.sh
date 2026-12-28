@@ -21,5 +21,8 @@ if [ "$(id -u)" = 0 ]; then
     echo "Run it without sudo: it asks for your password when it installs." >&2
     exit 1
 fi
+# makepkg writes the version into the file it's given, and git would refuse to
+# pull a newer one over that: it gets a copy.
+cp PKGBUILD PKGBUILD.local
 # -s gets what's missing to build it, -i installs it.
-exec makepkg -sif --nocheck
+exec makepkg -p PKGBUILD.local -sif --nocheck
