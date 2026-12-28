@@ -34,6 +34,7 @@ pub use self::marketplace::{Entry, marketplace, missing_scopes, update_all, upda
 use self::permissions::Permissions;
 use self::plugins::Plugin;
 use self::providers::Provider;
+pub use self::reach::Reach;
 pub use self::runtime::LogLine;
 use self::storage::Storage;
 use crate::anilist::MediaKind;

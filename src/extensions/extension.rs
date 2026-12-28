@@ -8,7 +8,7 @@ use rusqlite::params;
 
 use super::manifest::{self, Kind, Manifest, SavedConfig};
 use super::permissions;
-use super::plugins::{Board, Host, Plugin};
+use super::plugins::{Board, Gate, Host, Plugin};
 use super::reach::Reach;
 use super::runtime::{Log, LogLine, Program, Runtime};
 use super::storage::Storage;
@@ -47,7 +47,8 @@ impl Extension {
     /// Starts it as a plugin.
     pub(super) fn plugin(&self, backend: Weak<Backend>) -> Result<Plugin> {
         let manifest = &self.manifest;
-        let board = Arc::new(Board::default());
+        let reach = Reach::only(&manifest.permissions().domains());
+        let board = Arc::new(Board::new(Gate::new(reach, Arc::clone(&self.log))));
         let host = Host {
             name: manifest.name.clone(),
             allowed: manifest.permissions(),
@@ -97,9 +98,8 @@ impl Extension {
         let id = &self.manifest.id;
         let (reach, may_store) = match &plugin {
             Some(plugin) => {
-                let allowed = &plugin.allowed;
-                let domains = allowed.domains();
-                (Reach::only(&domains), allowed.has(permissions::STORAGE))
+                let may_store = plugin.allowed.has(permissions::STORAGE);
+                (plugin.board.gate.reach().clone(), may_store)
             }
             None => (Reach::default(), true),
         };

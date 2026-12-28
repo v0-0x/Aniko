@@ -50,18 +50,8 @@ impl Host {
             backend: self.backend.clone(),
             deadline,
         });
-        let (backend, board) = (self.backend.clone(), Arc::clone(&self.board));
-        let emit = move |kind: String, json: String| {
-            let done = emit(&board, &kind, json);
-            match (done, backend.upgrade()) {
-                (Ok(true), Some(backend)) => backend.redraw(),
-                (Err(e), _) => log.add("error", format!("{kind}: {e}")),
-                _ => {}
-            }
-        };
-        host.set("emit", Func::from(emit))?;
-        let (backend, board, name) = (self.backend, self.board, self.name);
-        let toast = move |level: String, text: String| {
+        let (backend, board, name) = (self.backend.clone(), Arc::clone(&self.board), self.name);
+        let toast = Rc::new(move |level: &str, text: &str| {
             let kind = if level == "error" {
                 NoticeKind::Error
             } else {
@@ -73,7 +63,23 @@ impl Host {
             {
                 backend.notify(kind, format!("{name}: {text}"));
             }
+        });
+        let (backend, board, say) = (self.backend, self.board, Rc::clone(&toast));
+        let emit = move |kind: String, json: String| {
+            let done = emit(&board, &kind, json);
+            match (done, backend.upgrade()) {
+                (Ok(true), Some(backend)) => backend.redraw(),
+                (Err(e), _) => {
+                    log.add("error", format!("{kind}: {e}"));
+                    if matches!(&*kind, "open-url" | "navigate") {
+                        say("error", &e);
+                    }
+                }
+                _ => {}
+            }
         };
+        host.set("emit", Func::from(emit))?;
+        let toast = move |level: String, text: String| toast(&level, &text);
         host.set("toast", Func::from(toast))?;
 
         let of = Rc::clone(&link);
@@ -124,6 +130,9 @@ fn emit(board: &Board, kind: &str, json: String) -> Result<bool, String> {
         return Ok(true);
     }
     let wish = Wish::read(kind, value).ok_or("that can't be done")?;
+    if let Some(site) = wish.site() {
+        board.gate.check_site(site).map_err(|e| e.0)?;
+    }
     board.wish(wish);
     Ok(true)
 }

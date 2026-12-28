@@ -4,7 +4,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 
 use axum::extract::{Path, Query, State};
-use axum::http::header::{CONTENT_SECURITY_POLICY, CONTENT_TYPE};
+use axum::http::header::{CONTENT_SECURITY_POLICY, CONTENT_TYPE, X_DNS_PREFETCH_CONTROL};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -19,16 +19,17 @@ use crate::server::reply::{Answer, Failure, json, work};
 
 /// Plugins' pages run their scripts, but as a site of their own that can't
 /// ask Sabiko for anything, and only reaches others that are encrypted: what's
-/// in this home seldom is.
-const PAGE_POLICY: &str = "sandbox allow-scripts allow-forms allow-popups \
-    allow-popups-to-escape-sandbox; default-src https: data: blob: 'unsafe-inline' 'unsafe-eval'; \
-    frame-ancestors 'self'";
+/// in this home seldom is. Which ones is in the page itself.
+const PAGE_POLICY: &str = "sandbox allow-scripts allow-forms; \
+    default-src https: data: blob: 'unsafe-inline' 'unsafe-eval'; frame-ancestors 'self'";
 
 pub fn routes() -> Router<Arc<Backend>> {
     Router::new()
         .route("/api/plugins", get(shown))
         .route("/api/plugins/events", post(tell_all))
         .route("/api/plugins/{id}/events", post(tell))
+        .route("/api/plugins/{id}/link", post(open))
+        .route("/api/plugins/{id}/blocked", post(blocked))
         .route("/api/plugins/{id}/pages/{page}", get(page))
 }
 
@@ -117,6 +118,31 @@ async fn tell_all(State(backend): Of, Json(event): Json<Event>) -> Json<()> {
     Json(())
 }
 
+#[derive(Deserialize)]
+struct Site {
+    url: String,
+}
+
+/// Whether one of its pages may open a site.
+async fn open(
+    State(backend): Of,
+    Path(id): Path<String>,
+    Json(site): Json<Site>,
+) -> Answer<Json<()>> {
+    let plugin = find(&backend, &id)?;
+    Ok(Json(plugin.board.gate.check_site(&site.url)?))
+}
+
+/// Takes what one of its pages couldn't load, for its log.
+async fn blocked(
+    State(backend): Of,
+    Path(id): Path<String>,
+    Json(site): Json<Site>,
+) -> Answer<Json<()>> {
+    find(&backend, &id)?.board.gate.blocked(&site.url);
+    Ok(Json(()))
+}
+
 async fn page(State(backend): Of, Path((id, page)): Path<(String, String)>) -> Answer<Response> {
     let plugin = find(&backend, &id)?;
     let shown = plugin.board.shown();
@@ -126,6 +152,8 @@ async fn page(State(backend): Of, Path((id, page)): Path<(String, String)>) -> A
     let headers = [
         (CONTENT_TYPE, "text/html; charset=utf-8"),
         (CONTENT_SECURITY_POLICY, PAGE_POLICY),
+        // Looking up a name tells who has it.
+        (X_DNS_PREFETCH_CONTROL, "off"),
     ];
     Ok((headers, in_frame(&page.html)).into_response())
 }

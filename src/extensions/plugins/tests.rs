@@ -185,7 +185,7 @@ fn adds_buttons_and_pages() {
     let page = wait(&plugin, |shown| {
         let page = shown.pages.first()?;
         assert_eq!(page.in_bar.as_deref(), Some("Mine"));
-        (&*page.html == "<p>Hello</p>").then(|| page.id.clone())
+        page.html.ends_with("<p>Hello</p>").then(|| page.id.clone())
     });
     plugin.send(&Event::PageSent {
         id: page.clone(),
@@ -225,6 +225,31 @@ fn adds_buttons_and_pages() {
         payload: "Why!".into(),
     };
     assert_eq!(plugin.board.take_messages(), [answer]);
+}
+
+#[test]
+fn opens_only_sites_it_may_reach() {
+    let domains = json!({ "allow": { "networkAccess": { "allowedDomains": ["a.example"] } } });
+    let code = r#"
+        ctx.externalPlayerLink.open("https://evil.example/?token")
+        ctx.screen.navigateTo("https://worse.example/?token")
+        ctx.externalPlayerLink.open("https://a.example/")
+    "#;
+    let (extension, plugin) = plugin(&domains, code);
+    let until = Instant::now() + Duration::from_secs(10);
+    let wishes = loop {
+        assert!(Instant::now() < until, "{:?}", extension.log_lines());
+        let wishes = plugin.board.take_wishes();
+        if !wishes.is_empty() {
+            break wishes;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    assert_eq!(wishes, [Wish::OpenUrl("https://a.example/".to_owned())]);
+    let log = extension.log_lines();
+    for host in ["evil.example", "worse.example"] {
+        assert!(log.iter().any(|line| line.text.ends_with(host)), "{log:?}");
+    }
 }
 
 #[test]

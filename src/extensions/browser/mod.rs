@@ -19,7 +19,7 @@ use serde_json::json;
 use tempfile::TempDir;
 
 use self::connection::{Connection, TIMEOUT};
-use self::guard::Guard;
+use self::guard::{Guard, Way};
 pub use self::page::{Looks, Mouse, News, Page, Pressed, in_frame};
 pub use self::remote::{Answer, Remote};
 use super::lock;
@@ -30,6 +30,9 @@ use crate::util::{Error, Result};
 const START: Duration = Duration::from_secs(20);
 /// How long it stays after its last page: often another one follows.
 const LINGER: Duration = Duration::from_secs(20);
+
+/// Also what's on this computer goes to a guard, which stops it.
+const NO_BYPASS: &str = "<-loopback>";
 
 /// Said where one is needed.
 pub const NEEDED: &str = "This needs Chrome, Chromium, Edge or Brave on this computer.";
@@ -58,6 +61,10 @@ struct Rest {
     /// With all that pages kept in it, which goes with it.
     _profile: TempDir,
 }
+
+/// Held by tests while they use one: each closes it when it's done.
+#[cfg(test)]
+static IN_USE: Mutex<()> = Mutex::new(());
 
 /// Closes those that run, and waits for that.
 pub fn close() {
@@ -91,7 +98,7 @@ impl Browser {
     }
 
     fn start(program: &Path, is_seen: bool) -> Result<Self> {
-        let guard = Guard::start()?;
+        let guard = Guard::start(Way::default())?;
         let profile = tempfile::Builder::new()
             .prefix("sabiko-browser")
             .tempdir()?;
@@ -99,9 +106,8 @@ impl Browser {
         command.arg("--remote-debugging-port=0");
         command.arg(format!("--user-data-dir={}", profile.path().display()));
         command.arg(format!("--proxy-server=http://127.0.0.1:{}", guard.port));
+        command.arg(format!("--proxy-bypass-list={NO_BYPASS}"));
         command.args([
-            // Also what's on this computer goes to the guard, which stops it.
-            "--proxy-bypass-list=<-loopback>",
             "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
             "--disable-quic",
             "--disable-features=OptimizationGuideModelDownloading,Translate",

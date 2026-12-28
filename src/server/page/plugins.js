@@ -351,7 +351,7 @@ function webPage(plugin, page, style) {
   const [of, id] = [plugin, page.id].map(encodeURIComponent);
   const box = el("iframe.plugin-page", {
     title: `A page of ${(find(plugin) || {}).name}`,
-    sandbox: "allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox",
+    sandbox: "allow-scripts allow-forms",
     src: `/api/plugins/${of}/pages/${id}?tag=${page.tag}`,
     style,
   });
@@ -379,7 +379,14 @@ function pass(event) {
   }
   if (!said) return;
   const id = frame.page;
-  if (said.loaded) tell(frame.plugin, { kind: "pageLoaded", id });
+  const ask = (what, url) => api(`plugins/${encodeURIComponent(frame.plugin)}/${what}`, { url });
+  if (typeof said.blocked === "string") ask("blocked", said.blocked).catch(() => {});
+  else if (typeof said.open === "string") {
+    ask("link", said.open).then(
+      () => openSite(find(frame.plugin), said.open),
+      (e) => say(e.message, true, true),
+    );
+  } else if (said.loaded) tell(frame.plugin, { kind: "pageLoaded", id });
   else if (typeof said.name === "string") tell(frame.plugin, { kind: "pageSent", id, name: said.name, payload: said.payload == null ? null : said.payload });
 }
 

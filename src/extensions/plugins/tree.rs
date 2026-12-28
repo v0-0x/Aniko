@@ -277,7 +277,46 @@ impl Node {
     }
 }
 
+impl Node {
+    /// Changes it and everything in it.
+    pub fn each(&mut self, change: &mut dyn FnMut(&mut Self)) {
+        change(self);
+        for node in self.part.inside() {
+            node.each(change);
+        }
+    }
+}
+
 impl Part {
+    /// What's in it.
+    fn inside(&mut self) -> Vec<&mut Node> {
+        match self {
+            Self::Group { items, .. }
+            | Self::Link { items, .. }
+            | Self::MenuItem { item: items, .. }
+            | Self::Tabs { items, .. }
+            | Self::Tab { item: items, .. }
+            | Self::TabContent { items, .. } => items.iter_mut().collect(),
+            Self::Modal {
+                trigger,
+                items,
+                footer,
+                ..
+            } => trigger.iter_mut().chain(items).chain(footer).collect(),
+            Self::Popover { trigger, items, .. } => trigger.iter_mut().chain(items).collect(),
+            Self::Tooltip(node, _) => vec![node],
+            Self::Text(_)
+            | Self::Button { .. }
+            | Self::Picture { .. }
+            | Self::Badge(..)
+            | Self::Alert { .. }
+            | Self::Field(_)
+            | Self::MenuLabel(_)
+            | Self::Separator
+            | Self::Html(_) => Vec::new(),
+        }
+    }
+
     fn read(kind: &str, props: &Props<'_>) -> Option<Self> {
         let group = |is_row, gap: f32| Self::Group {
             is_row,

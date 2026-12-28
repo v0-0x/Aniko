@@ -3,6 +3,7 @@
 //! runs here or in this home either.
 
 use std::io;
+use std::sync::Arc;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -11,7 +12,8 @@ use tokio::net::{TcpListener, TcpStream, lookup_host};
 use tokio::task::JoinHandle;
 use url::Url;
 
-use crate::extensions::{fetch, reach};
+use crate::extensions::fetch;
+use crate::extensions::reach::{self, Reach};
 use crate::util::http::check_online;
 use crate::util::{Error, Result};
 
@@ -29,16 +31,34 @@ impl Drop for Guard {
     }
 }
 
+/// Where a guard leads: anything on the internet that `reach` has, of which
+/// only the host is known. Told of what it stops.
+#[derive(Clone)]
+pub struct Way {
+    pub reach: Reach,
+    pub stopped: Arc<dyn Fn(&Url) + Send + Sync>,
+}
+
+impl Default for Way {
+    fn default() -> Self {
+        Self {
+            reach: Reach::default(),
+            stopped: Arc::new(|_| {}),
+        }
+    }
+}
+
 impl Guard {
-    pub fn start() -> Result<Self> {
+    pub fn start(way: Way) -> Result<Self> {
         let runtime = fetch::runtime()?;
         let listener = runtime.block_on(TcpListener::bind(("127.0.0.1", 0)))?;
         let port = listener.local_addr()?.port();
         let task = runtime.spawn(async move {
             while let Ok((browser, _)) = listener.accept().await {
+                let way = way.clone();
                 tokio::spawn(async move {
                     // The browser says it itself when a page doesn't load.
-                    let _ = pass_on(browser).await;
+                    let _ = pass_on(browser, &way).await;
                 });
             }
         });
@@ -93,7 +113,7 @@ impl Head {
     }
 }
 
-async fn pass_on(mut browser: TcpStream) -> io::Result<()> {
+async fn pass_on(mut browser: TcpStream, way: &Way) -> io::Result<()> {
     let mut start = Vec::new();
     let end = loop {
         if browser.read_buf(&mut start).await? == 0 || start.len() > MAX_HEAD {
@@ -106,7 +126,12 @@ async fn pass_on(mut browser: TcpStream) -> io::Result<()> {
     let Some(head) = Head::read(&String::from_utf8_lossy(&start[..end])) else {
         return refuse(&mut browser, "400 Bad Request").await;
     };
-    let Ok(mut site) = connect(&head).await else {
+    let host = reach::host(&head.url);
+    let Ok(host) = host.and_then(|host| way.reach.check_host(&host).map(|()| host)) else {
+        (way.stopped)(&head.url);
+        return refuse(&mut browser, "403 Forbidden").await;
+    };
+    let Ok(mut site) = connect(&head, host).await else {
         return refuse(&mut browser, "502 Bad Gateway").await;
     };
     if head.is_tunnel {
@@ -125,9 +150,8 @@ async fn refuse(browser: &mut TcpStream, status: &str) -> io::Result<()> {
 }
 
 /// Connects to a site if it's on the internet, or to what leads there.
-async fn connect(head: &Head) -> Result<TcpStream> {
+async fn connect(head: &Head, host: String) -> Result<TcpStream> {
     check_online()?;
-    let host = reach::host(&head.url)?;
     let port = head.url.port_or_known_default().unwrap_or(443);
     let proxy = ureq::Proxy::try_from_env();
     let is_direct = |proxy: &ureq::Proxy| {
@@ -195,13 +219,37 @@ mod tests {
 
     #[test]
     fn leads_nowhere_in_the_home() {
-        let guard = Guard::start().unwrap();
+        let guard = Guard::start(Way::default()).unwrap();
         for target in ["127.0.0.1:80", "localhost:631", "[::1]:22", "nas.local:443"] {
             let mut stream = std::net::TcpStream::connect(("127.0.0.1", guard.port)).unwrap();
             write!(stream, "CONNECT {target} HTTP/1.1\r\n\r\n").unwrap();
             let mut answer = String::new();
             stream.read_to_string(&mut answer).unwrap();
-            assert!(answer.starts_with("HTTP/1.1 502"), "{target}: {answer}");
+            assert!(answer.starts_with("HTTP/1.1 403"), "{target}: {answer}");
         }
+    }
+
+    #[test]
+    fn leads_only_where_a_plugin_may_go() {
+        let (tell, told) = std::sync::mpsc::channel();
+        let way = Way {
+            reach: Reach::only(&["a.example".to_owned()]),
+            stopped: Arc::new(move |url| drop(tell.send(url.to_string()))),
+        };
+        let guard = Guard::start(way).unwrap();
+        let ask = |request: &str| {
+            let mut stream = std::net::TcpStream::connect(("127.0.0.1", guard.port)).unwrap();
+            write!(stream, "{request} HTTP/1.1\r\n\r\n").unwrap();
+            let mut answer = String::new();
+            stream.read_to_string(&mut answer).unwrap();
+            answer
+        };
+        for request in ["CONNECT evil.example:443", "GET http://evil.example/?a"] {
+            assert!(ask(request).starts_with("HTTP/1.1 403"), "{request}");
+            assert!(told.try_recv().unwrap().contains("evil.example"));
+        }
+        // That's allowed, but isn't there.
+        assert!(ask("CONNECT a.example:443").starts_with("HTTP/1.1 502"));
+        assert!(told.try_recv().is_err());
     }
 }

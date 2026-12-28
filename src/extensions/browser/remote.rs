@@ -120,7 +120,7 @@ impl Remote {
                 if lock(&self.opened).len() >= MOST {
                     return Err(Error::new("Too many pages are open at once."));
                 }
-                let tab = Tab::open(is_seen)?;
+                let tab = Tab::open(is_seen, None)?;
                 if !user_agent.is_empty() {
                     tab.name(&user_agent)?;
                 }
@@ -686,6 +686,7 @@ mod tests {
     #[test]
     #[ignore = "it starts a browser"]
     fn does_what_extensions_ask() {
+        let _alone = lock(&crate::extensions::browser::IN_USE);
         let remote = Arc::<Remote>::default();
         let order = |order: Value| {
             let order = serde_json::from_value(order).unwrap();

@@ -2,6 +2,7 @@
 //! window. They're made for Seanime, and get what of its API makes sense here.
 
 mod board;
+mod gate;
 mod host;
 mod style;
 #[cfg(test)]
@@ -14,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 pub use self::board::{Board, Button, Message, Shown, Tray, WebPage, Wish, changes, count_change};
+pub use self::gate::Gate;
 pub use self::host::{Host, collection};
 pub use self::style::{Length, Place, Style};
 pub use self::tree::{
