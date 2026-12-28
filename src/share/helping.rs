@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, LazyLock};
+use std::sync::Arc;
 use std::time::Instant;
 
 use axum::body::Bytes;
@@ -13,7 +13,6 @@ use axum::http::{Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use regex::Regex;
 use serde_json::{Value, json};
 
 use super::caller::{Allowed, Answer, Caller, Downloader, Refused, work};
@@ -30,9 +29,8 @@ use crate::anilist::MediaId;
 use crate::backend::{Backend, NoticeKind};
 use crate::online::Via;
 use crate::settings::StreamMode;
-use crate::torrents::client::ClientError;
+use crate::torrents::client::{ClientError, is_hash};
 use crate::util::format::count;
-use crate::util::text::regex;
 use crate::{downloads, manga, torrents};
 
 /// Larger than any of these requests are.
@@ -41,8 +39,6 @@ const MAX_WISH: usize = 1 << 20;
 /// A season at once, not the whole of One Piece by mistake.
 const MAX_EPISODES: usize = 200;
 const MAX_TORRENTS: usize = 50;
-
-static HASH: LazyLock<Regex> = LazyLock::new(|| regex("^(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})$"));
 
 pub fn routes() -> Router<Arc<Backend>> {
     Router::new()
@@ -157,7 +153,7 @@ async fn torrent_action(
         if wish.hashes.is_empty() {
             return Err(Refused::bad("no torrent given"));
         }
-        if let Some(odd) = wish.hashes.iter().find(|hash| !HASH.is_match(hash)) {
+        if let Some(odd) = wish.hashes.iter().find(|hash| !is_hash(hash)) {
             return Err(Refused::bad(format!("not a torrent: {odd}")));
         }
         let client = b.torrents.own_client(&b.settings())?;
@@ -422,7 +418,5 @@ mod tests {
         ] {
             assert!(!is_torrent_link(odd), "{odd}");
         }
-        assert!(HASH.is_match(&"a1".repeat(20)) && HASH.is_match(&"A1".repeat(32)));
-        assert!(!HASH.is_match("all") && !HASH.is_match(&"a1".repeat(21)));
     }
 }

@@ -27,6 +27,9 @@ use crate::util::{Error, Result};
 /// The most a playlist or subtitles may be.
 const MAX_TEXT: u64 = 16 << 20;
 
+/// How long a site may say nothing.
+const PATIENCE: Duration = Duration::from_secs(30);
+
 /// What a part on another host than the stream's is asked with: what those
 /// check, but nothing that's only for the first.
 const FOR_ALL: [&str; 3] = ["referer", "origin", "user-agent"];
@@ -100,7 +103,8 @@ fn ask(stream: &Stream, target: &Url, range: Option<&str>) -> Result<Found> {
         // A film takes as long as it takes.
         .timeout_global(None)
         .timeout_connect(Some(Duration::from_secs(15)))
-        .timeout_recv_response(Some(Duration::from_secs(30)))
+        .timeout_recv_response(Some(PATIENCE))
+        .timeout_per_read(Some(PATIENCE))
         .build()
         .call()
         .map_err(Error::from)?;

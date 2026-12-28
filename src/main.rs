@@ -56,6 +56,7 @@ mod watch_order;
 use std::env;
 use std::ffi::OsString;
 use std::path::{self, PathBuf};
+use std::process::ExitCode;
 use std::sync::Arc;
 
 use egui::{IconData, ViewportBuilder};
@@ -64,15 +65,23 @@ use url::Url;
 use backend::Backend;
 use desktop::{Call, IN_BACKGROUND, Instance, LockScreen, MainThread, Program, Request, Wanted};
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() -> ExitCode {
     let mut arguments = env::args_os().skip(1);
-    if arguments
+    let is_served = arguments
         .next()
-        .is_some_and(|first| first == serve::COMMAND)
-    {
-        return serve::run(arguments);
+        .is_some_and(|first| first == serve::COMMAND);
+    let ended = if is_served {
+        serve::run(arguments)
+    } else {
+        start().inspect_err(|e| desktop::say_it_failed(&e.to_string()))
+    };
+    match ended {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("{e}");
+            ExitCode::FAILURE
+        }
     }
-    start().inspect_err(|e| desktop::say_it_failed(&e.to_string()))
 }
 
 fn start() -> Result<(), Box<dyn std::error::Error>> {
@@ -113,6 +122,7 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
     let left = run(&mut main_thread, &backend, &program, in_background)?;
     backend.sharing.stop(&backend);
     backend.server.stop();
+    backend.torrents.streamer.stop();
     backend.downloads.close();
     if backend.is_restarting() {
         // The next one is to be the one that runs.

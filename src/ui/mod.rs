@@ -591,7 +591,7 @@ impl eframe::App for App {
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
         self.backend.window().set(None);
         self.backend.notifications.set_in_front(false);
-        self.backend.torrents.streamer.stop();
+        self.backend.forget_torrent();
         browser::close();
         self.backend.discord.show(None);
         self.backend.media_keys.show(&self.backend, None);

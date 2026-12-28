@@ -1,4 +1,4 @@
-//! The password other devices are asked for, and who gave it.
+//! The password browsers are asked for, and who gave it.
 
 use std::collections::HashMap;
 use std::net::IpAddr;
@@ -11,6 +11,9 @@ use crate::db::Db;
 use crate::util::{Error, Result};
 
 pub const COOKIE: &str = "sabiko_session";
+
+/// How long a browser needn't give the password again, in seconds.
+const REMEMBER: u32 = 365 * 86_400;
 
 const SECRET: &str = "server:secret";
 
@@ -49,6 +52,11 @@ pub fn session(db: &Db, password: &str) -> Result<String> {
     hash.update(secret);
     hash.update(Sha256::digest(password));
     Ok(hex(&hash.finalize()))
+}
+
+/// Has a browser show its session from then on.
+pub fn cookie(session: &str) -> String {
+    format!("{COOKIE}={session}; Path=/; Max-Age={REMEMBER}; HttpOnly; SameSite=Strict")
 }
 
 /// Whether two texts are the same, in a time that doesn't tell how much of

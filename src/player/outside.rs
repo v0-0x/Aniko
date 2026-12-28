@@ -146,7 +146,7 @@ pub fn play(backend: &Arc<Backend>, request: Request) {
             }
         }
         if outside.asked.load(Ordering::SeqCst) == number {
-            backend.torrents.streamer.stop();
+            backend.forget_torrent();
         }
     });
 }

@@ -505,7 +505,7 @@ async function start() {
   fill(app, main);
   startTips();
   startRemote();
-  startShell();
+  await startShell();
   addEventListener("hashchange", open);
   addEventListener("changed", refresh);
   addEventListener("app-resumed", refresh);

@@ -74,6 +74,7 @@ final class PageView extends WebView {
         settings.setSupportZoom(false);
         boolean isTv = Device.isTv(activity);
         if (isTv) settings.setTextZoom(100);
+        // Every frame in the page has it, also an extension's.
         addJavascriptInterface(new Bridge(app, isTv, Video.isAvailable()), "SabikoApp");
         setWebViewClient(new Client());
         setWebChromeClient(new Chrome());
@@ -173,8 +174,12 @@ final class PageView extends WebView {
         }
     }
 
-    /** Called on a thread of the WebView's. */
+    /**
+     * Called on a thread of the WebView's. What does something only listens to
+     * who shows the pass, which only the page itself is told.
+     */
     private final class Bridge {
+        private final String pass = Secret.make();
         private final App app;
         private final boolean isTv;
         private final boolean hasVideo;
@@ -195,24 +200,30 @@ final class PageView extends WebView {
             return hasVideo;
         }
 
+        /** Whichever frame asks, only the page around them hears the answer. */
         @JavascriptInterface
-        public void video(String json) {
-            post(() -> app.video(json));
+        public void askForPass() {
+            post(() -> call("givePass", "'" + pass + "'"));
         }
 
         @JavascriptInterface
-        public String videoFacts() {
-            return app.videoFacts();
+        public void video(String shown, String json) {
+            if (Secret.isSame(pass, shown)) post(() -> app.video(json));
         }
 
         @JavascriptInterface
-        public void install() {
-            post(app::install);
+        public String videoFacts(String shown) {
+            return Secret.isSame(pass, shown) ? app.videoFacts() : "{}";
         }
 
         @JavascriptInterface
-        public void fillScreen(boolean isFull) {
-            post(() -> app.fillScreen(isFull));
+        public void install(String shown) {
+            if (Secret.isSame(pass, shown)) post(app::install);
+        }
+
+        @JavascriptInterface
+        public void fillScreen(String shown, boolean isFull) {
+            if (Secret.isSame(pass, shown)) post(() -> app.fillScreen(isFull));
         }
     }
 }

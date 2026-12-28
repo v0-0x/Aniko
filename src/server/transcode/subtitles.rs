@@ -1,10 +1,10 @@
-//! Subtitles in the forms browsers and other players take: WebVTT, and
-//! styled ones as they are with their fonts.
+//! Subtitles from files in the forms browsers and other players take, and the
+//! fonts for styled ones.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use super::{Input, ffmpeg, output};
+use super::{Input, ffmpeg};
 use crate::library::is_subtitles;
 use crate::settings::TranscodeSettings;
 use crate::util::process::Running;
@@ -79,36 +79,6 @@ fn decode(bytes: &[u8]) -> String {
             Err(_) => bytes.iter().map(|b| char::from(*b)).collect(),
         },
     }
-}
-
-fn embedded(
-    settings: &TranscodeSettings,
-    input: &Input,
-    track: usize,
-    format: &str,
-) -> Result<String> {
-    let mut command = ffmpeg(settings)?;
-    command.args(input.arguments());
-    command.args(["-map", &format!("0:s:{track}"), "-f", format, "pipe:1"]);
-    Ok(String::from_utf8_lossy(&output(&mut command, TIMEOUT)?).into_owned())
-}
-
-/// A file's own text subtitles.
-pub fn embedded_as_vtt(
-    settings: &TranscodeSettings,
-    input: &Input,
-    track: usize,
-) -> Result<String> {
-    embedded(settings, input, track, "webvtt")
-}
-
-/// The same with their styles.
-pub fn embedded_as_ass(
-    settings: &TranscodeSettings,
-    input: &Input,
-    track: usize,
-) -> Result<String> {
-    embedded(settings, input, track, "ass")
 }
 
 /// Saves the fonts in a file to a folder, and returns their names there.

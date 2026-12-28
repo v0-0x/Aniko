@@ -92,9 +92,20 @@ impl NetworkSection {
         if toggle(ui, "Allow devices on my network", help, allows) && server.allow_lan {
             server.web_ui = true;
         }
-        if !server.allow_lan {
-            return;
+        if server.allow_lan {
+            self.near(ui, cx, server.port);
         }
+        if server.web_ui {
+            let help = "Asked once per browser, on this computer too.";
+            setting_below(ui, "Network password", help, |ui| {
+                let field = Typed::new("Leave empty for no password");
+                field.secret(ui, &mut server.password);
+            });
+        }
+    }
+
+    /// What it takes for other devices to open the page.
+    fn near(&mut self, ui: &mut Ui, cx: &Cx<'_>, port: u16) {
         let asks = if cfg!(windows) {
             "If Windows asks whether Aniko may use private networks, allow it."
         } else if cfg!(target_os = "macos") {
@@ -105,12 +116,7 @@ impl NetworkSection {
         if !asks.is_empty() {
             note(ui, asks, Theme::of(ui.ctx()).faint);
         }
-        self.addresses(ui, cx, server.port);
-        let help = "Asked once per device. Not needed on this computer.";
-        setting_below(ui, "Network password", help, |ui| {
-            let field = Typed::new("Leave empty for no password");
-            field.secret(ui, &mut server.password);
-        });
+        self.addresses(ui, cx, port);
     }
 
     /// What to type on another device, or to point a phone's camera at.

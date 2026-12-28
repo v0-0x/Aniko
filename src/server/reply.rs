@@ -74,3 +74,16 @@ pub fn only_here(caller: Caller) -> Answer<()> {
         "That can only be changed on the computer Aniko runs on.",
     ))
 }
+
+/// Refuses other devices to delete what can't be brought back, unless they had
+/// to give a password: without one anybody at home could.
+pub fn may_delete(caller: Caller, backend: &Backend) -> Answer<()> {
+    if caller.is_here() || !backend.settings().server.password.is_empty() {
+        return Ok(());
+    }
+    Err(Failure::new(
+        StatusCode::FORBIDDEN,
+        "To delete from other devices, set a network password in Settings › Devices & network \
+         on the computer Aniko runs on. Or delete it there.",
+    ))
+}

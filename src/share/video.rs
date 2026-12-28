@@ -126,6 +126,7 @@ impl Wish {
             method: method(self.text("method")),
             burn: self.number("sub"),
             software: self.text("encoder") == "software",
+            full: false,
         }
     }
 }
@@ -249,11 +250,16 @@ async fn converted(
     Asked { video, wish }: Asked,
 ) -> Answer<Response> {
     let kept = Awake::hold(&b);
-    let begin = move || {
+    let begin = move |left: &_| {
         let settings = &b.settings().transcode;
         let probe = video.probe(&b)?;
-        let plan = wish.how().plan(settings, &probe, false)?;
-        transcode::convert(settings, plan, &probe, &video.input(), wish.time("start"))
+        let start = wish.time("start");
+        let how = How {
+            full: b.server.unsure.has(wish.text("path"), start),
+            ..wish.how()
+        };
+        let plan = how.plan(settings, &probe, false)?;
+        transcode::convert(settings, plan, &probe, &video.input(), start, left)
     };
     Ok(send_converted(begin, kept).await?)
 }
@@ -270,8 +276,12 @@ async fn seek_point(
         let could_copy = plan.copies_video();
         let input = video.input();
         let (start, plan) = transcode::start(settings, plan, &input, probe.clock, wish.time("t"));
+        let is_unsure = could_copy && !plan.copies_video();
+        if is_unsure {
+            b.server.unsure.add(wish.text("path"), start);
+        }
         // Said only when it's another than the player's.
-        let is_changed = how.burn.is_some() || could_copy && !plan.copies_video();
+        let is_changed = how.burn.is_some() || is_unsure;
         Ok(Json(
             if is_changed && how.method != Some(Method::Transcode) {
                 json!({ "start": start, "method": Method::Transcode })
@@ -289,8 +299,9 @@ async fn subtitle(State(b): State<Arc<Backend>>, Asked { video, wish }: Asked) -
     work(b, move |b| {
         let nearby = wish.text("external");
         let text = if nearby.is_empty() {
-            let track = wish.number("index").unwrap_or(0);
-            transcode::embedded_as_vtt(&b.settings().transcode, &video.input(), track)?
+            let index = wish.number("index").unwrap_or(0);
+            let track = transcode::Track::new(video.input(), index, false);
+            (b.server.embedded).whole(&b.settings().transcode, track)?
         } else {
             let path = video.file()?;
             let found = transcode::external_subtitles(path).into_iter();
@@ -356,6 +367,7 @@ async fn open_parts(
             method: method(&wish.method),
             burn: wish.sub,
             software: false,
+            full: false,
         };
         let (settings, input) = (b.settings().transcode.clone(), video.input());
         let probe = video.probe(b)?;

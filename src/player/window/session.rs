@@ -277,7 +277,7 @@ impl Player {
 
     /// Stops downloading what was played from a torrent.
     pub fn forget_torrent(&self) {
-        self.backend.run(|b| b.torrents.streamer.stop());
+        self.backend.run(|b| b.forget_torrent());
     }
 
     /// Nothing of a file may stay: its position would count for the next.

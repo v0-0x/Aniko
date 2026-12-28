@@ -58,12 +58,11 @@ export function network(make) {
     line("Web UI", `Open Aniko in a browser at http://127.0.0.1:${now("server", "port")}`, web),
     onOff("server", "allowLan", "Allow devices on my network", "Open Aniko in a browser on phones, TVs and other computers at home.", true),
     found,
-    allowed &&
-      stack(
-        "Network password",
-        "Asked once per device. Not needed on this computer.",
-        secret("Network password", now("server", "password"), (password) => change("server", "password", password), { autocomplete: "new-password", placeholder: "Leave empty for no password" }),
-      ),
+    stack(
+      "Network password",
+      "Asked once per browser, on this computer too.",
+      secret("Network password", now("server", "password"), (password) => change("server", "password", password), { autocomplete: "new-password", placeholder: "Leave empty for no password" }),
+    ),
     offline,
     line("Port", "The page moves there at once. No restart needed.", field("", now("server", "port"), move(make), { type: "number", min: 1024, max: 65535, "aria-label": "Port", style: { width: "112px" } })),
     trouble,

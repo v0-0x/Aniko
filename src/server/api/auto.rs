@@ -4,14 +4,15 @@ use std::sync::Arc;
 
 use axum::extract::{Path, State};
 use axum::routing::{delete, get, post};
-use axum::{Json, Router};
+use axum::{Extension, Json, Router};
 use serde_json::{Value, json};
 
 use super::Of;
 use super::cards::Cards;
 use crate::anilist::MediaId;
 use crate::backend::Backend;
-use crate::server::reply::{Answer, json};
+use crate::server::guard::Caller;
+use crate::server::reply::{Answer, json, may_delete};
 use crate::settings::TorrentClientKind;
 use crate::torrents::auto::{self, Rule, Verdict};
 use crate::torrents::providers;
@@ -61,7 +62,12 @@ async fn save(State(backend): Of, Json(rule): Json<Rule>) -> Answer<Json<()>> {
     .await
 }
 
-async fn remove(State(backend): Of, Path(id): Path<i64>) -> Answer<Json<()>> {
+async fn remove(
+    State(backend): Of,
+    Extension(caller): Extension<Caller>,
+    Path(id): Path<i64>,
+) -> Answer<Json<()>> {
+    may_delete(caller, &backend)?;
     json(backend, move |b| {
         auto::delete_rule(&b.db, id)?;
         b.changed();

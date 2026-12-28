@@ -30,6 +30,9 @@ final class Program {
     private static final String FILE = "libsabiko.so";
     private static final int KEPT_LINES = 12;
 
+    /** What the program says once the port is its own (src/serve.rs). */
+    private static final String LISTENS = "Sabiko's page: http://localhost:" + PORT;
+
     private static Program instance;
 
     /**
@@ -44,6 +47,8 @@ final class Program {
     /** Open as long as the app lives: the program ends once it's closed. */
     private OutputStream input;
     private Thread listener;
+    /** The one that said it listens. */
+    private volatile Process listening;
 
     private Program(Context context) {
         this.context = context.getApplicationContext();
@@ -121,6 +126,7 @@ final class Program {
                 new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
             for (String line = lines.readLine(); line != null; line = lines.readLine()) {
                 Log.i(TAG, line);
+                if (line.equals(LISTENS)) listening = process;
                 synchronized (said) {
                     said.addLast(line);
                     if (said.size() > KEPT_LINES) said.removeFirst();
@@ -167,8 +173,10 @@ final class Program {
         }, "program-end").start();
     }
 
-    /** Whether it answers. */
+    /** Whether it answers. Another app that has the port never sees the key. */
     boolean isReady() {
+        Process mine = process();
+        if (mine == null || listening != mine) return false;
         HttpURLConnection connection = null;
         try {
             connection = (HttpURLConnection) new URL(ADDRESS + "/api/status").openConnection();

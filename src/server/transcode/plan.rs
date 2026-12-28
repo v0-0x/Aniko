@@ -135,6 +135,9 @@ pub struct How {
     pub burn: Option<usize>,
     /// Without the computer's own encoder.
     pub software: bool,
+    /// The video is converted too, even if the player says it can decode it:
+    /// it doesn't always, and copied video only starts at some places.
+    pub full: bool,
 }
 
 impl How {
@@ -147,6 +150,7 @@ impl How {
     ) -> Result<Plan> {
         let caps = Caps::parse(&self.caps);
         let plan = Plan::new(probe, settings, self.method, self.audio, &caps, in_parts);
+        let plan = if self.full { plan.converted() } else { plan };
         let plan = match self.burn {
             Some(track) => plan.with_burnt(probe, track)?,
             None => plan,
@@ -187,8 +191,9 @@ impl Plan {
             .filter(|method| *method != Method::Direct)
             .unwrap_or_else(|| decide(probe, settings.mode, audio, caps).0);
         // What can be decoded is copied, also when the audio can't be.
+        let may_copy = settings.mode != TranscodeMode::Transcode;
         let video = match probe.video.first() {
-            Some(video) if caps.has(&video.format()) => Video::Copied,
+            Some(video) if may_copy && caps.has(&video.format()) => Video::Copied,
             _ => Video::Converted,
         };
         let audio = audio.min(probe.audio.len().saturating_sub(1));
@@ -244,8 +249,7 @@ impl Plan {
         }
     }
 
-    /// The same for when the keyframe to start at isn't known: converted
-    /// video starts anywhere.
+    /// The same with the video converted, which starts anywhere.
     pub fn converted(self) -> Self {
         let video = match self.video {
             Video::Copied => Video::Converted,
@@ -558,6 +562,22 @@ mod tests {
         assert!(asked.copies_video() && !asked.is_audio_copied);
         let other = plan(&probe, None, "h264", false);
         assert!(!other.copies_video() && !other.is_audio_copied);
+    }
+
+    #[test]
+    fn converts_all_when_its_asked_to() {
+        let probe = file(MKV, "h264", &["aac"]);
+        let mut settings = TranscodeSettings::default();
+        let how = |full| How {
+            method: Some(Method::Transcode),
+            full,
+            ..How::default()
+        };
+        let plan = |how: &How, settings: &_| how.plan(settings, &probe, false).unwrap();
+        assert!(plan(&how(false), &settings).copies_video());
+        assert!(!plan(&how(true), &settings).copies_video());
+        settings.mode = TranscodeMode::Transcode;
+        assert!(!plan(&How::default(), &settings).copies_video());
     }
 
     #[test]

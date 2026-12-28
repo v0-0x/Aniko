@@ -1,5 +1,7 @@
 //! Where in a video a player that asks for a time really starts.
 
+use std::collections::VecDeque;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use super::plan::{Plan, SEEK_MARGIN};
@@ -25,6 +27,38 @@ pub fn start(
     match start_of(settings, &plan, input, clock, at) {
         Some(start) => (start, plan),
         None => (at, plan.converted()),
+    }
+}
+
+/// How many of [`Unsure`] are remembered.
+const KEEP: usize = 64;
+
+/// Where videos were said to start without a keyframe being known there.
+/// Other computers ask for the start first and then for the video, and have
+/// no word for that it has to be converted then.
+#[derive(Default)]
+pub struct Unsure(Mutex<VecDeque<(String, i64)>>);
+
+impl Unsure {
+    fn starts(&self) -> MutexGuard<'_, VecDeque<(String, i64)>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// They say it back with three decimals.
+    fn key(video: &str, start: f64) -> (String, i64) {
+        (video.to_owned(), (start * 1000.0).round() as i64)
+    }
+
+    pub fn add(&self, video: &str, start: f64) {
+        let mut starts = self.starts();
+        starts.push_back(Self::key(video, start));
+        if starts.len() > KEEP {
+            starts.pop_front();
+        }
+    }
+
+    pub fn has(&self, video: &str, start: f64) -> bool {
+        self.starts().contains(&Self::key(video, start))
     }
 }
 
@@ -107,6 +141,18 @@ fn pick(keys: &[f64], at: f64) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn remembers_where_it_isnt_sure() {
+        let unsure = Unsure::default();
+        unsure.add("a", 12.345_678);
+        assert!(unsure.has("a", 12.346));
+        assert!(!unsure.has("a", 12.0) && !unsure.has("b", 12.346));
+        for n in 0..KEEP {
+            unsure.add("b", n as f64);
+        }
+        assert!(!unsure.has("a", 12.346));
+    }
 
     #[test]
     fn starts_at_a_keyframe() {

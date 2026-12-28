@@ -9,6 +9,8 @@ mod login;
 mod page;
 mod proxy;
 mod reply;
+#[cfg(test)]
+mod tests;
 pub mod transcode;
 mod videos;
 
@@ -17,6 +19,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use axum::Router;
+use tempfile::TempDir;
 use tokio::net::TcpListener;
 use tokio::runtime::Runtime;
 use tokio::task::JoinHandle;
@@ -24,7 +27,7 @@ use tokio::task::JoinHandle;
 pub use self::login::random_key;
 
 use self::login::Tries;
-use self::transcode::{Hls, Thumbs};
+use self::transcode::{Embedded, Hls, Thumbs, Unsure};
 use self::videos::Videos;
 use crate::backend::{Backend, NoticeKind};
 use crate::settings::Settings;
@@ -124,6 +127,8 @@ pub struct Server {
     videos: Videos,
     pub hls: Hls,
     pub thumbs: Thumbs,
+    pub embedded: Embedded,
+    pub unsure: Unsure,
     dir: PathBuf,
 }
 
@@ -146,6 +151,8 @@ impl Server {
             videos: Videos::default(),
             hls: Hls::new(dir.join("parts")),
             thumbs: Thumbs::default(),
+            embedded: Embedded::default(),
+            unsure: Unsure::default(),
             dir,
         }
     }
@@ -251,8 +258,10 @@ impl Server {
         Some(session)
     }
 
-    /// Where fonts from videos are kept.
-    fn fonts_dir(&self) -> PathBuf {
-        self.dir.join("fonts")
+    /// A folder for a video's fonts, which goes once that's forgotten.
+    fn make_fonts_dir(&self) -> Result<TempDir> {
+        let dir = self.dir.join("fonts");
+        std::fs::create_dir_all(&dir)?;
+        Ok(tempfile::tempdir_in(dir)?)
     }
 }

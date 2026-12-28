@@ -4,8 +4,9 @@ use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, mpsc as events};
 use std::task::{Context, Poll};
+use std::thread;
 
 use axum::body::{Body, Bytes};
 use axum::http::header::{
@@ -203,18 +204,32 @@ pub fn send_file(
     Ok(response)
 }
 
-/// Answers with a video while ffmpeg makes it. `begin` starts that.
+/// Answers with a video while ffmpeg makes it. `begin` starts that, and is
+/// told when the viewer left.
 pub async fn send_converted(
-    begin: impl FnOnce() -> Result<Conversion> + Send + 'static,
+    begin: impl FnOnce(&events::Receiver<()>) -> Result<Conversion> + Send + 'static,
     kept: impl Send + 'static,
 ) -> Result<Response> {
-    let (sender, chunks) = Chunks::new(move || drop(kept));
+    let (end, ended) = events::channel();
+    let left = end.clone();
+    let (sender, chunks) = Chunks::new(move || {
+        // Nobody listens once it's over.
+        let _ = left.send(());
+        drop(kept);
+    });
     let (told, started) = tokio::sync::oneshot::channel();
-    // One thread for all of it: ffmpeg ends with the one that started it.
-    tokio::task::spawn_blocking(move || match begin() {
-        Ok(conversion) => {
-            if told.send(Ok(())).is_ok() {
-                pump(conversion, u64::MAX, &sender);
+    // One thread from start to end: ffmpeg ends with the one that started it.
+    // Another reads, as that may wait for long when the viewer has left.
+    tokio::task::spawn_blocking(move || match begin(&ended) {
+        Ok(mut conversion) => {
+            if told.send(Ok(())).is_ok()
+                && let Some(output) = conversion.output()
+            {
+                thread::spawn(move || {
+                    pump(output, u64::MAX, &sender);
+                    let _ = end.send(());
+                });
+                let _ = ended.recv();
             }
         }
         Err(e) => {
@@ -333,5 +348,60 @@ mod tests {
         let chunk = chunks.receiver.blocking_recv();
         assert_eq!(&chunk.unwrap().unwrap()[..], b"0123");
         assert!(chunks.receiver.blocking_recv().is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stops_a_conversion_nobody_watches() {
+        use std::os::unix::fs::PermissionsExt;
+        use std::time::{Duration, Instant};
+
+        use super::super::transcode::{How, Input, Probe, convert};
+        use crate::settings::TranscodeSettings;
+
+        let dir = tempfile::tempdir().unwrap();
+        let (program, number) = (dir.path().join("ffmpeg"), dir.path().join("number"));
+        let settings = TranscodeSettings {
+            ffmpeg_path: program.to_string_lossy().into_owned(),
+            ..TranscodeSettings::default()
+        };
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        // One that gives nothing, and one that stops in the middle.
+        for start in ["", "printf video"] {
+            let script = format!(
+                "#!/bin/sh\n{start}\necho $$ > '{}'\nexec sleep 60",
+                number.display()
+            );
+            std::fs::write(&program, script).unwrap();
+            std::fs::set_permissions(&program, PermissionsExt::from_mode(0o700)).unwrap();
+            let settings = settings.clone();
+            let begin = move |left: &_| {
+                let probe = Probe::default();
+                let plan = How::default().plan(&settings, &probe, false)?;
+                convert(&settings, plan, &probe, &Input::file("a"), 0.0, left)
+            };
+            let sending = runtime.spawn(send_converted(begin, ()));
+            let wait_for = |is_so: &dyn Fn() -> bool| {
+                let asked = Instant::now();
+                while !is_so() {
+                    assert!(asked.elapsed() < Duration::from_secs(10), "{start}");
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+            };
+            wait_for(&|| std::fs::read_to_string(&number).is_ok_and(|n| n.ends_with('\n')));
+            let ffmpeg: i32 = std::fs::read_to_string(&number)
+                .unwrap()
+                .trim()
+                .parse()
+                .unwrap();
+            if start.is_empty() {
+                sending.abort();
+            } else {
+                drop(runtime.block_on(sending).unwrap().unwrap());
+            }
+            // SAFETY: only asks whether it's there.
+            wait_for(&|| unsafe { libc::kill(ffmpeg, 0) } != 0);
+            std::fs::remove_file(&number).unwrap();
+        }
     }
 }

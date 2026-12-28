@@ -1,13 +1,12 @@
 //! Playing: a video's file, what's made of it, and how far it was watched.
 
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use axum::extract::{Path, Query, State};
 use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get, post};
+use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -22,7 +21,7 @@ use crate::server::login::random_key;
 use crate::server::proxy;
 use crate::server::reply::{Answer, Failure, json, only_here, work};
 use crate::server::transcode::{self, How, Start};
-use crate::server::videos::{From, Late, Progress, Video, Wanted};
+use crate::server::videos::{From, Late, Progress, Reading, Video, Wanted};
 use crate::settings::Screen;
 use crate::share::{Awake, RemoteFile, Sending};
 use crate::util::{Error, Result};
@@ -39,7 +38,10 @@ pub fn routes() -> Router<Arc<Backend>> {
         .route("/api/video/{key}/start", get(start))
         .route("/api/video/{key}/stream", get(stream))
         .route("/api/video/{key}/parts", post(open_parts))
-        .route("/api/video/{key}/parts/{id}", delete(close_parts))
+        .route(
+            "/api/video/{key}/parts/{id}",
+            get(first_part).delete(close_parts),
+        )
         .route("/api/video/{key}/parts/{id}/{name}", get(part))
         .route("/api/video/{key}/subtitles/{track}", get(subtitles))
         .route("/api/video/{key}/fonts", get(fonts))
@@ -99,7 +101,7 @@ async fn play(
                 return Ok(json!({"isOutside": true}));
             }
         }
-        let video = b.server.videos.add(request, ask.caps == NATIVE)?;
+        let video = b.server.open_video(b, request, ask.caps == NATIVE)?;
         Ok(video.describe(b, &ask.caps))
     })
     .await
@@ -147,10 +149,8 @@ async fn choose_source(
     json(backend, move |b| {
         let source = video.request.sources.get(ask.source);
         let source = source.ok_or_else(|| Error::new("It has no such source."))?;
-        let video = (b.server.videos).add(
-            video.request.at(source.clone(), ask.at.max(0.0)),
-            ask.caps == NATIVE,
-        )?;
+        let request = video.request.at(source.clone(), ask.at.max(0.0));
+        let video = b.server.open_video(b, request, ask.caps == NATIVE)?;
         Ok(video.describe(b, &ask.caps))
     })
     .await
@@ -188,7 +188,7 @@ async fn file(
 ) -> Answer<Response> {
     let video = find(&backend, &key)?;
     work(backend, move |b| {
-        let kept = awake(b, caller);
+        let kept = (awake(b, caller), Reading::of(&video));
         match video.from {
             From::Web(_) => {
                 let target = proxy::parse(video.path())?;
@@ -200,7 +200,8 @@ async fn file(
             }
             From::Torrent => {
                 let reader = b.torrents.streamer.reader(video.path());
-                let gone = || Failure::new(StatusCode::GONE, "Another torrent is playing now.");
+                let gone =
+                    || Failure::new(StatusCode::GONE, "This torrent was stopped. Play it again.");
                 let source = Box::new(reader.ok_or_else(gone)?);
                 Ok(send(&headers, kind_of(video.path()), source, kept))
             }
@@ -249,7 +250,13 @@ async fn start(
     json(backend, move |b| {
         let plan = video.plan(b, &ask.how, false)?;
         let (start, plan) = video.start(b, plan, ask.at);
-        Ok(json!({"start": start, "method": plan.method(), "duration": video.probe(b)?.duration}))
+        Ok(json!({
+            "start": start,
+            "method": plan.method(),
+            // To be asked for again: only so it starts there.
+            "full": !plan.copies_video(),
+            "duration": video.probe(b)?.duration,
+        }))
     })
     .await
 }
@@ -272,6 +279,7 @@ fn read(query: &[(String, String)]) -> Answer<At> {
             audio: number("audio").unwrap_or(0),
             burn: number("burn"),
             software: get("software") == Some("1"),
+            full: get("full") == Some("1"),
             method,
         },
     })
@@ -286,11 +294,11 @@ async fn stream(
 ) -> Answer<Response> {
     let (video, ask) = (find(&backend, &key)?, read(&ask)?);
     let kept = awake(&backend, caller);
-    let begin = move || {
+    let begin = move |left: &_| {
         let settings = &backend.settings().transcode;
         let plan = video.plan(&backend, &ask.how, false)?;
         let (probe, input) = (video.probe(&backend)?, video.input(&backend));
-        transcode::convert(settings, plan, probe, &input, ask.at)
+        transcode::convert(settings, plan, probe, &input, ask.at, left)
     };
     Ok(send_converted(begin, kept).await?)
 }
@@ -331,9 +339,23 @@ async fn open_parts(
             "id": session.id,
             "start": session.start,
             "method": session.method,
+            "full": session.is_full,
             "duration": video.probe(b)?.duration,
             "address": format!("/api/video/{}/parts/{}/index.m3u8", video.key, session.id),
         }))
+    })
+    .await
+}
+
+/// Where in the parts what's still there starts: of a long video the first
+/// ones go.
+async fn first_part(
+    State(backend): Of,
+    Path((_, id)): Path<(String, String)>,
+) -> Answer<Json<f64>> {
+    json(backend, move |b| {
+        let ended = || Error::new("This video has ended.");
+        b.server.hls.starts_at(&id).ok_or_else(ended)
     })
     .await
 }
@@ -364,42 +386,44 @@ async fn part(
 }
 
 #[derive(Deserialize)]
-struct Styled {
+struct Lines {
     #[serde(default)]
     styled: u8,
+    /// Where the player is, in seconds.
+    #[serde(default)]
+    at: f64,
 }
+
+/// Where subtitles start, when not at the video's start, and whether there
+/// are more to come.
+const LINES_FROM: &str = "x-sabiko-from";
+const HAS_MORE: &str = "x-sabiko-more";
 
 async fn subtitles(
     State(backend): Of,
     Path((key, track)): Path<(String, usize)>,
-    Query(ask): Query<Styled>,
+    Query(ask): Query<Lines>,
 ) -> Answer<Response> {
     let video = find(&backend, &key)?;
     work(backend, move |b| {
         let is_styled = ask.styled == 1;
-        let text = video.subtitles(b, track, is_styled)?;
+        let at = if ask.at.is_finite() { ask.at } else { 0.0 };
+        let part = video.subtitles(b, track, is_styled, at)?;
         let kind = if is_styled { "text/plain" } else { "text/vtt" };
-        let kind = [(CONTENT_TYPE, format!("{kind}; charset=utf-8"))];
-        Ok((kind, text).into_response())
+        let headers = [
+            (CONTENT_TYPE.as_str(), format!("{kind}; charset=utf-8")),
+            (LINES_FROM, part.from.to_string()),
+            (HAS_MORE, u8::from(part.has_more).to_string()),
+        ];
+        Ok((headers, part.text).into_response())
     })
     .await
-}
-
-fn fonts_dir(backend: &Backend, video: &Video) -> PathBuf {
-    backend.server.fonts_dir().join(&video.key)
 }
 
 /// The names of the fonts in a video, for its subtitles.
 async fn fonts(State(backend): Of, Path(key): Path<String>) -> Answer<Json<Vec<String>>> {
     let video = find(&backend, &key)?;
-    json(backend, move |b| {
-        if !video.probe(b)?.has_fonts {
-            return Ok(Vec::new());
-        }
-        let settings = &b.settings().transcode;
-        transcode::fonts(settings, &video.input(b), &fonts_dir(b, &video))
-    })
-    .await
+    json(backend, move |b| Ok(video.fonts(b)?.names.clone())).await
 }
 
 async fn font(State(backend): Of, Path((key, name)): Path<(String, String)>) -> Answer<Response> {
@@ -410,7 +434,7 @@ async fn font(State(backend): Of, Path((key, name)): Path<(String, String)>) -> 
         return Err(Failure::missing("There's no such font."));
     }
     work(backend, move |b| {
-        let font = std::fs::read(fonts_dir(b, &video).join(name))?;
+        let font = std::fs::read(video.fonts(b)?.dir.path().join(name))?;
         let headers = [
             (CONTENT_TYPE, "application/octet-stream"),
             (CACHE_CONTROL, "private, max-age=86400"),
