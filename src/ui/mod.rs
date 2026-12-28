@@ -47,8 +47,8 @@ use std::thread;
 use std::time::Duration;
 
 use egui::{
-    Event, Key, KeyboardShortcut, Modifiers, PointerButton, ScrollArea, UiBuilder, ViewportCommand,
-    vec2,
+    Event, Key, KeyboardShortcut, Modifiers, MouseWheelUnit, PointerButton, ScrollArea, UiBuilder,
+    ViewportCommand, vec2,
 };
 
 use crate::anilist::MediaKind;
@@ -115,20 +115,40 @@ impl Visit {
 struct Mine {
     home: Option<Home>,
     revision: Option<u64>,
+    /// When they were asked for last.
+    asked_at: f64,
     task: Option<Task<Home>>,
 }
 
 impl Mine {
-    fn update(&mut self, backend: &Arc<Backend>) {
+    fn update(&mut self, ui: &egui::Context, backend: &Arc<Backend>) {
         if let Some(home) = self.task.as_ref().and_then(Task::take) {
             self.home = Some(home);
             self.task = None;
         }
-        let revision = backend.revision();
-        if self.revision != Some(revision) && self.task.is_none() {
+        if self.task.is_some() {
+            return;
+        }
+        let (revision, now) = (backend.revision(), ui.input(|i| i.time));
+        if self.revision != Some(revision) || self.is_to_ask_again(ui, backend, now) {
             self.revision = Some(revision);
+            self.asked_at = now;
             self.task = Some(backend.run(|b| views::home(b)));
         }
+    }
+
+    /// While some couldn't be looked up, for want of a connection.
+    fn is_to_ask_again(&self, ui: &egui::Context, backend: &Backend, now: f64) -> bool {
+        const PAUSE: f64 = 30.0;
+        let has_unknown = self.home.as_ref().is_some_and(|home| home.unknown > 0);
+        if !has_unknown || backend.settings().offline {
+            return false;
+        }
+        let left = self.asked_at + PAUSE - now;
+        if left > 0.0 {
+            ui.request_repaint_after(Duration::from_secs_f64(left));
+        }
+        left <= 0.0
     }
 }
 
@@ -142,6 +162,9 @@ pub struct App {
     next_visit: u64,
     /// Those gone back from: the last is the first to go forward to.
     left: Vec<Visit>,
+    /// What's to be done from outside the pages.
+    asked: Vec<Action>,
+    turned: Turned,
     mine: Mine,
     theater: Theater,
     toasts: Toasts,
@@ -172,6 +195,8 @@ impl App {
             visits: Vec::new(),
             next_visit: 0,
             left: Vec::new(),
+            asked: Vec::new(),
+            turned: Turned::default(),
             mine: Mine::default(),
             theater: Theater::new(Graphics::new(cc)?),
             toasts: Toasts::default(),
@@ -211,10 +236,10 @@ impl App {
         match wanted {
             Wanted::Page(kind, id) => {
                 self.theater.make_small(ui);
-                self.open(match kind {
+                self.asked.push(Action::Open(match kind {
                     MediaKind::Anime => Route::Anime(id),
                     MediaKind::Manga => Route::MangaEntry(id),
-                });
+                }));
             }
             Wanted::File(path) if is_video(&path) && path.is_file() => {
                 self.theater.play(ui, &self.backend, Play::File(path));
@@ -270,6 +295,7 @@ impl App {
                 self.open(route);
             }
             Action::Back => self.back(ui),
+            Action::Forward => self.visits.extend(self.left.pop()),
             Action::Play(play) => self.theater.play(ui, &self.backend, play),
             Action::LogIn => self.login.open(),
             Action::AddToPlaylist(items) => {
@@ -293,8 +319,15 @@ impl App {
     }
 
     /// Back and forward with Alt and the arrows (Command and the brackets on a
-    /// Mac), or a mouse's buttons. Settings with a comma.
+    /// Mac), or a mouse's buttons. Settings with a comma. Not under a dialog,
+    /// which is about the page that's there.
     fn keys(&mut self, ui: &egui::Context) {
+        if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F11)) {
+            theater::toggle_fullscreen(ui);
+        }
+        if widgets::is_covered(ui) {
+            return;
+        }
         let (back, forward) = if cfg!(target_os = "macos") {
             let command = |key| KeyboardShortcut::new(Modifiers::COMMAND, key);
             (command(Key::OpenBracket), command(Key::CloseBracket))
@@ -308,19 +341,16 @@ impl App {
         let goes_forward = ui.input_mut(|i| {
             i.consume_shortcut(&forward) || i.pointer.button_clicked(PointerButton::Extra2)
         });
-        if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F11)) {
-            theater::toggle_fullscreen(ui);
-        }
         if goes_back {
-            self.back(ui);
-        } else if goes_forward && let Some(visit) = self.left.pop() {
-            self.visits.push(visit);
+            self.asked.push(Action::Back);
+        } else if goes_forward {
+            self.asked.push(Action::Forward);
         }
         let is_settings = |v: &Visit| matches!(v.route, Route::Settings | Route::SettingsAt(_));
         if ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Comma))
             && !self.visits.last().is_some_and(is_settings)
         {
-            self.open(Route::Settings);
+            self.asked.push(Action::Open(Route::Settings));
         }
     }
 
@@ -349,19 +379,11 @@ impl App {
     }
 
     /// Everything larger or smaller, like a browser does it.
-    fn zoom(&self, ui: &egui::Context) {
+    fn zoom(&mut self, ui: &egui::Context) {
         const STEPS: [f32; 9] = [0.7, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0];
         let is_pressed = |key| ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, key));
         let now = self.backend.settings().ui.scale;
-        let turned = ui.input(|i| {
-            let wheel = i.events.iter().map(|event| match event {
-                Event::MouseWheel {
-                    delta, modifiers, ..
-                } if modifiers.command => delta.y,
-                _ => 0.0,
-            });
-            wheel.sum::<f32>()
-        });
+        let turned = ui.input(|i| self.turned.step(&i.events));
         let scale = if is_pressed(Key::Plus) || is_pressed(Key::Equals) || turned > 0.0 {
             STEPS.into_iter().find(|s| *s > now + 0.01)
         } else if is_pressed(Key::Minus) || turned < 0.0 {
@@ -376,12 +398,60 @@ impl App {
     }
 }
 
+/// How far the wheel went with Ctrl since that last made things larger or
+/// smaller, in notches.
+#[derive(Default)]
+struct Turned(f32);
+
+impl Turned {
+    /// Which way to go one step, if it went far enough: 0 when it didn't. A
+    /// touchpad tells of many small movements where a wheel has one notch.
+    fn step(&mut self, events: &[Event]) -> f32 {
+        const NOTCH: f32 = 100.0;
+        for event in events {
+            let Event::MouseWheel {
+                unit,
+                delta,
+                modifiers,
+                ..
+            } = event
+            else {
+                continue;
+            };
+            let by = match unit {
+                MouseWheelUnit::Point => delta.y / NOTCH,
+                MouseWheelUnit::Line | MouseWheelUnit::Page => delta.y,
+            };
+            if !modifiers.command || by * self.0 < 0.0 {
+                self.0 = 0.0;
+            }
+            if modifiers.command {
+                self.0 += by;
+            }
+        }
+        // As far as adding many up comes to a whole one.
+        if self.0.abs() < 0.999 {
+            return 0.0;
+        }
+        std::mem::take(&mut self.0).signum()
+    }
+}
+
+/// What's being typed counts when its page goes, as if it had been left.
+fn end_typing(ui: &egui::Context) {
+    ui.memory_mut(|m| {
+        if let Some(id) = m.focused() {
+            m.surrender_focus(id);
+        }
+    });
+}
+
 impl eframe::App for App {
     fn logic(&mut self, ui: &egui::Context, _: &mut eframe::Frame) {
         self.theater.update(ui, &self.backend);
         let is_in_front = ui.input(|i| i.focused);
         self.backend.notifications.set_in_front(is_in_front);
-        self.mine.update(&self.backend);
+        self.mine.update(ui, &self.backend);
         self.theater.tell(&self.backend);
         Awake::keep(&self.backend, self.theater.is_playing());
         if self.backend.is_restarting() {
@@ -412,16 +482,20 @@ impl eframe::App for App {
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let settings = self.backend.settings();
-        let mut actions = Vec::new();
         let mut goes_back = false;
         if !self.theater.is_full() {
             self.keys(ui.ctx());
         }
-        // Also over a video, which would take the K.
+        let mut actions = std::mem::take(&mut self.asked);
+        let is_closing = ui.input(|i| i.viewport().close_requested());
+        if is_closing || !actions.is_empty() {
+            end_typing(ui.ctx());
+        }
+        // Also over a video, which would take the K, but not over a dialog.
         if ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::K)) {
             self.quick_search = match self.quick_search {
-                Some(_) => None,
-                None => Some(QuickSearch::default()),
+                None if !widgets::is_covered(ui.ctx()) => Some(QuickSearch::default()),
+                _ => None,
             };
         }
         let can_go_back = self.visits.len() > 1;
@@ -532,5 +606,34 @@ impl eframe::App for App {
 
     fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
         visuals.panel_fill.to_normalized_gamma_f32()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn wheel(unit: MouseWheelUnit, by: f32) -> Event {
+        Event::MouseWheel {
+            unit,
+            delta: vec2(0.0, by),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+            modifiers: Modifiers::COMMAND,
+        }
+    }
+
+    #[test]
+    fn a_touchpad_goes_as_far_as_a_wheel() {
+        let mut turned = Turned::default();
+        assert_eq!(turned.step(&[wheel(MouseWheelUnit::Line, 1.0)]), 1.0);
+        assert_eq!(turned.step(&[wheel(MouseWheelUnit::Line, -3.0)]), -1.0);
+        let small = wheel(MouseWheelUnit::Point, 10.0);
+        let steps = (0..25).map(|_| turned.step(std::slice::from_ref(&small)));
+        assert_eq!(steps.sum::<f32>(), 2.0);
+        // Turning back begins anew.
+        assert_eq!(turned.step(&[wheel(MouseWheelUnit::Point, -60.0)]), 0.0);
+        assert_eq!(turned.step(&[wheel(MouseWheelUnit::Point, -60.0)]), -1.0);
+        assert_eq!(turned.step(&[]), 0.0);
     }
 }

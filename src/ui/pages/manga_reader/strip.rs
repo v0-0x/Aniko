@@ -8,7 +8,7 @@ use egui::{
 use super::TOP;
 use super::sheets::Sheets;
 use crate::ui::theme::{self, RADIUS};
-use crate::ui::widgets::focus_line;
+use crate::ui::widgets::{focus_line, has_keys};
 
 /// How wide it is at most.
 const WIDTH: f32 = 768.0;
@@ -76,7 +76,8 @@ impl Strip {
             area = area.vertical_scroll_offset(if is_start { 0.0 } else { at });
             self.heights.clone_from(&heights);
         }
-        let pressed = |key| ui.input_mut(|i| i.consume_key(Modifiers::NONE, key));
+        let has_keys = has_keys(ui.ctx());
+        let pressed = |key| has_keys && ui.input_mut(|i| i.consume_key(Modifiers::NONE, key));
         if pressed(Key::Home) {
             area = area.vertical_scroll_offset(0.0);
         }
@@ -86,7 +87,9 @@ impl Strip {
         }
         let mut seen = Seen::default();
         let shown = area.show(ui, |ui| {
-            scroll_with_keys(ui, view.height());
+            if has_keys {
+                scroll_with_keys(ui, view.height());
+            }
             let size = vec2(ui.available_width(), TOP + total + below);
             let (all, _) = ui.allocate_exact_size(size, Sense::hover());
             let left = all.center().x - width / 2.0;

@@ -48,7 +48,14 @@ pub struct TorrentsPage {
     /// Something the client was asked to do.
     acting: Option<Task<bool>>,
     /// The link being added, while its dialog is open.
-    adding: Option<String>,
+    adding: Option<Adding>,
+}
+
+#[derive(Default)]
+struct Adding {
+    link: String,
+    /// While it's sent to the client.
+    task: Option<Task<bool>>,
 }
 
 impl TorrentsPage {
@@ -175,12 +182,12 @@ impl TorrentsPage {
             None => (),
             Some(Ok(_)) => {
                 if button(ui, Look::Filled, Some(Icon::Plus), "Add magnet").clicked() {
-                    self.adding = Some(String::new());
+                    self.adding = Some(Adding::default());
                 }
             }
             Some(Err(e)) => {
                 if icon_button(ui, Icon::Plus, "Add magnet").clicked() {
-                    self.adding = Some(String::new());
+                    self.adding = Some(Adding::default());
                 }
                 self.help(ui, cx, e);
             }
@@ -287,9 +294,18 @@ impl TorrentsPage {
 
     fn add_dialog(&mut self, ui: &egui::Ui, cx: &Cx<'_>, host: Option<&str>) {
         const WIDTH: f32 = 510.0;
-        let Some(link) = &mut self.adding else {
+        let Some(adding) = &mut self.adding else {
             return;
         };
+        if let Some(is_added) = adding.task.as_ref().and_then(Task::take) {
+            adding.task = None;
+            if is_added {
+                self.adding = None;
+                self.ask_at = ui.input(|i| i.time);
+                return;
+            }
+        }
+        let (link, is_sent) = (&mut adding.link, adding.task.is_some());
         let mut adds = false;
         let response = dialog(ui.ctx(), "add torrent", "Add a torrent", WIDTH, |ui| {
             let whose = host.map_or("your".to_owned(), |host| format!("{host}'s"));
@@ -297,26 +313,29 @@ impl TorrentsPage {
                 format!("Paste a magnet link or .torrent URL. Saves to {whose} library folder.");
             dialog_note(ui, &about);
             let hint = "magnet:?xt=urn:btih:…";
-            icon_field(ui, Icon::Magnet, link, hint, WIDTH).request_focus();
+            icon_field(ui, Icon::Magnet, link, hint, f32::INFINITY).request_focus();
             let has_link = !link.trim().is_empty();
             adds = has_link && ui.input(|i| i.key_pressed(egui::Key::Enter));
             dialog_buttons(ui, |ui| {
-                let add = |ui: &mut egui::Ui| button(ui, Look::Filled, None, "Add");
-                adds |= ui.add_enabled_ui(has_link, add).inner.clicked();
+                let add = Button::new("Add").look(Look::Filled).loading(is_sent);
+                adds |= ui
+                    .add_enabled_ui(has_link, |ui| add.show(ui))
+                    .inner
+                    .clicked();
             });
         });
-        if adds {
-            let link = std::mem::take(link);
+        if adds && !is_sent {
+            let link = link.clone();
             let done = host.map_or("Added to the torrent client".to_owned(), |host| {
                 format!("Sent to {host}'s torrent client")
             });
-            self.acting = Some(cx.backend.attempt(move |b| {
+            adding.task = Some(cx.backend.attempt(move |b| {
                 torrents::add_link(b, &link)?;
                 b.notify(NoticeKind::Success, done);
                 Ok(())
             }));
         }
-        if response.should_close() || adds {
+        if response.should_close() {
             self.adding = None;
         }
     }

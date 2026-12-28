@@ -27,7 +27,7 @@ use crate::playlists::Item;
 use crate::ui::cards::EpisodeAction;
 use crate::ui::cx::{Action, Cx, Page};
 use crate::ui::plugins;
-use crate::ui::widgets::{Button, Look, Size, empty, loading, menu_item, tabs};
+use crate::ui::widgets::{Button, Look, Size, failed, loading, menu_item, tabs};
 use crate::views::{self, EntryView, EpisodeView, Tag};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -159,15 +159,14 @@ impl Page for EntryPage {
         self.update(cx);
         let Some((made_from, view)) = self.view.take() else {
             ui.add_space(200.0);
-            return match self.media.error() {
-                Some(e) => empty(
-                    ui,
-                    Icon::CloudOff,
-                    "Couldn't load this anime",
-                    &e.to_string(),
-                ),
-                None => loading(ui),
+            let Some(e) = self.media.error() else {
+                return loading(ui);
             };
+            let title = "Couldn't load this anime";
+            if failed(ui, title, &e.to_string(), self.media.is_loading()) {
+                self.start(cx, true);
+            }
+            return;
         };
         self.show_view(ui, cx, &view);
         self.view = Some((made_from, view));

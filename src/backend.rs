@@ -618,8 +618,10 @@ impl Backend {
     pub fn unmatch_files(self: &Arc<Self>, files: Vec<LocalFile>) {
         self.attempt(move |b| {
             let text = format!("Unmatched {}", count(files.len(), "file"));
-            b.save_unmatched(files)?;
-            b.notify(NoticeKind::Success, text);
+            b.save_unmatched(files.clone())?;
+            b.offer(text, "Undo", move |b| {
+                b.attempt(move |b| b.save_files(&files));
+            });
             Ok(())
         });
     }

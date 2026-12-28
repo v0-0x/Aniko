@@ -5,6 +5,7 @@ use egui::{Key, Modifiers, PointerButton, Popup, Ui};
 use super::menus::delay_text;
 use super::{Theater, View, is_fullscreen, toggle_fullscreen};
 use crate::ui::cx::Cx;
+use crate::ui::widgets::is_covered;
 
 /// Each jumps to that many tenths of the video.
 const DIGITS: [Key; 10] = [
@@ -22,6 +23,9 @@ const DIGITS: [Key; 10] = [
 
 impl Theater {
     pub(super) fn keys(&mut self, ui: &Ui, cx: &Cx<'_>) {
+        if is_covered(ui.ctx()) {
+            return;
+        }
         // A button clicked before would take the space bar.
         ui.memory_mut(|m| {
             if let Some(id) = m.focused() {

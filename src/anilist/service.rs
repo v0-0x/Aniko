@@ -53,6 +53,11 @@ fn detail_key(id: MediaId) -> String {
     format!("media:{id}")
 }
 
+/// Says that AniList was asked for this one and doesn't have it.
+fn gone_key(id: MediaId) -> String {
+    format!("media-gone:{id}")
+}
+
 fn saved_list_key(kind: MediaKind) -> String {
     format!("collection:{}", kind.as_str())
 }
@@ -748,7 +753,8 @@ impl AniList {
     }
 
     /// Several anime at once: from the cache, the rest from AniList. Those it
-    /// can't be asked for now are as they were known before, or missing.
+    /// can't be asked for now, or doesn't have any more, are as they were known
+    /// before, or missing.
     pub fn media_batch(&self, ids: &[MediaId]) -> HashMap<MediaId, Arc<Media>> {
         let mut found = HashMap::new();
         let mut missing = Vec::new();
@@ -756,6 +762,9 @@ impl AniList {
             match self.db.cached::<Arc<Media>>(&lite_key(*id)) {
                 Some(media) => {
                     found.insert(*id, media);
+                }
+                None if self.is_gone(*id) => {
+                    found.extend(self.known_media(*id).map(|media| (*id, media)));
                 }
                 None => missing.push(*id),
             }
@@ -771,16 +780,30 @@ impl AniList {
             match self.client().search(&params) {
                 Ok(page) => {
                     self.remember(&page.media);
+                    self.remember_gone(chunk, &page.media);
                     found.extend(page.media.into_iter().map(|m| (m.id, m)));
                 }
-                Err(e) => {
-                    crate::log!("anilist: {e}");
-                    let stale = chunk.iter().filter_map(|id| self.known_media(*id));
-                    found.extend(stale.map(|m| (m.id, m)));
+                Err(e) => crate::log!("anilist: {e}"),
+            }
+            for id in chunk {
+                if !found.contains_key(id) {
+                    found.extend(self.known_media(*id).map(|media| (*id, media)));
                 }
             }
         }
         found
+    }
+
+    /// AniList was asked for it lately, and doesn't have it.
+    pub fn is_gone(&self, id: MediaId) -> bool {
+        self.db.cached(&gone_key(id)).unwrap_or(false)
+    }
+
+    fn remember_gone(&self, asked: &[MediaId], got: &[Arc<Media>]) {
+        let is_gone = |id: &&MediaId| !got.iter().any(|media| media.id == **id);
+        let gone = asked.iter().filter(is_gone);
+        self.db
+            .cache_all(gone.map(|id| (gone_key(*id), &true)), DAY);
     }
 
     /// Anime with their links to others, and whether that's all of them: some
@@ -1031,6 +1054,16 @@ mod tests {
             db.set_kv(VIEWER, &viewer).unwrap();
         }
         AniList::new(db)
+    }
+
+    #[test]
+    fn what_anilist_does_not_have_is_told_apart() {
+        let anilist = offline(None);
+        anilist.remember_gone(&[1, 2, 3], &[Arc::new(media(3, 12))]);
+        assert!(anilist.is_gone(2) && !anilist.is_gone(3));
+        // One that was known stays so.
+        let found = anilist.media_batch(&[1, 2]);
+        assert_eq!(found.keys().collect::<Vec<_>>(), [&1]);
     }
 
     #[test]

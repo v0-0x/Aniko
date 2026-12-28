@@ -23,7 +23,9 @@ use crate::providers::Chapter;
 use crate::settings::{MangaSettings, ReadingDirection, ReadingMode};
 use crate::ui::cx::{Action, Cx, Page, Route};
 use crate::ui::theme::{self, Theme};
-use crate::ui::widgets::{Button, Hint, Look, inside, paint_icon, paint_spinner, words};
+use crate::ui::widgets::{
+    Button, Hint, Look, has_keys, inside, is_covered, paint_icon, paint_spinner, words,
+};
 
 /// How long the buttons stay after the mouse was moved.
 const REST: f64 = 2.5;
@@ -133,6 +135,15 @@ impl MangaReaderPage {
         if let Some(open) = &mut self.open {
             open.sheets.update(ui.ctx());
         }
+    }
+
+    /// Why there are no pages, unless they're being asked for again.
+    fn failure(&self) -> Option<String> {
+        if self.reading.is_loading() || self.pages.is_loading() {
+            return None;
+        }
+        let error = self.reading.error().or(self.pages.error())?;
+        Some(error.to_string())
     }
 
     /// Why there are no pages, with a way to ask again.
@@ -281,8 +292,7 @@ impl MangaReaderPage {
             } else {
                 pages = self.show_spread(ui, cx, window, shown);
             }
-        } else if let Some(e) = self.reading.error().or(self.pages.error()) {
-            let text = e.to_string();
+        } else if let Some(text) = self.failure() {
             self.show_failure(ui, cx, &text);
         } else {
             paint_loading(ui, window);
@@ -439,7 +449,7 @@ impl MangaReaderPage {
             (Modifiers::SHIFT, Key::Space, false),
             (Modifiers::NONE, Key::Space, true),
         ];
-        if self.has_menu {
+        if !has_keys(ui.ctx()) {
             return turned;
         }
         for (modifiers, key, is_forward) in keys {
@@ -535,12 +545,12 @@ impl MangaReaderPage {
             let left = std::time::Duration::from_secs_f64(left.min(REST));
             ui.ctx().request_repaint_after(left);
         }
-        left > 0.0 || self.is_on_bar || self.has_menu || self.open.is_none()
+        let is_waited_for = self.has_menu || is_covered(ui.ctx());
+        left > 0.0 || self.is_on_bar || is_waited_for || self.open.is_none()
     }
 
     fn keys(&mut self, ui: &egui::Ui, cx: &mut Cx<'_>) {
-        // They're the menu's while it's open.
-        if self.has_menu {
+        if !has_keys(ui.ctx()) {
             return;
         }
         let pressed = |key| ui.input_mut(|i| i.consume_key(Modifiers::NONE, key));

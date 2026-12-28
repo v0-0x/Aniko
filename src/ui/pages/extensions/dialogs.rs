@@ -52,7 +52,7 @@ impl ExtensionsPage {
         let mut is_done = false;
         let shown = dialog(ui, "install extension", "Install from URL", WIDTH, |ui| {
             dialog_note(ui, "Paste an extension's manifest URL.");
-            let field = icon_field(ui, Icon::Link2, address, HINT, WIDTH);
+            let field = icon_field(ui, Icon::Link2, address, HINT, f32::INFINITY);
             let is_entered = field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
             if !field.has_focus() && !is_entered {
                 field.request_focus();
@@ -213,7 +213,7 @@ fn show_log(ui: &Context, lines: &[LogLine]) -> bool {
         let height = ui.content_rect().height() * 0.6;
         let area = scrolled_at(height).stick_to_bottom(true);
         area.show(ui, |ui| {
-            ui.set_width(LOG_WIDTH);
+            ui.set_width(ui.available_width());
             ui.add_space(EDGE);
             for line in lines {
                 log_line(ui, line, ROW);

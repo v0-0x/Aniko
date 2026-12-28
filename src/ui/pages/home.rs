@@ -3,7 +3,10 @@
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
-use egui::{Align, Frame, Layout, Margin, Rect, RichText, Sense, StrokeKind, Vec2, pos2, vec2};
+use egui::{
+    Align, CursorIcon, Frame, Layout, Margin, Rect, RichText, Role, Sense, StrokeKind, Vec2,
+    WidgetInfo, pos2, vec2,
+};
 use lucide_icons::Icon;
 use serde::{Deserialize, Serialize};
 
@@ -13,7 +16,7 @@ use crate::jobs::Task;
 use crate::player::Play;
 use crate::settings::HomeRow;
 use crate::ui::cards::{self, CONTINUE_WIDTH};
-use crate::ui::cx::{Action, Cx, Page, Route};
+use crate::ui::cx::{Action, Cx, Page, Route, ToolsTab};
 use crate::ui::devices::{self, Around};
 use crate::ui::folder_choice::choose_library;
 use crate::ui::plugins;
@@ -21,8 +24,8 @@ use crate::ui::programs_notice::ProgramsNotice;
 use crate::ui::theme::{self, Theme};
 use crate::ui::updates;
 use crate::ui::widgets::{
-    BAR_HEIGHT, Button, Item, Look, Size, below_empty, button, chip, empty, episode_row, grid,
-    inside, menu, menu_label, menu_line, page_margin, paint_icon, paint_spinner, paint_waiting,
+    BAR_HEIGHT, Button, Item, Look, Size, below_empty, button, chip, empty, episode_row,
+    focus_line, grid, inside, menu, menu_label, menu_line, page_margin, paint_icon, paint_waiting,
     paragraph, row, word_row,
 };
 use crate::util::process::open_folder;
@@ -155,7 +158,10 @@ impl HomePage {
             updates::banner(ui, cx);
             devices::notes(ui, cx, &mut self.around);
             if mine.unknown > 0 {
-                still_unknown(ui, mine.unknown);
+                still_unknown(ui, mine.unknown, cx.settings.offline);
+            }
+            if mine.gone > 0 && gone(ui, mine.gone) {
+                cx.open(Route::LibraryTools(ToolsTab::Folders));
             }
         });
         // Else the art goes up behind the bar.
@@ -392,30 +398,47 @@ fn waiting(ui: &mut egui::Ui) {
     });
 }
 
-/// How many anime AniList wasn't asked about yet.
-fn still_unknown(ui: &mut egui::Ui, count: usize) {
-    let theme = Theme::of(ui.ctx());
-    let what = match count {
-        1 => "1 anime in your library is".to_owned(),
-        n => format!("{n} anime in your library are"),
+/// How many anime AniList couldn't be asked about yet.
+fn still_unknown(ui: &mut egui::Ui, count: usize, is_offline: bool) {
+    let are = if count == 1 { "is" } else { "are" };
+    let until = if is_offline {
+        "not looked up on AniList yet. Turn Offline mode off for that."
+    } else {
+        "still being looked up on AniList."
     };
+    let text = format!("{count} anime in your library {are} {until}");
+    slim_note(ui, "unknown", Icon::RefreshCw, &text);
+}
+
+/// How many aren't on AniList, for the user to match their files again. Says
+/// whether to go there.
+fn gone(ui: &mut egui::Ui, count: usize) -> bool {
+    let are = if count == 1 { "isn't" } else { "aren't" };
+    let text = format!(
+        "{count} anime in your library {are} on AniList any more. Match the files again in Library tools."
+    );
+    let note = slim_note(ui, "gone", Icon::FolderSearch, &text).interact(Sense::click());
+    note.widget_info(|| WidgetInfo::labeled(Role::Link, true, &text));
+    focus_line(ui.painter(), &note);
+    note.on_hover_cursor(CursorIcon::PointingHand).clicked()
+}
+
+/// A line of its own to know about.
+fn slim_note(ui: &mut egui::Ui, name: &str, symbol: Icon, text: &str) -> egui::Response {
+    let theme = Theme::of(ui.ctx());
     ui.add_space(16.0);
     let size = vec2(ui.available_width(), 38.0);
-    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
     let painter = ui.painter();
     let (ground, line) = (theme.over_art(0.03), theme.line());
     painter.rect(rect, 8, ground, line, StrokeKind::Inside);
     let at = rect.left_center() + vec2(20.0, 0.0);
-    paint_spinner(
-        painter,
-        Rect::from_center_size(at, Vec2::splat(14.0)),
-        theme.muted,
-    );
-    let text = format!("{what} still being looked up on AniList.");
+    paint_icon(painter, at, symbol, 14.0, theme.muted);
     let words = rect.shrink2(vec2(12.0, 9.0));
-    inside(ui, "unknown", words.with_min_x(at.x + 15.0), |ui| {
-        paragraph(ui, &text, theme::sans(13.0), theme.muted, 19.5, 1);
+    inside(ui, name, words.with_min_x(at.x + 15.0), |ui| {
+        paragraph(ui, text, theme::sans(13.0), theme.muted, 19.5, 1);
     });
+    response
 }
 
 /// A button on the art.

@@ -52,7 +52,12 @@ impl Login {
         words(ui, text, font, theme.muted, 20.0);
         ui.add_space(16.0);
         let open = Button::new("Open AniList").with(Icon::ExternalLink);
-        if open.look(Look::Filled).wide(WIDTH).show(ui).clicked() {
+        if open
+            .look(Look::Filled)
+            .wide(ui.available_width())
+            .show(ui)
+            .clicked()
+        {
             let client = &cx.settings.anilist.client_id;
             let url = egui::OpenUrl::new_tab(authorize_url(client));
             ui.ctx().open_url(url);
@@ -75,7 +80,9 @@ impl Login {
         let is_entered = field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
         let is_working = self.login.is_loading();
         let can_log_in = !self.code.trim().is_empty() && !is_working;
-        let button = Button::new("Log in").wide(WIDTH).loading(is_working);
+        let button = Button::new("Log in")
+            .wide(ui.available_width())
+            .loading(is_working);
         let show = |ui: &mut Ui| button.show(ui).clicked();
         let is_clicked = ui.add_enabled_ui(can_log_in, show).inner;
         if can_log_in && (is_clicked || is_entered) {

@@ -129,7 +129,7 @@ impl Images {
                 let (path, url) = (images::path(&self.dir, url), url.to_owned());
                 let headers = extension.cloned();
                 let load = move || load(&path, &url, headers.as_ref(), width);
-                entry.state = State::Loading(self.pool.run(load));
+                entry.state = State::Loading(self.pool.run_if_wanted(load));
                 None
             }
             State::Loading(_) | State::Failed { .. } => None,

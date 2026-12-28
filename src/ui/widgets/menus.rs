@@ -9,6 +9,7 @@ use egui::{
 };
 use lucide_icons::Icon;
 
+use super::dialog::is_covered;
 use super::paint::{fit_text, paint_fine_icon, paint_icon};
 use crate::ui::theme::{self, RADIUS, Theme};
 
@@ -40,7 +41,6 @@ pub fn popover(button: &Response, id: Id, width: f32, add: impl FnOnce(&mut Ui))
         ui.set_width(width);
         add(ui);
     });
-    let is_under_dialog = ui.memory(|m| m.top_modal_layer().is_some());
     let pressed_at = ui.input(|i| {
         let is_pressed = i.pointer.primary_pressed();
         is_pressed.then(|| i.pointer.interact_pos()).flatten()
@@ -51,7 +51,7 @@ pub fn popover(button: &Response, id: Id, width: f32, add: impl FnOnce(&mut Ui))
         layer.is_none_or(|layer| layer.order == Order::Background) && !button.rect.contains(at)
     });
     let is_closed = shown.is_some_and(|shown| shown.response.should_close());
-    !is_under_dialog && (is_left || (is_closed && !has_menu))
+    !is_covered(ui) && (is_left || (is_closed && !has_menu))
 }
 
 /// The same without anything in it that opens more, its left side below what

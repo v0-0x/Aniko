@@ -1,8 +1,8 @@
 //! Something to answer or to look at before going on, over everything else.
 
 use egui::{
-    Align, CornerRadius, Frame, Id, Layout, Margin, Modal, ModalResponse, Rect, ScrollArea, Stroke,
-    Ui, UiBuilder, Vec2, vec2,
+    Align, Context, CornerRadius, Frame, Id, Layout, Margin, Modal, ModalResponse, Popup, Rect,
+    ScrollArea, Stroke, Ui, UiBuilder, Vec2, vec2,
 };
 use lucide_icons::Icon;
 
@@ -18,8 +18,25 @@ const BOTTOM: f32 = 20.0;
 const BELOW_TITLE: f32 = 20.0;
 /// The same below its buttons, and above them.
 const AT_BUTTONS: f32 = 14.0;
+/// Between a dialog and the window's edges, at least.
+const AROUND: f32 = 16.0;
+/// In a window lower than that, all of a dialog but its title is scrolled.
+/// Only one where everything is shown larger can be.
+const LOW: f32 = 560.0;
 
-/// `width` is that of what's in it.
+/// Whether a dialog or the search lies over everything else, which has none of
+/// the keys then.
+pub fn is_covered(ui: &Context) -> bool {
+    ui.memory(|m| m.top_modal_layer().is_some())
+}
+
+/// Whether single keys are for the page: nothing is open on it, and no text
+/// is being typed.
+pub fn has_keys(ui: &Context) -> bool {
+    !is_covered(ui) && !Popup::is_any_open(ui) && !ui.text_edit_focused()
+}
+
+/// `width` is that of what's in it, in a window with room for it.
 pub fn dialog(
     ui: &egui::Context,
     name: &str,
@@ -28,6 +45,8 @@ pub fn dialog(
     add: impl FnOnce(&mut Ui),
 ) -> ModalResponse<()> {
     let theme = Theme::of(ui);
+    let window = ui.content_rect().size();
+    let width = width.min(window.x - 2.0 * (AROUND + SIDE));
     let frame = Frame::popup(&ui.global_style())
         .fill(theme.background)
         .corner_radius(CornerRadius::same(10))
@@ -53,9 +72,18 @@ pub fn dialog(
                 ui.set_max_width(width - 40.0);
                 words(ui, title, theme::bold(18.0), theme.text, 28.0);
             });
-            ui.add_space(BELOW_TITLE - ui.spacing().item_spacing.y);
-            add(ui);
-            ui.add_space(BOTTOM - AT_BUTTONS - ui.spacing().item_spacing.y);
+            ui.add_space(-ui.spacing().item_spacing.y);
+            let rest = |ui: &mut Ui| {
+                ui.add_space(BELOW_TITLE);
+                add(ui);
+                ui.add_space(BOTTOM - AT_BUTTONS - ui.spacing().item_spacing.y);
+            };
+            if window.y < LOW {
+                let above = ui.min_rect().height() + SIDE + AT_BUTTONS;
+                dialog_scrolled_at(ui, window.y - 2.0 * AROUND - above, rest);
+            } else {
+                rest(ui);
+            }
         })
 }
 
@@ -75,9 +103,9 @@ pub fn dialog_question(ui: &mut Ui, text: &str) {
 
 /// The middle of a dialog, scrolled where the window is too low for all of it.
 pub fn dialog_scrolled(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
-    const AROUND: f32 = 150.0;
+    const OTHERS: f32 = 150.0;
     let window = ui.ctx().content_rect().height();
-    dialog_scrolled_at(ui, (window * 0.88 - AROUND).max(120.0), add);
+    dialog_scrolled_at(ui, (window * 0.88 - OTHERS).max(120.0), add);
 }
 
 /// The same with a height of its own.
