@@ -71,7 +71,8 @@ fn main() -> ExitCode {
     let is_served = arguments
         .next()
         .is_some_and(|first| first == serve::COMMAND);
-    let ended = if is_served {
+    // Only a program that's built for trying it out has the page.
+    let ended = if server::HAS_PAGE && is_served {
         serve::run(arguments)
     } else {
         start().inspect_err(|e| desktop::say_it_failed(&e.to_string()))

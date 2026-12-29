@@ -37,7 +37,7 @@ pub const ANI_CLI: Program = Program {
 
 pub const FFMPEG: Program = Program {
     name: "ffmpeg",
-    about: "Episode downloads, and converting video for browsers and TVs",
+    about: "Episode downloads, and converting video for your other devices",
     page: "https://ffmpeg.org/download.html",
 };
 

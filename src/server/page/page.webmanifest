@@ -1,9 +1,0 @@
-{
-  "name": "Sabiko",
-  "short_name": "Sabiko",
-  "start_url": "/",
-  "display": "standalone",
-  "background_color": "#0a0a0a",
-  "theme_color": "#0a0a0a",
-  "icons": [{ "src": "logo.png", "sizes": "128x128", "type": "image/png" }]
-}

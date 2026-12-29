@@ -3,11 +3,9 @@
 
 import {
   api, attempt, el, empty, field, fill, filled, grid, icon, iconButton, loading, menu, onHold,
-  picture, plural, query, signed, size, state, word,
+  picture, plural, query, signed, size, word,
 } from "./ui.js";
 import { ignore, match, unmatch } from "./match.js";
-
-const openFolder = (path) => attempt(() => api("computer/open", { folder: path }));
 
 /** A field that shows what fits as it's typed. `filter` keeps its text. */
 export function filterField(text, filter, show) {
@@ -84,7 +82,6 @@ function filesInside(files, chosen) {
 /** Everything of a folder in a card, its files once they're asked for. */
 function folderCard(folder, isOpen, chosen) {
   const { matches } = folder;
-  const { isHere } = state.app;
   const isMatched = matches.length > 0;
   const isSettled = matches.length === 1 && !folder.unmatched && !folder.new;
   const label = isMatched ? "Change match…" : "Match…";
@@ -129,7 +126,6 @@ function folderCard(folder, isOpen, chosen) {
       isSettled ? word("link", label, matchAll, { class: "small" }) : filled("link", label, matchAll, { class: "small" }),
       isMatched && iconButton("unlink", "Unmatch folder", withFiles(unmatch), { class: "small" }),
       folder.files > 0 && iconButton("eyeOff", "Ignore folder (never match or show it)", withFiles(ignore), { class: "small" }),
-      isHere && iconButton("folderOpen", "Open folder", () => openFolder(folder.path), { class: "small" }),
       folder.files > 0 && more,
     ),
   );
@@ -138,7 +134,6 @@ function folderCard(folder, isOpen, chosen) {
       { icon: "link", label, act: matchAll },
       isMatched && { icon: "unlink", label: "Unmatch folder", act: withFiles(unmatch) },
       folder.files > 0 && { icon: "list", label: isOpen.has(folder.path) ? "Hide files" : "Show files", act: turn },
-      isHere && { icon: "folderOpen", label: "Open folder", act: () => openFolder(folder.path) },
       folder.files > 0 && "line",
       folder.files > 0 && { icon: "eyeOff", label: "Ignore folder", act: withFiles(ignore) },
     ]),
@@ -156,7 +151,6 @@ const problemCard = (folder) =>
       "div.of-folder",
       null,
       el("div.what", null, el("span.tile.warning", null, icon("alert")), el("span", null, el("strong", { title: folder.path }, folder.name), el("small.warning", null, folder.problem || "Nothing in it can be played"))),
-      state.app.isHere && iconButton("folderOpen", "Open folder", () => openFolder(folder.path), { class: "small" }),
     ),
   );
 

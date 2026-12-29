@@ -37,9 +37,10 @@ final class Program {
 
     /**
      * Every app here reaches 127.0.0.1, so the program only answers who shows
-     * this.
+     * this. Each start has a new one: if the program ended by itself, a page
+     * that's still open may show the last one to another app on its port.
      */
-    final String key = Secret.make();
+    volatile String key;
 
     private final Context context;
     private final ArrayDeque<String> said = new ArrayDeque<>();
@@ -88,6 +89,7 @@ final class Program {
             endEarlierOnes();
             waitForPort();
         }
+        key = Secret.make();
         ProcessBuilder builder = new ProcessBuilder(
                 file().getPath(), "serve", "--port", String.valueOf(PORT), "--until-input-ends");
         builder.directory(context.getFilesDir()).redirectErrorStream(true);

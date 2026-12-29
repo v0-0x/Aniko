@@ -1,7 +1,7 @@
 // The top of an anime's or a manga's page: its art, what it is, and where it
 // is on the user's list.
 
-import { api, attempt, countdown, el, fill, icon, menu, picture, sentence, state } from "./ui.js";
+import { countdown, el, fill, icon, menu, picture, sentence } from "./ui.js";
 import { finished, formatName, isManga, statusItems, statusName, update } from "./cards.js";
 import { mediaButtons, mediaItems } from "./plugins.js";
 
@@ -124,7 +124,6 @@ export function head(media, play, more) {
   const kind = isManga(media) ? "manga" : "anime";
   const own = mediaItems(media);
   const items = [
-    state.app.isHere && !isManga(media) && media.here > 0 && { icon: "folderOpen", label: "Open folder", act: () => attempt(() => api("computer/open", { id: media.id })) },
     site("AniList", `https://anilist.co/${kind}/${media.id}`),
     media.malId && site("MyAnimeList", `https://myanimelist.net/${kind}/${media.malId}`),
   ].concat(more, own.length > 0 && "line", own);

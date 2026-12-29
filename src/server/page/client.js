@@ -2,7 +2,7 @@
 
 import {
   api, attempt, chip, confirm, countdown, dialog, el, empty, field, filled, go, iconButton, menu, onHold,
-  signed, size, state, word,
+  signed, size, word,
 } from "./ui.js";
 import { polled, redraw } from "./live.js";
 
@@ -93,12 +93,6 @@ export async function torrentClient(root) {
     const act = (one) => (what, files) =>
       attempt(() => api(`torrents/${encodeURIComponent(one.hash)}/${what}`, { files: Boolean(files) })).then(update);
     const add = () => addLink(host, update);
-    const start = async (e) => {
-      e.currentTarget.disabled = true;
-      await attempt(() => api("torrents/start", null), "Torrent client started");
-      update();
-    };
-    const canStart = client && error && !needsLogin && !host && state.app.isHere;
     const seen = torrents.filter(isIn[filter]);
     const choose = (value) => () => {
       filter = value;
@@ -117,7 +111,6 @@ export async function torrentClient(root) {
             "div.buttons",
             null,
             needsLogin && !host && filled("settings2", "Fix login", () => go("/settings?tab=torrents")),
-            canStart && filled("power", "Start client", start),
             isConnected ? filled("plus", "Add magnet", add) : iconButton("plus", "Add magnet", add, { disabled: !client }),
           ),
         ),

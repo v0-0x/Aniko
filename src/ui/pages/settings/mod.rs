@@ -61,7 +61,6 @@ pub struct SettingsPage {
     data: data::DataSection,
     devices: devices::DevicesSection,
     logs: logs::LogsSection,
-    network: network::NetworkSection,
 }
 
 impl SettingsPage {
@@ -209,7 +208,7 @@ impl SettingsPage {
             Section::Manga => manga::show(ui, cx, settings),
             Section::Extensions => extensions::show(ui, cx, settings),
             Section::Devices => self.devices.show(ui, cx, settings),
-            Section::Network => self.network.show(ui, cx, settings),
+            Section::Network => network::show(ui, cx, settings),
             Section::Desktop => desktop::show(ui, cx, settings, &mut self.installed),
             Section::Data => {
                 self.backup.show(ui, cx, &mut settings.backup);

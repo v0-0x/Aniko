@@ -53,13 +53,13 @@ use crate::history::Entry;
 use crate::library::{Host, LocalFile};
 use crate::util::{Error, Result};
 
+use awake::Awake;
 use call::Target;
 use discovery::{Beacon, Discovery};
 use identity::{Asker, Identity};
 use parental::Received;
 use peers::{Peer, Peers, clean_name};
 
-pub use awake::{Awake, Sending};
 pub use devices::{Device, Grant, Question};
 pub use hub::{Hub, Status};
 pub use manga::SharedPage;

@@ -1,9 +1,8 @@
-// What's kept on the computer Aniko runs on: backups of it, the folder it's
-// in, caches, and what went wrong.
+// What's kept on this device: backups of it, caches, and what went wrong.
 
 import { ago, api, attempt, confirm, dialog, el, filled, plural, size, toggle, word } from "./ui.js";
 import { group, line } from "./settingparts.js";
-import { computer, copy, waitForRestart } from "./system.js";
+import { copy, waitForRestart } from "./system.js";
 
 /** Shows what's in a backup, before it's put back. */
 async function askToRestore(file) {
@@ -26,7 +25,7 @@ async function askToRestore(file) {
   });
 }
 
-function backup() {
+export function backup() {
   let hasLogins = false;
   const save = () => {
     const link = el("a", { href: "/api/backup" + (hasLogins ? "?logins=true" : ""), download: "" });
@@ -49,15 +48,8 @@ function backup() {
   );
 }
 
-export function backups() {
-  const dir = el("code");
-  computer().then((found) => (dir.textContent = found.dataDir), () => {});
-  const open = () => attempt(() => api("computer/open", {}));
-  return [backup(), group("Data", null, line("Data folder", "Database, cache and extension storage", dir, word(null, "Open", open, { class: "small quiet" })))];
-}
-
 /** The caches, the watch history and the log. */
-export function kept({ isHere }) {
+export function kept() {
   const clear = (what, done) => () => attempt(() => api(what, undefined, "DELETE"), done).then(count);
   const button = (label, act) => word("trash", label, act, { class: "small danger" });
   const answers = line("Cached entries", null, button("Clear cache", clear("kept/answers", "Cache cleared")));
@@ -79,7 +71,7 @@ export function kept({ isHere }) {
       pictures,
       line("Watch history", "What was watched here and where it stopped, for Continue watching and Stats.", button("Clear history", forget)),
     ),
-    isHere && log(),
+    log(),
   ];
 }
 

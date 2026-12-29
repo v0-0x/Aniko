@@ -9,7 +9,6 @@ import { has } from "./browse.js";
 import { addLibraryFolder } from "./folders.js";
 import { whose } from "./devices.js";
 import { upload } from "./upload.js";
-import { elsewhere } from "./outside.js";
 
 export const scan = () => attempt(() => api("library/scan", { full: false }), "Looking for new files");
 
@@ -47,7 +46,6 @@ function newCard({ media, episodes, isOne, added, path, isWatched }) {
   const show = (anchor) =>
     menu(anchor, [
       { icon: "play", label: "Play", act: () => playFile(path) },
-      elsewhere(fileAt(path)),
       { icon: "info", label: "Anime page", act: () => toPage(media) },
     ]);
   onHold(card, show);
@@ -99,7 +97,6 @@ function onDisk(media, opened) {
     shelf.hosts.length > 0 && "on " + shelf.hosts.join(", "),
   ];
   const { next } = shelf;
-  const openFolder = state.app.isHere && shelf.isHere && (() => attempt(() => api("computer/open", { id: media.id })));
   const toggle = () => {
     if (!opened.delete(media.id)) opened.add(media.id);
     show();
@@ -128,7 +125,6 @@ function onDisk(media, opened) {
         "span",
         null,
         next && el("button.word.small", { onclick: () => playFile(next.path) }, filledIcon("play"), isMovie(media) ? "Play" : `Ep ${next.episode}`),
-        openFolder && iconButton("folderOpen", "Open folder", openFolder, { class: "small" }),
         iconButton(isOpen ? "chevronUp" : "chevronDown", files, toggle, { class: "small" }),
       ),
     );
@@ -136,7 +132,6 @@ function onDisk(media, opened) {
       next && { icon: "play", label: isMovie(media) ? "Play" : `Play episode ${next.episode}`, act: () => playFile(next.path) },
       { icon: "info", label: "Anime page", act: () => toPage(media) },
       { icon: "list", label: files, act: toggle },
-      openFolder && { icon: "folderOpen", label: "Open folder", act: openFolder },
       "line",
     ];
     onHold(line, mediaMenu(media, items));
@@ -156,7 +151,7 @@ export async function library(root) {
     localStorage.setItem("library-look", JSON.stringify(Object.assign(look, changes)));
     update();
   };
-  const { isHere, folders } = state.app;
+  const { folders } = state.app;
 
   /** The kind, the order and the view, in one menu. */
   const views = (found) => (e) => {
@@ -208,8 +203,8 @@ export async function library(root) {
       empty(
         "drive",
         "Choose your library folder",
-        isHere ? "Pick the folder your anime is in." : "Pick the folder your anime is in on the computer Aniko runs on, under Settings › Library.",
-        isHere && filled(null, "Choose a folder", () => addLibraryFolder(folders, save)),
+        "Pick the folder your anime is in.",
+        filled(null, "Choose a folder", () => addLibraryFolder(folders, save)),
       );
     const none = () => empty("drive", "No downloaded anime yet", "Download episodes, or copy video files to your library folder.", word("folderSync", "Scan now", scan));
     const from = (host) => {
@@ -233,8 +228,7 @@ export async function library(root) {
           el(
             "div.buttons",
             null,
-            isHere && state.status.canUpload && iconButton("upload", "Upload", () => upload(isTheirs ? source : null)),
-            hasMine && isHere && folders.length === 1 && iconButton("folderOpen", "Open library folder", () => attempt(() => api("computer/open", { folder: folders[0] }))),
+            state.status.canUpload && iconButton("upload", "Upload", () => upload(isTheirs ? source : null)),
             hasMine && filled("folderSync", isScanning ? "Scanning…" : "Scan", scan, { disabled: isScanning, title: "Scan for new files" }),
           ),
         ),

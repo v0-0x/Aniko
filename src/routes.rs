@@ -78,7 +78,7 @@ pub enum Section {
     Playback,
     Discord,
     Mpv,
-    /// Of videos, for browsers and TVs.
+    /// Of videos, for other devices.
     Conversion,
     Library,
     /// Watching online.

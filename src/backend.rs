@@ -312,7 +312,7 @@ impl Backend {
         self.anilist.viewer().is_some() || Settings::are_saved(&self.db)
     }
 
-    /// Stops downloading what was played from a torrent, unless a browser still
+    /// Stops downloading what was played from a torrent, unless someone still
     /// plays it.
     pub fn forget_torrent(&self) {
         let streamer = &self.torrents.streamer;

@@ -1,9 +1,7 @@
-// Newer versions of Aniko, and what's new in this one. They're installed
-// from the computer it runs on only.
+// Newer versions of Aniko, and what's new in this one.
 
 import { ago, api, attempt, dialog, el, fill, filled, icon, plural, state, word } from "./ui.js";
 import { group, line } from "./settingparts.js";
-import { commandLine, waitForRestart } from "./system.js";
 import { app, whereabouts } from "./shell.js";
 
 /** How often it's asked how an update goes on, in milliseconds. */
@@ -16,28 +14,22 @@ const SEEN = "news-seen";
 /** What a newer version is, and what there's to do about it. */
 function panel(all, isOnHome, look) {
   const { stage, latest, isInstalling } = all;
-  const isReady = stage === "ready";
-  const isWaiting = isReady && (all.command || app);
   const title = {
     idle: `Aniko ${latest.name} is available`,
-    ready: isWaiting ? `Aniko ${latest.name} is ready to install` : `Aniko ${latest.name} is installed`,
+    ready: `Aniko ${latest.name} is ready to install`,
     failed: "Aniko couldn't be updated",
   }[stage] || `Updating to Aniko ${latest.name}`;
   const since = all.changeCount > 0 && `${plural(all.changeCount, "change")} since your version`;
-  const { isHere } = state.app;
-  const texts = stage !== "idle" ? [all.message] : [since, isHere ? !all.canInstall && all.how : "It's installed on the computer Aniko runs on."];
+  const texts = stage !== "idle" ? [all.message] : [since, !all.canInstall && all.how];
   const small = { class: "small" };
   const install = () => attempt(() => api("updates/install", null)).then(look);
-  const restart = async () => {
-    if (await attempt(() => api("updates/restart", null))) waitForRestart();
-  };
   const later = () => attempt(() => api("updates/later", null)).then(look);
   const button = {
     idle: all.canInstall && filled("download", "Update", install, small),
     failed: all.canInstall && filled("retry", "Retry", install, small),
-    ready: app ? filled("download", "Install", () => app.install(), small) : filled("refresh", "Restart Aniko", restart, small),
+    ready: app && filled("download", "Install", () => app.install(), small),
   }[stage];
-  const sign = { idle: icon("raise"), failed: icon("alert"), ready: icon(isWaiting ? "download" : "check") }[stage] || el("i.spinner");
+  const sign = { idle: icon("raise"), failed: icon("alert"), ready: icon("download") }[stage] || el("i.spinner");
   const hasNews = stage === "idle" && (all.changes.length > 0 || all.note);
   const left = all.changeCount - all.changes.length;
   const log = all.log || [];
@@ -48,7 +40,7 @@ function panel(all, isOnHome, look) {
   };
   return el(
     "div.card.update",
-    { class: stage === "failed" ? "failed" : isReady && !isWaiting ? "installed" : "" },
+    { class: stage === "failed" ? "failed" : "" },
     el(
       "div.update-head",
       null,
@@ -58,13 +50,12 @@ function panel(all, isOnHome, look) {
         "span.buttons",
         null,
         hasNews && el("button.word.small.opens", { onclick: turn }, "What's new", icon("chevronDown")),
-        isHere && !isInstalling && button,
-        isHere && isOnHome && !isInstalling && word(null, "Later", later, { class: "small quiet" }),
+        !isInstalling && button,
+        isOnHome && !isInstalling && word(null, "Later", later, { class: "small quiet" }),
       ),
     ),
     isInstalling &&
       el("div.more-of-it", null, el("span.progress", null, el("u", { style: { width: (all.progress || 0) * 100 + "%" } })), log.length > 0 && el("small.printed", null, log[log.length - 1])),
-    all.command && el("div.more-of-it", null, commandLine(all.command)),
     news,
     stage === "failed" && log.length > 0 && el("details.more-of-it", null, el("summary", null, "Output"), el("pre.log", null, log.join("\n"))),
   );
@@ -84,10 +75,9 @@ function followed(box, draw) {
   return box;
 }
 
-/** On Home, for someone who can install it. */
+/** On Home. */
 export function updateBanner() {
   const box = el("section");
-  if (!state.app.isHere) return box;
   return followed(box, (all, look) => {
     const isNews = all.latest && (all.isAvailable || all.stage !== "idle");
     fill(box, isNews && (all.isInstalling || !all.isPutOff) && panel(all, true, look));
@@ -99,7 +89,7 @@ function standing(all) {
   const name = all.latest && all.latest.name;
   if (all.isChecking) return ["", "Checking…"];
   if (all.isInstalling) return ["on", `Updating to ${name}`, all.message];
-  if (all.stage === "ready") return ["good", `${name} installed`, all.message];
+  if (all.stage === "ready") return ["good", `${name} downloaded`, all.message];
   if (all.isAvailable) return ["on", `${name} available`, all.canInstall === false && all.how];
   if (all.latest) return ["good", "Up to date", all.note];
   if (all.error) return ["warning", "Couldn't check"];
@@ -121,7 +111,7 @@ export function updates(make) {
     group(
       "Updates",
       "New versions are offered here and on Home.",
-      make.isHere && make.onOff("updates", "beta", "Beta updates", "Get each new version first, before the stable release. Betas can have rough edges."),
+      make.onOff("updates", "beta", "Beta updates", "Get each new version first, before the stable release. Betas can have rough edges."),
       found,
     ),
   );
@@ -137,7 +127,7 @@ export function updates(make) {
       found,
       line("Status", text, el("span.badge", { class: tone }, says)),
       all.latest && line("Newest version", null, el("a", { href: all.latest.page, target: "_blank", rel: "noopener" }, all.latest.name)),
-      line("Last check", all.isChecking ? "Checking now…" : when, make.isHere && word("refresh", "Check for updates", check, { class: "small", disabled: all.isChecking })),
+      line("Last check", all.isChecking ? "Checking now…" : when, word("refresh", "Check for updates", check, { class: "small", disabled: all.isChecking })),
       all.error && el("div.row-note", null, el("p.bad", null, all.error.what), el("p", null, all.error.hint)),
     );
   });
@@ -165,7 +155,7 @@ async function showNews(seen) {
   });
 }
 
-/** Once per browser after an update. Nothing is new to who never used it. */
+/** Once after an update. Nothing is new to who never used it. */
 export async function showUnseenNews() {
   const seen = localStorage.getItem(SEEN);
   if (seen) return showNews(Number(seen));

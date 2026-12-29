@@ -1,11 +1,11 @@
-//! What Sabiko serves to browsers and to other computers, while the settings
-//! ask for it.
+//! What Sabiko serves: to the user's other computers and TVs while it shares
+//! with them, and in the app for Android the page that this shows.
 
 mod api;
 pub mod body;
 mod guard;
 pub mod home;
-mod login;
+mod keys;
 mod page;
 mod proxy;
 mod reply;
@@ -24,13 +24,11 @@ use tokio::net::TcpListener;
 use tokio::runtime::Runtime;
 use tokio::task::JoinHandle;
 
-pub use self::login::random_key;
+pub use self::keys::random_key;
 
-use self::login::Tries;
 use self::transcode::{Embedded, Hls, Thumbs, Unsure};
 use self::videos::Videos;
 use crate::backend::{Backend, NoticeKind};
-use crate::settings::Settings;
 use crate::share;
 use crate::util::Result;
 
@@ -38,30 +36,22 @@ use crate::util::Result;
 /// file, isn't done on them.
 const THREADS: usize = 2;
 
-/// Every address that's served.
+/// Whether this program has the page: the one in the app for Android does, and
+/// those built for trying things out. What's released for computers doesn't.
+pub const HAS_PAGE: bool = cfg!(any(feature = "android", debug_assertions, test));
+
+/// Every address that's served. A computer only has those of sharing.
 fn router(backend: &Arc<Backend>) -> Router {
-    Router::new()
-        .merge(share::routes(backend))
-        .merge(api::routes())
-        .merge(page::routes())
+    let mut router = Router::new().merge(share::routes(backend));
+    if HAS_PAGE && backend.server.page().is_some() {
+        router = router.merge(api::routes()).merge(page::routes());
+    }
+    router
         .layer(axum::middleware::from_fn_with_state(
             Arc::clone(backend),
             guard::check,
         ))
         .with_state(Arc::clone(backend))
-}
-
-/// Where to listen, if at all: only this computer reaches the first address.
-fn wanted(settings: &Settings) -> Option<SocketAddr> {
-    let network = &settings.server;
-    let is_open = network.allow_lan || settings.sharing.enabled;
-    let ip = if is_open {
-        Ipv4Addr::UNSPECIFIED
-    } else {
-        Ipv4Addr::LOCALHOST
-    };
-    (network.web_ui || settings.sharing.enabled)
-        .then_some(SocketAddr::new(IpAddr::V4(ip), network.port))
 }
 
 /// Serves until it's dropped.
@@ -104,26 +94,20 @@ impl Drop for Listening {
     }
 }
 
-/// How it's served without a window, whatever the settings say: the page is
-/// there then, as nothing else is.
+/// How the page is served, which is only without a window.
 #[derive(Default)]
-pub struct Alone {
+pub struct Page {
+    /// Instead of what the settings say.
     pub port: Option<u16>,
-    pub lan: bool,
-    /// What everyone at this computer has to show then.
+    /// What has to be shown to see it, by anything on this device.
     pub key: Option<String>,
 }
 
 pub struct Server {
-    alone: OnceLock<Alone>,
+    page: OnceLock<Page>,
     listening: Mutex<Option<Listening>>,
     /// Why it isn't, although it should.
     trouble: Mutex<Option<String>>,
-    /// What programs show that Sabiko started.
-    own_key: String,
-    /// A password, with what devices that gave it have.
-    session: Mutex<Option<(String, String)>>,
-    tries: Tries,
     videos: Videos,
     pub hls: Hls,
     pub thumbs: Thumbs,
@@ -142,12 +126,9 @@ impl Server {
         // What's there is from an earlier run.
         let _ = std::fs::remove_dir_all(&dir);
         Self {
-            alone: OnceLock::new(),
+            page: OnceLock::new(),
             listening: Mutex::default(),
             trouble: Mutex::default(),
-            own_key: login::random_key().unwrap_or_default(),
-            session: Mutex::default(),
-            tries: Tries::default(),
             videos: Videos::default(),
             hls: Hls::new(dir.join("parts")),
             thumbs: Thumbs::default(),
@@ -157,46 +138,43 @@ impl Server {
         }
     }
 
-    /// To be called before anything is served.
-    pub fn stand_alone(&self, alone: Alone) {
+    /// Has the page served too. To be called before anything is.
+    pub fn show_page(&self, page: Page) {
         // Only the first counts.
-        let _ = self.alone.set(alone);
+        let _ = self.page.set(page);
     }
 
-    /// The settings to serve by.
-    fn settings(&self, backend: &Backend) -> Arc<Settings> {
-        let settings = backend.settings();
-        let Some(alone) = self.alone.get() else {
-            return settings;
-        };
-        let mut settings = Settings::clone(&settings);
-        let server = &mut settings.server;
-        server.web_ui = true;
-        server.allow_lan |= alone.lan;
-        server.port = self.port(backend);
-        Arc::new(settings)
+    fn page(&self) -> Option<&Page> {
+        self.page.get()
+    }
+
+    /// What the page's requests have to show, if anything.
+    fn key(&self) -> Option<&str> {
+        self.page()?.key.as_deref()
     }
 
     /// Where it's to listen, whether it does or not.
     pub fn port(&self, backend: &Backend) -> u16 {
-        let given = self.alone.get().and_then(|alone| alone.port);
+        let given = self.page().and_then(|page| page.port);
         given.unwrap_or_else(|| backend.settings().server.port)
     }
 
-    /// Whether other programs of this computer have to show that they're
-    /// Sabiko's: its other apps are strangers on a phone or TV.
-    fn needs_key(&self) -> bool {
-        self.key_given().is_some()
-    }
-
-    fn key_given(&self) -> Option<&str> {
-        self.alone.get()?.key.as_deref()
+    /// Where to listen, if at all: other devices only reach it for sharing.
+    fn wanted(&self, backend: &Backend) -> Option<SocketAddr> {
+        let shares = backend.settings().sharing.enabled;
+        let ip = if shares {
+            Ipv4Addr::UNSPECIFIED
+        } else {
+            Ipv4Addr::LOCALHOST
+        };
+        let is_needed = shares || self.page().is_some();
+        is_needed.then(|| SocketAddr::new(IpAddr::V4(ip), self.port(backend)))
     }
 
     /// Listens where the settings say now, or nowhere.
     pub fn follow(&self, backend: &Arc<Backend>) {
         let mut listening = lock(&self.listening);
-        let wanted = wanted(&self.settings(backend));
+        let wanted = self.wanted(backend);
         let before = listening.as_ref().map(|l| l.address);
         if before == wanted {
             return;
@@ -229,33 +207,6 @@ impl Server {
     /// Why it doesn't listen where the settings say.
     pub fn trouble(&self) -> Option<String> {
         lock(&self.trouble).clone()
-    }
-
-    fn own_key(&self) -> &str {
-        self.key_given().unwrap_or(&self.own_key)
-    }
-
-    fn is_own_key(&self, shown: &str) -> bool {
-        let key = self.own_key();
-        !key.is_empty() && !shown.is_empty() && login::is_same(shown, key)
-    }
-
-    /// What devices that gave the password have. `None` only if there can't
-    /// be one: nobody gets in then.
-    fn session(&self, backend: &Backend) -> Option<String> {
-        let settings = backend.settings();
-        let password = &settings.server.password;
-        let mut known = lock(&self.session);
-        if let Some((of, session)) = &*known
-            && of == password
-        {
-            return Some(session.clone());
-        }
-        let session = login::session(&backend.db, password)
-            .inspect_err(|e| crate::log!("server: {e}"))
-            .ok()?;
-        *known = Some((password.clone(), session.clone()));
-        Some(session)
     }
 
     /// A folder for a video's fonts, which goes once that's forgotten.

@@ -5,15 +5,14 @@ use std::sync::Arc;
 
 use axum::extract::{Query, State};
 use axum::routing::{get, post};
-use axum::{Extension, Json, Router};
+use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::Of;
 use crate::backend::Backend;
 use crate::manga;
-use crate::server::guard::Caller;
-use crate::server::reply::{Answer, json, only_here};
+use crate::server::reply::{Answer, json};
 use crate::share::{Folders, Item, Progress, Sent, find_items, find_manga};
 use crate::util::{Error, Result};
 
@@ -45,8 +44,7 @@ fn describe(sent: &Sent) -> Value {
 }
 
 /// Who takes files, and how those that are being sent do.
-async fn show(State(backend): Of, Extension(caller): Extension<Caller>) -> Answer<Json<Value>> {
-    only_here(caller)?;
+async fn show(State(backend): Of) -> Answer<Json<Value>> {
     let sharing = &backend.sharing;
     let takers = sharing.takers();
     let takers = takers
@@ -65,12 +63,7 @@ struct To {
 }
 
 /// The folders there that files can go to.
-async fn folders(
-    State(backend): Of,
-    Extension(caller): Extension<Caller>,
-    Query(to): Query<To>,
-) -> Answer<Json<Folders>> {
-    only_here(caller)?;
+async fn folders(State(backend): Of, Query(to): Query<To>) -> Answer<Json<Folders>> {
     json(backend, move |b| b.sharing.folders_on(b, &to.host)).await
 }
 
@@ -92,12 +85,7 @@ impl Chosen {
 }
 
 /// The files that would be sent.
-async fn look(
-    State(backend): Of,
-    Extension(caller): Extension<Caller>,
-    Json(chosen): Json<Chosen>,
-) -> Answer<Json<Value>> {
-    only_here(caller)?;
+async fn look(State(backend): Of, Json(chosen): Json<Chosen>) -> Answer<Json<Value>> {
     json(backend, move |b| {
         let items = chosen.items(b);
         let items = items
@@ -134,12 +122,7 @@ impl ToSend {
     }
 }
 
-async fn send(
-    State(backend): Of,
-    Extension(caller): Extension<Caller>,
-    Json(ask): Json<Upload>,
-) -> Answer<Json<()>> {
-    only_here(caller)?;
+async fn send(State(backend): Of, Json(ask): Json<Upload>) -> Answer<Json<()>> {
     json(backend, move |b| {
         let items: Result<Vec<_>> = ask.files.into_iter().map(ToSend::item).collect();
         let items = items?;
@@ -151,8 +134,7 @@ async fn send(
     .await
 }
 
-async fn stop(State(backend): Of, Extension(caller): Extension<Caller>) -> Answer<Json<()>> {
-    only_here(caller)?;
+async fn stop(State(backend): Of) -> Answer<Json<()>> {
     backend.sharing.uploads.stop();
     Ok(Json(()))
 }

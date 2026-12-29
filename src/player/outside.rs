@@ -56,8 +56,6 @@ pub struct Outside {
     asked: AtomicU64,
     /// Held by whoever plays: the one before gets to save where it stopped.
     turn: Mutex<()>,
-    /// Why what was asked for last didn't play.
-    trouble: Mutex<Option<String>>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -76,10 +74,6 @@ enum End {
 impl Outside {
     pub fn now(&self) -> Option<Now> {
         lock(&self.playing).as_ref().map(|p| p.now.clone())
-    }
-
-    pub fn trouble(&self) -> Option<String> {
-        lock(&self.trouble).clone()
     }
 
     pub fn command(&self, command: Value) {
@@ -112,10 +106,9 @@ impl Outside {
 /// comes after it if the settings say so.
 pub fn play(backend: &Arc<Backend>, request: Request) {
     let backend = Arc::clone(backend);
-    *lock(&backend.outside.trouble) = None;
     thread::spawn(move || {
         let outside = &backend.outside;
-        let failed = |why| failed(&backend, why);
+        let failed = |why| backend.notify(NoticeKind::Error, why);
         let number = outside.give_way();
         let _turn = lock(&outside.turn);
         let is_wanted = || outside.asked.load(Ordering::SeqCst) == number;
@@ -149,12 +142,6 @@ pub fn play(backend: &Arc<Backend>, request: Request) {
     });
 }
 
-/// Tells the user, also in a browser that waits for it.
-fn failed(backend: &Backend, why: String) {
-    *lock(&backend.outside.trouble) = Some(why.clone());
-    backend.notify(NoticeKind::Error, why);
-}
-
 /// What may help when it stopped before its end, as in Sabiko's window. Waits
 /// for as long as that takes, unless something else is played by then.
 fn go_on(
@@ -182,7 +169,7 @@ fn go_on(
                 Cause::EndedEarly => stop.reason,
                 _ => format!("mpv couldn't play it: {}", stop.reason),
             };
-            failed(backend, text);
+            backend.notify(NoticeKind::Error, text);
             None
         }
     }

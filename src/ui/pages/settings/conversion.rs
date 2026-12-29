@@ -1,4 +1,4 @@
-//! How videos are converted for browsers and TVs that can't play them.
+//! How videos are converted for other devices that can't play them.
 
 use egui::Ui;
 
@@ -12,8 +12,8 @@ use crate::ui::widgets::{Hint, dropdown_of};
 
 pub fn show(ui: &mut Ui, cx: &Cx<'_>, settings: &mut Settings, installed: &mut Installed) {
     let transcode = &mut settings.transcode;
-    let about = "Formats a browser can't play are converted with ffmpeg.";
-    looking::group(ui, "Browsers and TVs", about, |ui| {
+    let about = "Formats a device can't play are converted with ffmpeg.";
+    looking::group(ui, "Your other devices", about, |ui| {
         setting(ui, "Status", "", |ui| {
             let Some(programs) = installed.converters(cx) else {
                 return;

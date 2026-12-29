@@ -179,7 +179,6 @@ export async function api(path, body, method) {
     if (answer.ok) throw new Refused("Aniko answered something odd.", answer.status);
   }
   if (answer.ok) return said;
-  if (said && said.needsPassword) dispatchEvent(new Event("locked"));
   throw new Refused((said && said.error) || text || "That didn't work.", answer.status);
 }
 
