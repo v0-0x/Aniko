@@ -163,7 +163,7 @@ export async function saved(root) {
     const watched = done.filter((one) => one.isWatched);
     const byAnime = (a, b) => (a.media ? a.media.title : a.name).localeCompare(b.media ? b.media.title : b.name) || a.episode - b.episode;
     const room = [used > 0 && `${size(used)} used`, free != null && `${size(free)} free`].filter(Boolean).join(" · ");
-    const turn = (isOn) => attempt(() => api("settings", { sharing: { removeWatched: isOn } }), isOn ? "Watched episodes are removed" : "Watched episodes stay").then(update);
+    const turn = (isOn) => attempt(() => api("settings", { sharing: { removeWatched: isOn } }), isOn ? "From now on, episodes are removed after watching" : "Watched episodes stay").then(update);
     const how = `Open an anime from your computer's library and choose Save. It then plays ${onThisDevice()} without a connection.`;
     redraw(
       root,
