@@ -20,7 +20,7 @@ use crate::jobs::{Pool, Task};
 use crate::library::folders::{self, Folder};
 use crate::library::trash::{Item, Outcome, Trash};
 use crate::library::{
-    self, Catalogue, Index, LocalFile, Numbering, ScanProgress, ScanResult, Scope, Watcher,
+    self, Catalogue, Index, LocalFile, Moves, Numbering, ScanProgress, ScanResult, Scope, Watcher,
 };
 use crate::manga::{self, MangaDownloads};
 use crate::notifications::{self, News, Notifications, Topic};
@@ -34,7 +34,7 @@ use crate::torrents::{self, Torrents};
 use crate::updates::{self, Updates};
 use crate::util::format::{count, file_size};
 use crate::util::{Error, Result, http};
-use crate::{import, paths};
+use crate::{import, paths, playlists};
 
 /// Enough for a page's requests at once, without asking AniList too much.
 const WORKERS: usize = 4;
@@ -564,6 +564,7 @@ impl Backend {
         );
         match result {
             Ok(result) => {
+                self.follow_moves(&result.moves);
                 if let Some(text) = describe(&result) {
                     let news = News {
                         title: "Library".to_owned(),
@@ -595,6 +596,16 @@ impl Backend {
                 self.tell_of(Notice::new(NoticeKind::Error, e.0));
             }
         }
+    }
+
+    /// Has all that's saved of files know where they are now.
+    fn follow_moves(&self, moves: &Moves) {
+        if moves.is_empty() {
+            return;
+        }
+        self.report(playlists::follow(&self.db, moves));
+        self.report(self.trash.follow(moves));
+        self.downloads.follow(moves);
     }
 
     /// Looks for what changed in the library while Sabiko was closed, and

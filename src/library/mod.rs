@@ -25,6 +25,7 @@ use crate::util::text::first_non_empty;
 pub use look::{Identity, Scope, identity};
 pub use matcher::Catalogue;
 pub use missing::Missing;
+pub use moves::Moves;
 pub use numbering::{Numbering, natural_order};
 pub use parse::{
     Parsed, Release, SUBTITLE_EXTENSIONS, is_subtitles, is_video, parse, parse_release,

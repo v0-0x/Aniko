@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde::{Deserialize, Serialize};
 
-use super::{LocalFile, Store, is_subtitles, is_video};
+use super::{LocalFile, Moves, Store, is_subtitles, is_video};
 use crate::db::Db;
 use crate::util::text::composed;
 use crate::util::{Error, Result, files, unix_now};
@@ -159,6 +159,18 @@ impl Trash {
         Ok(outcome)
     }
 
+    /// Has what's in it go back to where its folder is now, and know where it
+    /// is itself if that folder had the trash too.
+    pub fn follow(&self, moves: &Moves) -> Result<()> {
+        let _busy = self.lock();
+        let before = self.load();
+        let items: Vec<Item> = before.iter().map(|item| item.moved(moves)).collect();
+        if items != before {
+            self.save(&items)?;
+        }
+        Ok(())
+    }
+
     /// Deletes what's in it for good.
     pub fn empty(&self) -> Result<Outcome> {
         self.delete(|_| true)
@@ -241,6 +253,25 @@ impl Item {
             deleted_at: unix_now(),
             drive: files::drive_of(trash),
         })
+    }
+
+    /// The same after folders were moved.
+    fn moved(&self, moves: &Moves) -> Self {
+        let mut item = self.clone();
+        let place = |path: &PathBuf| moves.along(path).unwrap_or_else(|| path.clone());
+        item.file.path = place(&item.file.path);
+        let is_at = place(&self.is_at);
+        let went_along = is_at != self.is_at && is_at.exists();
+        if went_along {
+            item.drive = files::drive_of(&is_at);
+            item.is_at = is_at;
+        }
+        let subtitles = self.subtitles.iter().map(|(from, at)| {
+            let at = if went_along { place(at) } else { at.clone() };
+            (place(from), at)
+        });
+        item.subtitles = subtitles.collect();
+        item
     }
 
     /// Whether the drive it's on is there.
@@ -426,6 +457,34 @@ mod tests {
         assert!(!library.path(FOLDER).exists());
         assert_eq!(library.store.all().unwrap().len(), 2);
         assert_eq!(library.trash.items(), []);
+    }
+
+    #[test]
+    fn follows_folders_that_move() {
+        let library = Library::new(&["Old/Show/1.mkv", "Old/Show/1.en.ass", "Old/Show/2.mkv"]);
+        let path = |name| library.path(name);
+        let file = [path("Old/Show/1.mkv")];
+        let put = library.trash.put(&library.store, &[path("Old")], &file);
+        assert_eq!(put.unwrap().done, 1);
+        fs::rename(path("Old"), path("New")).unwrap();
+        let moves = [(path("Old/Show/2.mkv"), path("New/Show/2.mkv"))];
+        library
+            .trash
+            .follow(&Moves::new(moves.into_iter()))
+            .unwrap();
+        let items = library.trash.items();
+        assert_eq!(
+            library.trash.restore(&library.store, &items).unwrap().done,
+            1
+        );
+        assert!(path("New/Show/1.mkv").is_file() && path("New/Show/1.en.ass").is_file());
+        assert!(!path("Old").exists());
+        let files = library.store.all().unwrap();
+        assert!(
+            files
+                .iter()
+                .any(|f| f.path == path("New/Show/1.mkv") && f.media_id == 7)
+        );
     }
 
     #[test]
