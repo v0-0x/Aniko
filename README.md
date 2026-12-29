@@ -27,8 +27,10 @@ with Aniko's *-ko*, and has an orange cog, so that you can have both.
 - **Watching online** with [ani-cli](https://github.com/pystardust/ani-cli) or Aniko's extensions,
   subtitled or dubbed. When a source breaks, the next one goes on from there.
 - **Torrents**: search Nyaa, AnimeTosho and extensions, stream one while it downloads, or hand it to
-  qBittorrent or Transmission. The auto-downloader gets new episodes of what you follow.
-- **Downloads** of episodes and chapters, kept in a queue that goes on after a restart.
+  qBittorrent or Transmission. The auto-downloader gets new episodes of what you follow, replaces
+  those their group fixed, and gets finished shows as a whole season.
+- **Downloads** of episodes and chapters. They go on where they were cut off, also after a restart,
+  and can be paused.
 - **Manga**: extensions, downloads, and a reader with single pages, spreads and a long strip.
 - **Extensions and plugins** from Aniko's marketplace, with permissions you grant. Some need Chrome
   or Chromium.

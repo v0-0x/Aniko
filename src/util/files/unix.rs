@@ -76,18 +76,18 @@ fn is_dating(drive: &libc::statfs) -> bool {
 
 #[cfg(not(target_os = "macos"))]
 fn is_dating(drive: &libc::statfs) -> bool {
-    const EXT: u64 = 0xef53;
-    const BTRFS: u64 = 0x9123_683e;
-    const XFS: u64 = 0x5846_5342;
-    const F2FS: u64 = 0xf2f5_2010;
-    const ZFS: u64 = 0x2fc1_2fc1;
-    const BCACHEFS: u64 = 0xca45_1a4e;
-    const JFS: u64 = 0x3153_464a;
-    const NTFS: u64 = 0x7366_746e;
-    const TMPFS: u64 = 0x0102_1994;
-    const OVERLAY: u64 = 0x794c_7630;
+    const EXT: i128 = 0xef53;
+    const BTRFS: i128 = 0x9123_683e;
+    const XFS: i128 = 0x5846_5342;
+    const F2FS: i128 = 0xf2f5_2010;
+    const ZFS: i128 = 0x2fc1_2fc1;
+    const BCACHEFS: i128 = 0xca45_1a4e;
+    const JFS: i128 = 0x3153_464a;
+    const NTFS: i128 = 0x7366_746e;
+    const TMPFS: i128 = 0x0102_1994;
+    const OVERLAY: i128 = 0x794c_7630;
     // Its sign and size aren't the same on all processors.
-    let kind = drive.f_type as u64 & 0xffff_ffff;
+    let kind = i128::from(drive.f_type) & 0xffff_ffff;
     [
         EXT, BTRFS, XFS, F2FS, ZFS, BCACHEFS, JFS, NTFS, TMPFS, OVERLAY,
     ]

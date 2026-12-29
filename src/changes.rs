@@ -42,6 +42,16 @@ pub const RELEASES: &[Release] = &[
                 page: Some(Route::LibraryTools(ToolsTab::Folders)),
             },
             Change {
+                title: "Downloads that go on",
+                text: "One that was cut off continues where it was, also after a restart, and you can pause it. Manga chapters continue too, with the pages they have.",
+                page: Some(Route::Downloads),
+            },
+            Change {
+                title: "A smarter auto downloader",
+                text: "When a group fixes an episode, the new one replaces it and the old file goes to the trash. Finished shows can come as one torrent, with only the episodes you're missing. AnimeTosho finds releases by resolution again.",
+                page: Some(Route::AutoDownloader),
+            },
+            Change {
                 title: "Subtitles for episodes without any",
                 text: "\"Find subtitles…\" in the player's subtitle menu lists what the releases on AnimeTosho have, in every language, and says which fit your video. They're saved next to it.",
                 page: Some(Route::Library),
