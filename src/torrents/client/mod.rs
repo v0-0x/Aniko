@@ -144,6 +144,11 @@ pub fn is_hash(text: &str) -> bool {
     matches!(text.len(), 40 | 64) && text.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
+/// Why a torrent can't be followed.
+pub fn no_hash(name: &str) -> ClientError {
+    ClientError::Other(format!("{name}: its provider doesn't say its hash"))
+}
+
 /// The client the settings say, with how it's reached.
 pub fn chosen(settings: &Settings) -> Option<(TorrentClientKind, &TorrentClientConfig)> {
     let config = match settings.torrent.default_client {

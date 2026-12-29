@@ -322,6 +322,9 @@ fn add(backend: &Backend, links: &[String], folder: &str) -> Result<()> {
 /// Has this computer's client download some of a torrent's files, unless it has
 /// the torrent already.
 fn add_part(backend: &Backend, media: &Media, part: &Part<'_>) -> Result<(), ClientError> {
+    if !client::is_hash(part.hash) {
+        return Err(client::no_hash(&media.title.romaji));
+    }
     let client = backend.torrents.own_client(&backend.settings())?;
     let list = match client.list() {
         Err(ClientError::Unreachable(_)) => {

@@ -9,7 +9,7 @@ use std::sync::{Arc, LazyLock};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
-use super::client::{ClientError, State, Torrent, TorrentClient};
+use super::client::{ClientError, State, Torrent, TorrentClient, is_hash, no_hash};
 use super::files::is_video;
 use super::{auto, start_own_client};
 use crate::anilist::MediaKind;
@@ -122,6 +122,9 @@ pub fn start(
     old: &LocalFile,
 ) -> Result<bool, ClientError> {
     let (hash, name) = release;
+    if !is_hash(hash) {
+        return Err(no_hash(name));
+    }
     let client = own_client(backend)?;
     let list = match client.list() {
         Err(ClientError::Unreachable(_)) => {
