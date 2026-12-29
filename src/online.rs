@@ -7,6 +7,7 @@ use std::thread;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+use url::Url;
 
 use crate::anicli::{self, Mapping, is_same_query};
 use crate::anilist::{Media, MediaId};
@@ -64,6 +65,31 @@ pub struct Stream {
     pub headers: Headers,
     /// The address of the subtitles; empty when they're in the picture.
     pub subtitles: String,
+}
+
+/// What a part on another host than the stream's is asked with: what those
+/// check, but nothing that's only for the first.
+const FOR_ALL: [&str; 3] = ["referer", "origin", "user-agent"];
+
+impl Stream {
+    /// The headers something of it is asked for with.
+    pub fn headers_for(&self, target: &Url) -> Vec<(&str, &str)> {
+        let is_same = Url::parse(&self.url).is_ok_and(|url| url.origin() == target.origin());
+        let own = self.headers.iter();
+        let own = own.map(|(name, value)| (name.as_str(), value.as_str()));
+        let has_referrer = self
+            .headers
+            .keys()
+            .any(|k| k.eq_ignore_ascii_case("referer"));
+        let referrer = (!self.referrer.is_empty() && !has_referrer)
+            .then_some(("Referer", self.referrer.as_str()));
+        own.chain(referrer)
+            .filter(|(name, _)| {
+                let name = name.to_lowercase();
+                name != "host" && (is_same || FOR_ALL.contains(&name.as_str()))
+            })
+            .collect()
+    }
 }
 
 /// Which of an extension's anime one of AniList's is.

@@ -282,6 +282,7 @@ impl From<Item> for Download {
             error: item.error,
             path: item.output.into(),
             created_at: item.created_at,
+            ..Self::default()
         }
     }
 }

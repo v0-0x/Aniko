@@ -40,6 +40,18 @@ pub fn stop_offline(
     next.handle(request)
 }
 
+/// Whether there's internet to ask: AniList or GitHub answers, whatever they
+/// say.
+pub fn is_online() -> bool {
+    let answers = |url: &&str| {
+        let request = AGENT.head(*url).config();
+        let request = request.timeout_global(Some(Duration::from_secs(10)));
+        request.build().call().is_ok()
+    };
+    let known = ["https://graphql.anilist.co", "https://api.github.com"];
+    known.iter().any(answers)
+}
+
 const MAX_BODY: u64 = 64 << 20;
 
 /// Status codes aren't errors here: AniList explains its failures in the body.

@@ -38,7 +38,7 @@ impl TorrentProvider for AnimeTosho {
     }
 
     fn search(&self, text: &str) -> Result<Vec<TorrentResult>> {
-        let text: String = byte_serialize(text.as_bytes()).collect();
+        let text: String = byte_serialize(whole_words(text).as_bytes()).collect();
         fetch(&format!("qx=1&q={text}"))
     }
 
@@ -74,6 +74,15 @@ impl TorrentProvider for AnimeTosho {
     fn magnet(&self, result: &TorrentResult) -> Result<String> {
         Ok(magnet_of(result))
     }
+}
+
+/// The search only finds whole words, and releases say `1080p`.
+fn whole_words(text: &str) -> String {
+    let words = text.split(' ').map(|word| match word {
+        "2160" | "1080" | "720" | "480" => format!("{word}p"),
+        _ => word.to_owned(),
+    });
+    words.collect::<Vec<_>>().join(" ")
 }
 
 /// Whether what's asked for is there: the episode itself, or anything at all.
@@ -120,6 +129,12 @@ fn read_item(item: Item) -> TorrentResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn asks_for_resolutions_as_releases_write_them() {
+        assert_eq!(whole_words("A Show 1080 batch"), "A Show 1080p batch");
+        assert_eq!(whole_words("Mob Psycho 100 720p"), "Mob Psycho 100 720p");
+    }
 
     #[test]
     fn reads_an_item() {

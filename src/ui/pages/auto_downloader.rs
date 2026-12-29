@@ -550,14 +550,27 @@ impl Editing {
                 },
             ],
         );
-        ui.vertical(|ui| {
-            ui.set_width(half(ui));
-            labeled(ui, "Provider", "", |ui| {
-                let chosen = &mut self.rule.provider;
-                let width = ui.available_width();
-                dropdown_of(ui, "provider", width, chosen, &self.providers);
-            });
-        });
+        beside(
+            ui,
+            [
+                &mut |ui| {
+                    labeled(ui, "Provider", "", |ui| {
+                        let chosen = &mut self.rule.provider;
+                        let width = ui.available_width();
+                        dropdown_of(ui, "provider", width, chosen, &self.providers);
+                    });
+                },
+                &mut |ui| {
+                    let help = "One torrent for all of a finished show";
+                    labeled(ui, "Whole seasons", help, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.set_min_height(36.0);
+                            switch(ui, &mut self.rule.batches);
+                        });
+                    });
+                },
+            ],
+        );
     }
 }
 
@@ -570,7 +583,7 @@ fn words(ui: &mut egui::Ui, name: &str, help: &str, text: &mut String) {
 
 /// What a rule would do with what was found.
 fn candidates_list(ui: &mut egui::Ui, candidates: &[Candidate]) {
-    let is_wanted = |c: &&Candidate| c.verdict == Verdict::Grab;
+    let is_wanted = |c: &&Candidate| c.verdict.is_grab();
     dialog_note(
         ui,
         &match candidates.iter().filter(is_wanted).count() {
@@ -597,7 +610,7 @@ fn candidate_row(ui: &mut egui::Ui, candidate: &Candidate) {
     let theme = Theme::of(ui.ctx());
     let result = &candidate.result;
     let (verdict, color, strength) = match &candidate.verdict {
-        Verdict::Grab => ("Grab", theme.good(), 1.0),
+        Verdict::Grab(_) => ("Grab", theme.good(), 1.0),
         Verdict::Skip(reason) => (reason.as_str(), theme.muted, 0.7),
     };
     let mut painter = ui.painter().clone();

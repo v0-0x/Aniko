@@ -281,6 +281,7 @@ async fn change_download(
 ) -> Answer<Json<Value>> {
     match what.as_str() {
         "cancel" => b.downloads.cancel(&id),
+        "pause" => b.downloads.pause(&id),
         "retry" => b.downloads.retry(&id),
         _ => return Err(Refused::missing("downloads can't do that")),
     }

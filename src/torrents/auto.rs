@@ -7,21 +7,25 @@ use std::sync::{Arc, Mutex, PoisonError};
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
+use super::batch::{self, Batch};
+use super::client::{ClientError, Part};
 use super::release::plain_resolution;
-use super::search::search_words;
+use super::search::{search_words, sorted};
 use super::season::Season;
-use super::{magnet, provider, send};
+use super::{add_part, fixes, magnet, provider, send};
 use crate::anilist::{Media, MediaId, MediaKind};
 use crate::backend::{Backend, NoticeKind};
 use crate::db::{Db, to_json};
-use crate::library;
+use crate::library::{self, LocalFile};
 use crate::notifications::{self, News, Topic};
 use crate::providers::TorrentResult;
 use crate::util::text::{first_non_empty, normalize_title, similarity};
-use crate::util::{Error, Result, unix_now};
+use crate::util::{Error, Result, http, unix_now};
 
 /// How long it's remembered when a release without a date was first seen.
 const FORGET_AFTER: i64 = 7 * 24 * 3600;
+
+const MB: i64 = 1 << 20;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -55,6 +59,8 @@ pub struct Rule {
     pub max_size_mb: i64,
     /// How long after an episode's first release to wait for a better one.
     pub delay_minutes: i64,
+    /// Whether a finished anime may come as a whole season.
+    pub batches: bool,
 }
 
 impl Default for Rule {
@@ -74,6 +80,7 @@ impl Default for Rule {
             min_size_mb: 0,
             max_size_mb: 0,
             delay_minutes: 0,
+            batches: true,
         }
     }
 }
@@ -88,8 +95,24 @@ pub struct Grabbed {
 /// What becomes of a release.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Verdict {
-    Grab,
+    Grab(Take),
     Skip(String),
+}
+
+/// What a release is taken for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Take {
+    Episode,
+    /// To replace the file of the one it fixes.
+    Fix,
+    /// For all the episodes that are missing.
+    Season,
+}
+
+impl Verdict {
+    pub fn is_grab(&self) -> bool {
+        matches!(self, Self::Grab(_))
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -143,7 +166,8 @@ pub fn delete_rule(db: &Db, id: i64) -> Result<()> {
 pub fn grabbed(db: &Db) -> Result<Vec<Grabbed>> {
     let conn = db.conn();
     let mut stmt = conn.prepare_cached(
-        "SELECT title, created_at FROM autodownload_items ORDER BY created_at DESC LIMIT 30",
+        "SELECT title, MAX(created_at) FROM autodownload_items WHERE key NOT LIKE 'fix:%'
+         GROUP BY title ORDER BY 2 DESC LIMIT 30",
     )?;
     let rows = stmt.query_map([], |r| {
         Ok(Grabbed {
@@ -158,21 +182,33 @@ fn key(id: MediaId, episode: i32) -> String {
     format!("{id}:{episode}")
 }
 
-fn was_grabbed(db: &Db, id: MediaId, episode: i32) -> bool {
-    let sql = "SELECT 1 FROM autodownload_items WHERE key = ?1";
-    let found = db
-        .conn()
-        .query_row(sql, [key(id, episode)], |_| Ok(()))
-        .optional();
-    // When it can't be told, rather not than twice.
-    !matches!(found, Ok(None))
+/// The one that has a torrent's hash is for fixes: each is only tried once.
+fn fix_key(hash: &str) -> String {
+    format!("fix:{}", hash.to_lowercase())
 }
 
-fn remember(db: &Db, rule: &Rule, episode: i32, name: &str) -> Result<()> {
+/// The release that was taken for something.
+fn grabbed_as(db: &Db, key: &str) -> Option<String> {
+    let sql = "SELECT title FROM autodownload_items WHERE key = ?1";
+    let found = db.conn().query_row(sql, [key], |r| r.get(0)).optional();
+    // When it can't be told, rather not than twice.
+    found.unwrap_or_else(|_| Some(String::new()))
+}
+
+fn remember(db: &Db, rule: &Rule, key: &str, name: &str) -> Result<()> {
     db.conn().execute(
         "INSERT OR IGNORE INTO autodownload_items(key, rule_id, title, created_at)
          VALUES(?1, ?2, ?3, ?4)",
-        params![key(rule.media_id, episode), rule.id, name, unix_now()],
+        params![key, rule.id, name, unix_now()],
+    )?;
+    Ok(())
+}
+
+/// Notes that an episode is of another release now.
+pub(super) fn rename_grabbed(db: &Db, of: (MediaId, i32), name: &str) -> Result<()> {
+    db.conn().execute(
+        "UPDATE autodownload_items SET title = ?2, created_at = ?3 WHERE key = ?1",
+        params![key(of.0, of.1), name, unix_now()],
     )?;
     Ok(())
 }
@@ -194,20 +230,47 @@ pub fn run(backend: &Backend) -> Result<usize> {
     Ok(added)
 }
 
+/// Goes on with the fixed releases that are on their way.
+pub(super) fn advance_fixes(backend: &Backend) -> Result<()> {
+    match backend.torrents.auto.running.try_lock() {
+        Ok(_running) => fixes::advance(backend),
+        Err(_) => Ok(()),
+    }
+}
+
 /// What a rule would do now, without doing it.
 pub fn test(backend: &Backend, rule: &Rule) -> Result<Vec<Candidate>> {
     let search = Search::new(backend, rule)?;
     let first_seen = backend.torrents.auto.first_seen(&search.results, false);
-    Ok(choose(rule, &search, &first_seen, unix_now()))
+    let mut candidates = choose(rule, &search, &first_seen, unix_now());
+    find_batch(rule, &search, &mut candidates, get_torrent);
+    Ok(candidates)
+}
+
+fn get_torrent(result: &TorrentResult) -> Result<Vec<u8>> {
+    http::get_bytes(&result.download_url)
 }
 
 fn run_rule(backend: &Backend, rule: &Rule) -> Result<usize> {
     let search = Search::new(backend, rule)?;
     let first_seen = backend.torrents.auto.first_seen(&search.results, true);
-    let candidates = choose(rule, &search, &first_seen, unix_now());
+    let mut candidates = choose(rule, &search, &first_seen, unix_now());
+    let singles = candidates.clone();
     let mut added = 0;
-    for Candidate { result, .. } in candidates.iter().filter(|c| c.verdict == Verdict::Grab) {
-        let Some(episode) = result.episode_number else {
+    if let Some(batch) = find_batch(rule, &search, &mut candidates, get_torrent) {
+        match take_batch(backend, rule, &search, &candidates, &batch) {
+            Ok(()) => added += 1,
+            Err(e @ (ClientError::Unreachable(_) | ClientError::Refused(_))) => {
+                return Err(e.into());
+            }
+            Err(e) => {
+                crate::log!("auto downloader: {e}");
+                candidates = singles;
+            }
+        }
+    }
+    for Candidate { result, verdict } in &candidates {
+        let (Verdict::Grab(take), Some(episode)) = (verdict, result.episode_number) else {
             continue;
         };
         let link = match magnet(backend, result) {
@@ -217,22 +280,95 @@ fn run_rule(backend: &Backend, rule: &Rule) -> Result<usize> {
                 continue;
             }
         };
-        // Without a client the other episodes would fail the same way.
-        send(backend, rule.media_id, vec![link])?;
-        remember(&backend.db, rule, episode, &result.name)?;
-        let news = News {
-            title: rule.title.clone(),
-            text: format!("The auto downloader took {}", result.name),
-            topic: Topic::AutoDownload,
-            media: Some((MediaKind::Anime, rule.media_id)),
-            ..News::default()
-        };
-        notifications::record(backend, news, backend.settings().notify.downloads);
-        let text = format!("Auto downloader: added {}", result.name);
-        backend.notify(NoticeKind::Success, text);
+        match take {
+            Take::Episode => {
+                // Without a client the other episodes would fail the same way.
+                send(backend, rule.media_id, vec![link])?;
+                let key = key(rule.media_id, episode);
+                remember(&backend.db, rule, &key, &result.name)?;
+            }
+            Take::Fix => match take_fix(backend, rule, &search, result, &link) {
+                Ok(true) => {}
+                Ok(false) => continue,
+                Err(e) => {
+                    crate::log!("auto downloader: {e}");
+                    continue;
+                }
+            },
+            Take::Season => continue,
+        }
+        tell(backend, rule, &result.name);
         added += 1;
     }
     Ok(added)
+}
+
+/// Says that a release was taken.
+fn tell(backend: &Backend, rule: &Rule, name: &str) {
+    let news = News {
+        title: rule.title.clone(),
+        text: format!("The auto downloader took {name}"),
+        topic: Topic::AutoDownload,
+        media: Some((MediaKind::Anime, rule.media_id)),
+        ..News::default()
+    };
+    notifications::record(backend, news, backend.settings().notify.downloads);
+    let text = format!("Auto downloader: added {name}");
+    backend.notify(NoticeKind::Success, text);
+}
+
+/// Has a season downloaded, or what's missing of it.
+fn take_batch(
+    backend: &Backend,
+    rule: &Rule,
+    search: &Search,
+    candidates: &[Candidate],
+    batch: &Batch,
+) -> Result<(), ClientError> {
+    let is_it = |c: &&Candidate| c.verdict == Verdict::Grab(Take::Season);
+    let Some(Candidate { result, .. }) = candidates.iter().find(is_it) else {
+        return Ok(());
+    };
+    if batch.is_whole {
+        let link = magnet(backend, result)?;
+        send(backend, rule.media_id, vec![link])?;
+    } else {
+        let part = Part {
+            hash: &result.info_hash,
+            torrent: &batch.torrent,
+            files: &batch.files,
+        };
+        add_part(backend, &search.media, &part)?;
+    }
+    for episode in search.missing(rule) {
+        let key = key(rule.media_id, episode);
+        remember(&backend.db, rule, &key, &result.name)?;
+    }
+    tell(backend, rule, &result.name);
+    Ok(())
+}
+
+/// Has a fixed release downloaded. `false` when the client has it already.
+fn take_fix(
+    backend: &Backend,
+    rule: &Rule,
+    search: &Search,
+    result: &TorrentResult,
+    link: &str,
+) -> Result<bool> {
+    let Some(old) = search.file_to_fix(result) else {
+        return Ok(false);
+    };
+    let key = fix_key(&result.info_hash);
+    // Before it's tried: one that fails isn't tried again and again.
+    remember(&backend.db, rule, &key, &result.name)?;
+    let release = (result.info_hash.as_str(), result.name.as_str());
+    let started = fixes::start(backend, &rule.title, release, link, old);
+    if let Err(ClientError::Unreachable(_) | ClientError::Refused(_)) = started {
+        let sql = "DELETE FROM autodownload_items WHERE key = ?1";
+        backend.db.conn().execute(sql, [&key])?;
+    }
+    Ok(started?)
 }
 
 /// What a rule chooses from.
@@ -243,7 +379,13 @@ struct Search {
     progress: i32,
     /// The episodes that are here, or were downloaded before.
     have: HashSet<i32>,
-    grabbed: HashSet<i32>,
+    /// By what's called how.
+    grabbed: HashMap<i32, String>,
+    /// The files that are here, and the fixes that were tried.
+    files: Vec<LocalFile>,
+    tried: HashSet<String>,
+    /// Whether downloads go to this computer.
+    is_here: bool,
     results: Vec<TorrentResult>,
 }
 
@@ -269,23 +411,70 @@ impl Search {
         if let [resolution] = rule.resolutions.as_slice() {
             text = format!("{text} {resolution}");
         }
-        let results = provider(backend, &rule.provider).search(&text)?;
-        let numbers: HashSet<i32> = results.iter().filter_map(|r| r.episode_number).collect();
+        let provider = provider(backend, &rule.provider);
+        let mut results = provider.search(&text)?;
+        if rule.batches && media.status == "FINISHED" && media.length() > Some(1) {
+            // Many episodes may keep it off the first page.
+            match provider.search(&format!("{text} batch")) {
+                Ok(batches) => results.extend(batches),
+                Err(e) => crate::log!("auto downloader: {e}"),
+            }
+            results = sorted(results);
+        }
+        let numbers = results.iter().filter_map(|r| r.episode_number);
+        let numbers: HashSet<i32> = numbers.chain(1..=media.length().unwrap_or(0)).collect();
+        let grabbed = numbers.into_iter().filter_map(|n| {
+            let name = grabbed_as(&backend.db, &key(rule.media_id, n))?;
+            Some((n, name))
+        });
+        let index = backend.files();
+        let host = backend.sharing.download_host(backend);
+        let hashes = results.iter().map(|r| r.info_hash.to_lowercase());
         Ok(Self {
+            grabbed: grabbed.collect(),
+            files: index.own(rule.media_id).cloned().collect(),
+            tried: hashes
+                .filter(|hash| grabbed_as(&backend.db, &fix_key(hash)).is_some())
+                .collect(),
+            is_here: host.is_ok_and(|host| host.is_none()),
             season: Season::of(&media, &title),
             title,
             progress: entry.map_or(0, |e| e.progress),
-            have: backend
-                .files()
-                .episodes(rule.media_id)
-                .into_iter()
-                .collect(),
-            grabbed: numbers
-                .into_iter()
-                .filter(|n| was_grabbed(&backend.db, rule.media_id, *n))
-                .collect(),
+            have: index.episodes(rule.media_id).into_iter().collect(),
             media,
             results,
+        })
+    }
+
+    /// The episodes the rule wants that aren't here or on their way.
+    fn missing(&self, rule: &Rule) -> Vec<i32> {
+        let first = match rule.episode_type {
+            Wanted::Recent => self.progress + 1,
+            Wanted::All => 1,
+        };
+        let all = first..=self.media.length().unwrap_or(0);
+        all.filter(|n| !self.have.contains(n) && !self.grabbed.contains_key(n))
+            .collect()
+    }
+
+    /// The file a release is a fixed one of, if it was downloaded by a rule
+    /// and is still called as it was.
+    fn file_to_fix(&self, result: &TorrentResult) -> Option<&LocalFile> {
+        let episode = result.episode_number?;
+        let before = self.grabbed.get(&episode)?;
+        let version = fixes::version(&result.name);
+        let is_newer = version > fixes::version(before);
+        let is_known = !result.info_hash.is_empty();
+        let is_tried = self.tried.contains(&result.info_hash.to_lowercase());
+        let is_it = is_newer && is_known && !is_tried && self.is_here;
+        if !is_it || !fixes::is_same_release(&result.name, before) {
+            return None;
+        }
+        self.files.iter().find(|file| {
+            let name = file.name();
+            file.episode == episode
+                && fixes::is_same_release(&name, before)
+                && fixes::version(&name) < version
         })
     }
 }
@@ -326,11 +515,20 @@ fn choose(rule: &Rule, search: &Search, published: &[i64], now: i64) -> Vec<Cand
         .collect();
 
     let mut best: BTreeMap<i32, usize> = BTreeMap::new();
+    let mut fixed: BTreeMap<i32, usize> = BTreeMap::new();
     let mut first_out: HashMap<i32, i64> = HashMap::new();
     for (index, result) in results.iter().enumerate() {
         let (None, Some(episode)) = (&skipped[index], result.episode_number) else {
             continue;
         };
+        if search.have.contains(&episode) || search.grabbed.contains_key(&episode) {
+            // It's a fix.
+            let current = fixed.entry(episode).or_insert(index);
+            if fixes::version(&result.name) > fixes::version(&results[*current].name) {
+                *current = index;
+            }
+            continue;
+        }
         let out = first_out.entry(episode).or_insert(published[index]);
         *out = (*out).min(published[index]);
         let current = best.entry(episode).or_insert(index);
@@ -349,10 +547,12 @@ fn choose(rule: &Rule, search: &Search, published: &[i64], now: i64) -> Vec<Cand
             let left = rule.delay_minutes * 60 - waited;
             let verdict = match skipped {
                 Some(reason) => Verdict::Skip(reason),
+                None if fixed.get(&episode) == Some(&index) => Verdict::Grab(Take::Fix),
+                None if fixed.contains_key(&episode) => Verdict::Skip("Worse release".into()),
                 None if rule.delay_minutes > 0 && left > 0 => {
                     Verdict::Skip(format!("Waiting ({} min)", (left + 59) / 60))
                 }
-                None if best.get(&episode) == Some(&index) => Verdict::Grab,
+                None if best.get(&episode) == Some(&index) => Verdict::Grab(Take::Episode),
                 None => Verdict::Skip("Worse release".into()),
             };
             Candidate {
@@ -361,20 +561,65 @@ fn choose(rule: &Rule, search: &Search, published: &[i64], now: i64) -> Vec<Cand
             }
         })
         .collect();
-    candidates.sort_by_key(|c| (c.result.episode_number, c.verdict != Verdict::Grab));
+    candidates.sort_by_key(|c| (c.result.episode_number, !c.verdict.is_grab()));
     candidates
 }
 
-/// Why the rule doesn't want a release, or `None` when it does.
-fn skip(rule: &Rule, search: &Search, last: i32, result: &TorrentResult) -> Option<String> {
-    const MB: i64 = 1 << 20;
-    let because = |reason: &str| Some(reason.to_owned());
-    if result.is_batch {
-        return because("Batch");
+/// Finds one torrent for all that's missing of a finished anime, and says so
+/// in the verdicts. The episodes one by one aren't wanted then.
+fn find_batch(
+    rule: &Rule,
+    search: &Search,
+    candidates: &mut [Candidate],
+    get: impl Fn(&TorrentResult) -> Result<Vec<u8>>,
+) -> Option<Batch> {
+    /// How many of the best are looked into.
+    const TRIED: usize = 3;
+    let missing = search.missing(rule);
+    if !rule.batches || search.media.status != "FINISHED" || missing.len() < 2 {
+        return None;
     }
-    let Some(episode) = result.episode_number else {
-        return because("No episode number");
-    };
+    let mut fitting = Vec::new();
+    for (index, candidate) in candidates.iter_mut().enumerate() {
+        if candidate.result.is_batch {
+            match unfit(rule, search, &candidate.result) {
+                Some(reason) => candidate.verdict = Verdict::Skip(reason),
+                None => fitting.push(index),
+            }
+        }
+    }
+    fitting.sort_by_key(|index| rank(rule, &candidates[*index].result));
+    let limits = [rule.min_size_mb * MB, rule.max_size_mb * MB];
+    let mut found = None;
+    for index in fitting.into_iter().take(TRIED) {
+        let Candidate { result, verdict } = &mut candidates[index];
+        let batch = get(result)
+            .map_err(|_| "No torrent file")
+            .and_then(|torrent| batch::read(torrent, &search.media, &missing, limits));
+        match batch {
+            Ok(batch) if batch.is_whole || (search.is_here && !result.info_hash.is_empty()) => {
+                *verdict = Verdict::Grab(Take::Season);
+                found = Some(batch);
+                break;
+            }
+            Ok(_) => *verdict = Verdict::Skip("Has more than what's missing".into()),
+            Err(reason) => *verdict = Verdict::Skip(reason.into()),
+        }
+    }
+    if found.is_some() {
+        for Candidate { result, verdict } in candidates {
+            let is_in_it = result.episode_number.is_some_and(|n| missing.contains(&n));
+            if is_in_it && *verdict == Verdict::Grab(Take::Episode) {
+                *verdict = Verdict::Skip("In the batch".into());
+            }
+        }
+    }
+    found
+}
+
+/// Why a release isn't one the rule is for, whatever is in it.
+fn unfit(rule: &Rule, search: &Search, result: &TorrentResult) -> Option<String> {
+    let because = |reason: &str| Some(reason.to_owned());
     if result.seeders < rule.min_seeders {
         return because("Too few seeders");
     }
@@ -401,6 +646,21 @@ fn skip(rule: &Rule, search: &Search, last: i32, result: &TorrentResult) -> Opti
     if let Some(term) = rule.exclude_terms.iter().find(is_in) {
         return Some(format!("Has {term}"));
     }
+    None
+}
+
+/// Why the rule doesn't want a release for an episode, or `None` when it does.
+fn skip(rule: &Rule, search: &Search, last: i32, result: &TorrentResult) -> Option<String> {
+    let because = |reason: &str| Some(reason.to_owned());
+    if result.is_batch {
+        return because("Batch");
+    }
+    let Some(episode) = result.episode_number else {
+        return because("No episode number");
+    };
+    if let Some(reason) = unfit(rule, search, result) {
+        return Some(reason);
+    }
     // One whose size isn't known (0) passes.
     if result.size > 0 && result.size < rule.min_size_mb * MB {
         return because("Too small");
@@ -414,11 +674,23 @@ fn skip(rule: &Rule, search: &Search, last: i32, result: &TorrentResult) -> Opti
     if rule.episode_type == Wanted::Recent && episode <= search.progress {
         return because("Watched");
     }
+    if search.file_to_fix(result).is_some() {
+        return None;
+    }
     if search.have.contains(&episode) {
         return because("In library");
     }
-    if search.grabbed.contains(&episode) {
+    if search.grabbed.contains_key(&episode) {
         return because("Already grabbed");
+    }
+    let version = fixes::version(&result.name);
+    let is_fixed = search.results.iter().any(|other| {
+        fixes::version(&other.name) > version
+            && fixes::is_same_release(&other.name, &result.name)
+            && unfit(rule, search, other).is_none()
+    });
+    if is_fixed {
+        return because("Newer version out");
     }
     None
 }
@@ -460,7 +732,10 @@ fn last_episode(media: &Media, now: i64) -> i32 {
 
 #[cfg(test)]
 mod tests {
+    use std::slice;
+
     use super::*;
+    use crate::torrents::files::tests::torrent;
     use crate::torrents::release::describe;
     use crate::torrents::season::tests::anime;
 
@@ -485,7 +760,10 @@ mod tests {
             title: "Frieren".into(),
             progress: 1,
             have: HashSet::from([3]),
-            grabbed: HashSet::from([4]),
+            grabbed: HashMap::from([(4, "[A] Frieren - 04 [1080p]".to_owned())]),
+            files: Vec::new(),
+            tried: HashSet::new(),
+            is_here: true,
             results,
         }
     }
@@ -496,7 +774,7 @@ mod tests {
             .into_iter()
             .map(|c| {
                 let verdict = match c.verdict {
-                    Verdict::Grab => "Grab".to_owned(),
+                    Verdict::Grab(_) => "Grab".to_owned(),
                     Verdict::Skip(reason) => reason,
                 };
                 (c.result.name, verdict)
@@ -588,10 +866,142 @@ mod tests {
         saved.enabled = false;
         save_rule(&db, &saved).unwrap();
         assert_eq!(rules(&db).unwrap(), [saved.clone()]);
-        remember(&db, &saved, 2, "two").unwrap();
-        assert!(was_grabbed(&db, 154_587, 2) && !was_grabbed(&db, 154_587, 3));
-        assert_eq!(grabbed(&db).unwrap()[0].name, "two");
+        assert!(saved.batches);
+        for episode in [2, 3] {
+            remember(&db, &saved, &key(154_587, episode), "two").unwrap();
+        }
+        remember(&db, &saved, &fix_key("AB"), "three").unwrap();
+        let of = |episode| grabbed_as(&db, &key(154_587, episode));
+        assert_eq!((of(2), of(4)), (Some("two".into()), None));
+        assert!(grabbed_as(&db, "fix:ab").is_some());
+        let names = || -> Vec<_> { grabbed(&db).unwrap().into_iter().map(|g| g.name).collect() };
+        assert_eq!(names(), ["two"]);
+        rename_grabbed(&db, (154_587, 2), "two v2").unwrap();
+        assert_eq!((names().len(), of(2)), (2, Some("two v2".into())));
         delete_rule(&db, 1).unwrap();
         assert!(rules(&db).unwrap().is_empty());
+    }
+
+    fn local(name: &str, episode: i32) -> LocalFile {
+        LocalFile {
+            path: format!("/anime/Frieren/{name}").into(),
+            media_id: 1,
+            episode,
+            ..LocalFile::default()
+        }
+    }
+
+    fn takes(rule: &Rule, search: &Search) -> Vec<(String, Take)> {
+        let published = vec![NOW - 600; search.results.len()];
+        let candidates = choose(rule, search, &published, NOW).into_iter();
+        candidates
+            .filter_map(|c| match c.verdict {
+                Verdict::Grab(take) => Some((c.result.name, take)),
+                Verdict::Skip(_) => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn takes_a_fixed_release_for_the_file_it_fixes() {
+        let rule = Rule::default();
+        let fix = "[A] Frieren - 04v2 [1080p] [99999999].mkv";
+        let results = vec![
+            release("[A] Frieren - 04 [1080p]", 50),
+            release(fix, 5),
+            release("[A] Frieren - 04v2 [720p]", 50),
+            release("[B] Frieren - 04v3 [1080p]", 50),
+            release("[A] Frieren - 03v2 [1080p]", 50),
+            release("[A] Frieren - 02 [1080p]", 50),
+            release("[A] Frieren - 02 REPACK [1080p]", 1),
+        ];
+        let mut search = search(results);
+        let first = ("[A] Frieren - 02 REPACK [1080p]".to_owned(), Take::Episode);
+        // It isn't here yet, or was renamed.
+        assert_eq!(takes(&rule, &search), slice::from_ref(&first));
+        search.files = vec![local("Frieren 4.mkv", 4)];
+        assert_eq!(takes(&rule, &search), slice::from_ref(&first));
+
+        search.files = vec![local("[A] Frieren - 04 [1080p][ABCD1234].mkv", 4)];
+        let both = [first.clone(), (fix.to_owned(), Take::Fix)];
+        assert_eq!(takes(&rule, &search), both);
+        // Not again, nor for one that's watched or on another computer.
+        let mut tried = Search {
+            tried: HashSet::from([fix.to_lowercase()]),
+            ..search
+        };
+        assert_eq!(takes(&rule, &tried), slice::from_ref(&first));
+        tried.tried.clear();
+        tried.is_here = false;
+        assert_eq!(takes(&rule, &tried), [first]);
+        tried.is_here = true;
+        tried.progress = 4;
+        assert!(takes(&rule, &tried).is_empty());
+    }
+
+    #[test]
+    fn takes_one_torrent_for_a_finished_season() {
+        let files = |numbers: std::ops::RangeInclusive<i32>| -> Vec<(String, u64)> {
+            numbers
+                .map(|n| (format!("[A] Frieren - {n:02}.mkv"), 700 << 20))
+                .collect()
+        };
+        let get = |result: &TorrentResult| match result.name.as_str() {
+            "[A] Frieren (01-12) [1080p]" => Ok(torrent("Frieren", &files(1..=12))),
+            "[A] Frieren (01-06) [1080p]" => Ok(torrent("Frieren", &files(1..=6))),
+            _ => Err(Error::new("404")),
+        };
+        let results = vec![
+            release("[A] Frieren - 02 [1080p]", 500),
+            release("[A] Frieren (01-06) [1080p]", 100),
+            release("[A] Frieren (01-12) [1080p]", 50),
+            release("[A] Frieren (01-12) [1080p][HEVC]", 70),
+            release("[A] Frieren S2 (01-12) [1080p]", 90),
+            release("[B] Frieren (01-12) [1080p]", 90),
+        ];
+        let mut rule = Rule {
+            release_groups: vec!["A".into()],
+            ..Rule::default()
+        };
+        let mut found = search(results);
+        let look = |rule: &Rule, search: &Search| {
+            let published = vec![NOW - 600; search.results.len()];
+            let mut candidates = choose(rule, search, &published, NOW);
+            let batch = find_batch(rule, search, &mut candidates, get);
+            let verdicts = candidates.into_iter().map(|c| match c.verdict {
+                Verdict::Grab(take) => format!("{take:?}"),
+                Verdict::Skip(reason) => reason,
+            });
+            (batch, verdicts.collect::<Vec<_>>())
+        };
+        // Those that air come one by one.
+        assert_eq!(look(&rule, &found).1[5], "Episode");
+        Arc::make_mut(&mut found.media).status = "FINISHED".into();
+        let (batch, verdicts) = look(&rule, &found);
+        assert_eq!(
+            verdicts,
+            [
+                "Not all that's missing",
+                "Season",
+                "No torrent file",
+                "Other season",
+                "Other group",
+                "In the batch"
+            ]
+        );
+        // The first is watched, the third here, the fourth on its way.
+        let batch = batch.unwrap();
+        let wanted = batch
+            .files
+            .iter()
+            .filter(|(_, is_wanted)| *is_wanted)
+            .count();
+        assert!(!batch.is_whole && wanted == 9);
+        // Another computer only takes all of a torrent.
+        found.is_here = false;
+        assert!(look(&rule, &found).0.is_none());
+        found.is_here = true;
+        rule.batches = false;
+        assert_eq!(look(&rule, &found).1[5], "Episode");
     }
 }

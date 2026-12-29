@@ -186,7 +186,7 @@ impl Backend {
             anicli: AniCli::new(dir.join("ani-cli")),
             downloads: Arc::new(Downloads::new(Arc::clone(&db), window.clone())),
             extensions: Extensions::new(Arc::clone(&db)),
-            manga_downloads: MangaDownloads::default(),
+            manga_downloads: MangaDownloads::new(Arc::clone(&db)),
             torrents: Torrents::new(dir.join("streams")),
             notifications: Notifications::default(),
             discord: Discord::default(),
@@ -240,6 +240,7 @@ impl Backend {
         });
         self.follow_drives();
         downloads::start(self);
+        manga::go_on(self);
         saved::start(self);
         torrents::start(self);
         notifications::start(self);

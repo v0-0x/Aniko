@@ -2,7 +2,6 @@
 //! something else is played: nothing of it stays.
 
 use std::cmp::Reverse;
-use std::collections::BTreeSet;
 use std::future::Future;
 use std::io::{self, SeekFrom};
 use std::net::Ipv6Addr;
@@ -21,8 +20,9 @@ use tokio::runtime::{Handle, Runtime};
 use tokio::sync::{Notify, watch};
 
 use super::{Opened, PROTOCOL, Status, Wanted};
-use crate::library::{self, Kind, Parsed};
+use crate::library::Kind;
 use crate::player::Source;
+use crate::torrents::files::{File, episodes_of, is_video, parsed};
 use crate::torrents::serve::Served;
 use crate::util::http::check_online;
 use crate::util::{Error, Result};
@@ -130,12 +130,6 @@ impl Playing {
 /// The address of a torrent's file.
 fn url_of(hash: &str, index: usize) -> String {
     format!("{PROTOCOL}://{hash}/{index}")
-}
-
-#[derive(Debug, Clone, PartialEq)]
-struct File {
-    path: PathBuf,
-    size: u64,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -460,67 +454,6 @@ fn files_of(details: &ListOnlyResponse) -> Vec<File> {
             size: f.len,
         })
         .collect()
-}
-
-fn is_video(path: &Path) -> bool {
-    const VIDEOS: [&str; 13] = [
-        "mkv", "mp4", "m4v", "avi", "webm", "mov", "ts", "m2ts", "wmv", "flv", "mpg", "mpeg", "ogv",
-    ];
-    let extension = path.extension().unwrap_or_default().to_string_lossy();
-    VIDEOS.contains(&extension.to_lowercase().as_str())
-}
-
-/// What a file's name and folders say.
-fn parsed(file: &File) -> Parsed {
-    library::parse(&file.path, &[PathBuf::new()])
-}
-
-/// The episodes there are of the wanted season, with the first file of each.
-fn episodes_of(files: &[File], wanted: &Wanted) -> Vec<(i32, usize)> {
-    let videos = files.iter().enumerate().filter(|(_, f)| is_video(&f.path));
-    let videos: Vec<_> = videos
-        .map(|(index, file)| (index, parsed(file)))
-        .filter(|(_, p)| p.episode >= 0)
-        .collect();
-    let of_kind = |kind| -> Vec<(i32, i32, usize)> {
-        let found = videos.iter().filter(|(_, p)| p.kind == kind);
-        found
-            .map(|(index, p)| (p.season, p.episode, *index))
-            .collect()
-    };
-    let mut found = of_kind(Kind::Main);
-    if found.is_empty() {
-        found = of_kind(Kind::Special);
-    }
-    let seasons = found.iter().map(|(season, ..)| *season);
-    let named: BTreeSet<i32> = seasons.filter(|season| *season > 0).collect();
-    let last = found.iter().map(|(_, episode, _)| *episode).max();
-    let is_across = named.iter().all(|season| *season == 1)
-        && wanted.before > 0
-        && wanted.length > 0
-        && last == Some(wanted.before + wanted.length);
-    if is_across {
-        // "Show - 13" is the first of the second season.
-        found.retain(|(_, episode, _)| *episode > wanted.before);
-        for (_, episode, _) in &mut found {
-            *episode -= wanted.before;
-        }
-    } else if let Some(season) = wanted.season.filter(|_| !named.is_empty()) {
-        let has_unnamed = found.iter().any(|(of, ..)| *of == 0);
-        // Not everyone gives later seasons the same number.
-        let is_only_other = named.len() == 1 && !named.contains(&1) && season > 1 && !has_unnamed;
-        found.retain(|(of, ..)| {
-            if named.contains(&season) {
-                *of == season || (*of == 0 && season == 1)
-            } else {
-                *of == 0 || is_only_other
-            }
-        });
-    }
-    let mut episodes: Vec<_> = found.into_iter().map(|(_, n, index)| (n, index)).collect();
-    episodes.sort_unstable();
-    episodes.dedup_by_key(|(episode, _)| *episode);
-    episodes
 }
 
 /// The file of what's wanted: the episode's, or the only one there is.

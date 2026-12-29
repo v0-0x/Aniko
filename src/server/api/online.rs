@@ -143,6 +143,7 @@ fn describe(download: &Download) -> Value {
         "provider": download.provider,
         "status": download.status,
         "isActive": download.status.is_active(),
+        "isFinished": download.status.is_finished(),
         "progress": download.progress,
         "speed": download.speed,
         "left": download.left,
@@ -215,6 +216,7 @@ async fn act(State(backend): Of, Path((id, act)): Path<(String, String)>) -> Ans
     let downloads = &backend.downloads;
     match act.as_str() {
         "cancel" => downloads.cancel(&id),
+        "pause" => downloads.pause(&id),
         "retry" => downloads.retry(&id),
         "remove" => downloads.remove(&id),
         _ => return Err(Error::new("That can't be done with a download.").into()),

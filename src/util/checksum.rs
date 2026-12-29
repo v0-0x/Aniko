@@ -8,6 +8,15 @@ use sha2::{Digest, Sha256};
 
 use super::{Error, Result};
 
+/// The checksum of some bytes.
+pub fn of(bytes: &[u8]) -> String {
+    hex(&Sha256::digest(bytes))
+}
+
+fn hex(sum: &[u8]) -> String {
+    sum.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
 /// Checks a file against the checksum GitHub gives for it, like `sha256:…`;
 /// old files have none.
 pub fn check(file: &Path, size: u64, digest: Option<&str>) -> Result<()> {
@@ -23,8 +32,7 @@ pub fn check(file: &Path, size: u64, digest: Option<&str>) -> Result<()> {
         hasher.update(&buffer[..read]);
         real_size += read as u64;
     }
-    let sum = hasher.finalize();
-    let sum: String = sum.iter().map(|byte| format!("{byte:02x}")).collect();
+    let sum = hex(&hasher.finalize());
     let is_same = digest.is_none_or(|digest| digest == format!("sha256:{sum}"));
     if real_size == size && is_same {
         Ok(())
