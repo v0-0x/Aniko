@@ -32,6 +32,16 @@ pub const RELEASES: &[Release] = &[
                 page: Some(Route::Lists),
             },
             Change {
+                title: "Easier on your drive",
+                text: "The library isn't read again at each start or while something downloads any more. Aniko only looks into the folders where something changed.",
+                page: Some(Route::Library),
+            },
+            Change {
+                title: "Move files and drives freely",
+                text: "Files and folders you move or rename keep their match, also while Aniko is closed. When a drive that was away is back, the library catches up by itself.",
+                page: Some(Route::LibraryTools(ToolsTab::Folders)),
+            },
+            Change {
                 title: "Subtitles for episodes without any",
                 text: "\"Find subtitles…\" in the player's subtitle menu lists what the releases on AnimeTosho have, in every language, and says which fit your video. They're saved next to it.",
                 page: Some(Route::Library),

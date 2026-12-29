@@ -15,8 +15,9 @@ with Aniko's *-ko*, and has an orange cog, so that you can have both.
 ## What it does
 
 - **Library**: finds the files in your folders, works out the anime and episode from their names, and
-  matches them on AniList. Its tools fix what's matched wrong, find missing episodes, and clean up:
-  what you delete is kept for 30 days.
+  matches them on AniList. It only reads folders that changed, notices drives that come back, and
+  files you move or rename keep their match. Its tools fix what's matched wrong, find missing
+  episodes, and clean up: what you delete is kept for 30 days.
 - **AniList**: your lists, progress, scores, profile and activity. Without an account they're kept on
   this computer.
 - **Player**: mpv in the window, in the corner, or in a small window on top of the others. It resumes
