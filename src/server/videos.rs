@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
-use super::login::random_key;
+use super::keys::random_key;
 use super::proxy;
 use super::transcode::{self, Caps, How, Input, Method, Part, Plan, Probe};
 use super::{Server, guard};
@@ -334,10 +334,11 @@ impl Video {
             return Input::file(self.path());
         }
         let port = backend.server.address().map_or(0, |address| address.port());
-        let key = backend.server.own_key().to_owned();
+        let key = backend.server.key();
+        let header = key.map(|key| (guard::KEY.to_owned(), key.to_owned()));
         Input {
             address: format!("http://127.0.0.1:{port}/api/video/{}/file", self.key),
-            headers: vec![(guard::OWN_KEY.to_owned(), key)],
+            headers: header.into_iter().collect(),
         }
     }
 

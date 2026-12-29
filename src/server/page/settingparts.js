@@ -56,7 +56,7 @@ export function folderField(name, value, usual, save) {
 export const pickOf = (width, options, value, save) => select(options, value, save, { style: { width: width ? width + "px" : "100%" } });
 
 /** What makes rows of the settings `all`; `redraw` draws everything again. */
-export function maker({ isHere, get, save, redraw, opened }) {
+export function maker({ get, save, redraw, opened }) {
   const now = (section, key) => get().settings[section][key];
   const change = (section, key, value) => save({ [section]: { [key]: value } });
   /** `again` when other settings depend on it. */
@@ -65,7 +65,6 @@ export function maker({ isHere, get, save, redraw, opened }) {
     return again ? redraw(changes) : save(changes);
   };
   return {
-    isHere,
     opened,
     now,
     save,

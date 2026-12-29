@@ -7,10 +7,7 @@ import { bell } from "./bell.js";
 import { address, chips, continueCard, poster, posters, row } from "./cards.js";
 import { banner } from "./banner.js";
 import { pickSomething } from "./picker.js";
-import { missingPrograms } from "./system.js";
-import { app as shell } from "./shell.js";
 import { showUnseenNews, updateBanner } from "./updates.js";
-import { addLibraryFolder } from "./folders.js";
 import { scan, scanAll } from "./library.js";
 import { savedRow } from "./saved.js";
 import { slot } from "./plugins.js";
@@ -24,7 +21,7 @@ const ORDERS = [
   ["airing", "Next airing"],
 ];
 
-/** How the lists are shown in this browser. */
+/** How the lists are shown on this device. */
 const LOOK = "home-look";
 
 function toContinueWords({ media, episode, title, left, watched, resumeAt, runtime }) {
@@ -61,18 +58,10 @@ const greeting = () =>
 function welcome() {
   const app = state.app;
   const step = (symbol, name, text, isDone, label, act) => ({ symbol, name, text, isDone, label, act });
-  const save = (folders) =>
-    attempt(() => api("settings", { library: { folders } })).then(() => dispatchEvent(new Event("changed")));
-  const here = "Aniko scans it and matches your files to AniList.";
   const computers = "In Aniko on your computer, open Settings › Devices & network and share with this device.";
-  const folder = shell
-    ? step("folderOpen", "Watch your computer's library", computers, false, "See devices", () => go("/settings?tab=devices"))
-    : app.isHere
-      ? step("folderOpen", "Choose your library folder", here, app.hasFolders, "Choose a folder", () => addLibraryFolder(app.folders, save))
-      : step("folderOpen", "Choose your library folder", "Under Settings › Library, on the computer Aniko runs on. " + here, app.hasFolders);
   const steps = [
     step("login", "Connect AniList", "Sync your lists, progress and scores. Optional.", app.viewer, "Log in", () => dispatchEvent(new Event("login"))),
-    folder,
+    step("folderOpen", "Watch your computer's library", computers, false, "See devices", () => go("/settings?tab=devices")),
     step("puzzle", "Add extensions", "Get streaming, torrent and manga providers.", app.hasExtensions, "Browse marketplace", () => go("/extensions")),
   ];
   return el(
@@ -108,7 +97,7 @@ function genres(all, chosen, onchange) {
 
 /** What's shown, in which order, and what's to do for all of it. */
 function more(look, choose) {
-  const { isHere, viewer, folders } = state.app;
+  const { viewer } = state.app;
   const sync = () => {
     if (!viewer) return dispatchEvent(new Event("login"));
     return attempt(() => api("anilist/sync", null), "Synced with AniList");
@@ -129,12 +118,6 @@ function more(look, choose) {
           { icon: "refresh", label: "Full rescan (re-match everything)", act: scanAll },
           { icon: "sparkles", label: "Sync with AniList", act: sync },
         ],
-        isHere &&
-          folders.map((folder) => ({
-            icon: "folderOpen",
-            label: folders.length === 1 ? "Open library folder" : `Open ${folder}`,
-            act: () => attempt(() => api("computer/open", { folder })),
-          })),
       ),
     );
 }
@@ -142,7 +125,6 @@ function more(look, choose) {
 export async function home(root) {
   const look = Object.assign({ order: "activity", isHere: false }, JSON.parse(localStorage.getItem(LOOK) || "{}"));
   let genre = null;
-  const programs = missingPrograms();
   const above = el("div.above-art.none", null, updateBanner(), deviceNotes());
   const looking = el("p.card.looking", { hidden: true });
   above.append(looking);
@@ -207,7 +189,6 @@ export async function home(root) {
         null,
         slot("after-home-screen-toolbar"),
         isEmpty && welcome(),
-        programs,
         parts,
         slot("home-screen-bottom"),
       ),

@@ -118,7 +118,7 @@ impl State {
 
 pub struct Saved {
     db: Arc<Db>,
-    dir: PathBuf,
+    pub(super) dir: PathBuf,
     state: Mutex<State>,
     changed: Condvar,
 }
@@ -158,10 +158,6 @@ impl Saved {
 
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    pub fn dir(&self) -> &Path {
-        &self.dir
     }
 
     /// How much room there is where it's saved.

@@ -390,13 +390,6 @@
   margin-right: 6px;
 }
 
-.view-only {
-  margin-bottom: 24px;
-  padding-left: 12px;
-  border-left: 1px solid var(--strong);
-  color: var(--muted);
-}
-
 .market-controls {
   display: flex;
   align-items: center;

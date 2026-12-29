@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use axum::extract::{Path, Query, State};
 use axum::routing::{delete, get, post};
-use axum::{Extension, Json, Router};
+use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -14,8 +14,7 @@ use super::Of;
 use crate::backend::Backend;
 use crate::extensions::permissions::Permissions;
 use crate::extensions::{self, Kind, LogLine};
-use crate::server::guard::Caller;
-use crate::server::reply::{Answer, json, only_here};
+use crate::server::reply::{Answer, json};
 
 pub fn routes() -> Router<Arc<Backend>> {
     Router::new()
@@ -107,12 +106,7 @@ struct Address {
 }
 
 /// Installs one, or its latest version.
-async fn install(
-    State(backend): Of,
-    Extension(caller): Extension<Caller>,
-    Json(from): Json<Address>,
-) -> Answer<Json<Value>> {
-    only_here(caller)?;
+async fn install(State(backend): Of, Json(from): Json<Address>) -> Answer<Json<Value>> {
     json(backend, move |b| {
         let installed = b.extensions.install(&from.address)?;
         b.changed();
@@ -121,12 +115,7 @@ async fn install(
     .await
 }
 
-async fn uninstall(
-    State(backend): Of,
-    Extension(caller): Extension<Caller>,
-    Path(id): Path<String>,
-) -> Answer<Json<()>> {
-    only_here(caller)?;
+async fn uninstall(State(backend): Of, Path(id): Path<String>) -> Answer<Json<()>> {
     json(backend, move |b| {
         b.extensions.uninstall(&id)?;
         b.changed();
@@ -143,11 +132,9 @@ struct Turn {
 
 async fn turn(
     State(backend): Of,
-    Extension(caller): Extension<Caller>,
     Path(id): Path<String>,
     Json(turn): Json<Turn>,
 ) -> Answer<Json<()>> {
-    only_here(caller)?;
     json(backend, move |b| {
         b.extensions.turn(&id, turn.is_on)?;
         b.changed();
@@ -157,12 +144,7 @@ async fn turn(
 }
 
 /// What can be set up, and how it is.
-async fn form(
-    State(backend): Of,
-    Extension(caller): Extension<Caller>,
-    Path(id): Path<String>,
-) -> Answer<Json<Value>> {
-    only_here(caller)?;
+async fn form(State(backend): Of, Path(id): Path<String>) -> Answer<Json<Value>> {
     json(backend, move |b| {
         let extension = b.extensions.get(&id)?;
         let config = extension.manifest.user_config.as_ref();
@@ -174,11 +156,9 @@ async fn form(
 
 async fn configure(
     State(backend): Of,
-    Extension(caller): Extension<Caller>,
     Path(id): Path<String>,
     Json(values): Json<BTreeMap<String, String>>,
 ) -> Answer<Json<()>> {
-    only_here(caller)?;
     json(backend, move |b| {
         b.extensions.configure(&id, values)?;
         b.changed();
@@ -203,11 +183,9 @@ async fn permissions(State(backend): Of, Path(id): Path<String>) -> Answer<Json<
 /// Allows what the user saw, and only that: another version may ask for more.
 async fn grant(
     State(backend): Of,
-    Extension(caller): Extension<Caller>,
     Path(id): Path<String>,
     Json(seen): Json<Permissions>,
 ) -> Answer<Json<()>> {
-    only_here(caller)?;
     json(backend, move |b| {
         b.extensions.grant(&id, &seen)?;
         b.changed();
@@ -217,11 +195,6 @@ async fn grant(
 }
 
 /// It may have addresses with keys in them.
-async fn log(
-    State(backend): Of,
-    Extension(caller): Extension<Caller>,
-    Path(id): Path<String>,
-) -> Answer<Json<Vec<LogLine>>> {
-    only_here(caller)?;
+async fn log(State(backend): Of, Path(id): Path<String>) -> Answer<Json<Vec<LogLine>>> {
     json(backend, move |b| Ok(b.extensions.get(&id)?.log_lines())).await
 }

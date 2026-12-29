@@ -5,9 +5,9 @@ mod app;
 mod auto;
 mod browse;
 mod cards;
-mod computer;
 mod data;
 mod extensions;
+mod folders;
 mod manga;
 mod online;
 mod pictures;
@@ -54,7 +54,7 @@ pub fn routes() -> Router<Arc<Backend>> {
         .merge(settings::routes())
         .merge(sharing::routes())
         .merge(uploads::routes())
-        .merge(computer::routes())
+        .merge(folders::routes())
         .merge(data::routes())
         .merge(updates::routes())
         .merge(pictures::routes())

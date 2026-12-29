@@ -9,7 +9,7 @@ use axum::http::HeaderValue;
 use axum::http::header::{CONTENT_DISPOSITION, CONTENT_TYPE};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
-use axum::{Extension, Json, Router};
+use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -18,8 +18,7 @@ use crate::backend::Backend;
 use crate::backup::{self, Backup};
 use crate::db::to_json;
 use crate::kept::{self, Kept};
-use crate::server::guard::Caller;
-use crate::server::reply::{Answer, json, may_delete, only_here, work};
+use crate::server::reply::{Answer, json, work};
 use crate::util::{Error, log};
 
 pub fn routes() -> Router<Arc<Backend>> {
@@ -43,12 +42,7 @@ struct What {
     logins: bool,
 }
 
-async fn save(
-    State(backend): Of,
-    Extension(caller): Extension<Caller>,
-    Query(what): Query<What>,
-) -> Answer<Response> {
-    only_here(caller)?;
+async fn save(State(backend): Of, Query(what): Query<What>) -> Answer<Response> {
     work(backend, move |b| {
         let backup = Backup::new(&b.db, &b.settings(), what.logins)?;
         let name = format!("attachment; filename=\"{}\"", backup::file_name());
@@ -61,12 +55,7 @@ async fn save(
 }
 
 /// What's in a backup, before it's put back.
-async fn look(
-    State(backend): Of,
-    Extension(caller): Extension<Caller>,
-    file: Bytes,
-) -> Answer<Json<Value>> {
-    only_here(caller)?;
+async fn look(State(backend): Of, file: Bytes) -> Answer<Json<Value>> {
     json(backend, move |_| {
         let backup = Backup::read(&file)?;
         Ok(json!({
@@ -79,12 +68,7 @@ async fn look(
 }
 
 /// Sabiko starts again after.
-async fn restore(
-    State(backend): Of,
-    Extension(caller): Extension<Caller>,
-    file: Bytes,
-) -> Answer<Json<()>> {
-    only_here(caller)?;
+async fn restore(State(backend): Of, file: Bytes) -> Answer<Json<()>> {
     json(backend, move |b| {
         backup::restore(b, &Backup::read(&file)?)?;
         b.restart();
@@ -114,11 +98,7 @@ async fn delete_pictures(State(backend): Of) -> Answer<Json<()>> {
     json(backend, |_| kept::delete_pictures()).await
 }
 
-async fn forget_history(
-    State(backend): Of,
-    Extension(caller): Extension<Caller>,
-) -> Answer<Json<()>> {
-    may_delete(caller, &backend)?;
+async fn forget_history(State(backend): Of) -> Answer<Json<()>> {
     json(backend, |b| {
         b.history.clear()?;
         b.changed();
@@ -127,7 +107,6 @@ async fn forget_history(
     .await
 }
 
-async fn show_log(Extension(caller): Extension<Caller>) -> Answer<Json<Vec<String>>> {
-    only_here(caller)?;
+async fn show_log() -> Answer<Json<Vec<String>>> {
     Ok(Json(log::lines()))
 }

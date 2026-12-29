@@ -4,14 +4,16 @@ use std::sync::Arc;
 
 use egui::Ui;
 
+use super::fields::folder;
 use super::looking;
-use super::rows::{paragraph, setting, toggle};
+use super::rows::{paragraph, setting, setting_below, toggle};
 use crate::backend::NoticeKind;
-use crate::backup::{self, Backup};
+use crate::backup::{self, Backup, schedule};
 use crate::jobs::Task;
+use crate::settings::{BackupEvery, BackupSettings};
 use crate::ui::cx::Cx;
 use crate::ui::theme::{self, Theme};
-use crate::ui::widgets::{Button, Look, Size, dialog, dialog_buttons, dialog_note};
+use crate::ui::widgets::{Button, Look, Size, dialog, dialog_buttons, dialog_note, dropdown_of};
 use crate::util::format::ago;
 
 #[derive(Default)]
@@ -26,7 +28,7 @@ pub struct BackupSection {
 }
 
 impl BackupSection {
-    pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
+    pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>, settings: &mut BackupSettings) {
         if self.working.as_ref().is_some_and(|w| w.take().is_some()) {
             self.working = None;
         }
@@ -58,6 +60,7 @@ impl BackupSection {
                 }
             });
         });
+        automatic(ui, cx, settings);
         self.restore_dialog(ui, cx);
     }
 
@@ -77,7 +80,9 @@ impl BackupSection {
 
     fn open(&mut self, cx: &Cx<'_>) {
         self.opening = Some(cx.backend.run(|b| {
-            let files = rfd::FileDialog::new().add_filter("Backups", &["json"]);
+            let files = rfd::FileDialog::new()
+                .add_filter("Backups", &["json"])
+                .set_directory(schedule::dir(&b.settings().backup));
             let read = Backup::open(&files.pick_file()?);
             read.inspect_err(|e| b.notify(NoticeKind::Error, e.to_string()))
                 .ok()
@@ -120,4 +125,38 @@ impl BackupSection {
             self.chosen = None;
         }
     }
+}
+
+/// Those Aniko makes by itself.
+fn automatic(ui: &mut Ui, cx: &Cx<'_>, settings: &mut BackupSettings) {
+    const EVERY: [(BackupEvery, &str); 4] = [
+        (BackupEvery::Never, "Never"),
+        (BackupEvery::Day, "Every day"),
+        (BackupEvery::Week, "Every week"),
+        (BackupEvery::Month, "Every month"),
+    ];
+    let about = "Made while Aniko runs, without logins and passwords. The newest 8 are kept.";
+    looking::group(ui, "Automatic backups", about, |ui| {
+        let last = schedule::last(&cx.backend.db);
+        let help = last.map_or("None made yet".to_owned(), |at| {
+            format!("Last one: {}", ago(at))
+        });
+        setting(ui, "Back up", &help, |ui| {
+            dropdown_of(ui, "every", 144.0, &mut settings.every, &EVERY);
+        });
+        if settings.every != BackupEvery::Never {
+            let help =
+                "Choose another drive or a synced folder to still have them if this drive breaks.";
+            setting_below(ui, "Backup folder", help, |ui| {
+                let own = schedule::dir(&BackupSettings::default());
+                folder(
+                    ui,
+                    cx,
+                    &mut settings.dir,
+                    &own.to_string_lossy(),
+                    f32::INFINITY,
+                );
+            });
+        }
+    });
 }

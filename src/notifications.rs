@@ -142,7 +142,7 @@ pub struct Notifications {
     is_in_front: AtomicBool,
     /// Held while the log is changed.
     log: Mutex<()>,
-    /// What was said last, for the pages of browsers: each with its number.
+    /// What was said last, for the page in the app: each with its number.
     said: Mutex<Vec<(i64, News)>>,
 }
 

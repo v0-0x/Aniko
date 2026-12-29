@@ -1,4 +1,4 @@
-// Choosing a folder of the computer Aniko runs on, from that computer.
+// Choosing a folder of the device Aniko runs on.
 
 import { api, dialog, el, field, fill, filled, grid, icon, iconButton, loading, plural, query, signed } from "./ui.js";
 

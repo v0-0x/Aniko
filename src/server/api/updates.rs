@@ -4,15 +4,14 @@ use std::sync::Arc;
 
 use axum::extract::State;
 use axum::routing::{get, post};
-use axum::{Extension, Json, Router};
+use axum::{Json, Router};
 use serde_json::{Value, json};
 
 use super::Of;
 use crate::backend::Backend;
 use crate::changes::RELEASES;
 use crate::routes::{Route, Section, ToolsTab};
-use crate::server::guard::Caller;
-use crate::server::reply::{Answer, json, only_here};
+use crate::server::reply::{Answer, json};
 use crate::updates::{self, Version, short};
 
 pub fn routes() -> Router<Arc<Backend>> {
@@ -22,24 +21,22 @@ pub fn routes() -> Router<Arc<Backend>> {
         .route("/api/updates/check", post(check))
         .route("/api/updates/later", post(put_off))
         .route("/api/updates/install", post(install))
-        .route("/api/updates/restart", post(restart))
 }
 
-/// Where the browser's page has what the window has at `route`.
+/// Where the page has what the window has at `route`.
 fn address(route: &Route) -> Option<String> {
     let section = |section| match section {
         Section::Account | Section::Alerts => "account",
         Section::Appearance => "look",
-        Section::Playback | Section::Discord | Section::Mpv => "playback",
+        Section::Playback | Section::Discord | Section::Mpv | Section::Conversion => "playback",
         Section::Library => "library",
         Section::Online => "online",
         Section::Torrents => "torrents",
         Section::Manga => "manga",
         Section::Extensions => "extensions",
         Section::Devices => "devices",
-        Section::Network | Section::Conversion => "network",
-        Section::Desktop => "desktop",
-        Section::Data | Section::Logs => "data",
+        Section::Network => "network",
+        Section::Desktop | Section::Data | Section::Logs => "data",
         Section::Updates => "updates",
     };
     let tools = |tab| match tab {
@@ -95,12 +92,16 @@ async fn releases() -> Json<Value> {
     Json(releases.collect())
 }
 
-async fn status(State(backend): Of, Extension(caller): Extension<Caller>) -> Answer<Json<Value>> {
+async fn status(State(backend): Of) -> Answer<Json<Value>> {
     json(backend, move |b| {
         let (here, status) = (Version::here(), b.updates.status());
         let latest = status.latest.as_ref();
         let error = status.error.as_ref();
-        let mut all = json!({
+        let (can_install, how) = match updates::can_install() {
+            Ok(how) => (true, how.to_owned()),
+            Err(why) => (false, why),
+        };
+        Ok(json!({
             "here": here.name(),
             "commit": short(&here.commit),
             "latest": latest.map(|v| json!({"name": v.name(), "page": v.page})),
@@ -113,28 +114,18 @@ async fn status(State(backend): Of, Extension(caller): Extension<Caller>) -> Ans
             "error": error.map(|(what, hint)| json!({"what": what, "hint": hint})),
             "stage": status.stage,
             "isInstalling": status.is_installing(),
-        });
-        // Only someone at this computer can install it.
-        if caller.is_here() {
-            let (can_install, how) = match updates::can_install() {
-                Ok(how) => (true, how.to_owned()),
-                Err(why) => (false, why),
-            };
-            all["canInstall"] = can_install.into();
-            all["how"] = how.into();
-            all["isPutOff"] = latest.is_some_and(|v| updates::is_put_off(b, v)).into();
-            all["progress"] = json!(status.progress);
-            all["message"] = status.message.into();
-            all["log"] = status.log.into();
-            all["command"] = status.command.into();
-        }
-        Ok(all)
+            "canInstall": can_install,
+            "how": how,
+            "isPutOff": latest.is_some_and(|v| updates::is_put_off(b, v)),
+            "progress": status.progress,
+            "message": status.message,
+            "log": status.log,
+        }))
     })
     .await
 }
 
-async fn check(State(backend): Of, Extension(caller): Extension<Caller>) -> Answer<Json<()>> {
-    only_here(caller)?;
+async fn check(State(backend): Of) -> Answer<Json<()>> {
     json(backend, |b| {
         updates::check(b);
         Ok(())
@@ -143,8 +134,7 @@ async fn check(State(backend): Of, Extension(caller): Extension<Caller>) -> Answ
 }
 
 /// Doesn't offer the newest version on Home again.
-async fn put_off(State(backend): Of, Extension(caller): Extension<Caller>) -> Answer<Json<()>> {
-    only_here(caller)?;
+async fn put_off(State(backend): Of) -> Answer<Json<()>> {
     json(backend, |b| {
         if let Some(latest) = b.updates.status().latest {
             updates::put_off(b, &latest);
@@ -154,15 +144,8 @@ async fn put_off(State(backend): Of, Extension(caller): Extension<Caller>) -> An
     .await
 }
 
-async fn install(State(backend): Of, Extension(caller): Extension<Caller>) -> Answer<Json<()>> {
-    only_here(caller)?;
+async fn install(State(backend): Of) -> Answer<Json<()>> {
     json(backend, updates::install).await
-}
-
-async fn restart(State(backend): Of, Extension(caller): Extension<Caller>) -> Answer<Json<()>> {
-    only_here(caller)?;
-    backend.restart();
-    Ok(Json(()))
 }
 
 #[cfg(test)]

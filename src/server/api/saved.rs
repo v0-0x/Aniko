@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use axum::extract::State;
 use axum::routing::get;
-use axum::{Extension, Json, Router};
+use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -15,8 +15,7 @@ use crate::backend::Backend;
 use crate::episodes;
 use crate::library::Kind;
 use crate::saved::{self, Item, Status};
-use crate::server::guard::Caller;
-use crate::server::reply::{Answer, json, only_here};
+use crate::server::reply::{Answer, json};
 use crate::util::format::file_size;
 
 pub fn routes() -> Router<Arc<Backend>> {
@@ -80,21 +79,11 @@ struct Paths {
     paths: Vec<PathBuf>,
 }
 
-async fn add(
-    State(backend): Of,
-    Extension(caller): Extension<Caller>,
-    Json(ask): Json<Paths>,
-) -> Answer<Json<()>> {
-    only_here(caller)?;
+async fn add(State(backend): Of, Json(ask): Json<Paths>) -> Answer<Json<()>> {
     json(backend, move |b| saved::add(b, &ask.paths)).await
 }
 
-async fn remove(
-    State(backend): Of,
-    Extension(caller): Extension<Caller>,
-    Json(ask): Json<Paths>,
-) -> Answer<Json<()>> {
-    only_here(caller)?;
+async fn remove(State(backend): Of, Json(ask): Json<Paths>) -> Answer<Json<()>> {
     json(backend, move |b| saved::remove(b, &ask.paths)).await
 }
 

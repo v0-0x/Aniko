@@ -9,7 +9,6 @@ import { move } from "./remote.js";
 import { Source, caps, unseen } from "./source.js";
 import { Native } from "./native.js";
 import { app, ownPlayer } from "./shell.js";
-import { canPlayOutside, opening } from "./outside.js";
 import { keep } from "./unsent.js";
 import { openEpisodes } from "./playerepisodes.js";
 import { SeekBar } from "./seekbar.js";
@@ -54,8 +53,7 @@ function addressOf(play) {
 
 /** The next one takes this one's place: going back leaves the player. */
 function goTo(play, start) {
-  const screen = new URLSearchParams(location.hash.split("?")[1]).get("screen");
-  location.replace(addressOf(play) + query({ start, screen }));
+  location.replace(addressOf(play) + query({ start }));
 }
 
 /** The sign for 10 seconds on or back, with its 10. */
@@ -80,15 +78,8 @@ export async function player(root, params, asked) {
   const text = wanted.kind === "torrent" ? "Getting the video from other people. That may take a minute." : null;
   fill(root, el("div.player.on-dark.active.waiting", null, el("header", null, iconButton("back", "Back", () => history.back())), el("div.middle", null, el("i.spinner.big"), text && el("p", null, text))));
   const start = asked.get("start") ? Number(asked.get("start")) : null;
-  const info = await api("play", { play: wanted, caps: playable(), start, screen: app ? "here" : asked.get("screen") });
-  if (info.isOutside) opening();
+  const info = await api("play", { play: wanted, caps: playable(), start });
   if (!root.isConnected) return {};
-  if (info.isOutside) {
-    // There's nothing to see here, and nothing to go back to from a link.
-    if (history.state.behind > 0) history.back();
-    else location.replace("#/");
-    return {};
-  }
   let theater = null;
   /** Another source of the same is another video. */
   const show = (info) => {
@@ -372,7 +363,6 @@ class Theater {
     };
     const buttons = [
       word(null, "Close", () => this.back()),
-      canPlayOutside() && word(null, "Open in mpv", () => this.goOutside()),
       filled(null, "Try again", again),
     ];
     if (this.failure) this.failure.remove();
@@ -757,7 +747,6 @@ class Theater {
         "line",
         { icon: "previous", label: "Start over", act: () => this.seek(0) },
         previous ? { icon: "backward", label: "Previous episode", act: () => goTo(previous) } : [],
-        canPlayOutside() ? { icon: "screen", label: "Continue in mpv", act: () => this.goOutside() } : [],
         this.isNative ? [] : { icon: "camera", label: "Screenshot", act: () => this.screenshot() },
         { icon: "volume", label: "Volume boost", isOn: volumeBoost, act: () => this.boost(!volumeBoost) },
         { icon: "numbers", label: "Stats", isOn: !this.stats.hidden, act: () => this.showStats(this.stats.hidden) },
@@ -777,13 +766,6 @@ class Theater {
     this.settings.volumeBoost = isOn;
     this.volume.max = isOn ? 300 : 100;
     this.setVolume(this.level, this.video.muted);
-  }
-
-  /** In an mpv with a window of its own, on this computer. */
-  async goOutside() {
-    if (!(await attempt(() => this.ask("mpv", { at: this.source.at })))) return;
-    this.back();
-    opening();
   }
 
   /** The app's own player or the browser's, from now on. What the browser

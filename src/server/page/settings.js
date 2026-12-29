@@ -1,5 +1,4 @@
-// Settings. A change is saved as it's made. Another device doesn't get those
-// about how this computer is set up.
+// Settings. A change is saved as it's made.
 
 import { api, attempt, el, empty, field, fill, icon, select, signed, state } from "./ui.js";
 import { refill } from "./live.js";
@@ -40,7 +39,6 @@ export async function settings(root, params, asked) {
   const known = pages();
   let { page, part } = pageOf(known, asked.get("tab"));
   let lookedFor = [];
-  const { isHere } = state.app;
 
   /** Saves changes like `{ ui: { theme } }`. */
   const save = async (changes) => {
@@ -52,7 +50,6 @@ export async function settings(root, params, asked) {
     return isDone;
   };
   const make = maker({
-    isHere,
     get: () => all,
     save,
     opened: new Set(),
@@ -116,7 +113,6 @@ export async function settings(root, params, asked) {
     fill(menu, select(known.map((one) => [one.id, one.name]), page.id, open));
     refill(
       panel,
-      !isHere && el("p.only-there", null, "Folders, programs and the network are set up on the computer Aniko runs on."),
       lookedFor.length ? found() : [el("header", null, el("h2", null, page.name), el("p", null, page.about)), page.parts.map(shownPart)],
     );
     if (!part) return;

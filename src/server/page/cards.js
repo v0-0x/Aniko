@@ -6,7 +6,6 @@ import {
 } from "./ui.js";
 
 import { mediaItems } from "./plugins.js";
-import { elsewhere } from "./outside.js";
 
 export const STATUSES = ["CURRENT", "REPEATING", "PLANNING", "PAUSED", "COMPLETED", "DROPPED"];
 
@@ -256,7 +255,6 @@ export function continueCard(item, onshow) {
       anchor,
       [
         { icon: "play", label: resumeAt > 0 ? "Resume" : "Play", act: () => (location.hash = play) },
-        elsewhere(play, !item.isHere),
         { icon: "info", label: "Anime page", act: toPage },
         "line",
         { icon: "check", label: `Mark episode ${episode} as watched`, act: () => finished(media, episode) },
@@ -342,7 +340,7 @@ export function extraCard(media, file, facts, item) {
     el("strong", null, el("span", null, file.name.replace(/\.[^.]+$/, ""))),
     factsLine([file.isExtra ? "Opening / ending" : "Special"].concat(facts)),
   );
-  const show = (anchor) => menu(anchor, [{ heading: file.name }, { icon: "play", label: "Play", act: () => (location.hash = address) }, elsewhere(address), item]);
+  const show = (anchor) => menu(anchor, [{ heading: file.name }, { icon: "play", label: "Play", act: () => (location.hash = address) }, item]);
   onHold(card, show);
   return el("div.item", null, card, iconButton("more", null, (e) => show(e.currentTarget), { class: "about-it", "aria-label": "More" }));
 }

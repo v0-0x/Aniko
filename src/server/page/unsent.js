@@ -1,5 +1,5 @@
 // How far something was watched while Aniko couldn't be told: it's kept in
-// this browser until it can.
+// the page until it can.
 
 import { api } from "./ui.js";
 
@@ -40,8 +40,8 @@ export async function sendKept() {
       await api("watched", Object.assign({}, late, { ago }));
       forget(name, late.at);
     } catch (e) {
-      // It isn't there, or wants the password: another time.
-      if (e.status === 0 || e.status === 401) break;
+      // It isn't there: another time.
+      if (e.status === 0) break;
       forget(name, late.at);
     }
   }

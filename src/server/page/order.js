@@ -2,10 +2,9 @@
 // apart. The story's can be changed; that's kept with the user's settings.
 
 import {
-  api, attempt, chip, dialog, el, field, fill, filled, icon, iconButton, offer, picture, plural, state, toast, word,
+  api, attempt, chip, dialog, el, field, fill, filled, icon, iconButton, picture, plural, toast, word,
 } from "./ui.js";
 import { formatName } from "./cards.js";
-import { app } from "./shell.js";
 
 const VIEWS = [["story", "Story"], ["release", "Release"], ["movies", "Movies"]];
 
@@ -133,9 +132,7 @@ export function watchOrder(media) {
         const save = async () => {
           if (!(await attempt(() => api(`anime/${media.id}/order/report`, { edit, note: note.value })))) return;
           close();
-          const said = "Report saved in the folder watch-order-reports";
-          if (state.app.isHere && !app) offer(said, "Open folder", () => attempt(() => api("computer/open", {})));
-          else toast(`${said}, where Aniko keeps its data`);
+          toast("Report saved in the folder watch-order-reports, where Aniko keeps its data");
         };
         note.addEventListener("keydown", (e) => e.key === "Enter" && save());
         body.append(note, el("footer", null, filled("check", "Save the file", save), word(null, "Cancel", close, { class: "quiet" })));

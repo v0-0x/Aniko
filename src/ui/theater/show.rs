@@ -96,6 +96,7 @@ impl Theater {
         self.show_resumed(ui, rect);
         self.show_failure(ui, rect, cx, false);
         self.show_episodes(ui, rect, cx);
+        self.show_finder(ui, cx);
         let covered = if is_shown { CONTROLS } else { 0.0 };
         self.style_subtitles(cx, rect.size(), covered);
     }

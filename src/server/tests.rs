@@ -1,7 +1,6 @@
-//! The server as browsers and programs find it, over this computer's own
-//! network.
+//! The server as others find it, over this computer's own network.
 
-use std::net::TcpListener;
+use std::net::{TcpListener, TcpStream};
 use std::sync::Arc;
 
 use serde_json::{Value, json};
@@ -10,55 +9,58 @@ use ureq::{Agent, Body};
 
 use super::*;
 use crate::db::Db;
+use crate::settings::Settings;
 
-/// Sabiko with its page, and what asks it for things.
+/// Sabiko, and what asks it for things.
 struct Computer {
     backend: Arc<Backend>,
-    address: String,
+    address: SocketAddr,
     _dir: tempfile::TempDir,
 }
 
-/// A browser that's new each time: this one would keep its cookies too.
 fn agent() -> Agent {
     let config = Agent::config_builder().http_status_as_error(false);
     config.proxy(None).build().into()
 }
 
+type Headers<'a> = &'a [(&'a str, &'a str)];
+
 impl Computer {
-    fn new(change: impl Fn(&mut Settings)) -> Self {
+    fn new(shares: bool, page: Option<Page>) -> Self {
         let dir = tempfile::tempdir().unwrap();
         // One that's free now.
         let free = TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = free.local_addr().unwrap().port();
+        let address = free.local_addr().unwrap();
         drop(free);
         let mut settings = Settings::default();
-        settings.server.port = port;
-        settings.server.web_ui = true;
-        settings.server.allow_lan = true;
-        change(&mut settings);
+        settings.server.port = address.port();
+        settings.sharing.enabled = shares;
         settings
             .save(&Db::open(&dir.path().join("sabiko.db")).unwrap())
             .unwrap();
         let backend = Backend::open_in(dir.path()).unwrap();
+        if let Some(page) = page {
+            backend.server.show_page(page);
+        }
         backend.server.follow(&backend);
         assert_eq!(backend.server.trouble(), None);
         Self {
             backend,
-            address: format!("http://127.0.0.1:{port}"),
+            address,
             _dir: dir,
         }
     }
 
-    fn get(&self, path: &str, headers: &[(&str, &str)]) -> Response<Body> {
-        let mut request = agent().get(format!("{}{path}", self.address));
+    fn get(&self, path: &str, headers: Headers<'_>) -> Response<Body> {
+        let mut request = agent().get(format!("http://{}{path}", self.address));
         for (name, value) in headers {
             request = request.header(*name, *value);
         }
         request.call().unwrap()
     }
 
-    fn post(&self, path: &str, headers: &[(&str, &str)], what: &Value) -> Response<Body> {
-        let mut request = agent().post(format!("{}{path}", self.address));
+    fn post(&self, path: &str, headers: Headers<'_>, what: &Value) -> Response<Body> {
+        let mut request = agent().post(format!("http://{}{path}", self.address));
         for (name, value) in headers {
             request = request.header(*name, *value);
         }
@@ -66,64 +68,82 @@ impl Computer {
     }
 }
 
-/// Has the server take the request for another device's.
-const FROM_HOME: (&str, &str) = ("x-forwarded-for", "192.168.1.4");
-
-/// What a browser shows after an answer.
-fn cookie(answer: &Response<Body>) -> String {
-    let cookie = answer.headers()["set-cookie"].to_str().unwrap();
-    cookie.split(';').next().unwrap().to_owned()
-}
-
-#[test]
-fn asks_for_the_password_here_too() {
-    let computer = Computer::new(|_| {});
-    let status = |headers: &[(&str, &str)]| computer.get("/api/status", headers).status();
-    assert_eq!(status(&[]), 200);
-    // Whoever chooses one goes on without giving it.
-    let password = json!({"server": {"password": "secret"}});
-    let chosen = computer.post("/api/settings", &[], &password);
-    assert_eq!(chosen.status(), 200);
-    assert_eq!(status(&[]), 401);
-    assert_eq!(status(&[("cookie", &cookie(&chosen))]), 200);
-    // Another browser here has to, and is still here then.
-    let login = |given: &str| computer.post("/api/login", &[], &json!({"password": given}));
-    assert_eq!(login("guess").status(), 401);
-    let session = cookie(&login("secret"));
-    let mut app = computer.get("/api/app", &[("cookie", &session)]);
-    let app: Value = app.body_mut().read_json().unwrap();
-    assert_eq!(app["isHere"], true);
-    // What Sabiko starts itself shows its key.
-    let key = computer.backend.server.own_key();
-    assert_eq!(status(&[(guard::OWN_KEY, key)]), 200);
-}
+/// What's sent without knowing the key, also by those who had the page before.
+const STRANGERS: [Headers<'static>; 4] = [
+    &[],
+    &[("x-sabiko-key", "")],
+    &[("cookie", "sabiko_app=; sabiko_session=")],
+    &[("x-forwarded-for", "192.168.1.4")],
+];
 
 #[test]
-fn lets_only_known_devices_delete() {
-    let clear = |computer: &Computer, headers: &[(&str, &str)]| {
-        let mut request = agent()
-            .delete(format!("{}/api/history", computer.address))
-            .header("content-type", "application/json");
-        for (name, value) in headers {
-            request = request.header(*name, *value);
+fn a_computer_has_no_page() {
+    let computer = Computer::new(true, None);
+    for headers in STRANGERS {
+        for path in [
+            "/",
+            "/app.js",
+            "/index.html",
+            "/api",
+            "/api/",
+            "/api/app",
+            "/api/status",
+            "/api/settings",
+            "/api/folders",
+            "/api/log",
+            "/api/backup?logins=true",
+            "/api/network",
+            "/api/peer",
+            "//api/status",
+            "/api/peer%2f..%2fstatus",
+        ] {
+            let status = computer.get(path, headers).status();
+            assert_eq!(status, 403, "{path} with {headers:?}");
         }
-        request.call().unwrap().status()
-    };
-    let hash = "a1".repeat(20);
-    let act = |computer: &Computer, act: &str, headers: &[(&str, &str)]| {
-        let path = format!("/api/torrents/{act}");
-        let files = json!({"files": true});
-        computer.post(&path, headers, &files).status()
-    };
-    let open = Computer::new(|_| {});
-    assert_eq!(clear(&open, &[]), 200);
-    assert_eq!(clear(&open, &[FROM_HOME]), 403);
-    assert_eq!(act(&open, &format!("{hash}/remove"), &[FROM_HOME]), 403);
-    // There's no torrent client, which is all that's in its way.
-    assert_eq!(act(&open, &format!("{hash}/pause"), &[FROM_HOME]), 500);
+        for path in ["/api/login", "/api/settings", "/api/play", "/api/scan"] {
+            let status = computer.post(path, headers, &json!({})).status();
+            assert_eq!(status, 403, "{path} with {headers:?}");
+        }
+        // What isn't another computer's isn't there either.
+        let climbs = computer.get("/api/peer/../status", headers).status();
+        assert!(climbs == 401 || climbs == 403, "{climbs}");
+    }
+    // Others find it, and have to prove who they are for more.
+    assert_eq!(computer.get("/api/peer/whoami", &[]).status(), 200);
+    assert_eq!(computer.get("/api/peer/files", &[]).status(), 401);
+}
 
-    let locked = Computer::new(|settings| settings.server.password = "secret".to_owned());
-    let session = cookie(&locked.post("/api/login", &[FROM_HOME], &json!({"password": "secret"})));
-    assert_eq!(clear(&locked, &[FROM_HOME]), 401);
-    assert_eq!(clear(&locked, &[FROM_HOME, ("cookie", &session)]), 200);
+#[test]
+fn a_computer_that_shares_nothing_has_no_server() {
+    let computer = Computer::new(false, None);
+    assert_eq!(computer.backend.server.address(), None);
+    assert!(TcpStream::connect(computer.address).is_err());
+}
+
+#[test]
+fn the_app_shows_its_key() {
+    let page = Page {
+        port: None,
+        key: Some("known".to_owned()),
+    };
+    let phone = Computer::new(false, Some(page));
+    let address = phone.backend.server.address().unwrap();
+    assert!(address.ip().is_loopback());
+    for path in ["/", "/app.js", "/api/status", "/api/settings"] {
+        let status = |headers| phone.get(path, headers).status();
+        for headers in STRANGERS {
+            assert_eq!(status(headers), 403, "{path} with {headers:?}");
+        }
+        assert_eq!(status(&[(guard::KEY, "guess")]), 403);
+        assert_eq!(status(&[(guard::KEY, "known")]), 200);
+        assert_eq!(status(&[("cookie", "sabiko_app=known")]), 200);
+    }
+    let change = json!({"playback": {"volumeBoost": true}});
+    let save = |headers: Headers<'_>| phone.post("/api/settings", headers, &change).status();
+    assert_eq!(save(&[]), 403);
+    let cookie = ("cookie", "sabiko_app=known");
+    assert_eq!(save(&[cookie, ("origin", "https://evil.example")]), 403);
+    assert!(!phone.backend.settings().playback.volume_boost);
+    assert_eq!(save(&[cookie]), 200);
+    assert!(phone.backend.settings().playback.volume_boost);
 }

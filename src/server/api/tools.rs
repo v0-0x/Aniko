@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use axum::extract::{Query, State};
 use axum::routing::{delete, get, post};
-use axum::{Extension, Json, Router};
+use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -19,8 +19,7 @@ use crate::cleanup;
 use crate::folders::{self, Listed};
 use crate::library::trash::Outcome;
 use crate::library::{Kind, LocalFile, Numbering, Source, natural_order};
-use crate::server::guard::Caller;
-use crate::server::reply::{Answer, json, only_here};
+use crate::server::reply::{Answer, json};
 use crate::util::format::ranges;
 use crate::util::{Error, Result};
 use crate::views;
@@ -385,12 +384,7 @@ fn say(backend: &Backend, outcome: Outcome) -> Value {
     })
 }
 
-async fn put_away(
-    State(backend): Of,
-    Extension(caller): Extension<Caller>,
-    Json(asked): Json<Files>,
-) -> Answer<Json<Value>> {
-    only_here(caller)?;
+async fn put_away(State(backend): Of, Json(asked): Json<Files>) -> Answer<Json<Value>> {
     json(backend, move |b| {
         let folders = &b.settings().library.folders;
         let paths: Vec<PathBuf> = asked.paths.into_iter().collect();
@@ -399,12 +393,7 @@ async fn put_away(
     .await
 }
 
-async fn put_back(
-    State(backend): Of,
-    Extension(caller): Extension<Caller>,
-    Json(asked): Json<Files>,
-) -> Answer<Json<Value>> {
-    only_here(caller)?;
+async fn put_back(State(backend): Of, Json(asked): Json<Files>) -> Answer<Json<Value>> {
     json(backend, move |b| {
         let mut items = b.trash.items();
         items.retain(|item| asked.paths.contains(&item.file.path));
@@ -413,8 +402,7 @@ async fn put_back(
     .await
 }
 
-async fn empty(State(backend): Of, Extension(caller): Extension<Caller>) -> Answer<Json<Value>> {
-    only_here(caller)?;
+async fn empty(State(backend): Of) -> Answer<Json<Value>> {
     json(backend, |b| Ok(say(b, b.trash.empty()?))).await
 }
 

@@ -100,16 +100,6 @@ nav + .about-app {
   color: var(--muted);
 }
 
-.only-there {
-  margin-bottom: 24px;
-  padding: 8px 12px;
-  border-radius: 8px;
-  background: rgba(var(--veil), 0.04);
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 16px;
-}
-
 .settings-part {
   scroll-margin-top: calc(var(--bar) + 24px);
 }
@@ -242,10 +232,6 @@ div:empty + .settings-group {
 .set small {
   color: var(--muted);
   font-size: 12px;
-}
-
-.badges > .badge + .badge {
-  margin-left: 8px;
 }
 
 .stacked {
@@ -797,58 +783,7 @@ div:empty + .settings-group {
   margin-top: 12px;
 }
 
-.addresses {
-  justify-content: flex-start;
-}
-
-.dots {
-  flex: none;
-  width: 112px;
-  height: 112px;
-  margin-right: 20px;
-  border-radius: 8px;
-  background: #fff;
-  fill: #000;
-}
-
-.address-list {
-  display: flex;
-  flex-wrap: wrap;
-  margin-top: 4px;
-}
-
-.address {
-  display: flex;
-  align-items: center;
-  margin: 4px 8px 4px 0;
-  padding: 6px 12px;
-  border-radius: 8px;
-  background: rgba(0, 0, 0, 0.3);
-  font: 14px/20px var(--mono);
-}
-
-.address:hover {
-  background: rgba(0, 0, 0, 0.45);
-}
-
-.light .address {
-  background: rgba(0, 0, 0, 0.05);
-}
-
-.address > .icon {
-  width: 14px;
-  margin-left: 8px;
-  color: var(--faint);
-  font-size: 14px;
-}
-
-.addresses p {
-  color: var(--faint);
-  font-size: 12px;
-  line-height: 16px;
-}
-
-/* --- this computer ---------------------------------------------------------------------------------- */
+/* --- the log ---------------------------------------------------------------------------------- */
 
 .log-head {
   display: flex;
@@ -884,31 +819,6 @@ pre.log {
   padding: 16px;
   border: 1px solid var(--thin);
   border-radius: 12px;
-}
-
-.how > p {
-  margin-top: 0;
-}
-
-.how > .progress {
-  width: 224px;
-  margin-top: 6px;
-}
-
-.command {
-  display: flex;
-  align-items: center;
-  padding: 6px 0;
-  border-bottom: 1px solid var(--strong);
-}
-
-.command > code {
-  flex: 1;
-  min-width: 0;
-  overflow-x: auto;
-  color: var(--text);
-  font-size: 12px;
-  white-space: nowrap;
 }
 
 /* --- a newer version, and what else Home says above its art ----------------------------------------------------------------------- */
@@ -993,10 +903,6 @@ pre.log {
   color: var(--bad);
 }
 
-.update.installed .update-head > .icon {
-  color: var(--good);
-}
-
 .opens > .icon {
   margin: 0 0 0 6px;
   transition: transform 0.16s var(--ease);
@@ -1072,33 +978,6 @@ pre.log {
 
 .home-note > .icon {
   color: var(--muted);
-}
-
-.home-note.needs {
-  margin: 24px 0;
-  border-color: rgba(251, 191, 36, 0.45);
-  border-radius: 4px;
-}
-
-.needs > .icon,
-.needs strong {
-  color: var(--warning);
-}
-
-.needs strong {
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 20px;
-}
-
-.need {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-}
-
-.need > p {
-  margin-right: 12px;
 }
 
 .asleep {

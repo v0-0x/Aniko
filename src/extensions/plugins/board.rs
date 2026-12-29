@@ -15,7 +15,7 @@ use super::tree::{Node, is_true, plain};
 /// More than this isn't what a tray needs.
 const MAX_STATE: usize = 8 << 20;
 
-/// Counts what changed of all plugins, for the page in browsers.
+/// Counts what changed of all plugins, for the page in the app.
 static CHANGES: AtomicU64 = AtomicU64::new(0);
 
 /// How many changes there were until now.

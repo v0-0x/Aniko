@@ -54,13 +54,13 @@ fn plays_what_is_saved_without_the_other_computer() {
         assert_eq!(Path::new(&request.stream.url), here);
         assert!(request.is_here());
     }
-    let again = Saved::load(&guest.db, guest.saved.dir().to_owned());
+    let again = Saved::load(&guest.db, guest.saved.dir.clone());
     assert_eq!(again.all()[0].status, Status::Done);
 
     remove(&guest, &[path]).unwrap();
     assert!(guest.files().files(1).is_empty() && !here.parent().unwrap().exists());
     assert!(
-        Saved::load(&guest.db, guest.saved.dir().to_owned())
+        Saved::load(&guest.db, guest.saved.dir.clone())
             .all()
             .is_empty()
     );
@@ -87,7 +87,7 @@ fn goes_on_where_it_was_unless_the_file_changed() {
         (item.so_far, item.version) = (1000, part.version.clone());
         item.file.size = LONG as i64;
     });
-    let again = Saved::load(&guest.db, guest.saved.dir().to_owned());
+    let again = Saved::load(&guest.db, guest.saved.dir.clone());
     assert_eq!(
         (again.all()[0].status, again.all()[0].so_far),
         (Status::Waiting, 1000)
