@@ -7,7 +7,7 @@ use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 
 use super::scanner::ignored_by;
-use super::{LocalFile, Store, is_video, natural_order};
+use super::{LocalFile, Store, identity, is_video, natural_order};
 use crate::anilist::{Media, MediaId};
 use crate::settings::LibrarySettings;
 use crate::util::format::count;
@@ -414,12 +414,12 @@ pub fn index(
             if let Ok(meta) = fs::metadata(&path)
                 && meta.is_file()
             {
-                found.push(LocalFile::found(path, &meta, &settings.folders));
+                found.push(LocalFile::found(path, identity(&meta), &settings.folders));
             }
         }
     }
     // What's known of a file already stays.
-    store.save_scanned(&found, &HashMap::new(), &[])?;
+    store.add(&found)?;
     let mut files = store.all()?;
     files.retain(|f| !f.ignored && dirs.contains(&f.dir()));
     Ok(files)

@@ -34,11 +34,13 @@ pub fn show(ui: &mut Ui, cx: &mut Cx<'_>, settings: &mut Settings) {
     if !library.off {
         looking::group(ui, "Folders", "", |ui| folders(ui, cx, library));
         looking::group(ui, "Scanning", "", |ui| {
-            let help = "Pick up new and removed files as they change";
+            let help = "Pick up videos as they come and go";
             let refreshes = &mut library.auto_refresh;
             toggle(ui, "Automatically refresh library", help, refreshes);
             let refreshes = &mut library.refresh_on_startup;
-            toggle(ui, "Refresh library on startup", "", refreshes);
+            let help =
+                "Look for what changed while Aniko was closed. Only folders that did are read.";
+            toggle(ui, "Refresh library on startup", help, refreshes);
         });
     }
     looking::group(ui, "Library sharing", "", |ui| {

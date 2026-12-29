@@ -20,7 +20,7 @@ use crate::jobs::{Pool, Task};
 use crate::library::folders::{self, Folder};
 use crate::library::trash::{Item, Outcome, Trash};
 use crate::library::{
-    self, Catalogue, Index, LocalFile, Numbering, ScanProgress, ScanResult, Watcher,
+    self, Catalogue, Index, LocalFile, Numbering, ScanProgress, ScanResult, Scope, Watcher,
 };
 use crate::manga::{self, MangaDownloads};
 use crate::notifications::{self, News, Notifications, Topic};
@@ -28,7 +28,7 @@ use crate::player::TrackStore;
 use crate::player::outside::Outside;
 use crate::programs::Installer;
 use crate::server::Server;
-use crate::settings::Settings;
+use crate::settings::{LibrarySettings, Settings};
 use crate::share::{OthersAniCli, OthersClient, Sharing};
 use crate::torrents::{self, Torrents};
 use crate::updates::{self, Updates};
@@ -121,9 +121,11 @@ pub struct Backend {
 
 #[derive(Default)]
 struct Scan {
+    is_running: bool,
+    /// While there's something to see of it.
     progress: Option<ScanProgress>,
-    /// Something changed while scanning: scan again after.
-    again: bool,
+    /// What changed while scanning: that's looked at after.
+    next: Option<Scope>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -225,12 +227,7 @@ impl Backend {
 
     /// Brings everything up to date, in the background.
     pub fn start(self: &Arc<Self>) {
-        let library = &self.settings().library;
-        if library.refresh_on_startup && !library.off && !library.folders.is_empty() {
-            self.scan(false);
-        } else {
-            self.watch_folders();
-        }
+        self.start_library();
         self.update_tray();
         self.run(|b| {
             b.server.follow(b);
@@ -440,15 +437,19 @@ impl Backend {
         if library.off != old.library.off {
             self.reload_files();
         }
-        if library.off {
-            self.watch_folders();
-        } else if library.off != old.library.off
-            || library.folders != old.library.folders
+        let is_followed = |library: &LibrarySettings| library.auto_refresh && !library.off;
+        if is_followed(&library) && !is_followed(&old.library) || old.library.off && !library.off {
+            // Much may have changed while nobody looked.
+            self.look(Scope {
+                check: library.folders,
+                ..Scope::default()
+            });
+        } else if library.folders != old.library.folders
             || library.ignore_patterns != old.library.ignore_patterns
         {
-            self.scan(false);
-        } else if library.auto_refresh != old.library.auto_refresh {
-            self.watch_folders();
+            self.look(Scope::default());
+        } else if is_followed(&library) != is_followed(&old.library) {
+            self.run(|b| b.watch_folders(&[]));
         }
         if old.desktop.keep_running != self.settings().desktop.keep_running {
             self.update_tray();
@@ -492,51 +493,73 @@ impl Backend {
         lock(&self.scan).progress.clone()
     }
 
-    /// Scans the library on a thread of its own, or again after the scan
-    /// that's running.
+    /// Looks for what's new in all of the library, because the user asked to.
+    /// Also matches everything again when `full`.
     pub fn scan(self: &Arc<Self>, full: bool) {
+        self.look(Scope {
+            everything: true,
+            rematch: full,
+            ..Scope::default()
+        });
+    }
+
+    /// Brings the library up to date with some of its folders on a thread of
+    /// its own, or after the scan that's running.
+    pub fn look(self: &Arc<Self>, scope: Scope) {
         if self.settings().library.off {
             return;
         }
         {
             let mut scan = lock(&self.scan);
-            if scan.progress.is_some() {
-                scan.again = true;
+            if scope.everything {
+                scan.progress.get_or_insert_default();
+            }
+            if scan.is_running {
+                scan.next.get_or_insert_default().add(scope);
                 return;
             }
-            scan.progress = Some(ScanProgress::default());
+            scan.is_running = true;
         }
         let backend = Arc::clone(self);
         thread::spawn(move || {
-            let mut full = full;
+            let mut scope = scope;
+            // From before it's looked at: nothing that changes meanwhile is
+            // missed.
+            backend.watch_folders(&[]);
             loop {
-                backend.scan_now(full);
-                full = false;
+                backend.scan_now(&scope);
+                backend.watch_folders(&[]);
                 let mut scan = lock(&backend.scan);
-                if !std::mem::take(&mut scan.again) {
-                    scan.progress = None;
+                if let Some(next) = scan.next.take() {
+                    scope = next;
+                } else {
+                    *scan = Scan::default();
                     break;
                 }
             }
-            backend.watch_folders();
-            backend.reload_files();
+            backend.redraw();
         });
     }
 
-    fn scan_now(&self, full: bool) {
+    fn scan_now(&self, scope: &Scope) {
         let settings = self.settings();
         let result = library::scan(
             &self.db,
             &self.library,
             &OnAniList {
                 anilist: &self.anilist,
-                refresh: full,
+                refresh: scope.rematch,
             },
             &settings.library,
-            full,
+            scope,
             |progress| {
                 lock(&self.scan).progress = Some(progress);
                 self.window.redraw();
+            },
+            |folder| {
+                if let Some(watcher) = &mut *lock(&self.watcher) {
+                    watcher.add(folder);
+                }
             },
         );
         match result {
@@ -553,8 +576,12 @@ impl Backend {
                     self.notify(NoticeKind::Success, format!("Library: {text}"));
                 }
                 for root in &result.missing {
-                    let text = format!("{} is empty. Is its drive connected?", root.display());
+                    let root = root.display();
+                    let text = format!("{root} is empty or gone. Is its drive connected?");
                     self.notify(NoticeKind::Error, text);
+                }
+                if result.has_changed {
+                    self.reload_files();
                 }
             }
             Err(e) => {
@@ -568,22 +595,52 @@ impl Backend {
                 self.tell_of(Notice::new(NoticeKind::Error, e.0));
             }
         }
-        self.reload_files();
     }
 
-    fn watch_folders(self: &Arc<Self>) {
-        let settings = self.settings();
-        let is_watched = settings.library.auto_refresh && !settings.library.off;
-        let watcher = is_watched.then(|| {
+    /// Looks for what changed in the library while Sabiko was closed, and
+    /// notices what does from now on.
+    fn start_library(self: &Arc<Self>) {
+        let library = &self.settings().library;
+        if library.folders.is_empty() || library.off {
+            return;
+        }
+        let is_known = || self.library.folders().is_ok_and(|known| !known.is_empty());
+        if library.refresh_on_startup || library.auto_refresh && !is_known() {
+            self.look(Scope {
+                check: library.folders.clone(),
+                ..Scope::default()
+            });
+        } else {
+            self.run(|b| b.watch_folders(&[]));
+        }
+    }
+
+    /// Watches the folders that are known, if that's wanted. Those on drives
+    /// that `came` are watched again.
+    fn watch_folders(self: &Arc<Self>, came: &[PathBuf]) {
+        let library = &self.settings().library;
+        let mut watcher = lock(&self.watcher);
+        if !library.auto_refresh || library.off {
+            *watcher = None;
+            return;
+        }
+        if !watcher.as_ref().is_some_and(|w| w.is_for(library)) {
             // The watcher is the backend's own: a strong link would keep both.
             let backend = Arc::downgrade(self);
-            Watcher::start(&settings.library, move || {
+            let started = Watcher::start(library, move |scope| {
                 if let Some(backend) = backend.upgrade() {
-                    backend.scan(false);
+                    backend.look(scope);
                 }
-            })
-        });
-        *lock(&self.watcher) = watcher;
+            });
+            *watcher = started
+                .inspect_err(|e| crate::log!("library: its folders can't be watched: {e}"))
+                .ok();
+        }
+        match (&mut *watcher, self.library.folders()) {
+            (Some(watcher), Ok(known)) => watcher.follow(&known, came),
+            (_, Err(e)) => crate::log!("library: {e}"),
+            (None, _) => {}
+        }
     }
 
     /// Saves what's known of files.
@@ -676,7 +733,7 @@ impl Backend {
         let restored: Vec<_> = restored.collect();
         self.save_files(&restored)?;
         if restored.iter().any(|f| f.media_id == 0) {
-            self.scan(false);
+            self.look(Scope::default());
         }
         Ok(())
     }
@@ -971,10 +1028,12 @@ impl Backend {
 
 fn describe(result: &ScanResult) -> Option<String> {
     let part = |n, what| (n > 0).then(|| format!("{} {what}", count(n, "file")));
-    let parts: Vec<String> = [part(result.added, "added"), part(result.removed, "removed")]
-        .into_iter()
-        .flatten()
-        .collect();
+    let parts = [
+        part(result.added, "added"),
+        part(result.moves.len(), "moved"),
+        part(result.removed, "removed"),
+    ];
+    let parts: Vec<String> = parts.into_iter().flatten().collect();
     (!parts.is_empty()).then(|| parts.join(", "))
 }
 

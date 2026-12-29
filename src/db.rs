@@ -75,7 +75,15 @@ CREATE TABLE IF NOT EXISTS forgotten_files (
     locked INTEGER NOT NULL,
     ignored INTEGER NOT NULL,
     match_score REAL NOT NULL,
-    forgotten_at INTEGER NOT NULL
+    forgotten_at INTEGER NOT NULL,
+    size INTEGER NOT NULL DEFAULT 0,
+    mod_time INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS library_folders (
+    path TEXT PRIMARY KEY,
+    real TEXT NOT NULL,
+    changed INTEGER,
+    is_drive INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS stream_mappings (
     provider TEXT NOT NULL,
@@ -158,6 +166,11 @@ UPDATE watch_history SET seq = numbered.n FROM (
 ) AS numbered
 WHERE numbered.media_id = watch_history.media_id AND numbered.episode = watch_history.episode;";
 
+/// The same for files the library forgot.
+const ADD_IDENTITY: &str = "
+ALTER TABLE forgotten_files ADD COLUMN size INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE forgotten_files ADD COLUMN mod_time INTEGER NOT NULL DEFAULT 0;";
+
 /// How long an expired cache entry is kept to stand in while offline.
 const KEEP_STALE: Duration = Duration::from_secs(60 * 24 * 3600);
 
@@ -194,6 +207,9 @@ impl Db {
             conn.execute_batch(ADD_SEQUENCE)?;
         }
         conn.execute_batch(SEQUENCE)?;
+        if !has_column(&conn, "forgotten_files", "size")? {
+            conn.execute_batch(ADD_IDENTITY)?;
+        }
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -368,6 +384,30 @@ mod tests {
         assert_eq!(db.cached::<String>("fresh").as_deref(), Some("a"));
         assert_eq!(db.cached::<String>("old"), None);
         assert_eq!(db.cached_stale::<String>("old").as_deref(), Some("b"));
+    }
+
+    #[test]
+    fn takes_on_a_database_from_before_files_were_told_apart() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("old.db");
+        let old = Connection::open(&path).unwrap();
+        old.execute_batch(
+            "CREATE TABLE forgotten_files (
+                 path TEXT PRIMARY KEY, media_id INTEGER NOT NULL, episode INTEGER NOT NULL,
+                 kind TEXT NOT NULL, locked INTEGER NOT NULL, ignored INTEGER NOT NULL,
+                 match_score REAL NOT NULL, forgotten_at INTEGER NOT NULL);
+             INSERT INTO forgotten_files VALUES('/a/1.mkv', 7, 3, 'episode', 1, 0, 1.0, 5);",
+        )
+        .unwrap();
+        drop(old);
+        for _ in 0..2 {
+            let db = std::sync::Arc::new(Db::open(&path).unwrap());
+            let files = crate::library::Store::new(db).forgotten().unwrap();
+            assert_eq!(
+                (files[0].media_id, files[0].episode, files[0].size),
+                (7, 3, 0)
+            );
+        }
     }
 
     #[test]

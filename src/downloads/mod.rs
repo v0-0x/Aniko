@@ -12,7 +12,7 @@ use self::queue::Run;
 pub use self::queue::{Download, Downloads, Status};
 use crate::anilist::{Media, MediaId, MediaKind};
 use crate::backend::{Backend, Notice, NoticeKind};
-use crate::library::{Index, Kind, LocalFile};
+use crate::library::{Index, Kind, LocalFile, identity};
 use crate::notifications::{self, News, Topic};
 use crate::online::{self, Stream, Via};
 use crate::settings::{LibrarySettings, StreamMode};
@@ -231,7 +231,7 @@ fn fetch_subtitles(stream: &Stream, dir: &Path, name: &str) -> Option<String> {
 /// Shows up in the library at once, without waiting for a scan.
 fn add_to_library(backend: &Backend, path: &Path, id: MediaId, episode: i32) -> Result<()> {
     let folders = &backend.settings().library.folders;
-    let file = LocalFile::found(path.to_owned(), &fs::metadata(path)?, folders);
+    let file = LocalFile::found(path.to_owned(), identity(&fs::metadata(path)?), folders);
     let file = LocalFile {
         kind: Kind::Main,
         ..file.matched(id, episode)

@@ -1,18 +1,20 @@
 //! Keeps the library's index in step with its folders.
 
 use std::collections::{HashMap, HashSet};
-use std::fs::{self, Metadata};
+use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
 
+use serde::{Deserialize, Serialize};
+
+use super::look::{Look, Memory, Scope, is_under};
 use super::matcher::{Catalogue, MATCHER_VERSION, Matcher};
-use super::parse::is_video;
+use super::moves::{Moves, origins};
+use super::store::Found;
 use super::{LocalFile, Store};
 use crate::db::Db;
 use crate::settings::LibrarySettings;
-use crate::util::text::folded;
-use crate::util::{Error, Result, files};
+use crate::util::{Error, Result, files, unix_now};
 
 const VERSION_KEY: &str = "library:matcher-version";
 
@@ -20,7 +22,24 @@ const VERSION_KEY: &str = "library:matcher-version";
 /// had videos.
 const DRIVES_KEY: &str = "library:drives";
 
+/// The library's folders whose drives aren't there, as the user was told.
+const MISSING_KEY: &str = "library:missing";
+
+const LAST_KEY: &str = "library:last-look";
+
+/// Goes up when other files are looked for than before: all folders are then
+/// read again, once.
+const LOOK_VERSION: u32 = 1;
+
 type Drives = HashMap<PathBuf, PathBuf>;
+
+/// How the folders were last looked into.
+#[derive(Default, PartialEq, Serialize, Deserialize)]
+struct Last {
+    version: u32,
+    ignored: Vec<String>,
+    at: i64,
+}
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ScanProgress {
@@ -34,108 +53,270 @@ pub struct ScanProgress {
 pub struct ScanResult {
     pub added: usize,
     pub removed: usize,
-    /// Folders that look like a drive that isn't there.
+    pub moves: Moves,
+    /// Whether anything about the library's files is different now.
+    pub has_changed: bool,
+    /// Folders whose drives aren't there, but for those that were told of
+    /// before.
     pub missing: Vec<PathBuf>,
 }
 
-/// Indexes the library folders and matches what's new in them; everything
-/// not matched by hand is matched again when `full`.
+/// Brings the index up to date with the folders in `scope`, and matches what's
+/// new in them. `coming` is told of folders that weren't known, before they're
+/// read.
 pub fn scan(
     db: &Db,
     store: &Store,
     catalogue: &impl Catalogue,
     settings: &LibrarySettings,
-    full: bool,
+    scope: &Scope,
     mut progress: impl FnMut(ScanProgress),
+    coming: impl FnMut(&Path),
 ) -> Result<ScanResult> {
-    progress(ScanProgress {
-        message: "Looking for videos…".into(),
-        ..ScanProgress::default()
-    });
-    let mut found = Walk::default();
-    let mut read = Vec::new();
-    for root in &settings.folders {
-        if found.add_dir(root, &settings.ignore_patterns) {
-            read.push(root.clone());
-        }
+    let nothing = || Error::new("No library folder found. Add one in Settings › Library.");
+    if settings.folders.is_empty() {
+        return Err(nothing());
     }
-    if read.is_empty() {
-        return Err(Error::new(
-            "No library folder found. Add one in Settings › Library.",
-        ));
-    }
-
-    let before: HashMap<PathBuf, LocalFile> = store
-        .all()?
-        .into_iter()
-        .map(|f| (f.path.clone(), f))
-        .collect();
-    let respelled = respelled(&before, &found);
-    let matched_with = db.get_kv::<u32>(VERSION_KEY).unwrap_or(0);
-    let rematch = full || matched_with < MATCHER_VERSION;
-
-    let mut result = ScanResult::default();
-    let mut changed = Vec::new();
-    for (path, meta) in &found.files {
-        let respelled = respelled.get(path);
-        let old = before.get(path).or(respelled);
-        let (size, mod_time) = (meta.len() as i64, modified(meta));
-        let same = old.is_some_and(|f| f.size == size && f.mod_time == mod_time);
-        let settled = old.is_some_and(|f| f.locked || f.ignored || f.media_id != 0 && !rematch);
-        if same && settled && respelled.is_none() {
-            continue;
-        }
-        result.added += usize::from(old.is_none());
-        let mut file = LocalFile::found(path.clone(), meta, &settings.folders);
-        if let Some(old) = old.filter(|f| f.locked || f.ignored) {
-            file = LocalFile {
-                path: file.path,
-                size,
-                mod_time,
-                parsed: file.parsed,
-                ..old.clone()
-            };
-        }
-        changed.push(file);
-    }
-    changed.sort_by(|a, b| a.path.cmp(&b.path));
-
-    let (mut to_match, mut files): (Vec<_>, Vec<_>) =
-        changed.into_iter().partition(|f| !f.locked && !f.ignored);
-    let mut matcher = Matcher::new(
-        catalogue,
-        settings.match_threshold,
-        settings.match_outside_list,
-    );
-    matcher.match_files(&mut to_match, |done, total, title| {
+    let mut last = db.get_kv::<Last>(LAST_KEY).unwrap_or_default();
+    let is_same = last.version == LOOK_VERSION && last.ignored == settings.ignore_patterns;
+    let mut scope = scope.clone();
+    scope.everything |= !is_same;
+    if scope.everything {
         progress(ScanProgress {
-            message: format!("Matching {title}"),
-            done,
-            total,
+            message: "Looking for videos…".into(),
+            ..ScanProgress::default()
         });
-    });
-    if matcher.incomplete {
-        keep_earlier_matches(&mut to_match, &before, &respelled);
     }
-    files.append(&mut to_match);
+
+    let before = by_path(store.all()?);
+    let memory = store.folders()?;
+    let mut look = Look::new(settings, memory.clone(), before.values());
+    look.run(&scope, coming);
+    look.look_at_files(before.values(), &scope, last.at);
+    let is_unreadable = settings.folders.iter().all(|r| look.failed.contains(r));
+    if is_unreadable && before.is_empty() {
+        return Err(nothing());
+    }
 
     let drives = db.get_kv::<Drives>(DRIVES_KEY).unwrap_or_default();
-    let gone = Removed::find(&before, &found, &settings.folders, &read, &drives);
-    store.save_scanned(&files, &before, &gone.files)?;
-    db.set_kv(DRIVES_KEY, &drives_now(&settings.folders, &found, drives))?;
-    if !matcher.incomplete {
-        db.set_kv(VERSION_KEY, &MATCHER_VERSION)?;
+    let gone = Removed::find(&before, &mut look, &memory, &settings.folders, &drives);
+    if !is_same {
+        // What couldn't be read now is to be, once it can.
+        for (dir, known) in &mut look.memory {
+            if !look.present.contains(dir) {
+                known.changed = None;
+            }
+        }
     }
-    result.removed = gone.files.len();
-    result.missing = gone.missing_roots;
+    let mut result = save(store, &before, &look, &gone.files, settings)?;
+    if !is_same || look.looked_at_files {
+        last = Last {
+            version: LOOK_VERSION,
+            ignored: settings.ignore_patterns.clone(),
+            at: unix_now(),
+        };
+        db.set_kv(LAST_KEY, &last)?;
+    }
+    // After the files: what's remembered as read isn't read again.
+    if look.memory != memory {
+        store.save_folders(&look.memory, &memory)?;
+    }
+    let now = drives_now(&settings.folders, &look, drives.clone());
+    if now != drives {
+        db.set_kv(DRIVES_KEY, &now)?;
+    }
+    result.missing = missing(db, &look, gone.missing_roots, &scope)?;
+
+    let has_matched = match_files(db, store, catalogue, settings, &scope, &look, progress)?;
+    result.has_changed |= has_matched;
     Ok(result)
 }
 
+fn by_path(files: Vec<LocalFile>) -> HashMap<PathBuf, LocalFile> {
+    files.into_iter().map(|f| (f.path.clone(), f)).collect()
+}
+
+/// Takes in the files that came, went, moved or were written to.
+fn save(
+    store: &Store,
+    before: &HashMap<PathBuf, LocalFile>,
+    look: &Look<'_>,
+    gone: &[PathBuf],
+    settings: &LibrarySettings,
+) -> Result<ScanResult> {
+    let mut new = Vec::new();
+    let mut written = Vec::new();
+    let mut unmatched = Vec::new();
+    for (path, &(size, mod_time)) in &look.found {
+        match before.get(path) {
+            // One that was added without a scan may have come from elsewhere.
+            Some(old) if (old.size, old.mod_time) == (size, mod_time) => {
+                if !gone.is_empty() && !old.is_by_hand() && old.media_id == 0 {
+                    unmatched.push(old.clone());
+                }
+            }
+            Some(old) => written.push(LocalFile {
+                size,
+                mod_time,
+                ..old.clone()
+            }),
+            None => {
+                let identity = (size, mod_time);
+                let file = LocalFile::found(path.clone(), identity, &settings.folders);
+                new.push(file);
+            }
+        }
+    }
+    if new.is_empty() && written.is_empty() && gone.is_empty() {
+        return Ok(ScanResult::default());
+    }
+
+    let gone_files: Vec<_> = gone.iter().filter_map(|path| before.get(path)).collect();
+    // Those another file, or more of the same, is at the path of now.
+    let replaced = written.iter().filter_map(|file| before.get(&file.path));
+    let replaced: Vec<_> = replaced.filter(|f| f.is_by_hand()).collect();
+    let by_hand = gone_files.iter().filter(|f| f.is_by_hand());
+    let by_hand = by_hand.chain(&replaced).copied();
+    let mut of_written = origins(&written.iter().collect::<Vec<_>>(), by_hand.clone(), true);
+    let of_unmatched = origins(&unmatched.iter().collect::<Vec<_>>(), by_hand, false);
+    unmatched.retain(|file| of_unmatched.contains_key(&file.path));
+    written.append(&mut unmatched);
+    of_written.extend(of_unmatched);
+    let taken: HashSet<&PathBuf> = of_written.values().map(|file| &file.path).collect();
+    let left = gone_files.iter().chain(&replaced).copied();
+    let left = left.filter(|file| !taken.contains(&file.path));
+    let mut origin_of = origins(&new.iter().collect::<Vec<_>>(), left, true);
+    let added = new.len() - origin_of.len();
+    let moves = origin_of.iter().chain(&of_written);
+    let moves = Moves::new(moves.map(|(to, from)| (from.path.clone(), to.clone())));
+
+    let forgotten = if added > 0 {
+        store.forgotten()?
+    } else {
+        Vec::new()
+    };
+    let is_back: HashSet<&PathBuf> = forgotten.iter().map(|file| &file.path).collect();
+    let others = |known: &HashMap<PathBuf, &LocalFile>| -> Vec<&LocalFile> {
+        let others = new.iter().filter(|f| !known.contains_key(&f.path));
+        // Those that are back are as they were in any case.
+        others.filter(|f| !is_back.contains(&f.path)).collect()
+    };
+    origin_of.extend(origins(&others(&origin_of), forgotten.iter(), true));
+    let gone_paths: HashSet<&PathBuf> = gone.iter().collect();
+    let there = before.values().filter(|f| f.is_by_hand());
+    let there = there.filter(|f| !gone_paths.contains(&f.path));
+    origin_of.extend(origins(&others(&origin_of), there, false));
+    origin_of.extend(of_written);
+
+    // Another file at the path of one that was moved is a new one.
+    let mut replaced = Vec::new();
+    for file in &mut written {
+        if moves.of(&file.path).is_some() && !origin_of.contains_key(&file.path) {
+            replaced.push(file.path.clone());
+            let identity = (file.size, file.mod_time);
+            *file = LocalFile::found(file.path.clone(), identity, &settings.folders);
+        }
+    }
+    let mut found: Vec<Found<'_>> = new
+        .into_iter()
+        .chain(written)
+        .map(|file| Found {
+            origin: origin_of.get(&file.path).copied(),
+            file,
+        })
+        .collect();
+    found.sort_by(|a, b| a.file.path.cmp(&b.file.path));
+    replaced.extend(gone.iter().cloned());
+    store.save_found(&found, &replaced)?;
+    let removed = gone.iter().filter(|path| moves.of(path).is_none());
+    Ok(ScanResult {
+        added,
+        removed: removed.count(),
+        moves,
+        has_changed: true,
+        missing: Vec::new(),
+    })
+}
+
+/// Matches the files that are new or, unless it's only about some folders, all
+/// that aren't matched. Says whether that changed any.
+fn match_files(
+    db: &Db,
+    store: &Store,
+    catalogue: &impl Catalogue,
+    settings: &LibrarySettings,
+    scope: &Scope,
+    look: &Look<'_>,
+    mut progress: impl FnMut(ScanProgress),
+) -> Result<bool> {
+    let matched_with = db.get_kv::<u32>(VERSION_KEY).unwrap_or(0);
+    let rematch = scope.rematch || matched_with < MATCHER_VERSION;
+    let tries_all = scope.changed.is_empty() || scope.everything || !scope.check.is_empty();
+    let before: HashMap<PathBuf, LocalFile> = store
+        .all()?
+        .into_iter()
+        .filter(|f| !f.is_by_hand())
+        .filter(|f| rematch || f.media_id == 0 && (tries_all || look.found.contains_key(&f.path)))
+        .map(|f| (f.path.clone(), f))
+        .collect();
+    let to_match = before.values().cloned();
+    let mut files: Vec<_> = to_match
+        .map(|file| {
+            let identity = (file.size, file.mod_time);
+            LocalFile::found(file.path, identity, &settings.folders)
+        })
+        .collect();
+    files.sort_by(|a, b| a.path.cmp(&b.path));
+    let mut is_incomplete = false;
+    if !files.is_empty() {
+        let mut matcher = Matcher::new(
+            catalogue,
+            settings.match_threshold,
+            settings.match_outside_list,
+        );
+        matcher.match_files(&mut files, |done, total, title| {
+            progress(ScanProgress {
+                message: format!("Matching {title}"),
+                done,
+                total,
+            });
+        });
+        is_incomplete = matcher.incomplete;
+    }
+    if is_incomplete {
+        keep_earlier_matches(&mut files, &before);
+    }
+    files.retain(|file| before.get(&file.path) != Some(file));
+    if !files.is_empty() {
+        store.save_matches(&files, &before)?;
+    }
+    if !is_incomplete && matched_with != MATCHER_VERSION {
+        db.set_kv(VERSION_KEY, &MATCHER_VERSION)?;
+    }
+    Ok(!files.is_empty())
+}
+
+/// Which folders to tell of that their drives aren't there: each once, until
+/// they're back, or when the user asked to look everywhere.
+fn missing(db: &Db, look: &Look<'_>, now: Vec<PathBuf>, scope: &Scope) -> Result<Vec<PathBuf>> {
+    let told = db.get_kv::<Vec<PathBuf>>(MISSING_KEY).unwrap_or_default();
+    let mut still = told.clone();
+    still.retain(|root| look.memory.contains_key(root) && !look.present.contains(root));
+    let new = now.iter().filter(|root| !still.contains(root));
+    let new: Vec<PathBuf> = new.cloned().collect();
+    still.extend(new.iter().cloned());
+    if still != told {
+        db.set_kv(MISSING_KEY, &still)?;
+    }
+    Ok(if scope.everything { now } else { new })
+}
+
 /// The drives of the folders, where those without videos had theirs.
-fn drives_now(roots: &[PathBuf], found: &Walk, mut before: Drives) -> Drives {
+fn drives_now(roots: &[PathBuf], look: &Look<'_>, mut before: Drives) -> Drives {
     let drive = |root: &PathBuf| {
         let known = before.remove(root);
-        let drive = if found.has_videos(root) {
+        let has_videos = || look.found.keys().any(|path| path.starts_with(root));
+        let drive = if look.read.contains(root) && has_videos() {
             files::drive_of(root)
         } else {
             known
@@ -145,107 +326,16 @@ fn drives_now(roots: &[PathBuf], found: &Walk, mut before: Drives) -> Drives {
     roots.iter().filter_map(drive).collect()
 }
 
-/// The files whose names, or whose folders', are only written otherwise since:
-/// in capitals, or with their accents apart. By how they're written now.
-fn respelled(before: &HashMap<PathBuf, LocalFile>, found: &Walk) -> HashMap<PathBuf, LocalFile> {
-    let fold = |path: &Path| folded(&path.to_string_lossy());
-    let new = |path: &&PathBuf| !before.contains_key(*path);
-    let mut new: HashMap<_, _> = found
-        .files
-        .keys()
-        .filter(new)
-        .map(|p| (fold(p), p))
-        .collect();
-    if new.is_empty() {
-        return HashMap::new();
-    }
-    let gone = before
-        .iter()
-        .filter(|(path, _)| !found.files.contains_key(*path));
-    gone.filter_map(|(path, file)| Some((new.remove(&fold(path))?.clone(), file.clone())))
-        .collect()
-}
-
 /// A file AniList couldn't confirm a match for this time keeps its old one.
-fn keep_earlier_matches(
-    files: &mut [LocalFile],
-    before: &HashMap<PathBuf, LocalFile>,
-    respelled: &HashMap<PathBuf, LocalFile>,
-) {
+fn keep_earlier_matches(files: &mut [LocalFile], before: &HashMap<PathBuf, LocalFile>) {
     for file in files.iter_mut().filter(|f| f.media_id == 0) {
-        let old = before.get(&file.path).or(respelled.get(&file.path));
+        let old = before.get(&file.path);
         if let Some(old) = old.filter(|f| f.media_id != 0) {
             file.media_id = old.media_id;
             file.episode = old.episode;
             file.kind = old.kind;
             file.match_score = old.match_score;
         }
-    }
-}
-
-pub(super) fn modified(meta: &Metadata) -> i64 {
-    meta.modified()
-        .ok()
-        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-        .map_or(0, |d| d.as_secs() as i64)
-}
-
-/// The videos in the library folders. Links are followed, but paths stay as
-/// they are below the folder the user chose.
-#[derive(Default)]
-pub(super) struct Walk {
-    files: HashMap<PathBuf, Metadata>,
-    pub(super) dirs: Vec<PathBuf>,
-    /// Folders that couldn't be read: their files may well still be there.
-    failed: Vec<PathBuf>,
-    /// Real paths of the folders walked, so that links can't loop.
-    seen: HashSet<PathBuf>,
-}
-
-impl Walk {
-    /// Walks a folder. Says whether it could be read.
-    pub(super) fn add_dir(&mut self, dir: &Path, ignore: &[String]) -> bool {
-        let entries = fs::canonicalize(dir).and_then(|real| {
-            let entries = fs::read_dir(dir)?;
-            Ok(self.seen.insert(real).then_some(entries))
-        });
-        let entries = match entries {
-            Ok(Some(entries)) => entries,
-            Ok(None) => return true,
-            Err(_) => {
-                self.failed.push(dir.to_owned());
-                return false;
-            }
-        };
-        self.dirs.push(dir.to_owned());
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let name = entry.file_name();
-            let Some(name) = name.to_str() else {
-                // It couldn't be kept, or told to a player.
-                crate::log!("library: skipped {}: its name isn't text", path.display());
-                continue;
-            };
-            if name.starts_with('.') || is_ignored(name, ignore) {
-                continue;
-            }
-            // Follows links; one that leads nowhere may be to a drive that
-            // isn't connected.
-            let Ok(meta) = fs::metadata(&path) else {
-                self.failed.push(path);
-                continue;
-            };
-            if meta.is_dir() {
-                self.add_dir(&path, ignore);
-            } else if meta.is_file() && is_video(&path) {
-                self.files.insert(path, meta);
-            }
-        }
-        true
-    }
-
-    fn has_videos(&self, dir: &Path) -> bool {
-        self.files.keys().any(|path| path.starts_with(dir))
     }
 }
 
@@ -258,32 +348,49 @@ struct Removed {
 impl Removed {
     /// The indexed files that are really gone: a drive that isn't connected,
     /// or a folder that can't be read, never costs the matches made in it.
+    /// What `look` has of folders on a drive that isn't there becomes what it
+    /// was before.
     fn find(
         before: &HashMap<PathBuf, LocalFile>,
-        found: &Walk,
+        look: &mut Look<'_>,
+        memory: &Memory,
         roots: &[PathBuf],
-        read: &[PathBuf],
         drives: &Drives,
     ) -> Self {
-        let is_under = |path: &Path, dirs: &[PathBuf]| dirs.iter().any(|d| path.starts_with(d));
+        let is_gone_from = |path: &PathBuf| {
+            let was_read = |dir: &Path| look.read.contains(dir);
+            !look.found.contains_key(path)
+                && !is_under(path, &look.failed)
+                && (is_under(path, &look.gone) || look.nearest(path).is_some_and(was_read))
+        };
+        let (gone, kept): (Vec<&PathBuf>, Vec<&PathBuf>) =
+            before.keys().partition(|path| is_gone_from(path));
         // A folder that can be read but is suddenly empty is most likely
         // where a drive should be mounted, unless its drive is there.
-        let (present, missing_roots): (Vec<_>, Vec<_>) = read.iter().cloned().partition(|root| {
-            found.has_videos(root)
-                || !before.keys().any(|p| p.starts_with(root))
-                || drives.get(root).is_some_and(|drive| files::is_drive(drive))
+        let is_missing = |root: &&PathBuf| {
+            let has = |files: &[&PathBuf]| files.iter().any(|path| path.starts_with(root));
+            look.failed.contains(root) && has(&kept)
+                || has(&gone)
+                    && !has(&kept)
+                    && !look.found.keys().any(|path| path.starts_with(root))
+                    && !drives
+                        .get(*root)
+                        .is_some_and(|drive| files::is_drive(drive))
+        };
+        let missing_roots: Vec<PathBuf> = roots.iter().filter(is_missing).cloned().collect();
+        let left_library = before.keys().filter(|path| !is_under(path, roots));
+        let gone = gone.into_iter().filter(|path| {
+            is_under(path, roots) && !is_under(path, &missing_roots) && is_gone(path)
         });
-        let files = before
-            .keys()
-            .filter(|path| !found.files.contains_key(*path) && !is_under(path, &found.failed))
-            .filter(|path| {
-                let left_library = !is_under(path, roots);
-                left_library || is_under(path, &present) && is_gone(path)
-            })
-            .cloned()
-            .collect();
+        let files: HashSet<PathBuf> = gone.chain(left_library).cloned().collect();
+        for (dir, known) in memory {
+            if is_under(dir, &missing_roots) {
+                look.memory.insert(dir.clone(), known.clone());
+            }
+        }
+        look.present.retain(|dir| !is_under(dir, &missing_roots));
         Self {
-            files,
+            files: files.into_iter().collect(),
             missing_roots,
         }
     }
@@ -293,10 +400,6 @@ fn is_gone(path: &Path) -> bool {
     fs::symlink_metadata(path).is_err_and(|e| e.kind() == ErrorKind::NotFound)
         // Still there, but ignored by a pattern added since.
         || path.exists()
-}
-
-fn is_ignored(name: &str, patterns: &[String]) -> bool {
-    ignored_by(name, patterns).is_some()
 }
 
 /// The first pattern a name is skipped for.
@@ -376,16 +479,64 @@ mod tests {
             fs::write(self.path(name), name).unwrap();
         }
 
+        /// As the user asks for it.
         fn scan(&self, online: bool, full: bool) -> Result<ScanResult> {
+            self.look(
+                online,
+                &Scope {
+                    everything: true,
+                    rematch: full,
+                    ..Scope::default()
+                },
+            )
+        }
+
+        /// As at the start: only what changed is read.
+        fn check(&self) -> ScanResult {
+            let scope = Scope {
+                check: self.settings.folders.clone(),
+                ..Scope::default()
+            };
+            self.look(true, &scope).unwrap()
+        }
+
+        /// The folders that this reads, below the library's.
+        fn read_by(&self, scope: &Scope) -> Vec<String> {
+            let files = self.files();
+            let memory = self.store.folders().unwrap();
+            let mut look = Look::new(&self.settings, memory, files.iter());
+            look.run(scope, |_| {});
+            let root = &self.settings.folders[0];
+            let read = look.read.iter();
+            let read = read.map(|dir| dir.strip_prefix(root).unwrap_or(dir));
+            let mut read: Vec<_> = read.map(on_any_system).collect();
+            read.sort();
+            read
+        }
+
+        fn look(&self, online: bool, scope: &Scope) -> Result<ScanResult> {
             let catalogue = OneAnime { online };
             scan(
                 &self.db,
                 &self.store,
                 &catalogue,
                 &self.settings,
-                full,
+                scope,
+                |_| {},
                 |_| {},
             )
+        }
+
+        /// As if nothing had changed in the folders for a while.
+        fn settle(&self) {
+            let before = self.store.folders().unwrap();
+            let mut settled = before.clone();
+            for (dir, known) in &mut settled {
+                if let Ok(meta) = fs::metadata(dir) {
+                    known.changed = files::time_of_change(&meta);
+                }
+            }
+            self.store.save_folders(&settled, &before).unwrap();
         }
 
         fn files(&self) -> Vec<LocalFile> {
@@ -429,7 +580,8 @@ mod tests {
         }
 
         fs::remove_dir(f.path("")).unwrap();
-        assert!(f.scan(true, false).is_err());
+        let result = f.scan(true, false).unwrap();
+        assert_eq!(result.missing, f.settings.folders);
         assert_eq!(f.files().len(), 1);
     }
 
@@ -527,6 +679,256 @@ mod tests {
         );
     }
 
+    #[test]
+    fn reads_only_folders_that_changed() {
+        let f = Fixture::new(&["A/1.mkv", "B/1.mkv", "B/Extra/2.mkv", "C/1.srt"]);
+        let check = Scope {
+            check: f.settings.folders.clone(),
+            ..Scope::default()
+        };
+        assert_eq!(f.read_by(&check).len(), 5);
+        assert_eq!(f.check().added, 3);
+        f.settle();
+        assert!(f.read_by(&check).is_empty());
+        assert_eq!(f.check(), ScanResult::default());
+
+        f.write("B/New/Deep/3.mkv");
+        assert_eq!(f.read_by(&check), ["B", "B/New", "B/New/Deep"]);
+        assert_eq!(f.check().added, 1);
+        f.settle();
+        fs::remove_dir_all(f.path("B/New")).unwrap();
+        fs::remove_file(f.path("A/1.mkv")).unwrap();
+        // Only one of them is known to have changed.
+        let of_a = Scope {
+            changed: HashSet::from([f.path("A")]),
+            ..Scope::default()
+        };
+        assert_eq!(f.read_by(&of_a), ["A"]);
+        assert_eq!(f.look(true, &of_a).unwrap().removed, 1);
+        assert_eq!(f.check().removed, 1);
+        assert_eq!(f.files().len(), 2);
+    }
+
+    #[test]
+    fn a_folder_that_cant_say_that_it_changed_is_compared() {
+        let f = Fixture::new(&["A/1.mkv", "A/1.srt", "B/Deep/1.mkv"]);
+        f.check();
+        let forget = || {
+            let before = f.store.folders().unwrap();
+            let mut memory = before.clone();
+            memory.values_mut().for_each(|known| known.changed = None);
+            f.store.save_folders(&memory, &before).unwrap();
+        };
+        let check = Scope {
+            check: f.settings.folders.clone(),
+            ..Scope::default()
+        };
+        forget();
+        f.write("A/2.srt");
+        assert!(f.read_by(&check).is_empty());
+        f.write("A/2.mkv");
+        fs::remove_dir_all(f.path("B/Deep")).unwrap();
+        assert_eq!(f.read_by(&check), ["A", "B"]);
+        let result = f.check();
+        assert_eq!((result.added, result.removed), (1, 1));
+    }
+
+    #[test]
+    fn notices_a_video_that_grew() {
+        let f = Fixture::new(&["A/1.mkv"]);
+        f.check();
+        f.settle();
+        fs::write(f.path("A/1.mkv"), "longer than before").unwrap();
+        assert!(f.check().has_changed);
+        assert_eq!(f.files()[0].size, 18);
+    }
+
+    #[test]
+    fn a_new_pattern_has_all_read_again() {
+        let mut f = Fixture::new(&["A/1.mkv", "A/2.mkv"]);
+        f.check();
+        f.settle();
+        f.settings.ignore_patterns = vec!["2.*".into()];
+        let result = f.look(true, &Scope::default()).unwrap();
+        assert_eq!(result.removed, 1);
+        f.settings.ignore_patterns.clear();
+        assert_eq!(f.look(true, &Scope::default()).unwrap().added, 1);
+    }
+
+    #[test]
+    fn a_folder_of_the_library_is_added_without_reading_others() {
+        let mut f = Fixture::new(&["A/1.mkv"]);
+        f.check();
+        f.settle();
+        let second = f.dir.path().join("second");
+        fs::create_dir(&second).unwrap();
+        fs::write(second.join("2.mkv"), "x").unwrap();
+        f.settings.folders.push(second);
+        assert_eq!(f.read_by(&Scope::default()).len(), 1);
+        assert_eq!(f.look(true, &Scope::default()).unwrap().added, 1);
+        f.settings.folders.remove(0);
+        assert_eq!(f.look(true, &Scope::default()).unwrap().removed, 1);
+        assert_eq!(f.store.folders().unwrap().len(), 1);
+    }
+
+    fn on_any_system(path: &Path) -> String {
+        path.display().to_string().replace('\\', "/")
+    }
+
+    /// Matches a file by hand.
+    fn match_by_hand(f: &Fixture, name: &str, id: MediaId, episode: i32) {
+        let files = f.files();
+        let file = files.iter().find(|file| file.path == f.path(name)).unwrap();
+        let file = file.clone().matched(id, episode);
+        f.store.save(&[file]).unwrap();
+    }
+
+    fn matches(f: &Fixture) -> Vec<(String, MediaId, i32)> {
+        let root = &f.settings.folders[0];
+        let name = |file: &LocalFile| {
+            let name = file.path.strip_prefix(root).unwrap_or(&file.path);
+            on_any_system(name)
+        };
+        let files = f.files();
+        files
+            .iter()
+            .map(|file| (name(file), file.media_id, file.episode))
+            .collect()
+    }
+
+    #[test]
+    fn files_that_moved_keep_their_match() {
+        let f = Fixture::new(&["Mushishi/Mushishi - 01.mkv", "Mushishi/other thing.mkv"]);
+        f.check();
+        match_by_hand(&f, "Mushishi/other thing.mkv", 42, 7);
+        let mut ignored = f.files()[0].clone();
+        ignored.ignored = true;
+        f.store.save(&[ignored]).unwrap();
+        f.settle();
+
+        fs::rename(f.path("Mushishi"), f.path("Elsewhere")).unwrap();
+        let result = f.check();
+        assert_eq!(
+            (result.added, result.removed, result.moves.len()),
+            (0, 0, 2)
+        );
+        assert!(f.files()[0].ignored);
+        f.settle();
+        fs::rename(
+            f.path("Elsewhere/other thing.mkv"),
+            f.path("Unlike Before - 03.mkv"),
+        )
+        .unwrap();
+        assert_eq!(f.check().moves.len(), 1);
+        let last = matches(&f).pop().unwrap();
+        assert_eq!(last, ("Unlike Before - 03.mkv".into(), 42, 7));
+        assert!(f.store.forgotten().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_new_name_that_says_something_else_is_matched_again() {
+        let f = Fixture::new(&["Mushishi/Mushishi - 01.mkv"]);
+        f.check();
+        let to = f.path("Mushishi/Mushishi - 02.mkv");
+        fs::rename(f.path("Mushishi/Mushishi - 01.mkv"), to).unwrap();
+        assert_eq!(f.check().moves.len(), 1);
+        assert_eq!(matches(&f), [("Mushishi/Mushishi - 02.mkv".into(), 1, 2)]);
+    }
+
+    #[test]
+    fn a_copy_is_matched_as_the_first() {
+        let f = Fixture::new(&["A/odd.mkv"]);
+        f.check();
+        match_by_hand(&f, "A/odd.mkv", 42, 7);
+        fs::create_dir(f.path("B")).unwrap();
+        let written = fs::metadata(f.path("A/odd.mkv")).unwrap().modified();
+        for name in ["B/odd.mkv", "B/another.mkv"] {
+            fs::copy(f.path("A/odd.mkv"), f.path(name)).unwrap();
+            let copy = fs::File::options().append(true).open(f.path(name));
+            copy.unwrap()
+                .set_modified(*written.as_ref().unwrap())
+                .unwrap();
+        }
+        let result = f.check();
+        assert_eq!((result.added, result.moves.len()), (2, 0));
+        let ids: Vec<_> = matches(&f).iter().map(|(_, id, _)| *id).collect();
+        assert_eq!(ids, [42, 0, 42]);
+        // It was moved after all: from one drive to another, say.
+        fs::remove_dir_all(f.path("A")).unwrap();
+        assert_eq!(f.check().removed, 1);
+        assert_eq!(matches(&f)[1], ("B/odd.mkv".into(), 42, 7));
+    }
+
+    #[test]
+    fn a_file_that_was_away_is_known_at_its_new_place() {
+        let f = Fixture::new(&["A/odd.mkv", "A/2.mkv"]);
+        f.check();
+        match_by_hand(&f, "A/odd.mkv", 42, 7);
+        let away = f.dir.path().join("away.mkv");
+        fs::rename(f.path("A/odd.mkv"), &away).unwrap();
+        assert_eq!(f.check().removed, 1);
+        fs::rename(&away, f.path("strange.mkv")).unwrap();
+        assert_eq!(f.check().added, 1);
+        assert_eq!(matches(&f)[1], ("strange.mkv".into(), 42, 7));
+    }
+
+    #[test]
+    fn matches_go_along_when_names_are_swapped() {
+        let f = Fixture::new(&["A/1.mkv", "A/22.mkv", "A/333.mkv"]);
+        f.check();
+        match_by_hand(&f, "A/1.mkv", 41, 1);
+        match_by_hand(&f, "A/22.mkv", 42, 2);
+        let swap = |a: &str, b: &str| {
+            fs::rename(f.path(a), f.path("x")).unwrap();
+            fs::rename(f.path(b), f.path(a)).unwrap();
+            fs::rename(f.path("x"), f.path(b)).unwrap();
+        };
+        swap("A/1.mkv", "A/22.mkv");
+        f.check();
+        let ids = |f: &Fixture| matches(f).iter().map(|m| m.1).collect::<Vec<_>>();
+        assert_eq!(ids(&f), [42, 41, 0]);
+        // Another file takes the place of one that moved.
+        fs::rename(f.path("A/1.mkv"), f.path("A/4.mkv")).unwrap();
+        fs::rename(f.path("A/333.mkv"), f.path("A/1.mkv")).unwrap();
+        f.check();
+        assert_eq!(ids(&f), [0, 41, 42]);
+    }
+
+    #[test]
+    fn a_folder_of_the_library_that_moved_keeps_its_matches() {
+        let mut f = Fixture::new(&["A/odd.mkv", "B/2.mkv"]);
+        f.check();
+        match_by_hand(&f, "A/odd.mkv", 42, 7);
+        let to = f.dir.path().join("new");
+        fs::rename(&f.settings.folders[0], &to).unwrap();
+        f.settings.folders = vec![to];
+        let result = f.look(true, &Scope::default()).unwrap();
+        assert_eq!((result.moves.len(), result.removed), (2, 0));
+        assert_eq!(matches(&f)[0], ("A/odd.mkv".into(), 42, 7));
+    }
+
+    #[test]
+    fn a_drive_that_is_away_is_told_of_once() {
+        let f = Fixture::new(&["A/1.mkv"]);
+        f.check();
+        match_by_hand(&f, "A/1.mkv", 42, 7);
+        f.settle();
+        let before = f.store.folders().unwrap();
+        let away = f.dir.path().join("away");
+        fs::rename(&f.settings.folders[0], &away).unwrap();
+        assert_eq!(f.check().missing, f.settings.folders);
+        assert!(f.check().missing.is_empty());
+        // Unless the user asks.
+        assert_eq!(f.scan(true, false).unwrap().missing, f.settings.folders);
+        assert_eq!(f.store.folders().unwrap(), before);
+
+        fs::rename(&away, &f.settings.folders[0]).unwrap();
+        assert!(f.check().missing.is_empty());
+        assert_eq!(matches(&f), [("A/1.mkv".into(), 42, 7)]);
+        fs::rename(&f.settings.folders[0], &away).unwrap();
+        assert_eq!(f.check().missing, f.settings.folders);
+    }
+
     #[cfg(not(target_os = "linux"))]
     #[test]
     fn walks_a_folder_written_in_two_ways_once() {
@@ -549,7 +951,7 @@ mod tests {
 
     #[test]
     fn wildcards() {
-        let ignored = |name| is_ignored(name, &["*NCOP*".into(), "?.mkv".into()]);
+        let ignored = |name| ignored_by(name, &["*NCOP*".into(), "?.mkv".into()]).is_some();
         assert!(ignored("Show ncop 1.mkv") && ignored("a.mkv"));
         assert!(!ignored("ab.mkv"));
     }

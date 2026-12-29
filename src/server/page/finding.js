@@ -56,8 +56,8 @@ export function library(make) {
       group(
         "Scanning",
         null,
-        onOff("library", "autoRefresh", "Automatically refresh library", "Pick up new and removed files as they change"),
-        onOff("library", "refreshOnStartup", "Refresh library on startup"),
+        onOff("library", "autoRefresh", "Automatically refresh library", "Pick up videos as they come and go"),
+        onOff("library", "refreshOnStartup", "Refresh library on startup", "Look for what changed while Aniko was closed. Only folders that did are read."),
         line("Library tools", "Match folders, find missing episodes and clean up.", page("/tools")),
       ),
     ],
