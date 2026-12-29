@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::anilist::MediaId;
 use crate::db::{Db, to_json};
 use crate::desktop::Window;
+use crate::library::Moves;
 use crate::settings::StreamMode;
 use crate::util::Result;
 
@@ -225,6 +226,16 @@ impl Downloads {
             }
         }
         self.announce();
+    }
+
+    /// Has those that are done know where their files are now.
+    pub fn follow(&self, moves: &Moves) {
+        for download in &mut self.state().downloads {
+            if let Some(to) = moves.of(&download.path) {
+                download.path = to;
+                self.keep(download);
+            }
+        }
     }
 
     /// Waits for something to download. `None` once the app closes.

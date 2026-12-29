@@ -1,8 +1,10 @@
 //! The anime on this computer.
 
 pub mod folders;
+mod look;
 mod matcher;
 mod missing;
+mod moves;
 mod numbering;
 mod parse;
 mod scanner;
@@ -11,7 +13,6 @@ pub mod trash;
 mod watcher;
 
 use std::collections::{BTreeMap, HashMap};
-use std::fs::Metadata;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -21,13 +22,15 @@ use crate::anilist::MediaId;
 use crate::util::format::file_size;
 use crate::util::text::first_non_empty;
 
+pub use look::{Identity, Scope, folders_on, identity};
 pub use matcher::Catalogue;
 pub use missing::Missing;
+pub use moves::Moves;
 pub use numbering::{Numbering, natural_order};
 pub use parse::{
     Parsed, Release, SUBTITLE_EXTENSIONS, is_subtitles, is_video, parse, parse_release,
 };
-pub use scanner::{ScanProgress, ScanResult, scan};
+pub use scanner::{Back, ScanProgress, ScanResult, scan};
 pub use store::Store;
 pub use watcher::Watcher;
 
@@ -113,12 +116,12 @@ pub struct LocalFile {
 
 impl LocalFile {
     /// A file as it's found, not matched to anything yet.
-    pub fn found(path: PathBuf, meta: &Metadata, folders: &[PathBuf]) -> Self {
+    pub fn found(path: PathBuf, (size, mod_time): Identity, folders: &[PathBuf]) -> Self {
         let parsed = parse(&path, folders);
         Self {
             path,
-            size: meta.len() as i64,
-            mod_time: scanner::modified(meta),
+            size,
+            mod_time,
             episode: parsed.episode.max(0),
             kind: parsed.kind,
             parsed,

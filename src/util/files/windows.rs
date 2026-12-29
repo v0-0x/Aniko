@@ -1,16 +1,18 @@
 //! Files on Windows.
 
-use std::fs::OpenOptions;
+use std::fs::{Metadata, OpenOptions};
 use std::io::Result;
 use std::mem;
 use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::io::AsRawHandle;
 use std::path::Path;
 use std::ptr;
+use std::time::SystemTime;
 
 use windows_sys::Win32::Storage::FileSystem::{
     FILE_ATTRIBUTE_HIDDEN, FILE_FLAG_BACKUP_SEMANTICS, FILE_ID_INFO, FileIdInfo,
-    GetDiskFreeSpaceExW, GetFileInformationByHandleEx, SetFileAttributesW,
+    GetDiskFreeSpaceExW, GetDriveTypeW, GetFileInformationByHandleEx, GetVolumeInformationW,
+    GetVolumePathNameW, SetFileAttributesW,
 };
 
 use crate::util::windows::{check, wide};
@@ -57,6 +59,43 @@ pub fn space(folder: &Path) -> Option<(u64, u64)> {
 /// which tells as much.
 pub fn is_mounted(_: &Path, _: &Path) -> bool {
     false
+}
+
+/// Drives have letters, which tell them apart.
+pub fn device(_: &Metadata) -> u64 {
+    0
+}
+
+pub fn time_of_change(folder: &Metadata) -> Option<SystemTime> {
+    folder.modified().ok()
+}
+
+/// Whether the drive a folder is on notes when something in the folder comes,
+/// goes or is renamed. FAT and exFAT don't, and who knows what a drive in the
+/// network really is.
+pub fn dates_folders(folder: &Path) -> bool {
+    /// `DRIVE_REMOTE`, which is with things that aren't needed here otherwise.
+    const IN_NETWORK: u32 = 4;
+    let folder = wide(folder);
+    let mut drive = vec![0; folder.len().max(4) + 1];
+    let mut system = [0; 32];
+    // SAFETY: strings that end in a zero, and room for as much as said.
+    let is_known = unsafe {
+        GetVolumePathNameW(folder.as_ptr(), drive.as_mut_ptr(), drive.len() as u32) != 0
+            && GetDriveTypeW(drive.as_ptr()) != IN_NETWORK
+            && GetVolumeInformationW(
+                drive.as_ptr(),
+                ptr::null_mut(),
+                0,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                system.as_mut_ptr(),
+                system.len() as u32,
+            ) != 0
+    };
+    let name = String::from_utf16_lossy(&system);
+    is_known && ["NTFS", "ReFS"].contains(&name.trim_end_matches('\0'))
 }
 
 /// Hides a folder in Explorer.

@@ -2,6 +2,7 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use egui::text::{LayoutJob, TextFormat};
 use egui::{Color32, CursorIcon, Rect, RichText, Sense, StrokeKind, Vec2, pos2, vec2};
@@ -11,7 +12,7 @@ use super::file_rows::{Chosen, file_menu};
 use crate::backend::NoticeKind;
 use crate::folders::{self, Listed};
 use crate::jobs::Fetch;
-use crate::library::{Kind, LocalFile};
+use crate::library::{Index, Kind, LocalFile};
 use crate::ui::cx::{Action, Cx, Route};
 use crate::ui::theme::{self, Theme};
 use crate::ui::widgets::{
@@ -29,8 +30,8 @@ const HEIGHT: f32 = 74.0;
 pub struct Folders {
     /// Those to put right first.
     folders: Fetch<Vec<Listed>>,
-    /// The state of things they were looked at in.
-    revision: Option<u64>,
+    /// What was in the library when they were looked at: that takes the disk.
+    index: Option<Arc<Index>>,
     filter: String,
     open: HashSet<PathBuf>,
     chosen: Chosen,
@@ -41,9 +42,10 @@ pub struct Folders {
 impl Folders {
     fn update(&mut self, cx: &mut Cx<'_>) {
         self.folders.poll();
-        let revision = cx.backend.revision();
-        if self.revision != Some(revision) && !self.folders.is_loading() {
-            self.revision = Some(revision);
+        let index = cx.backend.files();
+        let is_same = |known: &Arc<Index>| Arc::ptr_eq(known, &index);
+        if !self.index.as_ref().is_some_and(is_same) && !self.folders.is_loading() {
+            self.index = Some(index);
             self.folders.start(cx.backend.run(|b| folders::all(b)));
         }
         if self.matching.poll() {

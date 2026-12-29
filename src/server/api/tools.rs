@@ -275,10 +275,7 @@ struct Dirs {
 /// yet.
 async fn look(State(backend): Of, Json(asked): Json<Dirs>) -> Answer<Json<Value>> {
     json(backend, move |b| {
-        // Not any path below the library's: `..` leads out of it.
-        let mut dirs: HashSet<PathBuf> = b.folders()?.into_iter().map(|f| f.dir).collect();
-        dirs.retain(|dir| asked.folders.contains(dir));
-        let files = b.files_in(&dirs)?;
+        let files = b.files_in(&asked.folders)?;
         if files.is_empty() {
             return Err(Error::new("There are no videos in that folder any more."));
         }

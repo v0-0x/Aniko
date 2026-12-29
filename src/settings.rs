@@ -102,8 +102,9 @@ pub struct LibrarySettings {
     pub folders: Vec<PathBuf>,
     /// Which of the folders new downloads go to; empty for the first.
     pub download_dir: PathBuf,
-    /// Watch the folders and rescan when something changes in them.
+    /// Watch the folders, and look into those where something changes.
     pub auto_refresh: bool,
+    /// Look at the start for what changed since the last time.
     pub refresh_on_startup: bool,
     /// How alike (0 to 1) a file's title and an anime's must be to match.
     pub match_threshold: f64,

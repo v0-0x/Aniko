@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::anilist::MediaId;
 use crate::db::Db;
+use crate::library::Moves;
 use crate::online::Via;
 use crate::player::Play;
 use crate::removed::{Kept, changed_after};
@@ -168,6 +169,26 @@ pub fn take(db: &Db, id: &str, name: &str, items: Vec<Item>, at: i64) -> Result<
     db.set_kv(&format!("{PREFIX}{id}"), &list)
 }
 
+/// Has the episodes know where their files are now. That's no change to tell
+/// other devices of: they don't have these files.
+pub fn follow(db: &Db, moves: &Moves) -> Result<()> {
+    for mut list in all(db) {
+        let mut has_changed = false;
+        for item in &mut list.items {
+            if let How::Local { path } = &mut item.play
+                && let Some(to) = moves.of(path)
+            {
+                *path = to;
+                has_changed = true;
+            }
+        }
+        if has_changed {
+            db.set_kv(&format!("{PREFIX}{}", list.id), &list)?;
+        }
+    }
+    Ok(())
+}
+
 /// Forgets one that was removed on another device.
 pub fn drop_taken(db: &Db, id: &str) -> Result<()> {
     db.delete_kv(&format!("{PREFIX}{id}"))
@@ -223,6 +244,19 @@ mod tests {
         delete(&db, &list.id).unwrap();
         assert!(all(&db).is_empty());
         assert!(create(&db, " ", Vec::new()).is_err());
+    }
+
+    #[test]
+    fn follows_files_that_move() {
+        let db = Db::in_memory();
+        let [from, to] = ["/a/1.mkv", "/b/1.mkv"].map(PathBuf::from);
+        let item = |path: &Path| Item::local(1, 1, "A", "", path);
+        let items = vec![item(&from), item(Path::new("/a/2.mkv"))];
+        let list = create(&db, "A", items).unwrap();
+        follow(&db, &Moves::new([(from, to.clone())].into_iter())).unwrap();
+        let now = &all(&db)[0];
+        let items = vec![item(&to), item(Path::new("/a/2.mkv"))];
+        assert_eq!((&now.items, now.at), (&items, list.at));
     }
 
     #[test]
