@@ -490,7 +490,8 @@ pub enum Downloader {
     YtDlp,
     #[serde(rename = "ffmpeg")]
     Ffmpeg,
-    /// yt-dlp if it's there, or else ffmpeg.
+    /// Sabiko itself, with ffmpeg to join what comes in parts. What it can't
+    /// download is for yt-dlp if that's there, or else ffmpeg.
     #[default]
     #[serde(rename = "auto", other)]
     Auto,

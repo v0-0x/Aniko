@@ -30,10 +30,6 @@ const MAX_TEXT: u64 = 16 << 20;
 /// How long a site may say nothing.
 const PATIENCE: Duration = Duration::from_secs(30);
 
-/// What a part on another host than the stream's is asked with: what those
-/// check, but nothing that's only for the first.
-const FOR_ALL: [&str; 3] = ["referer", "origin", "user-agent"];
-
 /// Kinds of files that may be part of a stream. ffmpeg goes by their names.
 const PARTS: [&str; 11] = [
     "ts", "m3u8", "m4s", "mp4", "m4a", "m4v", "aac", "mp3", "vtt", "key", "webm",
@@ -65,25 +61,6 @@ pub fn parse(address: &str) -> Result<Url> {
     Ok(url)
 }
 
-/// The headers something of a stream is asked for with.
-fn headers_for<'a>(stream: &'a Stream, target: &Url) -> Vec<(&'a str, &'a str)> {
-    let is_same = Url::parse(&stream.url).is_ok_and(|url| url.origin() == target.origin());
-    let own = stream.headers.iter();
-    let own = own.map(|(name, value)| (name.as_str(), value.as_str()));
-    let has_referrer = stream
-        .headers
-        .keys()
-        .any(|k| k.eq_ignore_ascii_case("referer"));
-    let referrer = (!stream.referrer.is_empty() && !has_referrer)
-        .then_some(("Referer", stream.referrer.as_str()));
-    own.chain(referrer)
-        .filter(|(name, _)| {
-            let name = name.to_lowercase();
-            name != "host" && (is_same || FOR_ALL.contains(&name.as_str()))
-        })
-        .collect()
-}
-
 struct Found {
     response: ureq::http::Response<ureq::Body>,
     /// Where it was in the end.
@@ -92,7 +69,8 @@ struct Found {
 
 fn ask(stream: &Stream, target: &Url, range: Option<&str>) -> Result<Found> {
     static AGENT: LazyLock<Agent> = LazyLock::new(public_agent);
-    let headers = headers_for(stream, target)
+    let headers = stream
+        .headers_for(target)
         .into_iter()
         .chain(range.map(|range| ("Range", range)));
     let request = headers.fold(AGENT.get(target.as_str()), |request, (name, value)| {
@@ -304,7 +282,7 @@ mod tests {
             ..Stream::default()
         };
         let names = |address: &str| {
-            let headers = headers_for(&stream, &Url::parse(address).unwrap());
+            let headers = stream.headers_for(&Url::parse(address).unwrap());
             headers.iter().map(|(name, _)| *name).collect::<Vec<_>>()
         };
         assert_eq!(

@@ -30,6 +30,9 @@ pub struct DownloadsPage {
 /// What can be done with a download.
 #[derive(Clone, Copy)]
 enum Act {
+    Pause,
+    /// From where it was paused.
+    Resume,
     Cancel,
     Retry,
     Remove,
@@ -38,6 +41,8 @@ enum Act {
 impl Act {
     fn look(self) -> (Icon, &'static str) {
         match self {
+            Self::Pause => (Icon::Pause, "Pause"),
+            Self::Resume => (Icon::Play, "Resume"),
             Self::Cancel => (Icon::X, "Cancel"),
             Self::Retry => (Icon::RotateCcw, "Retry"),
             Self::Remove => (Icon::Trash2, "Remove from list"),
@@ -46,7 +51,10 @@ impl Act {
 
     fn of(download: &Download) -> &'static [Self] {
         match download.status {
-            Status::Queued | Status::Resolving | Status::Downloading => &[Self::Cancel],
+            Status::Queued | Status::Resolving | Status::Downloading => {
+                &[Self::Pause, Self::Cancel]
+            }
+            Status::Paused => &[Self::Resume, Self::Cancel],
             Status::Failed | Status::Canceled => &[Self::Retry, Self::Remove],
             Status::Completed => &[Self::Remove],
         }
@@ -59,7 +67,7 @@ impl Act {
             let Some(host) = b.sharing.download_host(b)? else {
                 return Ok(());
             };
-            let is_retried = matches!(self, Self::Retry);
+            let is_retried = matches!(self, Self::Retry | Self::Resume);
             b.sharing.change_download(b, &host, &id, is_retried)
         });
     }
@@ -68,7 +76,8 @@ impl Act {
         let downloads = &cx.backend.downloads;
         match self {
             Self::Cancel => downloads.cancel(id),
-            Self::Retry => downloads.retry(id),
+            Self::Pause => downloads.pause(id),
+            Self::Retry | Self::Resume => downloads.retry(id),
             Self::Remove => downloads.remove(id),
         }
     }
@@ -99,7 +108,7 @@ impl Page for DownloadsPage {
                 Some(dir) => format!("Saved to {}", dir.display()),
                 None => "Add a library folder in Settings to save them there".to_owned(),
             };
-            let has_finished = all.iter().any(|d| !d.status.is_active());
+            let has_finished = all.iter().any(|d| d.status.is_finished());
             page_head(ui, "Downloads", (None, &about), |ui| {
                 if has_finished && icon_button(ui, Icon::Trash2, "Clear finished").clicked() {
                     cx.backend.downloads.clear_finished();
@@ -152,7 +161,7 @@ impl DownloadsPage {
 
 /// What's still to come, and what isn't.
 fn groups(ui: &mut egui::Ui, cx: &mut Cx<'_>, all: &[Download], is_here: bool) {
-    let (active, finished): (Vec<_>, Vec<_>) = all.iter().partition(|d| d.status.is_active());
+    let (active, finished): (Vec<_>, Vec<_>) = all.iter().partition(|d| !d.status.is_finished());
     group(ui, cx, "In progress", &active, is_here);
     if !active.is_empty() && !finished.is_empty() {
         ui.add_space(24.0);
@@ -181,8 +190,9 @@ fn group(ui: &mut egui::Ui, cx: &mut Cx<'_>, name: &str, all: &[&Download], is_h
 /// Says what's to be done with a download, on this computer or another.
 fn row(ui: &mut egui::Ui, cx: &mut Cx<'_>, download: &Download, is_here: bool) -> Option<Act> {
     let acts = Act::of(download).iter();
-    // What's on another computer's list is for that one to take off.
-    let acts = acts.filter(|act| is_here || !matches!(act, Act::Remove));
+    // What's on another computer's list is for that one to take off, and an
+    // older Sabiko there can't pause.
+    let acts = acts.filter(|act| is_here || !matches!(act, Act::Remove | Act::Pause));
     let acts: Vec<Act> = acts.copied().collect();
     let mut act = None;
     let buttons_width = acts.len() as f32 * 40.0;
@@ -213,7 +223,7 @@ fn row(ui: &mut egui::Ui, cx: &mut Cx<'_>, download: &Download, is_here: bool) -
             cx.backend.report(open_folder(folder));
         }
         for option in &acts {
-            if !matches!(option, Act::Retry) {
+            if !matches!(option, Act::Retry | Act::Resume | Act::Pause) {
                 menu_line(ui);
             }
             let (symbol, label) = option.look();
@@ -252,13 +262,15 @@ fn words(ui: &egui::Ui, rect: Rect, download: &Download) {
     if !more.is_empty() {
         let color = match download.status {
             Status::Completed => theme.faint,
-            _ => theme.bad(),
+            Status::Failed => theme.bad(),
+            _ => theme.muted,
         };
         lines.push((line(&more, theme::sans(12.0), color), 16.0));
     }
     let strength = match download.status {
         Status::Resolving => 0.5,
         Status::Downloading if download.so_far.is_empty() => 1.0,
+        Status::Queued | Status::Paused if download.progress > 0.0 => 0.5,
         _ => {
             words_in_middle(ui, rect, &lines, 0.0);
             return;
@@ -287,6 +299,7 @@ fn facts(download: &Download) -> String {
     ];
     match download.status {
         Status::Queued => facts.push("Queued".into()),
+        Status::Paused => facts.push("Paused".into()),
         Status::Resolving => facts.push("Resolving stream".into()),
         Status::Completed => facts.push("Completed".into()),
         Status::Failed => facts.push("Failed".into()),

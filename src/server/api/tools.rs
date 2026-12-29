@@ -146,7 +146,7 @@ async fn missing(State(backend): Of) -> Answer<Json<Value>> {
         let downloads = b.downloads.all();
         let missing = missing.iter().map(|(media, missing)| {
             let of_it = downloads.iter().filter(|d| d.media_id == media.id);
-            let coming = of_it.filter(|d| d.status.is_active()).map(|d| d.episode);
+            let coming = of_it.filter(|d| !d.status.is_finished()).map(|d| d.episode);
             json!({
                 "media": cards.of(media),
                 "gaps": missing.gaps,

@@ -1,38 +1,206 @@
-//! Saving a stream with yt-dlp or ffmpeg.
+//! Saving a stream: Sabiko downloads files and streams in parts itself, so
+//! that they go on where they were cut off. yt-dlp does as much for what's
+//! left; ffmpeg starts over.
 
+use std::collections::VecDeque;
+use std::fs;
 use std::io::{BufRead, BufReader, Read};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use regex::Regex;
+use url::Url;
 
-use super::queue::{Download, Downloads, Run};
+use super::queue::{CANCELED, Download, Downloads, Run};
+use super::web::{self, Fetched, Trouble, broke};
+use super::{file, hls, parts};
 use crate::online::Stream;
 use crate::settings::Downloader;
-use crate::util::format::clock;
+use crate::util::format::{clock, file_size, speed};
 use crate::util::process::{Running, command, find_program};
 use crate::util::text::regex;
 use crate::util::{Error, Result, http};
 
-/// Saves a stream as a video, and says how it goes.
-pub fn fetch(
-    downloads: &Downloads,
-    run: &Run,
-    downloader: Downloader,
-    stream: &Stream,
-    to: &Path,
-) -> Result<()> {
+/// A stream being saved.
+pub struct Job<'a> {
+    pub downloads: &'a Downloads,
+    pub run: &'a Run,
+    pub stream: &'a Stream,
+    /// The folder for what's there of it.
+    pub dir: &'a Path,
+}
+
+/// What an address leads to.
+enum Kind {
+    /// A video in one file, which is to have this ending.
+    File(&'static str),
+    Parts,
+    /// Something for yt-dlp or ffmpeg to find out.
+    Unknown,
+}
+
+/// Saves a stream as a video, and says how it goes. Goes on with what's there
+/// from before, if that's of the same video. Gives the video's file.
+pub fn fetch(job: &Job<'_>, downloader: Downloader) -> Fetched<PathBuf> {
     let yt_dlp = find_program("yt-dlp").filter(|_| downloader != Downloader::Ffmpeg);
-    match (yt_dlp, find_program("ffmpeg")) {
-        (Some(program), _) => with_yt_dlp(downloads, run, &program, stream, to),
-        (None, Some(program)) => with_ffmpeg(downloads, run, &program, stream, to),
-        (None, None) => Err(Error::new(
-            "Downloading needs yt-dlp or ffmpeg, and neither is installed.",
-        )),
+    let ffmpeg = find_program("ffmpeg");
+    let plan = match look(job.stream)? {
+        Kind::File(extension) => return file::fetch(job, extension),
+        Kind::Parts => hls::plan(job.stream, &job.run.download.quality)?,
+        Kind::Unknown => None,
+    };
+    let is_for_yt_dlp = downloader == Downloader::YtDlp && yt_dlp.is_some();
+    match (plan, yt_dlp, ffmpeg) {
+        (Some(plan), _, Some(program)) if !is_for_yt_dlp => {
+            let index = hls::fetch(job, &plan)?;
+            Ok(join(job, &program, &index)?)
+        }
+        (plan, Some(program), _) => {
+            let video = match plan {
+                Some(plan) => plan.fingerprint(job.stream)?,
+                None => job.stream.url.clone(),
+            };
+            with_yt_dlp(job, &program, &video)
+        }
+        (_, None, Some(program)) => {
+            job.start_over("ffmpeg")?;
+            Ok(with_ffmpeg(job, &program, job.stream)?)
+        }
+        (_, None, None) => {
+            let text = "Downloading this needs yt-dlp or ffmpeg, and neither is installed.";
+            Err(Error::new(text).into())
+        }
+    }
+}
+
+/// Looks at how a stream begins.
+fn look(stream: &Stream) -> Fetched<Kind> {
+    const START: u64 = 1024;
+    let Ok(url) = Url::parse(&stream.url) else {
+        return Ok(Kind::Unknown);
+    };
+    let mut answer = web::ask(stream, &url, Some((0, Some(START - 1))))?;
+    if !answer.status().is_success() {
+        // Some sites only let programs in that they know.
+        return Ok(Kind::Unknown);
+    }
+    let mut start = Vec::new();
+    let read = answer.body().take(START).read_to_end(&mut start);
+    read.map_err(|_| broke(web::CUT))?;
+    let text = start.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&start);
+    Ok(match file::extension(&start) {
+        Some(extension) => Kind::File(extension),
+        None if text.starts_with(b"#EXTM3U") => Kind::Parts,
+        None => Kind::Unknown,
+    })
+}
+
+/// Says what the parts in a folder are of.
+const NOTE: &str = "of.txt";
+
+impl Job<'_> {
+    /// Whether what's there is of `what`. If not, it's deleted.
+    pub fn has(&self, what: &str) -> Result<bool> {
+        let note = fs::read_to_string(self.dir.join(NOTE));
+        let is_it = note.is_ok_and(|note| note == what);
+        if !is_it {
+            self.start_over(what)?;
+        }
+        Ok(is_it)
+    }
+
+    /// Deletes what's there, for `what` to come.
+    pub fn start_over(&self, what: &str) -> Result<()> {
+        parts::empty(self.dir)?;
+        self.downloads.update(self.run, |d| d.progress = 0.0);
+        parts::write(&self.dir.join(NOTE), what.as_bytes())
+    }
+
+    /// Fails once the download was stopped.
+    pub fn check(&self) -> Result<()> {
+        if self.run.is_stopped() {
+            return Err(Error::new(CANCELED));
+        }
+        Ok(())
+    }
+
+    /// Waits before trying for the so manieth time.
+    pub fn pause(&self, tries: u32) -> Result<()> {
+        const FIRST: Duration = Duration::from_millis(if cfg!(test) { 5 } else { 1000 });
+        let until = Instant::now() + FIRST * (1 << tries.saturating_sub(1).min(4));
+        while Instant::now() < until {
+            self.check()?;
+            thread::sleep(Duration::from_millis(100));
+        }
+        Ok(())
+    }
+
+    /// Shows how it goes from here on, with so many bytes there already.
+    pub fn meter(&self, bytes: u64) -> Meter<'_> {
+        Meter {
+            job: self,
+            samples: VecDeque::from([(Instant::now(), bytes, None)]),
+            shown: None,
+        }
+    }
+}
+
+/// Tells how fast a download is from the last few seconds of it.
+pub struct Meter<'a> {
+    job: &'a Job<'a>,
+    /// How many bytes there were when, and what share of all that was.
+    samples: VecDeque<(Instant, u64, Option<f32>)>,
+    shown: Option<Instant>,
+}
+
+impl Meter<'_> {
+    /// How many of its bytes are there. How many it has may not be known.
+    pub fn show(&mut self, bytes: u64, of: Option<u64>) {
+        let share = of.map(|of| (bytes as f64 / of.max(1) as f64) as f32);
+        self.note(bytes, share);
+    }
+
+    /// The same when only the share that's there is known.
+    pub fn show_share(&mut self, bytes: u64, share: f32) {
+        self.note(bytes, Some(share));
+    }
+
+    fn note(&mut self, bytes: u64, share: Option<f32>) {
+        const WINDOW: Duration = Duration::from_secs(8);
+        const EVERY: Duration = Duration::from_millis(400);
+        let now = Instant::now();
+        if self.shown.is_some_and(|at| now - at < EVERY) {
+            return;
+        }
+        self.shown = Some(now);
+        self.samples.push_back((now, bytes, share));
+        while self.samples.len() > 2 && now - self.samples[1].0 > WINDOW {
+            self.samples.pop_front();
+        }
+        let (since, bytes_then, share_then) = &mut self.samples[0];
+        let share_then = *share_then.get_or_insert(share.unwrap_or(0.0));
+        let seconds = (now - *since).as_secs_f64().max(0.1);
+        let pace = bytes.saturating_sub(*bytes_then) as f64 / seconds;
+        let gained = f64::from(share.unwrap_or(0.0) - share_then);
+        self.job.downloads.update(self.job.run, |d| {
+            d.speed = if pace > 0.0 {
+                speed(pace as i64)
+            } else {
+                String::new()
+            };
+            match share {
+                Some(share) => d.progress = share,
+                None => d.so_far = file_size(bytes.cast_signed()),
+            }
+            d.left = match share {
+                Some(share) if gained > 0.0 => clock(f64::from(1.0 - share) * seconds / gained),
+                _ => String::new(),
+            };
+        });
     }
 }
 
@@ -84,7 +252,7 @@ fn follow(
         Some(status) if status.success() => Ok(()),
         Some(status) if complaint.is_empty() => Err(Error(format!("{name} failed: {status}"))),
         Some(_) => Err(Error(complaint)),
-        None => Err(Error::new("Canceled")),
+        None => Err(Error::new(CANCELED)),
     }
 }
 
@@ -113,13 +281,17 @@ static YT_DLP_LAST_TRY: LazyLock<Regex> =
     LazyLock::new(|| regex(&format!(r"Retrying fragment (\d+) \({TRIES}/")));
 static YT_DLP_MISSING: LazyLock<Regex> = LazyLock::new(|| regex(r"fragment (\d+) not found"));
 
-fn with_yt_dlp(
-    downloads: &Downloads,
-    run: &Run,
-    program: &Path,
-    stream: &Stream,
-    to: &Path,
-) -> Result<()> {
+/// It goes on by itself with what it left, but doesn't look whether that's of
+/// the same video: `video` tells.
+fn with_yt_dlp(job: &Job<'_>, program: &Path, video: &str) -> Fetched<PathBuf> {
+    let Job {
+        downloads,
+        run,
+        stream,
+        dir,
+    } = *job;
+    job.has(&format!("yt-dlp {video}"))?;
+    let to = dir.join("video.mp4");
     let mut command = command(program);
     command
         .args(["--newline", "--no-colors", "--no-playlist", "--no-mtime"])
@@ -160,7 +332,8 @@ fn with_yt_dlp(
         line if line.contains("ERROR") && !line.contains("write to closed file") => Said::Complaint,
         _ => Said::Nothing,
     };
-    follow(run, &mut command, understand, read).map_err(|e| {
+    let done = follow(run, &mut command, understand, read);
+    done.map_err(|e| {
         let is_part = e.0.contains("Giving up") || e.0.contains("unable to continue");
         match read_part(&YT_DLP_MISSING, &e.0).or(missing) {
             _ if !is_part || parts == 0 => e,
@@ -168,9 +341,20 @@ fn with_yt_dlp(
             None => is_missing("A part of the video"),
         }
     })
+    .map_err(Trouble::Broke)?;
+    is_made(to)
 }
 
-fn is_missing(what: &str) -> Error {
+/// A video that a program says it made.
+fn is_made(video: PathBuf) -> Fetched<PathBuf> {
+    if video.is_file() {
+        Ok(video)
+    } else {
+        Err(Error::new("The download ended without a video.").into())
+    }
+}
+
+pub fn is_missing(what: &str) -> Error {
     Error(format!(
         "{what} couldn't be downloaded, so it wasn't saved. Try again, or download it from another source."
     ))
@@ -195,13 +379,52 @@ fn read_yt_dlp(line: &str) -> Option<(f32, String, String)> {
 
 // --- ffmpeg ---------------------------------------------------------------------
 
-fn with_ffmpeg(
-    downloads: &Downloads,
-    run: &Run,
-    program: &Path,
-    stream: &Stream,
-    to: &Path,
-) -> Result<()> {
+/// Joins the parts of a stream that are all here.
+fn join(job: &Job<'_>, program: &Path, index: &Path) -> Fetched<PathBuf> {
+    let video = job.dir.join("video.mp4");
+    // Another ffmpeg may still be at one that was killed with Sabiko.
+    let _ = fs::remove_file(&video);
+    job.downloads.update(job.run, |d| {
+        d.clear_pace();
+        d.progress = 0.99;
+    });
+    let mut command = command(program);
+    command
+        .args(["-y", "-nostdin", "-hide_banner"])
+        .args(["-loglevel", "level+warning"])
+        .args(["-allowed_extensions", "ALL"]);
+    if hls_has(program, "extension_picky") {
+        command.args(["-extension_picky", "0"]);
+    }
+    command.arg("-i").arg(index).args(TO_MP4).arg(&video);
+    let understand = |line: &str| match line {
+        line if line.contains("[error]") || line.contains("[fatal]") => Said::Complaint,
+        _ => Said::Nothing,
+    };
+    let joined = follow(job.run, &mut command, understand, |_| {});
+    joined.map_err(without_levels)?;
+    is_made(video)
+}
+
+/// What ffmpeg makes of its input.
+const TO_MP4: [&str; 8] = [
+    "-map",
+    "0:v?",
+    "-map",
+    "0:a?",
+    "-c",
+    "copy",
+    "-movflags",
+    "+faststart",
+];
+
+fn without_levels(e: Error) -> Error {
+    Error(e.0.replace("[error] ", "").replace("[fatal] ", ""))
+}
+
+fn with_ffmpeg(job: &Job<'_>, program: &Path, stream: &Stream) -> Fetched<PathBuf> {
+    let (downloads, run) = (job.downloads, job.run);
+    let to = job.dir.join("video.mp4");
     let length = playlist_length(stream).or_else(|| probe_length(run, program, stream));
     let mut command = command(program);
     command
@@ -210,9 +433,9 @@ fn with_ffmpeg(
         .args(["-loglevel", "level+warning"])
         .args(["-progress", "pipe:1"])
         .args(input_options(program, stream))
-        .args(["-i", &stream.url, "-map", "0:v?", "-map", "0:a?"])
-        .args(["-c", "copy", "-movflags", "+faststart"])
-        .arg(to);
+        .args(["-i", &stream.url])
+        .args(TO_MP4)
+        .arg(&to);
     let mut so_far = 0.0;
     // How many times faster than it plays.
     let mut pace = 0.0;
@@ -239,16 +462,18 @@ fn with_ffmpeg(
         line if line.contains("[error]") || line.contains("[fatal]") => Said::Complaint,
         _ => Said::Nothing,
     };
-    follow(run, &mut command, understand, read).map_err(|e| {
+    let done = follow(run, &mut command, understand, read);
+    done.map_err(|e| {
         if is_cut(&e.0, tries_again) {
             is_missing(&format!(
                 "A part of the video after about {}",
                 clock(so_far)
             ))
         } else {
-            Error(e.0.replace("[error] ", "").replace("[fatal] ", ""))
+            without_levels(e)
         }
-    })
+    })?;
+    is_made(to)
 }
 
 /// Whether ffmpeg says that it goes on without a part of the stream. Newer
@@ -378,12 +603,7 @@ fn read_playlist(text: &str) -> Option<Playlist> {
 
 #[cfg(test)]
 mod tests {
-    use std::io::Write;
-    use std::net::TcpListener;
-
     use super::*;
-    use crate::db::Db;
-    use crate::desktop::Window;
 
     #[test]
     fn reads_what_yt_dlp_says() {
@@ -413,80 +633,6 @@ mod tests {
         let cut = "[http @ 0x55] [error] Stream ends prematurely at 51042, should be 102084";
         assert!(is_cut(cut, true));
         assert!(!is_cut("[mpegts @ 0x55] [warning] Packet corrupt", false));
-    }
-
-    /// A stream of three parts. One of them may not be there, or only half.
-    fn serve(part: Vec<u8>, missing: &'static str, cut: &'static str) -> String {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = format!("http://{}/a.m3u8", listener.local_addr().unwrap());
-        thread::spawn(move || {
-            for mut connection in listener.incoming().flatten() {
-                let mut asked = String::new();
-                let mut request = BufReader::new(&connection);
-                request.read_line(&mut asked).unwrap();
-                let mut line = String::from("-");
-                while !line.trim().is_empty() {
-                    line.clear();
-                    request.read_line(&mut line).unwrap();
-                }
-                let path = asked.split(' ').nth(1).unwrap_or_default();
-                let playlist = "#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXTINF:1,\n0.ts\n#EXTINF:1,\n\
-                                1.ts\n#EXTINF:1,\n2.ts\n#EXT-X-ENDLIST\n";
-                let (status, body) = match path {
-                    "/a.m3u8" => ("200 OK", playlist.as_bytes()),
-                    path if path == missing => ("404 Not Found", &b""[..]),
-                    _ => ("200 OK", part.as_slice()),
-                };
-                let length = body.len();
-                let body = &body[..if path == cut { length / 2 } else { length }];
-                let head = format!(
-                    "HTTP/1.1 {status}\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n"
-                );
-                let _ = connection.write_all(&[head.as_bytes(), body].concat());
-            }
-        });
-        address
-    }
-
-    #[test]
-    #[ignore = "it runs yt-dlp and ffmpeg"]
-    fn keeps_nothing_with_a_part_missing() {
-        let dir = tempfile::tempdir().unwrap();
-        let part = dir.path().join("part.ts");
-        let made = command(find_program("ffmpeg").unwrap())
-            .args([
-                "-f",
-                "lavfi",
-                "-i",
-                "testsrc=size=320x180:rate=24:duration=1",
-            ])
-            .args(["-c:v", "mpeg2video"])
-            .arg(&part)
-            .output();
-        assert!(made.unwrap().status.success());
-        let part = std::fs::read(part).unwrap();
-        let downloads = Downloads::new(Arc::new(Db::in_memory()), Window::default());
-        downloads.add(Download::default()).unwrap();
-        let run = downloads.next().unwrap();
-        let get = |downloader, missing, cut| {
-            // Every download has a folder of its own.
-            let folder = tempfile::tempdir().unwrap();
-            let to = folder.path().join("video.mp4");
-            let stream = Stream {
-                url: serve(part.clone(), missing, cut),
-                ..Stream::default()
-            };
-            fetch(&downloads, &run, downloader, &stream, &to).map_err(|e| e.0)?;
-            Ok::<_, String>(to.is_file())
-        };
-        for downloader in [Downloader::Auto, Downloader::Ffmpeg] {
-            assert_eq!(get(downloader, "", ""), Ok(true), "{downloader:?}");
-            for (missing, cut) in [("/1.ts", ""), ("/2.ts", ""), ("", "/1.ts")] {
-                let said = get(downloader, missing, cut);
-                let said = said.unwrap_err();
-                assert!(said.contains("couldn't be downloaded"), "{said}");
-            }
-        }
     }
 
     #[test]

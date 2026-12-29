@@ -1,6 +1,6 @@
 //! What's to be downloaded and what was, kept in the database.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -9,11 +9,15 @@ use chrono::Utc;
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
 
+use super::parts;
 use crate::anilist::MediaId;
 use crate::db::{Db, to_json};
 use crate::desktop::Window;
 use crate::settings::StreamMode;
-use crate::util::Result;
+use crate::util::{Error, Result};
+
+/// What an attempt that was stopped ends with.
+pub(super) const CANCELED: &str = "Canceled";
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -23,6 +27,8 @@ pub enum Status {
     /// Looking for the stream.
     Resolving,
     Downloading,
+    /// By the user, until they have it go on.
+    Paused,
     Completed,
     Failed,
     Canceled,
@@ -31,6 +37,11 @@ pub enum Status {
 impl Status {
     pub fn is_active(self) -> bool {
         matches!(self, Self::Queued | Self::Resolving | Self::Downloading)
+    }
+
+    /// Whether there's nothing more to come of it by itself or the user.
+    pub fn is_finished(self) -> bool {
+        matches!(self, Self::Completed | Self::Failed | Self::Canceled)
     }
 }
 
@@ -54,37 +65,88 @@ pub struct Download {
     pub left: String,
     /// How much of the video there is, when it isn't known how long it is.
     pub so_far: String,
+    /// Why it failed, or what one that's queued waits for.
     pub error: String,
     /// The file it was saved as.
     pub path: PathBuf,
+    /// The folder with what's there of it until then.
+    pub parts: PathBuf,
     /// In milliseconds since 1970.
     pub created_at: i64,
 }
 
 impl Download {
-    /// Forgets how it went.
+    /// Forgets how it went, but not how far it got.
     fn reset(&mut self, status: Status) {
         self.status = status;
         self.clear_pace();
-        if status == Status::Queued {
-            self.progress = 0.0;
-            self.error.clear();
-        }
+        self.error.clear();
     }
 
-    fn clear_pace(&mut self) {
+    /// Gives up what's there of it, and says where that is.
+    fn give_up_parts(&mut self) -> PathBuf {
+        self.progress = 0.0;
+        std::mem::take(&mut self.parts)
+    }
+
+    pub(super) fn clear_pace(&mut self) {
         self.speed.clear();
         self.left.clear();
         self.so_far.clear();
     }
 }
 
-/// An attempt at a download. It goes on for a moment after being canceled,
-/// and changes nothing any more then.
+/// An attempt at a download. It goes on for a moment after being canceled or
+/// paused, and changes nothing any more then.
 pub struct Run {
     /// As it was at the start.
     pub download: Download,
     is_stopped: Arc<AtomicBool>,
+}
+
+/// What came of an attempt.
+pub(super) enum Outcome {
+    Saved(PathBuf),
+    /// It's for the user to do something about it.
+    Failed(Error),
+    /// It may work later: nothing's wrong but the connection.
+    Broke(Error),
+    /// There's no internet to download from.
+    Offline,
+}
+
+/// How long there may be no internet before a download fails.
+const OFFLINE_FOR: Duration = Duration::from_secs(24 * 3600);
+/// How often it's looked whether it's back.
+const LOOK_EVERY: Duration = Duration::from_secs(30);
+/// How long to wait before each new attempt after the connection broke, until
+/// it's enough. They're counted anew when one gets further than those before.
+const PAUSES: [Duration; 5] = [
+    Duration::from_secs(5),
+    Duration::from_secs(20),
+    Duration::from_secs(60),
+    Duration::from_secs(5 * 60),
+    Duration::from_secs(15 * 60),
+];
+
+/// A download that's put off after it broke, or was.
+struct Wait {
+    id: String,
+    until: Instant,
+    /// How often in a row it broke, and how far it had got.
+    breaks: usize,
+    progress: f32,
+    offline_since: Option<Instant>,
+}
+
+/// An attempt that hasn't ended.
+struct Attempt {
+    id: String,
+    is_stopped: Arc<AtomicBool>,
+    /// What to delete once it has ended, and doesn't write there any more.
+    leftover: PathBuf,
+    /// How far the download is by the database.
+    saved: f32,
 }
 
 impl Run {
@@ -97,8 +159,8 @@ impl Run {
 struct State {
     /// Oldest first.
     downloads: Vec<Download>,
-    /// The attempts that haven't ended, by the download's id.
-    runs: Vec<(String, Arc<AtomicBool>)>,
+    attempts: Vec<Attempt>,
+    waits: Vec<Wait>,
     is_closing: bool,
 }
 
@@ -107,11 +169,63 @@ impl State {
         self.downloads.iter_mut().find(|d| d.id == id)
     }
 
+    fn is_running(&self, id: &str) -> bool {
+        self.attempts.iter().any(|attempt| attempt.id == id)
+    }
+
+    /// When a queued download may start, if that isn't now.
+    fn waits_until(&self, id: &str) -> Option<Instant> {
+        let wait = self.waits.iter().find(|wait| wait.id == id)?;
+        Some(wait.until).filter(|until| *until > Instant::now())
+    }
+
     /// Has a download's attempt end, if there is one.
-    fn stop(&self, id: &str) {
-        for (_, is_stopped) in self.runs.iter().filter(|(run, _)| run == id) {
-            is_stopped.store(true, Ordering::Release);
+    fn stop(&mut self, id: &str) {
+        self.waits.retain(|wait| wait.id != id);
+        for attempt in self.attempts.iter().filter(|attempt| attempt.id == id) {
+            attempt.is_stopped.store(true, Ordering::Release);
         }
+    }
+
+    /// The same, and deletes what's there of it: now, or when it has ended.
+    fn abandon(&mut self, id: &str, parts: PathBuf) {
+        self.stop(id);
+        match self.attempts.iter_mut().find(|attempt| attempt.id == id) {
+            Some(attempt) => attempt.leftover = parts,
+            None => parts::delete(&parts),
+        }
+    }
+
+    /// Puts off a download that broke. `None` when it was too often, or for
+    /// too long.
+    fn put_off(&mut self, id: &str, progress: f32, is_offline: bool) -> Option<()> {
+        let now = Instant::now();
+        let last = self.waits.iter().position(|wait| wait.id == id);
+        let last = last.map(|index| self.waits.swap_remove(index));
+        let mut wait = last.unwrap_or(Wait {
+            id: id.to_owned(),
+            until: now,
+            breaks: 0,
+            progress,
+            offline_since: None,
+        });
+        if is_offline {
+            let since = *wait.offline_since.get_or_insert(now);
+            wait.until = now + LOOK_EVERY;
+            if now - since > OFFLINE_FOR {
+                return None;
+            }
+        } else {
+            if progress > wait.progress + 0.01 {
+                wait.breaks = 0;
+                wait.progress = progress;
+            }
+            wait.offline_since = None;
+            wait.until = now + *PAUSES.get(wait.breaks)?;
+            wait.breaks += 1;
+        }
+        self.waits.push(wait);
+        Some(())
     }
 }
 
@@ -123,7 +237,7 @@ pub struct Downloads {
 }
 
 impl Downloads {
-    /// Those that the app's end interrupted start again.
+    /// Those that the app's end interrupted go on.
     pub fn new(db: Arc<Db>, window: Window) -> Self {
         let mut downloads = load(&db).unwrap_or_else(|e| {
             crate::log!("downloads: {e}");
@@ -167,11 +281,16 @@ impl Downloads {
         let is_same = |d: &Download| {
             (d.media_id, d.episode, d.mode) == (download.media_id, download.episode, download.mode)
         };
-        if state
-            .downloads
-            .iter()
-            .any(|d| d.status.is_active() && is_same(d))
-        {
+        let same = state.downloads.iter_mut().find(|d| {
+            let is_coming = !d.status.is_finished();
+            is_coming && is_same(d)
+        });
+        if let Some(same) = same {
+            if same.status == Status::Paused {
+                same.reset(Status::Queued);
+                self.keep(same);
+                self.announce();
+            }
             return Ok(());
         }
         let last = state.downloads.last().map_or(0, |d| d.created_at);
@@ -186,19 +305,34 @@ impl Downloads {
 
     pub fn cancel(&self, id: &str) {
         let mut state = self.state();
-        if let Some(download) = state.get(id).filter(|d| d.status.is_active()) {
+        if let Some(download) = state.get(id).filter(|d| !d.status.is_finished()) {
+            let parts = download.give_up_parts();
             download.reset(Status::Canceled);
+            self.keep(download);
+            state.abandon(id, parts);
+        }
+        self.announce();
+    }
+
+    /// Stops one until it's to go on, from where it is.
+    pub fn pause(&self, id: &str) {
+        let mut state = self.state();
+        if let Some(download) = state.get(id).filter(|d| d.status.is_active()) {
+            download.reset(Status::Paused);
             self.keep(download);
             state.stop(id);
         }
         self.announce();
     }
 
+    /// Has one that was paused, canceled or failed go on, as far as there's
+    /// something left of it.
     pub fn retry(&self, id: &str) {
         let mut state = self.state();
         if let Some(download) = state.get(id).filter(|d| !d.status.is_active()) {
             download.reset(Status::Queued);
             self.keep(download);
+            state.waits.retain(|wait| wait.id != id);
         }
         self.announce();
     }
@@ -209,7 +343,7 @@ impl Downloads {
     }
 
     pub fn clear_finished(&self) {
-        self.remove_if(|d| !d.status.is_active());
+        self.remove_if(|d| d.status.is_finished());
     }
 
     fn remove_if(&self, is_unwanted: impl Fn(&Download) -> bool) {
@@ -217,8 +351,8 @@ impl Downloads {
         let all = std::mem::take(&mut state.downloads);
         let (unwanted, kept) = all.into_iter().partition(is_unwanted);
         state.downloads = kept;
-        for Download { id, .. } in unwanted {
-            state.stop(&id);
+        for Download { id, parts, .. } in unwanted {
+            state.abandon(&id, parts);
             let conn = self.db.conn();
             if let Err(e) = conn.execute("DELETE FROM downloads WHERE id = ?1", [&id]) {
                 crate::log!("downloads: {e}");
@@ -235,58 +369,119 @@ impl Downloads {
                 return None;
             }
             // One that's queued again waits for its last attempt to end.
-            let is_waiting = |d: &&Download| {
-                d.status == Status::Queued && !state.runs.iter().any(|(id, _)| *id == d.id)
-            };
-            if let Some(download) = state.downloads.iter().find(is_waiting).cloned() {
+            let queued = state.downloads.iter();
+            let mut queued =
+                queued.filter(|d| d.status == Status::Queued && !state.is_running(&d.id));
+            let next = queued.clone().find(|d| state.waits_until(&d.id).is_none());
+            if let Some(download) = next.cloned() {
                 let is_stopped = Arc::new(AtomicBool::new(false));
-                let run = (download.id.clone(), Arc::clone(&is_stopped));
-                state.runs.push(run);
+                state.attempts.push(Attempt {
+                    id: download.id.clone(),
+                    is_stopped: Arc::clone(&is_stopped),
+                    leftover: PathBuf::new(),
+                    saved: download.progress,
+                });
                 return Some(Run {
                     download,
                     is_stopped,
                 });
             }
-            state = self
-                .changed
-                .wait(state)
-                .unwrap_or_else(PoisonError::into_inner);
+            let soonest = queued.by_ref().filter_map(|d| state.waits_until(&d.id));
+            let soonest = soonest.min();
+            state = match soonest {
+                Some(at) => {
+                    let left = at.saturating_duration_since(Instant::now());
+                    let waited = self.changed.wait_timeout(state, left);
+                    waited.unwrap_or_else(PoisonError::into_inner).0
+                }
+                None => {
+                    let waited = self.changed.wait(state);
+                    waited.unwrap_or_else(PoisonError::into_inner)
+                }
+            };
         }
     }
 
-    /// Changes what an attempt's download is up to.
+    /// Changes what an attempt's download is up to. How far it is is kept now
+    /// and then, for the next time.
     pub(super) fn update(&self, run: &Run, change: impl FnOnce(&mut Download)) {
         let mut state = self.state();
+        let State {
+            downloads,
+            attempts,
+            ..
+        } = &mut *state;
+        let id = &run.download.id;
+        let download = downloads.iter_mut().find(|d| d.id == *id);
+        let attempt = attempts.iter_mut().find(|attempt| attempt.id == *id);
         if !run.is_stopped()
-            && let Some(download) = state.get(&run.download.id)
+            && let (Some(download), Some(attempt)) = (download, attempt)
         {
             change(download);
+            if (download.progress - attempt.saved).abs() >= 0.01 {
+                attempt.saved = download.progress;
+                self.keep(download);
+            }
             self.window.redraw();
         }
     }
 
-    /// Ends an attempt, and returns how it went unless it was canceled.
-    pub(super) fn finish(&self, run: &Run, result: Result<PathBuf>) -> Option<Download> {
+    /// Notes where an attempt keeps what it has. Fails once it's to end.
+    pub(super) fn keep_parts_in(&self, run: &Run, dir: &Path) -> Result<()> {
         let mut state = self.state();
-        state.runs.retain(|(id, _)| *id != run.download.id);
+        let download = state.get(&run.download.id).filter(|_| !run.is_stopped());
+        let download = download.ok_or_else(|| Error::new(CANCELED))?;
+        download.parts = dir.to_owned();
+        self.save(download)
+    }
+
+    /// Ends an attempt, and returns how it went unless it was canceled, or
+    /// goes on later.
+    pub(super) fn finish(&self, run: &Run, outcome: Outcome) -> Option<Download> {
+        let mut state = self.state();
+        let id = &run.download.id;
+        if let Some(index) = state.attempts.iter().position(|a| a.id == *id) {
+            parts::delete(&state.attempts.swap_remove(index).leftover);
+        }
         let mut finished = None;
+        let progress = state.get(id).map(|d| d.progress);
         if !run.is_stopped()
-            && let Some(download) = state.get(&run.download.id)
+            && let Some(progress) = progress
         {
+            let is_offline = matches!(outcome, Outcome::Offline);
+            let is_put_off = matches!(outcome, Outcome::Offline | Outcome::Broke(_))
+                && state.put_off(id, progress, is_offline).is_some();
+            if !is_put_off {
+                state.waits.retain(|wait| wait.id != *id);
+            }
+            let download = state.get(id)?;
             download.clear_pace();
-            match result {
-                Ok(path) => {
-                    download.status = Status::Completed;
+            match outcome {
+                Outcome::Saved(path) => {
+                    download.reset(Status::Completed);
                     download.progress = 1.0;
                     download.path = path;
+                    parts::delete(&std::mem::take(&mut download.parts));
                 }
-                Err(e) => {
+                Outcome::Offline if is_put_off => {
+                    download.status = Status::Queued;
+                    download.error = "There's no internet. It goes on once that's back.".into();
+                }
+                Outcome::Broke(e) if is_put_off => {
+                    download.status = Status::Queued;
+                    download.error = format!("{e} It's tried again soon.");
+                }
+                Outcome::Offline => {
+                    download.status = Status::Failed;
+                    download.error = "There was no internet for a day.".into();
+                }
+                Outcome::Failed(e) | Outcome::Broke(e) => {
                     download.status = Status::Failed;
                     download.error = e.0;
                 }
             }
             self.keep(download);
-            finished = Some(download.clone());
+            finished = (!is_put_off).then(|| download.clone());
         }
         self.announce();
         finished
@@ -296,12 +491,12 @@ impl Downloads {
     pub fn close(&self) {
         let mut state = self.state();
         state.is_closing = true;
-        for (_, is_stopped) in &state.runs {
-            is_stopped.store(true, Ordering::Release);
+        for attempt in &state.attempts {
+            attempt.is_stopped.store(true, Ordering::Release);
         }
         self.changed.notify_all();
         let started = Instant::now();
-        while !state.runs.is_empty() && started.elapsed() < Duration::from_secs(5) {
+        while !state.attempts.is_empty() && started.elapsed() < Duration::from_secs(5) {
             let waited = self.changed.wait_timeout(state, Duration::from_secs(1));
             state = waited.unwrap_or_else(PoisonError::into_inner).0;
         }
@@ -341,7 +536,6 @@ fn load(db: &Db) -> Result<Vec<Download>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::util::Error;
 
     fn episode(episode: i32) -> Download {
         Download {
@@ -367,9 +561,12 @@ mod tests {
         let second = downloads.next().unwrap();
         assert_eq!((first.download.episode, second.download.episode), (1, 2));
 
-        let done = downloads.finish(&first, Ok("/a.mp4".into())).unwrap();
+        let done = downloads
+            .finish(&first, Outcome::Saved("/a.mp4".into()))
+            .unwrap();
         assert_eq!(done.status, Status::Completed);
-        let failed = downloads.finish(&second, Err(Error::new("no"))).unwrap();
+        let failed = Outcome::Failed(Error::new("no"));
+        let failed = downloads.finish(&second, failed).unwrap();
         assert_eq!(failed.error, "no");
         // And so it is the next time.
         let again: Vec<_> = open(&db).all().iter().map(|d| d.status).collect();
@@ -387,10 +584,92 @@ mod tests {
         assert!(run.is_stopped());
         downloads.retry(&id);
         downloads.update(&run, |d| d.progress = 0.5);
-        assert_eq!(downloads.finish(&run, Err(Error::new("stopped"))), None);
+        assert_eq!(downloads.finish(&run, broke()), None);
 
         let run = downloads.next().unwrap();
         assert_eq!((run.download.id, run.download.progress), (id, 0.0));
+    }
+
+    fn broke() -> Outcome {
+        Outcome::Broke(Error::new("The connection broke."))
+    }
+
+    /// Lets a download that was put off start now.
+    fn hurry(downloads: &Downloads) {
+        for wait in &mut downloads.state().waits {
+            wait.until = Instant::now();
+        }
+    }
+
+    #[test]
+    fn tries_again_after_it_broke_but_not_forever() {
+        let db = Arc::new(Db::in_memory());
+        let downloads = open(&db);
+        downloads.add(episode(1)).unwrap();
+        for progress in [0.1, 0.5] {
+            for _ in PAUSES {
+                let run = downloads.next().unwrap();
+                downloads.update(&run, |d| d.progress = progress);
+                assert_eq!(downloads.finish(&run, broke()), None);
+                let now = &downloads.all()[0];
+                assert_eq!((now.status, now.progress), (Status::Queued, progress));
+                hurry(&downloads);
+            }
+        }
+        // Without internet it waits as long as it takes, within a day.
+        for _ in 0..20 {
+            let run = downloads.next().unwrap();
+            assert_eq!(downloads.finish(&run, Outcome::Offline), None);
+            hurry(&downloads);
+        }
+        let run = downloads.next().unwrap();
+        let failed = downloads.finish(&run, broke()).unwrap();
+        assert_eq!(failed.status, Status::Failed);
+        assert!(downloads.state().waits.is_empty());
+    }
+
+    #[test]
+    fn what_is_there_stays_until_its_given_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Arc::new(Db::in_memory());
+        let downloads = open(&db);
+        let start = || {
+            let run = downloads.next().unwrap();
+            let parts = parts::folder(dir.path(), &run.download.id);
+            downloads.keep_parts_in(&run, &parts).unwrap();
+            parts::create(&parts).unwrap();
+            downloads.update(&run, |d| d.progress = 0.4);
+            (run, parts)
+        };
+        downloads.add(episode(1)).unwrap();
+        let (run, parts) = start();
+        let id = run.download.id.clone();
+        downloads.pause(&id);
+        downloads.finish(&run, broke());
+        let paused = open(&db).all().remove(0);
+        assert_eq!((paused.status, paused.progress), (Status::Paused, 0.4));
+        assert!(parts.is_dir() && paused.parts == parts);
+
+        // Asking for it again has it go on.
+        downloads.add(episode(1)).unwrap();
+        assert_eq!(downloads.all().len(), 1);
+        let (run, _) = start();
+        downloads.cancel(&id);
+        // It may still write there.
+        assert!(parts.is_dir());
+        downloads.finish(&run, broke());
+        assert!(!parts.exists());
+
+        downloads.retry(&id);
+        let (run, _) = start();
+        let failed = Outcome::Failed(Error::new("no"));
+        assert_eq!(downloads.finish(&run, failed).unwrap().progress, 0.4);
+        assert!(parts.is_dir());
+        downloads.clear_finished();
+        assert!(!parts.exists());
+        // Nothing else is ever deleted.
+        parts::delete(dir.path());
+        assert!(dir.path().is_dir());
     }
 
     #[test]

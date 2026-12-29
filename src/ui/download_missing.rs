@@ -312,7 +312,7 @@ pub fn downloading(backend: &Backend, id: MediaId) -> Vec<i32> {
     let downloads = backend.downloads.all();
     let of_it = downloads
         .iter()
-        .filter(|d| d.media_id == id && d.status.is_active());
+        .filter(|d| d.media_id == id && !d.status.is_finished());
     of_it.map(|d| d.episode).collect()
 }
 

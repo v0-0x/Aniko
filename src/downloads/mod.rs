@@ -1,15 +1,22 @@
 //! Episodes being saved to the library, a couple at a time.
 
 mod fetch;
+mod file;
+mod hls;
+mod parts;
 mod queue;
+#[cfg(test)]
+mod tests;
+mod web;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 use std::{fs, thread};
 
-use self::fetch::fetch;
-use self::queue::Run;
+use self::fetch::{Job, fetch};
+use self::queue::{CANCELED, Outcome, Run};
 pub use self::queue::{Download, Downloads, Status};
+use self::web::{Fetched, Trouble};
 use crate::anilist::{Media, MediaId, MediaKind};
 use crate::backend::{Backend, Notice, NoticeKind};
 use crate::library::{Index, Kind, LocalFile};
@@ -35,7 +42,13 @@ pub fn start(backend: &Arc<Backend>) {
                 let Some(backend) = backend.upgrade() else {
                     return;
                 };
-                finish(&backend, &run, download(&backend, &run));
+                let outcome = match download(&backend, &run) {
+                    Ok(path) => Outcome::Saved(path),
+                    Err(_) if !run.is_stopped() && !http::is_online() => Outcome::Offline,
+                    Err(Trouble::Broke(e)) => Outcome::Broke(e),
+                    Err(Trouble::Failed(e)) => Outcome::Failed(e),
+                };
+                finish(&backend, &run, outcome);
             }
         };
         if let Err(e) = thread::Builder::new().name(name).spawn(work) {
@@ -49,8 +62,8 @@ fn next(backend: &Weak<Backend>) -> Option<Run> {
     downloads.next()
 }
 
-fn finish(backend: &Arc<Backend>, run: &Run, result: Result<PathBuf>) {
-    let Some(download) = backend.downloads.finish(run, result) else {
+fn finish(backend: &Arc<Backend>, run: &Run, outcome: Outcome) {
+    let Some(download) = backend.downloads.finish(run, outcome) else {
         return;
     };
     let (title, episode) = (&download.title, download.episode);
@@ -137,7 +150,7 @@ pub fn queue_here(
     Ok(())
 }
 
-fn download(backend: &Arc<Backend>, run: &Run) -> Result<PathBuf> {
+fn download(backend: &Arc<Backend>, run: &Run) -> Fetched<PathBuf> {
     let Download {
         media_id,
         episode,
@@ -152,61 +165,68 @@ fn download(backend: &Arc<Backend>, run: &Run) -> Result<PathBuf> {
         provider: run.download.provider.clone(),
         mode,
     };
+    // With some of it here, the same is worth waiting for.
+    let has_some = run.download.progress > 0.0;
+    let as_trouble = |e| {
+        if has_some {
+            Trouble::Broke(e)
+        } else {
+            Trouble::Failed(e)
+        }
+    };
     let quality = &run.download.quality;
-    let (streams, mode) = online::streams(backend, &media, episode, &via, quality)?;
+    let streams = online::streams(backend, &media, episode, &via, quality);
+    let (streams, mode) = streams.map_err(as_trouble)?;
+    if has_some && mode != via.mode {
+        let name = mode_name(via.mode).to_lowercase();
+        let provider = &via.provider;
+        return Err(web::broke(format!(
+            "{provider} doesn't have it {name} now."
+        )));
+    }
     let nothing = || Error::new("There's no stream of it.");
     let stream = streams.into_iter().next().ok_or_else(nothing)?;
     if run.is_stopped() {
-        return Err(Error::new("Canceled"));
+        return Err(Error::new(CANCELED).into());
     }
 
-    let dir = folder_for_stream(backend, media_id, &run.download.title)
+    // It goes on where it began, even if the next one goes elsewhere.
+    let parts = Some(&run.download.parts).filter(|parts| parts.is_dir());
+    let dir = parts
+        .and_then(|parts| Some(parts.parent()?.to_owned()))
+        .or_else(|| folder_for_stream(backend, media_id, &run.download.title))
         .ok_or_else(|| Error::new("There's no library folder to download to."))?;
     let title = &run.download.title;
     let tag = mode.as_str().to_uppercase();
     let name = file_name(&format!("{title} - {episode:02} [{tag}]"));
-    // In a hidden folder next to where it goes, which scans skip: one that
-    // fails leaves nothing behind.
-    let work = WorkFolder::create(dir.join(format!(".sabiko-download-{}", run.download.id)))?;
+    let parts = parts::folder(&dir, &run.download.id);
+    backend.downloads.keep_parts_in(run, &parts)?;
+    parts::create(&parts)?;
     backend.downloads.update(run, |d| {
         d.status = Status::Downloading;
+        d.error.clear();
         d.mode = mode;
     });
-    let subtitles = fetch_subtitles(&stream, &work.0, &name);
-    let video = work.0.join(format!("{name}.mp4"));
-    let downloader = backend.settings().ani_cli.downloader;
-    fetch(&backend.downloads, run, downloader, &stream, &video)?;
-    if !video.is_file() {
-        return Err(Error::new("The download ended without a video."));
-    }
+    let job = Job {
+        downloads: &backend.downloads,
+        run,
+        stream: &stream,
+        dir: &parts,
+    };
+    let video = fetch(&job, backend.settings().ani_cli.downloader)?;
+    let subtitles = fetch_subtitles(&stream, &parts, &name);
+    job.check()?;
 
-    let saved = dir.join(format!("{name}.mp4"));
+    let extension = video.extension().unwrap_or_default().to_string_lossy();
+    let saved = dir.join(format!("{name}.{extension}"));
     fs::rename(&video, &saved)?;
     if let Some(subtitles) = subtitles {
-        fs::rename(work.0.join(&subtitles), dir.join(&subtitles))?;
+        fs::rename(parts.join(&subtitles), dir.join(&subtitles))?;
     }
     if is_in_library(&backend.settings().library, &saved) {
         add_to_library(backend, &saved, media_id, episode)?;
     }
     Ok(saved)
-}
-
-/// A folder that goes when it's done with.
-struct WorkFolder(PathBuf);
-
-impl WorkFolder {
-    fn create(path: PathBuf) -> Result<Self> {
-        // One left behind by a crash.
-        let _ = fs::remove_dir_all(&path);
-        fs::create_dir_all(&path)?;
-        Ok(Self(path))
-    }
-}
-
-impl Drop for WorkFolder {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
 }
 
 /// Saves a stream's subtitles, and returns the file's name. The video is
@@ -308,44 +328,5 @@ pub fn mode_name(mode: StreamMode) -> &'static str {
     match mode {
         StreamMode::Sub => "Subtitled",
         StreamMode::Dub => "Dubbed",
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn puts_episodes_with_the_others() {
-        let file = |path: &str| LocalFile {
-            path: path.into(),
-            media_id: 1,
-            ..LocalFile::default()
-        };
-        let index = Index::new([
-            file("/anime/loose.mkv"),
-            file("/anime/loose 2.mkv"),
-            file("/anime/Show/1.mkv"),
-            file("/anime/Show/Season 1/2.mkv"),
-            file("/anime/Show/Season 1/3.mkv"),
-        ]);
-        let library = [PathBuf::from("/anime")];
-        assert_eq!(
-            own_folder(&index, 1, &library),
-            Some("/anime/Show/Season 1".into())
-        );
-        assert_eq!(own_folder(&index, 2, &library), None);
-    }
-
-    #[test]
-    fn downloads_to_a_library_folder_that_exists() {
-        let mut settings = LibrarySettings::default();
-        assert_eq!(download_dir(&settings), None);
-        settings.folders = vec!["/a".into(), "/b".into()];
-        assert_eq!(download_dir(&settings), Some("/a".into()));
-        settings.download_dir = "/b".into();
-        assert_eq!(download_dir(&settings), Some("/b".into()));
-        settings.download_dir = "/gone".into();
-        assert_eq!(download_dir(&settings), Some("/a".into()));
     }
 }
