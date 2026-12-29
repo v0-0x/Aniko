@@ -212,7 +212,7 @@ impl SettingsPage {
             Section::Network => self.network.show(ui, cx, settings),
             Section::Desktop => desktop::show(ui, cx, settings, &mut self.installed),
             Section::Data => {
-                self.backup.show(ui, cx);
+                self.backup.show(ui, cx, &mut settings.backup);
                 self.data.show(ui, cx);
             }
             Section::Logs => self.logs.show(ui, cx),

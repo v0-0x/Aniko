@@ -1,6 +1,6 @@
 //! The manga on the user's lists, and those that were downloaded.
 
-use egui::{Rect, RichText, Sense, vec2};
+use egui::{Rect, RichText, Role, Sense, WidgetInfo, vec2};
 use lucide_icons::Icon;
 
 use super::content;
@@ -12,8 +12,8 @@ use crate::ui::cards;
 use crate::ui::cx::{Cx, Page, Route};
 use crate::ui::theme::{self, Theme};
 use crate::ui::widgets::{
-    Button, Look, Size, below_empty, button, chips, empty, grid, grid_apart, icon, inside, loading,
-    page_head, paint_icon, paint_in_line, paint_picture,
+    Button, Look, Size, below_empty, button, chips, empty, focus_line, grid, grid_apart, icon,
+    inside, loading, page_head, paint_icon, paint_in_line, paint_picture, step,
 };
 use crate::util::format::count;
 
@@ -212,6 +212,9 @@ fn shelf_card(ui: &mut egui::Ui, cx: &mut Cx<'_>, shelf: &Shelf, rect: Rect) {
     let series = &shelf.series;
     let id = ui.scope_id().with(series.anilist_id);
     let response = ui.interact(rect, id, Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &series.title));
+    focus_line(ui.painter(), &response);
+    step(&response);
     let picture = rect.with_max_y(rect.top() + rect.width() * 1.5);
     let painter = ui.painter();
     painter.rect_filled(picture, RADIUS, theme.surface);

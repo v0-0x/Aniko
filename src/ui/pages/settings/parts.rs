@@ -49,7 +49,7 @@ pub static PARTS: [Part; 18] = [
     part(Section::Devices, Icon::MonitorSmartphone, "Other devices", "Share, wake and sync with your other computers and TVs", "share sharing tv fire library wake sync"),
     part(Section::Network, Icon::Wifi, "Network & web UI", "Use Aniko from a browser or other devices at home", "lan port password browser web"),
     part(Section::Desktop, Icon::AppWindow, "Desktop app & programs", "Window, tray, start at login and installed programs", "tray background startup login ffmpeg yt-dlp mpv install"),
-    part(Section::Data, Icon::DatabaseBackup, "Backup & data", "Back up, restore and the data folder", "restore export import folder"),
+    part(Section::Data, Icon::DatabaseBackup, "Backup & data", "Back up, restore and the data folder", "restore export import folder automatic schedule"),
     part(Section::Logs, Icon::FileClock, "Logs & cache", "Logs and cached data", "debug clear"),
 ];
 

@@ -20,7 +20,7 @@ use super::theme::{self, RADIUS, Theme};
 use super::widgets::{
     Button, Hint, Size, badge, colored_badge, context_menu, ease, fit_text, focus_line, inside,
     menu, menu_choice, menu_item, menu_label, menu_line, paint_icon, paint_line, paint_picture,
-    paint_solid, paint_waiting,
+    paint_solid, paint_waiting, step,
 };
 use crate::anilist::{ListEntry, Media, MediaKind, Status};
 use crate::manga::Start;
@@ -89,6 +89,7 @@ impl Frame {
         let lift = ease(lift);
         let still = rect.with_max_y(rect.top() + rect.width() * shape);
         focus_line(ui.painter(), &response);
+        step(&response);
         Self {
             response: response.on_hover_cursor(CursorIcon::PointingHand),
             still,

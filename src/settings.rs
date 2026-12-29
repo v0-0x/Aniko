@@ -39,6 +39,7 @@ pub struct Settings {
     pub server: ServerSettings,
     pub sharing: SharingSettings,
     pub transcode: TranscodeSettings,
+    pub backup: BackupSettings,
     /// Nothing goes to the internet.
     pub offline: bool,
     pub ui: UiSettings,
@@ -86,6 +87,7 @@ impl Default for Settings {
             server: ServerSettings::default(),
             sharing: SharingSettings::default(),
             transcode: TranscodeSettings::default(),
+            backup: BackupSettings::default(),
             offline: false,
             ui: UiSettings::default(),
         }
@@ -138,6 +140,26 @@ impl LibrarySettings {
         }
         is_new
     }
+}
+
+/// How often a backup is made without being asked for.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BackupEvery {
+    Never,
+    Day,
+    #[default]
+    Week,
+    Month,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct BackupSettings {
+    #[serde(deserialize_with = "known")]
+    pub every: BackupEvery,
+    /// Where they go. Empty: in Sabiko's own folder.
+    pub dir: PathBuf,
 }
 
 /// Where videos play.

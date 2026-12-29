@@ -34,7 +34,7 @@ use crate::torrents::{self, Torrents};
 use crate::updates::{self, Updates};
 use crate::util::format::{count, file_size};
 use crate::util::{Error, Result, http};
-use crate::{import, paths};
+use crate::{backup, import, paths};
 
 /// Enough for a page's requests at once, without asking AniList too much.
 const WORKERS: usize = 4;
@@ -240,6 +240,10 @@ impl Backend {
         torrents::start(self);
         notifications::start(self);
         updates::start(self);
+        // On a phone they'd go with the app: nothing else can get at them.
+        if cfg!(not(target_os = "android")) {
+            backup::schedule::start(self);
+        }
         extensions::start(self);
         if self.settings().extensions.auto_update {
             self.run(|b| extensions::update_all(b));
