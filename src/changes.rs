@@ -37,6 +37,11 @@ pub const RELEASES: &[Release] = &[
                 page: Some(Route::Library),
             },
             Change {
+                title: "Episodes on your phone",
+                text: "The Android app saves episodes from your computer's library and plays them without a connection. Open an anime and choose Save. It goes on with the screen off, and after the connection broke.",
+                page: None,
+            },
+            Change {
                 title: "Backups by themselves",
                 text: "Aniko makes one every week and keeps the last eight. How often and where is up to you, and your logins aren't in them.",
                 page: Some(Route::SettingsAt(Section::Data)),

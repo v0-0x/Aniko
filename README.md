@@ -34,6 +34,8 @@ with Aniko's *-ko*, and has an orange cog, so that you can have both.
 - **Sharing** with the Sabikos and Anikos on your other computers and TVs: libraries, downloads,
   uploads and torrents, with history, lists and playlists in step. Each device gets only what you
   turn on, with parental controls if you want them.
+- **On Android**, episodes from your computer's library can be saved on the phone, tablet or TV and
+  watched without a connection (Android 7 or newer).
 - **Playlists, watch order, statistics, a year in review**, notifications, Discord status, media
   keys, a tray icon, backups it makes by itself, offline mode, and updates from inside.
 - **Home, search, discover and schedule**, with Aniko's eight themes, any accent color, and a look for
