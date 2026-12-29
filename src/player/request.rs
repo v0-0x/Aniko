@@ -224,7 +224,7 @@ fn find(backend: &Backend, play: &Play) -> Result<Request> {
         Play::Torrent(id, episode, torrent) => from_torrent(backend, *id, *episode, torrent),
         Play::File(path) => {
             let mut files = backend.library.all()?;
-            files.extend(backend.sharing.files());
+            files.extend(backend.files_of_others());
             let known = files.iter().position(|f| f.path == *path);
             // Others may write its path otherwise.
             let known = known.or_else(|| files.iter().position(|f| is_same(f, path)));
@@ -295,12 +295,13 @@ fn from_file(backend: &Backend, file: &LocalFile) -> Result<Request> {
     } else {
         file.name()
     };
-    let playable = if Host::parse(&file.path).is_some() {
-        backend.sharing.playable(backend, &file.path)?
+    let here = file.saved.as_ref().unwrap_or(&file.path);
+    let playable = if Host::parse(here).is_some() {
+        backend.sharing.playable(backend, here)?
     } else {
         Playable {
             stream: Stream {
-                url: file.path.to_string_lossy().into_owned(),
+                url: here.to_string_lossy().into_owned(),
                 ..Stream::default()
             },
             subtitles: Vec::new(),

@@ -9,6 +9,7 @@ import { banner } from "./banner.js";
 import { pickSomething } from "./picker.js";
 import { showUnseenNews, updateBanner } from "./updates.js";
 import { scan, scanAll } from "./library.js";
+import { savedRow } from "./saved.js";
 import { slot } from "./plugins.js";
 import { deviceNotes, syncButton } from "./devices.js";
 
@@ -132,7 +133,7 @@ export async function home(root) {
   new MutationObserver(settle).observe(above, { childList: true, subtree: true });
 
   const show = async () => {
-    const { rows, unknown } = await api("home" + query({ order: look.order }));
+    const [{ rows, unknown }, saved] = await Promise.all([api("home" + query({ order: look.order })), savedRow()]);
     const has = (media) => (!genre || media.genres.includes(genre)) && (!look.isHere || media.here > 0);
     const all = [].concat(...rows.filter((one) => one.kind === "list").map((one) => one.items));
     if (genre && !all.some((media) => media.genres.includes(genre))) genre = null;
@@ -145,7 +146,7 @@ export async function home(root) {
       show();
     };
     const parts = rows.map((one) => {
-      if (one.kind === "continue") return isGoing && row(null, one.items, (item, i) => continueCard(item, () => top.showSoon(i)));
+      if (one.kind === "continue") return [isGoing && row(null, one.items, (item, i) => continueCard(item, () => top.showSoon(i))), saved];
       if (one.kind === "reading") {
         // That's not about files of anime.
         const items = look.isHere ? [] : one.items.filter(has);
@@ -162,6 +163,7 @@ export async function home(root) {
       count += items.length;
       return items.length > 0 && el("section.list", null, heading(one.name, items.length), posters(items));
     });
+    if (!first) parts.unshift(saved);
     const isEmpty = !rows.some((one) => one.items.length);
     const clear = () => {
       genre = null;

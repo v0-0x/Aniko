@@ -1,5 +1,7 @@
 //! An anime's or a manga's page, and where it is on the user's list.
 
+use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use axum::extract::{Path, Query, State};
@@ -17,6 +19,7 @@ use crate::filler::{self, Filler};
 use crate::languages;
 use crate::library::{Kind, LocalFile, Missing};
 use crate::player::dual_audio;
+use crate::saved::Status as SavedStatus;
 use crate::server::reply::{Answer, json};
 use crate::settings::StreamMode;
 use crate::util::Result;
@@ -131,7 +134,7 @@ fn aired(start: FuzzyDate, end: FuzzyDate) -> String {
         .join(" → ")
 }
 
-pub fn describe_episode(episode: &EpisodeView) -> Value {
+fn describe_episode(episode: &EpisodeView, saved: &Saved) -> Value {
     json!({
         "number": episode.number,
         "title": episode.title,
@@ -144,11 +147,14 @@ pub fn describe_episode(episode: &EpisodeView) -> Value {
         "hasAired": episode.has_aired,
         "progress": episode.progress,
         "resumeAt": episode.resume_at,
-        "file": episode.file.as_ref().map(describe_file),
+        "file": episode.file.as_ref().map(|file| describe_file(file, saved)),
     })
 }
 
-fn describe_file(file: &LocalFile) -> Value {
+/// How each file that's to be on this device gets there.
+type Saved = HashMap<PathBuf, SavedStatus>;
+
+fn describe_file(file: &LocalFile, saved: &Saved) -> Value {
     json!({
         "name": file.name(),
         "path": file.path,
@@ -156,6 +162,7 @@ fn describe_file(file: &LocalFile) -> Value {
         "resolution": file.parsed.resolution,
         "host": file.host.as_ref().map(|host| &host.name),
         "isExtra": file.kind == Kind::Extra,
+        "saved": saved.get(&file.path),
     })
 }
 
@@ -166,11 +173,13 @@ async fn episode_list(State(backend): Of, Path(id): Path<MediaId>) -> Answer<Jso
         let info = episodes::fetch(&b.db, id);
         let info = info.or_else(|e| episodes::known(&b.db, id).ok_or(e));
         let view = views::entry(b, media, &info.unwrap_or_default());
+        let saved = b.saved.all().into_iter();
+        let saved: Saved = saved.map(|i| (i.file.path, i.status)).collect();
         Ok(json!({
             "hasOwn": b.files().own(id).next().is_some(),
             "gaps": Missing::of(&view.media, &b.files().episodes(id)).gaps,
-            "episodes": view.episodes.iter().map(describe_episode).collect::<Vec<_>>(),
-            "others": view.others.iter().map(describe_file).collect::<Vec<_>>(),
+            "episodes": view.episodes.iter().map(|e| describe_episode(e, &saved)).collect::<Vec<_>>(),
+            "others": view.others.iter().map(|f| describe_file(f, &saved)).collect::<Vec<_>>(),
             "next": view.next,
         }))
     })

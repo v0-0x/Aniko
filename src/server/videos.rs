@@ -710,6 +710,11 @@ impl Server {
         self.videos.get(key)
     }
 
+    /// Whether a file is played, or was this short a time ago.
+    pub fn plays_file(&self, path: &Path, idle: Duration) -> bool {
+        self.videos.is_played(&path.to_string_lossy(), idle)
+    }
+
     /// Whether a browser plays the torrent that's downloaded.
     pub fn plays_torrent(&self, streamer: &Streamer) -> bool {
         let videos: Vec<_> = lock(&self.videos.0).iter().cloned().collect();

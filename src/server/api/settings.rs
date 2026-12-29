@@ -69,6 +69,7 @@ const SHOWN: &[Section] = &[
             "autoSync",
             "syncPrefs",
             "syncLists",
+            "removeWatched",
         ],
     ),
     (

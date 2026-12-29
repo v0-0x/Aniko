@@ -304,6 +304,8 @@ pub struct SharingSettings {
     pub sync_prefs: bool,
     /// The same for the local list and changes to the watch order.
     pub sync_lists: bool,
+    /// What's saved here of the others' libraries goes once it's watched.
+    pub remove_watched: bool,
 }
 
 impl Default for SharingSettings {
@@ -316,6 +318,7 @@ impl Default for SharingSettings {
             auto_sync: true,
             sync_prefs: true,
             sync_lists: true,
+            remove_watched: false,
         }
     }
 }

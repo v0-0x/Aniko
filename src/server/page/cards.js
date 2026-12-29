@@ -330,8 +330,8 @@ export function episodeCard(media, episode, { address, facts, items, onDownload 
   );
 }
 
-/** A special, an opening or the like. */
-export function extraCard(media, file, facts) {
+/** A special, an opening or the like, with another `item` in its menu. */
+export function extraCard(media, file, facts, item) {
   const address = "/play/file/" + encodeURIComponent(file.path);
   const card = el(
     "a.episode",
@@ -340,7 +340,7 @@ export function extraCard(media, file, facts) {
     el("strong", null, el("span", null, file.name.replace(/\.[^.]+$/, ""))),
     factsLine([file.isExtra ? "Opening / ending" : "Special"].concat(facts)),
   );
-  const show = (anchor) => menu(anchor, [{ heading: file.name }, { icon: "play", label: "Play", act: () => (location.hash = address) }]);
+  const show = (anchor) => menu(anchor, [{ heading: file.name }, { icon: "play", label: "Play", act: () => (location.hash = address) }, item]);
   onHold(card, show);
   return el("div.item", null, card, iconButton("more", null, (e) => show(e.currentTarget), { class: "about-it", "aria-label": "More" }));
 }

@@ -38,6 +38,7 @@ mod providers;
 mod recommended;
 mod removed;
 mod routes;
+mod saved;
 mod searches;
 mod serve;
 mod server;
@@ -126,6 +127,7 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
     backend.server.stop();
     backend.torrents.streamer.stop();
     backend.downloads.close();
+    backend.saved.close();
     if backend.is_restarting() {
         // The next one is to be the one that runs.
         drop(instance);

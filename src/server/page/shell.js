@@ -15,6 +15,7 @@ export const app = bridge && {
   video: (json) => bridge.video(pass, json),
   videoFacts: () => bridge.videoFacts(pass),
   install: () => bridge.install(pass),
+  saving: () => bridge.saving(pass),
   fillScreen: (isFull) => bridge.fillScreen(pass, isFull),
 };
 

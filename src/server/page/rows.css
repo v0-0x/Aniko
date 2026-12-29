@@ -19,7 +19,8 @@
   margin-bottom: 0;
 }
 
-.group + .group {
+.group + .group,
+.group + .settings-group {
   margin-top: 32px;
 }
 

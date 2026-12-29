@@ -106,6 +106,9 @@ pub struct LocalFile {
     /// Set for one that's on another computer.
     #[serde(skip)]
     pub host: Option<Arc<Host>>,
+    /// The copy of such a file that's kept here, to play it from.
+    #[serde(skip)]
+    pub saved: Option<PathBuf>,
 }
 
 impl LocalFile {
@@ -195,10 +198,11 @@ impl LocalFile {
     }
 
     /// Whether to play this one rather than `other` when both are the same
-    /// episode: one that's here, one matched by hand, then the surer match,
-    /// then the bigger.
+    /// episode: one that's here, one that's saved here, one matched by hand,
+    /// then the surer match, then the bigger.
     fn is_better_than(&self, other: &Self) -> bool {
-        let rank = |f: &Self| (f.host.is_none(), f.locked, f.match_score, f.size);
+        let is_here = |f: &Self| (f.host.is_none(), f.saved.is_some());
+        let rank = |f: &Self| (is_here(f), f.locked, f.match_score, f.size);
         rank(self) > rank(other)
     }
 }

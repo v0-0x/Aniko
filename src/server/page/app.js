@@ -23,6 +23,7 @@ import { playlist, playlists } from "./playlists.js";
 import { auto } from "./auto.js";
 import { stats } from "./stats.js";
 import { year } from "./year.js";
+import { saved } from "./saved.js";
 import { profile } from "./profile.js";
 import { tools } from "./tools.js";
 import { settings } from "./settings.js";
@@ -34,7 +35,7 @@ import { turnSearch } from "./quicksearch.js";
 import { sendKept } from "./unsent.js";
 import { server } from "./server.js";
 import { startRemote } from "./remote.js";
-import { startShell } from "./shell.js";
+import { app as shell, startShell } from "./shell.js";
 
 /** How often the server is asked whether something changed. */
 const EVERY = 3000;
@@ -51,6 +52,7 @@ const ROUTES = {
   manga: [mangaPage, "manga"],
   read: [reader, "manga"],
   downloads: [downloads, "downloads"],
+  saved: [saved, "saved"],
   torrents: [torrentClient, "torrents"],
   playlists: [playlists, "playlists"],
   playlist: [playlist, "playlists"],
@@ -83,12 +85,13 @@ const scrolled = {};
 
 /** The app's pages, the ones of every day first: `[path, name, icon, count]`. */
 function pages() {
-  const { downloads = 0, torrents = 0, unmatched = 0, manga = 0, hasServer } = state.status;
+  const { downloads = 0, torrents = 0, unmatched = 0, manga = 0, saving = 0, hasServer } = state.status;
   return [
     ["", "Home", "home"],
     ["search", "Search", "search"],
     ["discover", "Discover", "compass"],
     ["library", "Local library", "folder"],
+    shell && ["saved", "Saved", "intoTray", saving],
     ["lists", "My lists", "listChecks"],
     ["schedule", "Schedule", "calendar"],
     state.app.hasManga && ["manga", "Manga", "book", manga],
@@ -381,13 +384,15 @@ async function lookForNews() {
     document.body.classList.remove("away");
     sendKept();
     tell(status.said);
+    // The app goes on with it when it isn't seen.
+    if (shell && status.isSaving && !document.hidden) shell.saving();
     const before = state.status;
     state.status = status;
     showScan(status.scan);
     const differs = (names) => names.some((name) => (before[name] || 0) !== (status[name] || 0));
     // Other computers come and go without anything being changed.
     if ((revision !== null && status.revision !== revision) || differs(["canSync", "canUpload"])) refresh();
-    else if (differs(["downloads", "torrents", "unmatched", "manga", "hasServer"])) frame();
+    else if (differs(["downloads", "torrents", "unmatched", "manga", "saving", "hasServer"])) frame();
     revision = status.revision;
   } catch (e) {
     if (e.status === 0) document.body.classList.add("away");

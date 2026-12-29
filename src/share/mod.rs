@@ -27,6 +27,7 @@ mod reception;
 mod remote;
 mod routes;
 mod rules;
+mod saving;
 mod streaming;
 mod sync;
 mod tiles;
@@ -35,7 +36,7 @@ mod upload;
 mod video;
 
 #[cfg(test)]
-mod tests;
+pub mod tests;
 
 use std::collections::HashMap;
 use std::env;
@@ -70,6 +71,7 @@ pub use reception::Folders;
 pub use remote::{EpisodesWish, OthersAniCli, OthersClient, TorrentsWish};
 pub use routes::routes;
 pub use rules::{GENRES, Reason, Rules, Subject};
+pub use saving::Trouble;
 pub use tiles::{Tile, size};
 pub use upload::{Item, MANGA, Progress, Sent, find_items, find_manga};
 

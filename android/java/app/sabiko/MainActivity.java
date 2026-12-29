@@ -3,8 +3,10 @@ package app.sabiko;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
 import android.net.wifi.WifiManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -26,6 +28,8 @@ public final class MainActivity extends Activity implements PageView.App, PageVi
     /** How often it's looked whether it still runs. */
     private static final int CHECK_EVERY = 5_000;
 
+    private static final String NOTIFICATIONS = "android.permission.POST_NOTIFICATIONS";
+
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Runnable check = this::check;
     private Program program;
@@ -41,6 +45,7 @@ public final class MainActivity extends Activity implements PageView.App, PageVi
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         program = Program.of(this);
+        program.isShown = true;
         root = new FrameLayout(this);
         root.setBackgroundColor(getResources().getColor(R.color.ground));
         video = new Video(this, program, event -> page.call("video", event));
@@ -168,7 +173,11 @@ public final class MainActivity extends Activity implements PageView.App, PageVi
     @Override
     protected void onDestroy() {
         if (multicast != null) multicast.release();
-        if (isFinishing()) program.stop();
+        if (isFinishing()) {
+            program.isShown = false;
+            // Else it ends once everything is saved.
+            if (!Saving.isRunning()) program.stop();
+        }
         video.destroy();
         page.destroy();
         super.onDestroy();
@@ -271,6 +280,18 @@ public final class MainActivity extends Activity implements PageView.App, PageVi
     @Override
     public void install() {
         Installer.install(this);
+    }
+
+    /** It goes on with the app in the background, and says so. */
+    @Override
+    public void saving() {
+        SharedPreferences asked = getPreferences(MODE_PRIVATE);
+        if (Build.VERSION.SDK_INT >= 33 && !Device.isTv(this) && !asked.getBoolean(NOTIFICATIONS, false)) {
+            // Once: without them it goes on too.
+            asked.edit().putBoolean(NOTIFICATIONS, true).apply();
+            requestPermissions(new String[] {NOTIFICATIONS}, 0);
+        }
+        Saving.start(this);
     }
 
     /** On a phone, a video is shown sideways and without Android's bars. */
