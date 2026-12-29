@@ -7,23 +7,20 @@ use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use axum::{Extension, Json, Router};
+use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::backend::Backend;
-use crate::player::outside;
 use crate::player::tracks::Track;
 use crate::player::{TrackKind, delay_key, prepare};
 use crate::server::body::{Local, kind_of, send, send_converted, send_file};
-use crate::server::guard::Caller;
-use crate::server::login::random_key;
+use crate::server::keys::random_key;
 use crate::server::proxy;
-use crate::server::reply::{Answer, Failure, json, only_here, work};
+use crate::server::reply::{Answer, Failure, json, work};
 use crate::server::transcode::{self, How, Start};
 use crate::server::videos::{From, Late, Progress, Reading, Video, Wanted};
-use crate::settings::Screen;
-use crate::share::{Awake, RemoteFile, Sending};
+use crate::share::RemoteFile;
 use crate::util::{Error, Result};
 
 type Of = State<Arc<Backend>>;
@@ -32,7 +29,6 @@ pub fn routes() -> Router<Arc<Backend>> {
     Router::new()
         .route("/api/play", post(play))
         .route("/api/watched", post(watched_late))
-        .route("/api/mpv", post(control_mpv))
         .route("/api/video/{key}/file", get(file))
         .route("/api/video/{key}/web/{name}", get(web))
         .route("/api/video/{key}/start", get(start))
@@ -53,7 +49,6 @@ pub fn routes() -> Router<Arc<Backend>> {
         .route("/api/video/{key}/tracks", post(found_tracks))
         .route("/api/video/{key}/delay", post(set_delay))
         .route("/api/video/{key}/source", post(choose_source))
-        .route("/api/video/{key}/mpv", post(go_outside))
         .route("/api/video/{key}/torrent", get(torrent))
 }
 
@@ -74,33 +69,14 @@ struct Play {
     caps: String,
     /// Instead of where it was left.
     start: Option<f64>,
-    /// Instead of the player in the settings.
-    screen: Option<Screen>,
 }
 
-/// Opens a video for the page, or in an mpv of its own on this computer.
-async fn play(
-    State(backend): Of,
-    Extension(caller): Extension<Caller>,
-    Json(ask): Json<Play>,
-) -> Answer<Json<Value>> {
-    if ask.screen == Some(Screen::Mpv) {
-        only_here(caller)?;
-    }
+/// Opens a video for the page.
+async fn play(State(backend): Of, Json(ask): Json<Play>) -> Answer<Json<Value>> {
     json(backend, move |b| {
         let play = ask.play.into_play(b)?;
         let mut request = prepare(b, &play)?;
         request.start = ask.start.map_or(request.start, |start| start.max(0.0));
-        if caller.is_here() {
-            let usual = || request.plays_outside(&b.settings().playback);
-            if ask
-                .screen
-                .map_or_else(usual, |screen| screen == Screen::Mpv)
-            {
-                outside::play(b, request);
-                return Ok(json!({"isOutside": true}));
-            }
-        }
         let video = b.server.open_video(b, request, ask.caps == NATIVE)?;
         Ok(video.describe(b, &ask.caps))
     })
@@ -110,24 +86,6 @@ async fn play(
 /// What a player watched while Sabiko was away, or had forgotten its video.
 async fn watched_late(State(backend): Of, Json(late): Json<Late>) -> Answer<Json<()>> {
     json(backend, move |b| late.keep(b)).await
-}
-
-#[derive(Deserialize)]
-#[serde(tag = "do", rename_all = "lowercase")]
-enum Control {
-    Toggle,
-    Seek { by: f64 },
-    Stop,
-}
-
-/// The buttons for the mpv that plays on this computer.
-async fn control_mpv(State(backend): Of, Json(control): Json<Control>) -> Json<()> {
-    match control {
-        Control::Toggle => backend.outside.toggle_pause(),
-        Control::Seek { by } => backend.outside.seek_by(by),
-        Control::Stop => backend.outside.stop(),
-    }
-    Json(())
 }
 
 #[derive(Deserialize)]
@@ -156,39 +114,10 @@ async fn choose_source(
     .await
 }
 
-#[derive(Deserialize)]
-struct Outside {
-    at: f64,
-}
-
-/// Goes on in an mpv of its own on this computer.
-async fn go_outside(
-    State(backend): Of,
-    Extension(caller): Extension<Caller>,
-    Path(key): Path<String>,
-    Json(ask): Json<Outside>,
-) -> Answer<Json<()>> {
-    only_here(caller)?;
-    let request = &find(&backend, &key)?.request;
-    let request = request.at(request.stream.clone(), ask.at.max(0.0));
-    outside::play(&backend, request);
-    Ok(Json(()))
-}
-
-/// Keeps this computer awake while another plays from it.
-fn awake(backend: &Arc<Backend>, caller: Caller) -> Option<Sending> {
-    (!caller.is_here()).then(|| Awake::hold(backend))
-}
-
-async fn file(
-    State(backend): Of,
-    Extension(caller): Extension<Caller>,
-    Path(key): Path<String>,
-    headers: HeaderMap,
-) -> Answer<Response> {
+async fn file(State(backend): Of, Path(key): Path<String>, headers: HeaderMap) -> Answer<Response> {
     let video = find(&backend, &key)?;
     work(backend, move |b| {
-        let kept = (awake(b, caller), Reading::of(&video));
+        let kept = Reading::of(&video);
         match video.from {
             From::Web(_) => {
                 let target = proxy::parse(video.path())?;
@@ -288,19 +217,17 @@ fn read(query: &[(String, String)]) -> Answer<At> {
 /// The video as ffmpeg makes it, from where [`start`] said.
 async fn stream(
     State(backend): Of,
-    Extension(caller): Extension<Caller>,
     Path(key): Path<String>,
     Query(ask): Query<Vec<(String, String)>>,
 ) -> Answer<Response> {
     let (video, ask) = (find(&backend, &key)?, read(&ask)?);
-    let kept = awake(&backend, caller);
     let begin = move |left: &_| {
         let settings = &backend.settings().transcode;
         let plan = video.plan(&backend, &ask.how, false)?;
         let (probe, input) = (video.probe(&backend)?, video.input(&backend));
         transcode::convert(settings, plan, probe, &input, ask.at, left)
     };
-    Ok(send_converted(begin, kept).await?)
+    Ok(send_converted(begin, ()).await?)
 }
 
 #[derive(Deserialize)]
@@ -366,7 +293,6 @@ async fn close_parts(State(backend): Of, Path((_, id)): Path<(String, String)>) 
 
 async fn part(
     State(backend): Of,
-    Extension(caller): Extension<Caller>,
     Path((key, id, name)): Path<(String, String, String)>,
     headers: HeaderMap,
 ) -> Answer<Response> {
@@ -380,7 +306,7 @@ async fn part(
         }
         let file = b.server.hls.part(&id, &name).ok_or_else(ended)?;
         let source = Box::new(Local::new(file)?);
-        Ok(send(&headers, "video/mp4", source, awake(b, caller)))
+        Ok(send(&headers, "video/mp4", source, ()))
     })
     .await
 }

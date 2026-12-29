@@ -1,8 +1,6 @@
-//! The home's network: which devices are on it, and where they find this
-//! computer.
+//! The home's network: which devices are on it.
 
-use std::net::{IpAddr, Ipv4Addr};
-use std::path::Path;
+use std::net::IpAddr;
 use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -140,45 +138,6 @@ pub fn is_virtual(name: &str) -> bool {
     VIRTUAL.iter().any(|start| name.starts_with(start))
 }
 
-/// Cables and Wi-Fi.
-const PHYSICAL: &[&str] = &["en", "eth", "wl", "wi-fi", "wifi"];
-
-/// Where other devices at home open the page: cables and Wi-Fi first, then
-/// this computer's name if something here announces it.
-pub fn addresses(port: u16) -> Vec<String> {
-    let all = interfaces().into_iter().flat_map(|i| {
-        let name = i.name.to_lowercase();
-        i.addr
-            .into_iter()
-            .map(move |address| (name.clone(), address.ip()))
-    });
-    let mut addresses: Vec<String> = reachable(all)
-        .into_iter()
-        .map(|ip| format!("http://{ip}:{port}"))
-        .collect();
-    // Windows and macOS do that themselves.
-    let is_announced =
-        cfg!(not(target_os = "linux")) || Path::new("/run/avahi-daemon/socket").exists();
-    if is_announced && !own_name().is_empty() {
-        addresses.push(format!("http://{}.local:{port}", own_name()));
-    }
-    addresses
-}
-
-fn reachable(all: impl Iterator<Item = (String, IpAddr)>) -> Vec<Ipv4Addr> {
-    let is_physical = |name: &str| PHYSICAL.iter().any(|start| name.starts_with(start));
-    let mut found: Vec<(bool, Ipv4Addr)> = all
-        .filter_map(|(name, ip)| match ip {
-            IpAddr::V4(ip) if ip.is_private() && !is_virtual(&name) => {
-                Some((!is_physical(&name), ip))
-            }
-            _ => None,
-        })
-        .collect();
-    found.sort_by_key(|(is_other, _)| *is_other);
-    found.into_iter().map(|(_, ip)| ip).collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -220,22 +179,8 @@ mod tests {
     }
 
     #[test]
-    fn lists_where_others_reach_it() {
+    fn knows_virtual_networks() {
         assert!(is_virtual("Docker0") && is_virtual("vEthernet (WSL)"));
         assert!(!is_virtual("wlan0") && !is_virtual("enp3s0"));
-        let all = [
-            ("lo", "127.0.0.1"),
-            ("docker0", "172.17.0.1"),
-            ("tailscale0", "100.70.1.1"),
-            ("usb0", "192.168.42.2"),
-            ("wlan0", "192.168.1.20"),
-            ("wlan0", "fe80::1"),
-            ("enp3s0", "10.0.0.5"),
-            ("ppp0", "81.2.3.4"),
-        ];
-        let all = all.map(|(name, ip)| (name.to_owned(), ip.parse().unwrap()));
-        let found = reachable(all.into_iter());
-        let expected = ["192.168.1.20", "10.0.0.5", "192.168.42.2"];
-        assert_eq!(found, expected.map(|ip| ip.parse::<Ipv4Addr>().unwrap()));
     }
 }

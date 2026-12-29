@@ -2,7 +2,7 @@
 // What's on the disk is only moved by someone at the computer itself.
 
 import {
-  ago, api, attempt, confirm, el, fill, grid, icon, menu, onHold, plural, ranges, select, size, state,
+  ago, api, attempt, confirm, el, fill, grid, icon, menu, onHold, plural, ranges, select, size,
   toast, word,
 } from "./ui.js";
 import { tick } from "./foldertools.js";
@@ -87,7 +87,7 @@ function watched(all, chosen) {
       return el(
         "label.group-of-files",
         null,
-        tick(chosen, id, title, showButtons, { disabled: !state.app.isHere }),
+        tick(chosen, id, title, showButtons),
         el("span", null, el("a", { href: "#/anime/" + id }, title), el("small", null, `${episodes.length === 1 ? "Episode" : "Episodes"} ${ranges(episodes)}${more}`)),
         el("em", null, size(total(files))),
       );
@@ -102,7 +102,7 @@ function watched(all, chosen) {
       box,
       head(null, "Watched episodes", "Watched to the end here, or marked watched on your list.", el("div.since", null, "Watched", select(AGES, age, choose))),
       groups.length ? grid("card.split", groups, line) : el("p.card.none-of-it", null, `No episodes watched ${when} are in the library.`),
-      groups.length > 0 && state.app.isHere && buttons,
+      groups.length > 0 && buttons,
     );
     if (groups.length) showButtons();
   };
@@ -133,12 +133,12 @@ function twice(all, chosen) {
       el(
         "label",
         { title: file.path },
-        tick(chosen, file.path, file.name, showButtons, { disabled: !state.app.isHere }),
+        tick(chosen, file.path, file.name, showButtons),
         el("span", null, file.name),
         el("small", null, [file.resolution, size(file.size)].filter(Boolean).join(" · ")),
       );
     const line = (one) => el("div.copies", null, el("p", null, `${one.title} · Episode ${one.episode}`), one.files.map(copy));
-    fill(box, head("copy", "Episodes there twice", "Pick the copies to put away."), grid("card.split", all, line), state.app.isHere && buttons);
+    fill(box, head("copy", "Episodes there twice", "Pick the copies to put away."), grid("card.split", all, line), buttons);
     showButtons();
   };
   show();
@@ -147,7 +147,6 @@ function twice(all, chosen) {
 
 /** What was put away: back in the library, or deleted for good. */
 function trash(items) {
-  const { isHere } = state.app;
   const bytes = size(total(items));
   const deleteAll = () => move(() => api("trash", undefined, "DELETE"), (done, freed) => `Deleted: ${size(freed)} freed`);
   const ask = () =>
@@ -159,9 +158,9 @@ function trash(items) {
       { title: file.path },
       el("span", null, file.name),
       el("small", null, `${size(file.size)} · ${ago(file.at)}`),
-      isHere && word("undo", "Put back", back, { class: "tiny quiet" }),
+      word("undo", "Put back", back, { class: "tiny quiet" }),
     );
-    if (isHere) onHold(row, (at) => menu(at, [{ icon: "undo", label: "Put back", act: back }]));
+    onHold(row, (at) => menu(at, [{ icon: "undo", label: "Put back", act: back }]));
     return row;
   };
   return el(
@@ -171,7 +170,7 @@ function trash(items) {
       "trash",
       "Aniko's trash",
       "Files stay here for 30 days, or until you empty it.",
-      isHere && items.length > 0 && word(null, `Empty the trash (${bytes})`, ask, { class: "small danger" }),
+      items.length > 0 && word(null, `Empty the trash (${bytes})`, ask, { class: "small danger" }),
     ),
     items.length ? grid("card.inside-files", items, line) : el("p.card.none-of-it", null, "The trash is empty."),
   );
@@ -185,7 +184,6 @@ export function cleanUp() {
     fill(
       panel,
       space(all),
-      !state.app.isHere && el("p.only-here", null, "Files can only be put away on the computer Aniko runs on."),
       watched(all.watched, anime),
       all.copies.length > 0 && twice(all.copies, copies),
       trash(all.trash),

@@ -1,8 +1,7 @@
-// Only read by browsers too old for the page, which has modules: says what to
-// do about it.
+// Only read where the page can't be shown, as it has modules: says what to do
+// about it.
 
 document.addEventListener("DOMContentLoaded", function () {
-  var isApp = Boolean(window.SabikoApp);
-  var what = isApp ? "Android System WebView (or Chrome) in the Play Store" : "it, or use another one";
-  document.getElementById("app").textContent = "This browser is too old for Aniko. Update " + what + ".";
+  var what = "Android System WebView (or Chrome) in the Play Store";
+  document.getElementById("app").textContent = "Aniko can't show its page here. Update " + what + ".";
 });

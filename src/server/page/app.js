@@ -29,8 +29,7 @@ import { settings } from "./settings.js";
 import { extensions } from "./extensions.js";
 import { barIcons, pluginPage, startPlugins } from "./plugins.js";
 import { player } from "./player.js";
-import { permission, tell } from "./alerts.js";
-import { showNow } from "./outside.js";
+import { tell } from "./alerts.js";
 import { turnSearch } from "./quicksearch.js";
 import { sendKept } from "./unsent.js";
 import { server } from "./server.js";
@@ -141,7 +140,7 @@ function muteItem() {
 }
 
 function account(anchor) {
-  const { viewer, isHere, isOffline } = state.app;
+  const { viewer, isOffline } = state.app;
   const items = [{ heading: [viewer ? viewer.name : "Not logged in", toSync()].filter(Boolean).join(" · ") }];
   if (viewer) {
     items.push(
@@ -151,11 +150,9 @@ function account(anchor) {
     );
   } else items.push({ icon: "login", label: "Log in with AniList", act: logIn });
   items.push("line", muteItem());
-  if (isHere) {
-    const said = isOffline ? "Back online" : "Offline mode: Aniko uses what it has here, and list changes wait";
-    items.push({ icon: "wifiOff", label: "Offline mode", isOn: isOffline, act: () => choose({ offline: !isOffline }, said) });
-  }
-  if (viewer && isHere) {
+  const said = isOffline ? "Back online" : "Offline mode: Aniko uses what it has here, and list changes wait";
+  items.push({ icon: "wifiOff", label: "Offline mode", isOn: isOffline, act: () => choose({ offline: !isOffline }, said) });
+  if (viewer) {
     const leave = () =>
       attempt(() => api("anilist/logout", null), "Logged out of AniList").then(() => dispatchEvent(new Event("changed")));
     items.push("line", { icon: "logout", label: "Log out", isDanger: true, act: leave });
@@ -378,15 +375,12 @@ function focused() {
 let revision = null;
 
 async function lookForNews() {
-  if (document.hidden && permission() !== "granted") return;
+  if (document.hidden) return;
   try {
     const status = await api("status");
     document.body.classList.remove("away");
     sendKept();
     tell(status.said);
-    // The rest is for when it's seen.
-    if (document.hidden) return;
-    showNow(status.mpv);
     const before = state.status;
     state.status = status;
     showScan(status.scan);
@@ -458,46 +452,13 @@ function logIn() {
   });
 }
 
-/** Asks for the password, over everything. */
-function lock() {
-  if (document.querySelector(".lock")) return;
-  const said = el("p.said", { role: "alert" });
-  const password = field("Password", "", null, { type: "password", autocomplete: "current-password" });
-  const form = el(
-    "form.card",
-    null,
-    logo(),
-    el("h1", null, "Aniko"),
-    el("p", null, "This server is password protected."),
-    signed("lock", password),
-    said,
-    el("button.filled", { type: "submit" }, "Unlock"),
-    el("p.where", null, "The password is under Settings › Devices & network on the computer Aniko runs on."),
-  );
-  form.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    said.textContent = "";
-    try {
-      await api("login", { password: password.value });
-      location.reload();
-    } catch (e) {
-      said.textContent = e.message;
-      password.select();
-    }
-  });
-  document.body.append(el("div.lock", null, form));
-  password.focus();
-}
-
 // --- starting ----------------------------------------------------------------------------------------
 
 async function start() {
-  addEventListener("locked", lock);
   addEventListener("login", logIn);
   try {
     state.app = await api("app");
   } catch (e) {
-    if (e.status === 401) return;
     fill(app, empty("info", "Aniko can't be reached", e.message, filled("refresh", "Try again", () => location.reload())));
     return;
   }
@@ -517,7 +478,7 @@ async function start() {
   addEventListener("keydown", (e) => {
     if (e.key === "Escape" && closeLast()) e.stopImmediatePropagation();
     // Before the player's own keys: it has a K too.
-    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "k" && !document.querySelector(".lock")) {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "k") {
       e.preventDefault();
       e.stopImmediatePropagation();
       turnSearch();

@@ -1,8 +1,7 @@
-// The extensions that are installed, and the marketplace. Only the computer
-// Aniko runs on can install and change them.
+// The extensions that are installed, and the marketplace.
 
 import {
-  api, attempt, chip, confirm, el, empty, fill, filled, icon, iconButton, menu, onHold, plural, state,
+  api, attempt, chip, confirm, el, empty, fill, filled, icon, iconButton, menu, onHold, plural,
   toast, toggle,
 } from "./ui.js";
 import { act, configure, install, installFrom, logs, path, permissions } from "./extensiondialogs.js";
@@ -23,7 +22,6 @@ const remove = (one) =>
   );
 
 function row(one, newer) {
-  const { isHere } = state.app;
   const hasNewer = newer && newer !== one.version;
   const isOn = one.isOn && one.isAllowed;
   const pale = isOn ? "" : "pale";
@@ -36,14 +34,14 @@ function row(one, newer) {
     hasNewer && `${newer} available`,
   ];
   const items = [
-    isHere && hasNewer && { icon: "raise", label: `Update to ${newer}`, act: () => install(one.address) },
+    hasNewer && { icon: "raise", label: `Update to ${newer}`, act: () => install(one.address) },
     one.isPlugin && { icon: "shield", label: one.isAllowed ? "Permissions" : "Review permissions", act: () => permissions(one) },
-    isHere && one.hasSettings && { icon: "settings2", label: "Configure", act: () => configure(one) },
-    isHere && { icon: "file", label: "Logs", act: () => logs(one) },
+    one.hasSettings && { icon: "settings2", label: "Configure", act: () => configure(one) },
+    { icon: "file", label: "Logs", act: () => logs(one) },
     website(one.website, "Website", "open"),
     website(one.readme, "Read me", "book"),
-    isHere && "line",
-    isHere && { icon: "trash", label: "Uninstall", isDanger: true, act: () => remove(one) },
+    "line",
+    { icon: "trash", label: "Uninstall", isDanger: true, act: () => remove(one) },
   ].filter(Boolean);
   const turn = (isOn) => {
     if (!isOn || one.isAllowed) return act(() => api(path(one, "on"), { isOn }));
@@ -51,7 +49,6 @@ function row(one, newer) {
     return permissions(one);
   };
   const switcher = toggle(isOn, `${one.name} enabled`, turn);
-  switcher.firstChild.disabled = !isHere;
   const box = el(
     "div.line",
     null,
@@ -74,7 +71,6 @@ export async function extensions(root, params, asked) {
   let tab = asked.get("tab") === "marketplace" ? "marketplace" : "installed";
   let all = await api("extensions");
   let updates = {};
-  const { isHere } = state.app;
   const kinds = {};
   KINDS.forEach(([id, name]) => {
     const kind = all.kinds.find((one) => one.id === id);
@@ -85,7 +81,7 @@ export async function extensions(root, params, asked) {
   const market = marketplace(panel, kinds);
 
   const installed = () => {
-    if (!all.installed.length) return empty("puzzle", "No extensions installed", null, isHere && filled(null, "Browse the marketplace", () => choose("marketplace")));
+    if (!all.installed.length) return empty("puzzle", "No extensions installed", null, filled(null, "Browse the marketplace", () => choose("marketplace")));
     const known = KINDS.map(([id]) => id);
     const others = all.installed.filter((one) => !known.includes(one.kind));
     const part = (name, symbol, some) =>
@@ -111,8 +107,8 @@ export async function extensions(root, params, asked) {
     fill(
       buttons,
       el("div.choices", null, chip("Installed", isMine, () => choose("installed"), all.installed.length), chip("Marketplace", !isMine, () => choose("marketplace"))),
-      isHere && isMine && all.installed.length > 0 && iconButton("refresh", "Check for updates", check),
-      isHere && iconButton("link", "Install from URL", installFrom),
+      isMine && all.installed.length > 0 && iconButton("refresh", "Check for updates", check),
+      iconButton("link", "Install from URL", installFrom),
     );
     if (isMine) fill(panel, installed());
     else market(all.installed);
@@ -123,7 +119,6 @@ export async function extensions(root, params, asked) {
       "div.content",
       null,
       el("header.title.tight", null, el("h1", null, "Extensions"), buttons),
-      !isHere && el("p.view-only", null, "View only. Set up extensions on the computer Aniko runs on."),
       panel,
     ),
   );

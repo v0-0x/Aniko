@@ -2,7 +2,7 @@
 
 import {
   address, api, asked, attempt, el, empty, field, fill, grid, icon, iconButton, loading, menu, onHold, select,
-  signed, state, toggle, word,
+  signed, toggle, word,
 } from "./ui.js";
 import { install } from "./extensiondialogs.js";
 
@@ -54,7 +54,7 @@ export function marketplace(panel, kinds) {
     const isSupported = Boolean(kind) && kind.isSupported;
     const does = () => {
       if (known && known.version === one.version) return el("span.badge.good", null, icon("done"), el("span", null, "Installed"));
-      if (!isSupported || !state.app.isHere) return null;
+      if (!isSupported) return null;
       return known
         ? word("raise", "Update", get, { class: "small", title: `Update to ${one.version}` })
         : word("download", "Install", get, { class: "small" });
@@ -130,10 +130,10 @@ export function marketplace(panel, kinds) {
       box,
       asked("Sort", sort),
       el("label.apart", null, "Hide broken", broken),
-      state.app.isHere && el("div.asked", null, el("b", null, "Source"), el("div.pair", null, signed("globe", source), iconButton("refresh", "Reload", reload))),
+      el("div.asked", null, el("b", null, "Source"), el("div.pair", null, signed("globe", source), iconButton("refresh", "Reload", reload))),
     );
     menu(anchor, [box], null, false, "popover");
-    if (state.app.isHere) await attempt(async () => (source.value = (await api("settings")).settings.extensions.marketplaceUrl));
+    await attempt(async () => (source.value = (await api("settings")).settings.extensions.marketplaceUrl));
   };
 
   /** Draws it, with what's `known` to be installed. */

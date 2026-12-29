@@ -557,6 +557,22 @@ mod tests {
     }
 
     #[test]
+    fn restores_one_of_when_there_was_a_page_for_browsers() {
+        for shares in [true, false] {
+            let mut backup = Backup::new(&Db::in_memory(), &Settings::default(), false).unwrap();
+            backup.settings["server"] = serde_json::json!({
+                "webUi": true, "allowLan": true, "port": 5000, "password": "secret",
+            });
+            backup.settings["sharing"]["enabled"] = shares.into();
+            backup.settings["ui"]["theme"] = "black".into();
+            let settings = backup.settings(&Settings::default());
+            assert_eq!(settings.server.port, 5000);
+            assert_eq!(settings.sharing.enabled, shares);
+            assert_eq!(settings.ui.theme, "black");
+        }
+    }
+
+    #[test]
     fn reads_what_aniko_saves() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("aniko.json");

@@ -151,31 +151,20 @@ pub enum Screen {
     Mpv,
 }
 
-/// What browsers and other computers get of Sabiko.
+/// Where other computers and TVs find this one.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ServerSettings {
-    /// A page for browsers.
-    pub web_ui: bool,
-    /// Also for those on other devices at home.
-    pub allow_lan: bool,
     pub port: u16,
-    /// What other devices are asked for. Empty: nothing.
-    pub password: String,
 }
 
 impl Default for ServerSettings {
     fn default() -> Self {
-        Self {
-            web_ui: false,
-            allow_lan: false,
-            port: PORT,
-            password: String::new(),
-        }
+        Self { port: PORT }
     }
 }
 
-/// When a video is converted for a browser or another device.
+/// When a video is converted for another device.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum TranscodeMode {
@@ -1107,6 +1096,21 @@ mod tests {
             threshold.to_bits(),
             defaults.library.match_threshold.to_bits()
         );
+    }
+
+    #[test]
+    fn reads_those_of_when_it_had_a_page_for_browsers() {
+        for is_on in [true, false] {
+            let json = json!({
+                "server": {"webUi": is_on, "allowLan": is_on, "port": 5000, "password": "secret"},
+                "sharing": {"enabled": !is_on},
+                "offline": true,
+            });
+            let settings = Settings::from_json(json);
+            assert_eq!(settings.server, ServerSettings { port: 5000 });
+            assert_eq!(settings.sharing.enabled, !is_on);
+            assert!(settings.offline);
+        }
     }
 
     #[test]

@@ -1,4 +1,4 @@
-// The server at home that this computer uses: whether it's on, and how it
+// The server at home that this device uses: whether it's on, and how it
 // does.
 
 import { api, el, empty, icon, size } from "./ui.js";
