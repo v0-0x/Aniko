@@ -976,7 +976,8 @@ impl AniList {
         Ok(self.client().aired(ids, since, unix_now())?)
     }
 
-    fn remember(&self, media: &[Arc<Media>]) {
+    /// Keeps them for when AniList can't be asked.
+    pub fn remember(&self, media: &[Arc<Media>]) {
         self.db
             .cache_all(media.iter().map(|m| (lite_key(m.id), m.as_ref())), DAY);
     }

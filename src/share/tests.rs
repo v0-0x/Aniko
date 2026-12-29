@@ -47,7 +47,7 @@ fn address(b: &Backend) -> String {
     format!("127.0.0.1:{}", b.settings().server.port)
 }
 
-fn add_video(b: &Backend, name: &str, id: i64, episode: i32) -> PathBuf {
+pub fn add_video(b: &Backend, name: &str, id: i64, episode: i32) -> PathBuf {
     let path = b.settings().library.folders[0].join(name);
     fs::write(&path, format!("the video {name}")).unwrap();
     let file = LocalFile {
@@ -74,12 +74,12 @@ fn ask_until(b: &Arc<Backend>, is_so: impl Fn() -> bool) {
     }
 }
 
-fn id(b: &Backend) -> &str {
+pub fn id(b: &Backend) -> &str {
     &b.sharing.identity.id
 }
 
 /// The one that shares and the one that watches, with their folders.
-fn pair() -> (Arc<Backend>, Arc<Backend>, tempfile::TempDir) {
+pub fn pair() -> (Arc<Backend>, Arc<Backend>, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let host = computer("Desk", &dir.path().join("host"));
     let guest = computer("Couch", &dir.path().join("guest"));
@@ -89,7 +89,7 @@ fn pair() -> (Arc<Backend>, Arc<Backend>, tempfile::TempDir) {
     (host, guest, dir)
 }
 
-fn share(host: &Arc<Backend>, guest: &Arc<Backend>) {
+pub fn share(host: &Arc<Backend>, guest: &Arc<Backend>) {
     let grant = |what| host.sharing.grant(host, id(guest), what, true).unwrap();
     grant(Grant::Library);
     grant(Grant::Downloads);

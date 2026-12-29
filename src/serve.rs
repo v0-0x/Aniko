@@ -91,6 +91,7 @@ pub fn run(
     backend.server.stop();
     backend.torrents.streamer.stop();
     backend.downloads.close();
+    backend.saved.close();
     if backend.is_restarting() {
         // The next one is to be the one that runs.
         drop(instance);

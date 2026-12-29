@@ -14,6 +14,7 @@ mod pictures;
 mod playlists;
 mod plugins;
 mod profile;
+mod saved;
 mod settings;
 mod sharing;
 mod stats;
@@ -49,6 +50,7 @@ pub fn routes() -> Router<Arc<Backend>> {
         .merge(themes::routes())
         .merge(extensions::routes())
         .merge(plugins::routes())
+        .merge(saved::routes())
         .merge(settings::routes())
         .merge(sharing::routes())
         .merge(uploads::routes())

@@ -131,6 +131,7 @@ const HERE: &[Section] = &[
             "autoSync",
             "syncPrefs",
             "syncLists",
+            "removeWatched",
         ],
     ),
     ("library", &["off", "folders", "downloadDir"]),

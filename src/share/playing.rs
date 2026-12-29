@@ -12,7 +12,7 @@ use serde::Deserialize;
 use ureq::BodyReader;
 use url::form_urlencoded;
 
-use super::call::{AGENT, Call, PATIENCE};
+use super::call::{AGENT, Call, PATIENCE, Target};
 use super::peers::Peer;
 use super::{Sharing, lock};
 use crate::backend::Backend;
@@ -54,50 +54,48 @@ impl Sharing {
         let (id, there) = Host::parse(path)
             .ok_or_else(|| Error::new("That isn't a file on another computer."))?;
         let target = self.target_if(id, |peer: &Peer| peer.known.shares)?;
-        // It may be asleep: that's better said now than by the player.
-        let probe = with_query("/api/peer/local/probe", &[("path", there), ("brief", "1")]);
-        let patience = if there.starts_with(TORRENT) {
-            TORRENT_PATIENCE
-        } else {
-            PATIENCE
-        };
-        let probe: Probe = Call::get(&probe).within(patience).json(b, &target)?;
-        let subtitles = self.fetch_subtitles(b, &target, there, &probe.external_subs);
+        let copies = self.fetch_subtitles(b, &target, there)?;
+        Ok(Playable {
+            stream: self.stream(b, &target, there)?,
+            subtitles: keep_subtitles(&copies, path),
+        })
+    }
 
+    /// Where a player gets a file, with a ticket that proves it may.
+    pub(super) fn stream(&self, b: &Backend, target: &Target, there: &str) -> Result<Stream> {
         let path = with_query("/api/peer/local/file", &[("path", there)]);
         let request = ("GET", path.as_str(), &[][..]);
         let offset = lock(&self.peers)
-            .get(id)
+            .get(&target.id)
             .map_or(0, |peer| peer.clock_offset);
         let to = (target.id.as_str(), target.key());
         let now = unix_now() + offset;
         let (headers, _) = self.identity.sign(to, &self.asker(b), request, now, true)?;
         let headers = headers.into_iter().map(|(k, v)| (k.to_owned(), v));
-        Ok(Playable {
-            stream: Stream {
-                url: target.url(&path),
-                headers: headers.collect(),
-                ..Stream::default()
-            },
-            subtitles,
+        Ok(Stream {
+            url: target.url(&path),
+            headers: headers.collect(),
+            ..Stream::default()
         })
     }
 
-    /// Copies a video's subtitle files here. It plays without them too.
-    fn fetch_subtitles(
+    /// Gets a video's subtitle files. It plays without them too: only when
+    /// the computer doesn't answer at all, that's an error.
+    pub(super) fn fetch_subtitles(
         &self,
         b: &Backend,
-        target: &super::call::Target,
+        target: &Target,
         video: &str,
-        all: &[Subtitles],
-    ) -> Vec<PathBuf> {
-        let mut hasher = DefaultHasher::new();
-        (&target.id, video).hash(&mut hasher);
-        let folder = paths::data_dir().join("shared-subtitles");
-        // Those of what was played before aren't needed any more.
-        let _ = fs::remove_dir_all(&folder);
-        let folder = folder.join(format!("{:x}", hasher.finish()));
-        let fetch = |subtitles: &Subtitles| -> Result<PathBuf> {
+    ) -> Result<Vec<Copy>> {
+        // It may be asleep: that's better said now than by the player.
+        let probe = with_query("/api/peer/local/probe", &[("path", video), ("brief", "1")]);
+        let patience = if video.starts_with(TORRENT) {
+            TORRENT_PATIENCE
+        } else {
+            PATIENCE
+        };
+        let probe: Probe = Call::get(&probe).within(patience).json(b, target)?;
+        let fetch = |subtitles: &Subtitles| -> Result<Copy> {
             let there = subtitles.path.to_string_lossy();
             let values = [("path", video), ("external", &there), ("raw", "1")];
             let path = with_query("/api/peer/local/subtitle", &values);
@@ -107,24 +105,45 @@ impl Sharing {
             if bytes.len() as u64 > MAX || !is_subtitles(name) {
                 return Err(Error::new("those aren't subtitles"));
             }
-            let mut to = folder.join(name.file_name().unwrap_or_default());
+            let mut name = PathBuf::from(name.file_name().unwrap_or_default());
             // Aniko makes all of them WebVTT.
             if answer.is_vtt {
-                to.set_extension("vtt");
+                name.set_extension("vtt");
             }
-            fs::create_dir_all(&folder)?;
-            fs::write(&to, bytes)?;
-            Ok(to)
+            let name = name.to_string_lossy().into_owned();
+            Ok(Copy { name, bytes })
         };
-        all.iter()
-            .take(MOST)
-            .filter_map(|subtitles| {
-                fetch(subtitles)
-                    .inspect_err(|e| crate::log!("sharing: {}: {e}", subtitles.name))
-                    .ok()
-            })
-            .collect()
+        let all = probe.external_subs.iter().take(MOST);
+        let copies = all.filter_map(|subtitles| {
+            fetch(subtitles)
+                .inspect_err(|e| crate::log!("sharing: {}: {e}", subtitles.name))
+                .ok()
+        });
+        Ok(copies.collect())
     }
+}
+
+/// Puts the subtitles of what's played now, `video`, where the player finds
+/// them.
+fn keep_subtitles(copies: &[Copy], video: &Path) -> Vec<PathBuf> {
+    let mut hasher = DefaultHasher::new();
+    video.hash(&mut hasher);
+    let folder = paths::data_dir().join("shared-subtitles");
+    // Those of what was played before aren't needed any more.
+    let _ = fs::remove_dir_all(&folder);
+    let folder = folder.join(format!("{:x}", hasher.finish()));
+    let keep = |copy: &Copy| -> Result<PathBuf> {
+        let to = folder.join(&copy.name);
+        fs::create_dir_all(&folder)?;
+        fs::write(&to, &copy.bytes)?;
+        Ok(to)
+    };
+    let kept = copies.iter().filter_map(|copy| {
+        keep(copy)
+            .inspect_err(|e| crate::log!("sharing: {}: {e}", copy.name))
+            .ok()
+    });
+    kept.collect()
 }
 
 /// A file on another computer, for who can't ask that one: browsers, and
@@ -194,6 +213,12 @@ impl Source for RemoteFile {
 #[serde(default, rename_all = "camelCase")]
 struct Probe {
     external_subs: Vec<Subtitles>,
+}
+
+/// One of those files, as it came.
+pub(super) struct Copy {
+    pub name: String,
+    pub bytes: Vec<u8>,
 }
 
 /// A subtitle file next to a video.

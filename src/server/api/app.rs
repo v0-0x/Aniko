@@ -82,6 +82,8 @@ async fn status(State(backend): Of) -> Json<Value> {
         "revision": backend.revision(),
         "scan": scan.map(|s| json!({"message": s.message, "done": s.done, "total": s.total})),
         "downloads": backend.downloads.active_count(),
+        "saving": backend.saved.count_left(),
+        "isSaving": backend.saved.is_saving(),
         "manga": backend.manga_downloads.active_count(),
         "torrents": if shows_torrents { backend.torrents.active_count() } else { 0 },
         "unmatched": backend.files().unmatched.len(),

@@ -36,6 +36,7 @@ mod providers;
 mod recommended;
 mod removed;
 mod routes;
+mod saved;
 mod searches;
 mod serve;
 mod server;

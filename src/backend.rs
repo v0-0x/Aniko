@@ -27,6 +27,7 @@ use crate::notifications::{self, News, Notifications, Topic};
 use crate::player::TrackStore;
 use crate::player::outside::Outside;
 use crate::programs::Installer;
+use crate::saved::{self, Saved};
 use crate::server::Server;
 use crate::settings::Settings;
 use crate::share::{OthersAniCli, OthersClient, Sharing};
@@ -99,6 +100,8 @@ pub struct Backend {
     pub installer: Installer,
     pub server: Server,
     pub sharing: Sharing,
+    /// What's kept here of the others' libraries.
+    pub saved: Arc<Saved>,
     /// Sabiko is to start again: it closes, and does so then.
     restarts: AtomicBool,
     is_quitting: AtomicBool,
@@ -196,6 +199,7 @@ impl Backend {
             installer: Installer::default(),
             server: Server::new(dir.join("converted")),
             sharing: Sharing::load(&db, dir.join("streams-for-others"))?,
+            saved: Arc::new(Saved::load(&db, dir.join("saved"))),
             restarts: AtomicBool::new(false),
             is_quitting: AtomicBool::new(false),
             tray: Mutex::default(),
@@ -237,6 +241,7 @@ impl Backend {
             b.sharing.follow(b);
         });
         downloads::start(self);
+        saved::start(self);
         torrents::start(self);
         notifications::start(self);
         updates::start(self);
@@ -482,10 +487,15 @@ impl Backend {
             self.report(self.library.all())
         };
         let Some(own) = own else { return };
-        let all = own.into_iter().chain(self.sharing.files());
+        let all = own.into_iter().chain(self.files_of_others());
         let all = all.filter(|f| self.anilist.is_allowed(f.media_id));
         replace(&self.files, Index::new(all));
         self.changed();
+    }
+
+    /// What others share, and what's saved here of it: also while they're off.
+    pub fn files_of_others(&self) -> Vec<LocalFile> {
+        self.saved.with_copies(self.sharing.files())
     }
 
     pub fn scan_progress(&self) -> Option<ScanProgress> {
@@ -870,6 +880,9 @@ impl Backend {
 
     /// An episode was played to its end.
     pub fn finished_episode(self: &Arc<Self>, id: MediaId, episode: i32) {
+        if self.settings().sharing.remove_watched {
+            self.saved.watched(id, episode);
+        }
         if self.settings().playback.auto_update_progress {
             self.mark_watched(id, episode);
         }
