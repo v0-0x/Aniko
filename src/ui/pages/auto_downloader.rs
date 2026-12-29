@@ -561,9 +561,12 @@ impl Editing {
                     });
                 },
                 &mut |ui| {
-                    let help = "One torrent for all that's missing";
-                    labeled(ui, "Finished shows as a season", help, |ui| {
-                        switch(ui, &mut self.rule.batches);
+                    let help = "One torrent for all of a finished show";
+                    labeled(ui, "Whole seasons", help, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.set_min_height(36.0);
+                            switch(ui, &mut self.rule.batches);
+                        });
                     });
                 },
             ],

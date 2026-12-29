@@ -469,7 +469,8 @@ impl Downloads {
                 }
                 Outcome::Broke(e) if is_put_off => {
                     download.status = Status::Queued;
-                    download.error = format!("{e} It's tried again soon.");
+                    download.error =
+                        format!("{}. It's tried again soon.", e.0.trim_end_matches('.'));
                 }
                 Outcome::Offline => {
                     download.status = Status::Failed;

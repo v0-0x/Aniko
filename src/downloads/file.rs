@@ -10,6 +10,7 @@ use url::Url;
 
 use super::fetch::Job;
 use super::parts;
+use super::queue::Download;
 use super::web::{self, Answer, CUT, Fetched, broke};
 use crate::util::Error;
 
@@ -90,6 +91,7 @@ pub fn fetch(job: &Job<'_>, extension: &str) -> Fetched<PathBuf> {
                 if tries > TRIES {
                     return Err(web::Trouble::Broke(e));
                 }
+                job.downloads.update(job.run, Download::clear_pace);
                 job.pause(tries)?;
             }
             Err(e) => return Err(e),

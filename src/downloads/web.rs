@@ -84,7 +84,10 @@ pub fn ask(stream: &Stream, url: &Url, range: Option<Range>) -> Fetched<Answer> 
         .timeout_per_read(Some(PATIENCE))
         .build()
         .call()
-        .map_err(|e| Trouble::Broke(e.into()))?;
+        .map_err(|e| {
+            crate::log!("downloads: {}: {e}", url.host_str().unwrap_or_default());
+            broke("The site doesn't answer.")
+        })?;
     let at = Url::parse(&response.get_uri().to_string());
     Ok(Answer {
         response,
