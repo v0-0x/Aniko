@@ -184,6 +184,12 @@ pub fn prepare(backend: &Backend, play: &Play) -> Result<Request> {
     {
         return Err(Error(reason.message()));
     }
+    #[cfg(not(target_os = "android"))]
+    if let Some((id, episode)) = request.tracked() {
+        request
+            .subtitles
+            .extend(crate::subtitles::kept(id, episode));
+    }
     if let Play::Listed(list, index) = play.usual() {
         let at = |index| Play::Listed(Arc::clone(list), index);
         request.previous = index.checked_sub(1).map(at);

@@ -1,6 +1,6 @@
 //! Finding torrents, and having the user's torrent client download them.
 
-mod animetosho;
+pub mod animetosho;
 pub mod auto;
 pub mod client;
 mod nyaa;

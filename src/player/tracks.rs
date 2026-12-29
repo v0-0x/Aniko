@@ -142,6 +142,27 @@ const LANGUAGES: &[(&str, &[&str])] = &[
     ("Vietnamese", &["vie", "vi", "vietnamese"]),
     ("Indonesian", &["ind", "id", "indonesian"]),
     ("Thai", &["tha", "th", "thai"]),
+    ("Malay", &["may", "msa", "ms", "malay"]),
+    ("Hindi", &["hin", "hi", "hindi"]),
+    ("Tamil", &["tam", "ta", "tamil"]),
+    ("Telugu", &["tel", "te", "telugu"]),
+    ("Filipino", &["fil", "tgl", "tl", "filipino"]),
+    ("Ukrainian", &["ukr", "uk", "ukrainian"]),
+    ("Czech", &["cze", "ces", "cs", "czech"]),
+    ("Slovak", &["slo", "slk", "sk", "slovak"]),
+    ("Hungarian", &["hun", "hu", "hungarian"]),
+    ("Romanian", &["rum", "ron", "ro", "romanian"]),
+    ("Bulgarian", &["bul", "bg", "bulgarian"]),
+    ("Croatian", &["hrv", "hr", "croatian"]),
+    ("Serbian", &["srp", "sr", "serbian"]),
+    ("Greek", &["gre", "ell", "el", "greek"]),
+    ("Hebrew", &["heb", "he", "hebrew"]),
+    ("Persian", &["per", "fas", "fa", "persian"]),
+    ("Swedish", &["swe", "sv", "swedish"]),
+    ("Norwegian", &["nor", "nob", "no", "nb", "norwegian"]),
+    ("Danish", &["dan", "da", "danish"]),
+    ("Finnish", &["fin", "fi", "finnish"]),
+    ("Catalan", &["cat", "ca", "catalan"]),
 ];
 
 fn language(code: &str) -> Option<&'static str> {
@@ -152,7 +173,7 @@ fn language(code: &str) -> Option<&'static str> {
         .map(|(name, _)| *name)
 }
 
-fn language_name(code: &str) -> &str {
+pub fn language_name(code: &str) -> &str {
     language(code).unwrap_or(match code.trim() {
         "und" => "",
         other => other,

@@ -10,6 +10,7 @@ mod menus;
 mod seek_bar;
 mod show;
 mod small;
+mod subtitles;
 mod up_next;
 
 use std::path::PathBuf;
@@ -21,6 +22,7 @@ use egui::{Context, Vec2, ViewportCommand, ViewportId};
 use self::episodes::EpisodesPanel;
 use self::marks::Marks;
 use self::small::Floating;
+use self::subtitles::SubtitleFinder;
 use crate::backend::{Backend, NoticeKind};
 use crate::desktop::{OnAir, Order};
 use crate::discord::{self, Activity};
@@ -101,6 +103,7 @@ pub struct Theater {
     stats: (f64, Vec<(&'static str, String)>),
     /// The system's window to choose a subtitle file in, while it's open.
     choosing: Option<Task<Option<PathBuf>>>,
+    finder: Option<SubtitleFinder>,
 }
 
 impl Theater {
@@ -127,6 +130,7 @@ impl Theater {
             previews: None,
             stats: (f64::NEG_INFINITY, Vec::new()),
             choosing: None,
+            finder: None,
         }
     }
 
