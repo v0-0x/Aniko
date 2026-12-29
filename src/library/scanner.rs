@@ -296,6 +296,28 @@ fn match_files(
     Ok(!files.is_empty())
 }
 
+/// Notices missing folders that are back without a new drive telling so: on
+/// Windows, those in the network, on a card in a reader that has its letter in
+/// any case, or on a drive that's in a folder. Only looks at those.
+#[derive(Default)]
+pub struct Back {
+    there: HashSet<PathBuf>,
+}
+
+impl Back {
+    pub fn look(&mut self, db: &Db) -> Vec<PathBuf> {
+        if !cfg!(windows) {
+            return Vec::new();
+        }
+        let missing = db.get_kv::<Vec<PathBuf>>(MISSING_KEY).unwrap_or_default();
+        let has_any = |root: &PathBuf| fs::read_dir(root).is_ok_and(|mut e| e.next().is_some());
+        let there: HashSet<PathBuf> = missing.into_iter().filter(has_any).collect();
+        let back = there.difference(&self.there).cloned().collect();
+        self.there = there;
+        back
+    }
+}
+
 /// Which folders to tell of that their drives aren't there: each once, until
 /// they're back, or when the user asked to look everywhere.
 fn missing(db: &Db, look: &Look<'_>, now: Vec<PathBuf>, scope: &Scope) -> Result<Vec<PathBuf>> {
@@ -927,6 +949,32 @@ mod tests {
         assert_eq!(matches(&f), [("A/1.mkv".into(), 42, 7)]);
         fs::rename(&f.settings.folders[0], &away).unwrap();
         assert_eq!(f.check().missing, f.settings.folders);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_to_a_drive_that_comes_is_followed() {
+        let f = Fixture::new(&["A/1.mkv"]);
+        let drive = f.dir.path().join("drive");
+        std::os::unix::fs::symlink(&drive, f.path("Linked")).unwrap();
+        f.check();
+        f.settle();
+        fs::create_dir(&drive).unwrap();
+        fs::write(drive.join("2.mkv"), "x").unwrap();
+        let places = super::super::folders_on(
+            std::slice::from_ref(&drive),
+            &f.settings.folders,
+            &f.store.folders().unwrap(),
+        );
+        assert_eq!(places, [f.path("Linked")]);
+        let scope = Scope {
+            check: places,
+            ..Scope::default()
+        };
+        assert_eq!(f.look(true, &scope).unwrap().added, 1);
+        fs::remove_dir_all(&drive).unwrap();
+        assert_eq!(f.check().removed, 0);
+        assert_eq!(f.files().len(), 2);
     }
 
     #[cfg(not(target_os = "linux"))]

@@ -34,7 +34,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx<'_>, settings: &mut Settings) {
     if !library.off {
         looking::group(ui, "Folders", "", |ui| folders(ui, cx, library));
         looking::group(ui, "Scanning", "", |ui| {
-            let help = "Pick up videos as they come and go";
+            let help = "Pick up videos as they come and go, and drives as they're connected";
             let refreshes = &mut library.auto_refresh;
             toggle(ui, "Automatically refresh library", help, refreshes);
             let refreshes = &mut library.refresh_on_startup;

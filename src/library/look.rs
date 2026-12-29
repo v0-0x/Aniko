@@ -363,6 +363,23 @@ pub fn is_under<'p>(path: &Path, folders: impl IntoIterator<Item = &'p PathBuf>)
     folders.into_iter().any(|folder| path.starts_with(folder))
 }
 
+/// The library's folders, and those below them, that are on drives that begin
+/// at `places`; without those in others of them.
+pub fn folders_on(places: &[PathBuf], roots: &[PathBuf], memory: &Memory) -> Vec<PathBuf> {
+    let is_on =
+        |path: &Path, known: &Known| is_under(path, places) || is_under(&known.real, places);
+    let known = memory.iter().filter(|(path, known)| is_on(path, known));
+    let known = known.map(|(path, _)| path);
+    let new = roots.iter().filter(|root| is_under(root, places));
+    let mut folders: Vec<PathBuf> = Vec::new();
+    for folder in new.chain(known) {
+        if !is_under(folder, &folders) {
+            folders.push(folder.clone());
+        }
+    }
+    folders
+}
+
 /// Some drives can't say: then it's as it's written.
 fn real_path(dir: &Path) -> PathBuf {
     fs::canonicalize(dir).unwrap_or_else(|_| dir.to_owned())

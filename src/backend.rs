@@ -32,6 +32,7 @@ use crate::settings::{LibrarySettings, Settings};
 use crate::share::{OthersAniCli, OthersClient, Sharing};
 use crate::torrents::{self, Torrents};
 use crate::updates::{self, Updates};
+use crate::util::drives::Drives;
 use crate::util::format::{count, file_size};
 use crate::util::{Error, Result, http};
 use crate::{import, paths, playlists};
@@ -233,6 +234,7 @@ impl Backend {
             b.server.follow(b);
             b.sharing.follow(b);
         });
+        self.follow_drives();
         downloads::start(self);
         torrents::start(self);
         notifications::start(self);
@@ -652,6 +654,44 @@ impl Backend {
             (_, Err(e)) => crate::log!("library: {e}"),
             (None, _) => {}
         }
+    }
+
+    /// Brings the library up to date with drives when they come back.
+    fn follow_drives(self: &Arc<Self>) {
+        let backend = Arc::downgrade(self);
+        let follow = move || -> Result<()> {
+            let mut drives = Drives::now()?;
+            let mut back = library::Back::default();
+            loop {
+                let mut came = drives.wait()?;
+                let Some(backend) = backend.upgrade() else {
+                    return Ok(());
+                };
+                let library = &backend.settings().library;
+                if library.auto_refresh && !library.off {
+                    came.extend(back.look(&backend.db));
+                    backend.drives_came(&came)?;
+                }
+            }
+        };
+        thread::spawn(move || {
+            if let Err(e) = follow() {
+                crate::log!("library: drives that come aren't noticed: {e}");
+            }
+        });
+    }
+
+    fn drives_came(self: &Arc<Self>, places: &[PathBuf]) -> Result<()> {
+        let folders = self.settings().library.folders.clone();
+        let folders = library::folders_on(places, &folders, &self.library.folders()?);
+        if !folders.is_empty() {
+            self.watch_folders(&folders);
+            self.look(Scope {
+                check: folders,
+                ..Scope::default()
+            });
+        }
+        Ok(())
     }
 
     /// Saves what's known of files.
