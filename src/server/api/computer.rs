@@ -15,7 +15,7 @@ use crate::anicli::AniCli;
 use crate::anilist::MediaId;
 use crate::backend::Backend;
 use crate::desktop::autostart;
-use crate::library::natural_order;
+use crate::library::{folders, natural_order};
 use crate::paths;
 use crate::programs::{self, Program};
 use crate::server::guard::Caller;
@@ -163,8 +163,8 @@ async fn open(
                 main_folder(files.own(id))
             }
             (_, Some(folder)) => {
-                let mut known = b.folders()?.into_iter().map(|f| f.dir);
-                known.find(|dir| *dir == folder).ok_or_else(gone)?
+                let is_there = folders::is_in(&b.settings().library, &folder) && folder.is_dir();
+                is_there.then_some(folder).ok_or_else(gone)?
             }
             (None, None) => paths::data_dir(),
         };
