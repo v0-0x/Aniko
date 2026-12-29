@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use self::qbittorrent::Qbittorrent;
 use self::transmission::Transmission;
+use super::files::File;
 use crate::settings::{Settings, TorrentClientConfig, TorrentClientKind};
 
 /// A torrent as its client has it.
@@ -111,6 +112,30 @@ pub trait TorrentClient: Send + Sync {
     fn pause(&self, hash: &str) -> Result<()>;
     fn resume(&self, hash: &str) -> Result<()>;
     fn remove(&self, hash: &str, with_files: bool) -> Result<()>;
+
+    /// Adds a torrent, and has only some of its files downloaded.
+    fn add_some(&self, _part: &Part<'_>, _folder: &str) -> Result<()> {
+        Err(cannot("choose a torrent's files"))
+    }
+
+    /// Moves a torrent's files to another folder, from where it goes on with
+    /// them. It may take a while after this is done.
+    fn move_to(&self, _hash: &str, _folder: &str) -> Result<()> {
+        Err(cannot("move torrents"))
+    }
+}
+
+/// What's wanted of a torrent.
+pub struct Part<'a> {
+    pub hash: &'a str,
+    /// Its .torrent file.
+    pub torrent: &'a [u8],
+    /// All of its files, and whether each is wanted.
+    pub files: &'a [(File, bool)],
+}
+
+fn cannot(what: &str) -> ClientError {
+    ClientError::Other(format!("This torrent client can't {what}."))
 }
 
 /// Whether something is one torrent's hash. Clients also take words that stand

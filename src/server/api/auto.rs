@@ -86,7 +86,7 @@ async fn test(State(backend): Of, Json(rule): Json<Rule>) -> Answer<Json<Vec<Val
     json(backend, move |b| -> Result<Vec<Value>> {
         let found = auto::test(b, &rule)?.into_iter().map(|candidate| {
             let skipped = match candidate.verdict {
-                Verdict::Grab => None,
+                Verdict::Grab(_) => None,
                 Verdict::Skip(why) => Some(why),
             };
             json!({

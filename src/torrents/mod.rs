@@ -2,7 +2,10 @@
 
 mod animetosho;
 pub mod auto;
+mod batch;
 pub mod client;
+mod files;
+mod fixes;
 mod nyaa;
 pub mod release;
 pub mod search;
@@ -18,7 +21,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use self::animetosho::AnimeTosho;
-use self::client::{ClientError, TorrentClient};
+use self::client::{ClientError, Part, TorrentClient};
 use self::nyaa::Nyaa;
 use self::stream::Streamer;
 use crate::anilist::{Media, MediaId};
@@ -107,6 +110,17 @@ impl Torrents {
         Ok(client)
     }
 
+    /// Uses this one with these settings.
+    #[cfg(test)]
+    pub fn connect(&self, settings: &Settings, client: Arc<dyn TorrentClient>) {
+        let (kind, config) = client::chosen(settings).unwrap();
+        *self.client.lock().unwrap() = Some(Connected {
+            kind,
+            config: config.clone(),
+            client,
+        });
+    }
+
     /// How many torrents were downloading a moment ago.
     pub fn active_count(&self) -> usize {
         self.active.load(Ordering::Relaxed)
@@ -134,6 +148,9 @@ pub fn start(backend: &Arc<Backend>) {
                     crate::log!("auto downloader: {e}");
                 }
                 checked = Some(Instant::now());
+            }
+            if let Err(e) = auto::advance_fixes(&backend) {
+                crate::log!("auto downloader: {e}");
             }
             drop(backend);
             thread::sleep(COUNT_EVERY);
@@ -300,6 +317,23 @@ fn add(backend: &Backend, links: &[String], folder: &str) -> Result<()> {
         }
         result => Ok(result?),
     }
+}
+
+/// Has this computer's client download some of a torrent's files, unless it has
+/// the torrent already.
+fn add_part(backend: &Backend, media: &Media, part: &Part<'_>) -> Result<(), ClientError> {
+    let client = backend.torrents.own_client(&backend.settings())?;
+    let list = match client.list() {
+        Err(ClientError::Unreachable(_)) => {
+            start_own_client(backend)?;
+            client.list()?
+        }
+        list => list?,
+    };
+    if list.iter().any(|t| t.hash.eq_ignore_ascii_case(part.hash)) {
+        return Ok(());
+    }
+    client.add_some(part, &folder_for(backend, media.id, media))
 }
 
 /// Starts the client that torrents go to, and waits until it answers.

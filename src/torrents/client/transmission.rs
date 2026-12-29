@@ -2,11 +2,13 @@
 
 use std::sync::{Mutex, PoisonError};
 
+use base64::Engine;
+use base64::prelude::BASE64_STANDARD;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use ureq::http::StatusCode;
 
-use super::{ClientError, Result, State, Torrent, TorrentClient, address};
+use super::{ClientError, Part, Result, State, Torrent, TorrentClient, address};
 use crate::settings::TorrentClientConfig;
 use crate::util::http::LOCAL;
 
@@ -84,6 +86,21 @@ impl Transmission {
             };
         }
         Err(other("Transmission gives Aniko no session.".into()))
+    }
+
+    fn add_one(&self, mut arguments: Value, folder: &str) -> Result<(), Failed> {
+        if !folder.is_empty() {
+            arguments["download-dir"] = folder.into();
+        }
+        if !self.config.tags.is_empty() {
+            let labels = self.config.tags.split(',').map(str::trim);
+            arguments["labels"] = labels.collect::<Vec<_>>().into();
+        }
+        match self.call("torrent-add", &arguments) {
+            // It has it already.
+            Err(Failed::Result(text)) if text == "duplicate torrent" => Ok(()),
+            answer => answer.map(drop),
+        }
     }
 
     fn act(&self, method: &str, arguments: &Value) -> Result<()> {
@@ -212,18 +229,8 @@ impl TorrentClient for Transmission {
     fn add(&self, links: &[String], folder: &str) -> Result<()> {
         let mut result = Ok(());
         for link in links {
-            let mut arguments = json!({"filename": link});
-            if !folder.is_empty() {
-                arguments["download-dir"] = folder.into();
-            }
-            if !self.config.tags.is_empty() {
-                let labels = self.config.tags.split(',').map(str::trim);
-                arguments["labels"] = labels.collect::<Vec<_>>().into();
-            }
-            match self.call("torrent-add", &arguments) {
-                Ok(_) => {}
-                // It has it already.
-                Err(Failed::Result(text)) if text == "duplicate torrent" => {}
+            match self.add_one(json!({"filename": link}), folder) {
+                Ok(()) => {}
                 Err(failed @ Failed::Result(_)) => result = result.and(Err(plain(failed))),
                 Err(failed) => return Err(plain(failed)),
             }
@@ -242,6 +249,20 @@ impl TorrentClient for Transmission {
     fn remove(&self, hash: &str, with_files: bool) -> Result<()> {
         let arguments = json!({"ids": [hash], "delete-local-data": with_files});
         self.act("torrent-remove", &arguments)
+    }
+
+    fn add_some(&self, part: &Part<'_>, folder: &str) -> Result<()> {
+        let files = part.files.iter().enumerate();
+        let unwanted = files.filter(|(_, (_, is_wanted))| !is_wanted);
+        let unwanted: Vec<usize> = unwanted.map(|(index, _)| index).collect();
+        let torrent = BASE64_STANDARD.encode(part.torrent);
+        let arguments = json!({"metainfo": torrent, "files-unwanted": unwanted});
+        self.add_one(arguments, folder).map_err(plain)
+    }
+
+    fn move_to(&self, hash: &str, folder: &str) -> Result<()> {
+        let arguments = json!({"ids": [hash], "location": folder, "move": true});
+        self.act("torrent-set-location", &arguments)
     }
 }
 

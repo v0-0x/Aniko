@@ -29,6 +29,7 @@ function blank() {
     minSizeMb: 0,
     maxSizeMb: 0,
     delayMinutes: 0,
+    batches: true,
   };
 }
 
@@ -87,6 +88,7 @@ function edit(old, name, providers, save) {
           asked("Minimum seeders", number("minSeeders", "0")),
           asked("Episodes", select(EPISODES, rule.episodeType, (type) => (rule.episodeType = type))),
           asked("Provider", select(providers, rule.provider, (id) => (rule.provider = id))),
+          asked("Finished shows as a season", toggle(rule.batches, "Finished shows as a season", (isOn) => (rule.batches = isOn)), "One torrent for all that's missing"),
         ),
       ),
       el("footer", null, accept, word(null, "Cancel", close, { class: "quiet" })),

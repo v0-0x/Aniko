@@ -1,13 +1,14 @@
 //! qBittorrent's Web API.
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 use ureq::Body;
 use ureq::http::{Response, StatusCode};
 
-use super::{ClientError, Result, State, Torrent, TorrentClient, address};
+use super::{ClientError, Part, Result, State, Torrent, TorrentClient, address};
 use crate::settings::TorrentClientConfig;
 use crate::util::http::LOCAL;
 
@@ -25,6 +26,34 @@ struct Session {
     /// who fails a few times, and Sabiko asks every few seconds. Changed
     /// settings make a new client, so a right password works at once.
     refused: Option<(String, Instant)>,
+}
+
+/// What goes with a request.
+#[derive(Clone, Copy)]
+enum Form<'a> {
+    None,
+    Fields(&'a [(&'a str, &'a str)]),
+    /// One with a file in it, as [`upload`] makes it.
+    Upload(&'a [u8]),
+}
+
+const BOUNDARY: &str = "----sabiko-form-d4be1fa0c7";
+
+/// A form with a .torrent file and fields.
+fn upload(torrent: &[u8], fields: &[(&str, &str)]) -> Vec<u8> {
+    let mut body = Vec::new();
+    for (name, value) in fields {
+        let head = format!("--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"{name}\"");
+        body.extend_from_slice(format!("{head}\r\n\r\n{value}\r\n").as_bytes());
+    }
+    let head = format!(
+        "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"torrents\"; \
+         filename=\"a.torrent\"\r\nContent-Type: application/x-bittorrent\r\n\r\n"
+    );
+    body.extend_from_slice(head.as_bytes());
+    body.extend_from_slice(torrent);
+    body.extend_from_slice(format!("\r\n--{BOUNDARY}--\r\n").as_bytes());
+    body
 }
 
 /// An answer that says no.
@@ -56,17 +85,26 @@ impl Qbittorrent {
     }
 
     /// Sends a form, or asks for something when there's none.
-    fn send(&self, path: &str, form: Option<&[(&str, &str)]>) -> Result<Response<Body>> {
+    fn send(&self, path: &str, form: Form<'_>) -> Result<Response<Body>> {
         let (url, cookie) = (self.url(path), self.session().cookie.clone());
         // It takes requests only from its own pages.
         let referrer = address(&self.config);
         let sent = match form {
-            Some(form) => LOCAL
+            Form::Fields(form) => LOCAL
                 .post(url)
                 .header("Referer", referrer)
                 .header("Cookie", cookie)
                 .send_form(form.iter().copied()),
-            None => LOCAL
+            Form::Upload(body) => LOCAL
+                .post(url)
+                .header("Referer", referrer)
+                .header("Cookie", cookie)
+                .header(
+                    "Content-Type",
+                    format!("multipart/form-data; boundary={BOUNDARY}"),
+                )
+                .send(body),
+            Form::None => LOCAL
                 .get(url)
                 .header("Referer", referrer)
                 .header("Cookie", cookie)
@@ -97,7 +135,7 @@ impl Qbittorrent {
             return refuse(text, Duration::from_secs(60));
         }
         let form = [("username", name.as_str()), ("password", password)];
-        let mut answer = self.send("auth/login", Some(&form))?;
+        let mut answer = self.send("auth/login", Form::Fields(&form))?;
         if answer.status() == StatusCode::FORBIDDEN {
             let text = "qBittorrent has blocked Aniko for a while after too many failed logins. Fix the password in Settings › Streaming & torrents, then restart qBittorrent to lift that.";
             return refuse(text.into(), Duration::from_secs(300));
@@ -120,7 +158,7 @@ impl Qbittorrent {
 
     /// Asks for something, first without logging in: qBittorrent can be set
     /// to let programs on the same computer in.
-    fn ask(&self, path: &str, form: Option<&[(&str, &str)]>) -> Result<String, Failed> {
+    fn ask(&self, path: &str, form: Form<'_>) -> Result<String, Failed> {
         let mut answer = self.send(path, form)?;
         if answer.status() == StatusCode::FORBIDDEN {
             self.login()?;
@@ -140,13 +178,57 @@ impl Qbittorrent {
         }
     }
 
+    /// Has it leave out what isn't wanted of a torrent it was just given.
+    fn choose_files(&self, part: &Part<'_>) -> Result<()> {
+        #[derive(Deserialize)]
+        struct Listed {
+            index: Option<usize>,
+            name: String,
+        }
+        let path = format!("torrents/files?hash={}", part.hash);
+        let mut files: Vec<Listed> = Vec::new();
+        // It takes a moment to have it.
+        for _ in 0..20 {
+            match self.ask(&path, Form::None) {
+                Ok(list) => files = serde_json::from_str(&list).unwrap_or_default(),
+                Err(Failed::Status(StatusCode::NOT_FOUND, _)) => {}
+                Err(failed) => return Err(plain(failed)),
+            }
+            if !files.is_empty() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(500));
+        }
+        // It may have left out the torrent's own folder.
+        let is_wanted = |listed: &Listed| {
+            let mut wanted = part.files.iter().filter(|(_, is_wanted)| *is_wanted);
+            wanted.any(|(file, _)| file.path.ends_with(&listed.name))
+        };
+        let unwanted = files
+            .iter()
+            .enumerate()
+            .filter(|(_, file)| !is_wanted(file));
+        let unwanted: Vec<String> = unwanted
+            .map(|(at, file)| file.index.unwrap_or(at).to_string())
+            .collect();
+        if files.len() != part.files.len() || unwanted.len() == files.len() {
+            let text = "qBittorrent lists other files than the torrent has.";
+            return Err(ClientError::Other(text.into()));
+        }
+        let unwanted = unwanted.join("|");
+        let form = [("hash", part.hash), ("id", &unwanted), ("priority", "0")];
+        self.ask("torrents/filePrio", Form::Fields(&form))
+            .map(drop)
+            .map_err(plain)
+    }
+
     /// Does something to a torrent, by the first of these names it knows.
     fn act(&self, names: &[&str], hash: &str, more: Option<(&str, &str)>) -> Result<()> {
         let mut form = vec![("hashes", hash)];
         form.extend(more);
         let mut result = Ok(());
         for name in names {
-            result = match self.ask(&format!("torrents/{name}"), Some(&form)) {
+            result = match self.ask(&format!("torrents/{name}"), Form::Fields(&form)) {
                 Err(Failed::Status(StatusCode::NOT_FOUND, _)) => not_known(name),
                 other => return other.map(drop).map_err(plain),
             };
@@ -250,13 +332,13 @@ fn state(name: &str) -> State {
 
 impl TorrentClient for Qbittorrent {
     fn version(&self) -> Result<String> {
-        let version = self.ask("app/version", None).map_err(plain)?;
+        let version = self.ask("app/version", Form::None).map_err(plain)?;
         Ok(version.trim().to_owned())
     }
 
     fn list(&self) -> Result<Vec<Torrent>> {
         let path = "torrents/info?filter=all&sort=added_on&reverse=true";
-        let list = self.ask(path, None).map_err(plain)?;
+        let list = self.ask(path, Form::None).map_err(plain)?;
         let list: Vec<Info> = serde_json::from_str(&list)
             .map_err(|e| ClientError::Other(format!("qBittorrent: {e}")))?;
         Ok(list.into_iter().map(Torrent::from).collect())
@@ -271,7 +353,7 @@ impl TorrentClient for Qbittorrent {
             ("tags", &self.config.tags),
         ];
         let form: Vec<_> = form.into_iter().filter(|(_, v)| !v.is_empty()).collect();
-        match self.ask("torrents/add", Some(&form)) {
+        match self.ask("torrents/add", Form::Fields(&form)) {
             // It has them all already.
             Err(Failed::Status(StatusCode::CONFLICT, _)) => Ok(()),
             other => other.map(drop).map_err(plain),
@@ -290,5 +372,32 @@ impl TorrentClient for Qbittorrent {
     fn remove(&self, hash: &str, with_files: bool) -> Result<()> {
         let files = if with_files { "true" } else { "false" };
         self.act(&["delete"], hash, Some(("deleteFiles", files)))
+    }
+
+    fn add_some(&self, part: &Part<'_>, folder: &str) -> Result<()> {
+        let fields = [
+            ("savepath", folder),
+            ("category", &self.config.category),
+            ("tags", &self.config.tags),
+            // Version 5's word, and the one before.
+            ("stopped", "true"),
+            ("paused", "true"),
+        ];
+        let fields: Vec<_> = fields.into_iter().filter(|(_, v)| !v.is_empty()).collect();
+        let body = upload(part.torrent, &fields);
+        self.ask("torrents/add", Form::Upload(&body))
+            .map_err(plain)?;
+        let chosen = self
+            .choose_files(part)
+            .and_then(|()| self.resume(part.hash));
+        if chosen.is_err() {
+            // It would wait there forever. Nothing's downloaded yet.
+            let _ = self.remove(part.hash, false);
+        }
+        chosen
+    }
+
+    fn move_to(&self, hash: &str, folder: &str) -> Result<()> {
+        self.act(&["setLocation"], hash, Some(("location", folder)))
     }
 }
