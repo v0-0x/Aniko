@@ -10,6 +10,7 @@ use egui::{
 use lucide_icons::Icon;
 
 use super::paint::{ease, paint_icon, paint_in_line, paint_waiting};
+use super::steps::{REACH, stepped_to};
 use crate::ui::theme::{self, RADIUS, Theme};
 
 /// How long something takes to arrive, and how much later the next one does.
@@ -54,7 +55,7 @@ impl Arrival {
 }
 
 /// Lays `count` equally large things out in as many columns as fit, and shows
-/// those that can be seen. `height` tells how high one is for its width.
+/// those that can be seen, or soon. `height` tells how high one is for its width.
 pub fn grid(
     ui: &mut Ui,
     count: usize,
@@ -86,7 +87,7 @@ pub fn grid_apart(
     let (area, _) = ui.allocate_exact_size(total, Sense::hover());
 
     let arrival = Arrival::of(ui, "grid");
-    let seen = ui.clip_rect();
+    let seen = ui.clip_rect().expand2(vec2(0.0, REACH));
     let row_at = |y: f32| ((y - area.top()) / (height + gap.y)).max(0.0) as usize;
     let first = row_at(seen.top());
     let last = (row_at(seen.bottom()) + 1).min(rows);
@@ -195,7 +196,7 @@ fn row_of(
     };
     let available = ui.available_width();
     let (area, _) = ui.allocate_exact_size(vec2(available, size.y), Sense::hover());
-    if !ui.is_rect_visible(area) {
+    if !ui.is_rect_visible(area.expand2(vec2(0.0, REACH))) {
         return;
     }
     let id = ui.scope_id().with(("row", name));
@@ -295,6 +296,9 @@ fn sideways(ui: &Ui) -> f32 {
 
 /// The middle of what the keyboard has just gone to, if that's in `area`.
 fn reached_by_key(ui: &Ui, area: Rect) -> Option<Pos2> {
+    if let Some(reached) = stepped_to(ui) {
+        return Some(reached.center()).filter(|at| area.contains(*at));
+    }
     let id = ui.memory(|m| {
         let is_by_key = m.focused_via()? != FocusDirection::None;
         m.focused().filter(|_| is_by_key)

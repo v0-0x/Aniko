@@ -19,7 +19,8 @@
   margin-bottom: 0;
 }
 
-.group + .group {
+.group + .group,
+.group + .settings-group {
   margin-top: 32px;
 }
 
@@ -387,13 +388,6 @@
 
 .extensions .acts > .badge > .icon {
   margin-right: 6px;
-}
-
-.view-only {
-  margin-bottom: 24px;
-  padding-left: 12px;
-  border-left: 1px solid var(--strong);
-  color: var(--muted);
 }
 
 .market-controls {

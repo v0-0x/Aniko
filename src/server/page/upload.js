@@ -1,4 +1,4 @@
-// Sending files of the computer Aniko runs on to another one's library.
+// Sending files of the device Aniko runs on to another one's library.
 
 import {
   api, asked, attempt, dialog, el, fill, filled, icon, iconButton, plural, query, select, size, word,

@@ -2,14 +2,10 @@
 //! in, and whether something changed.
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 
 use axum::extract::{Query, State};
-use axum::http::StatusCode;
-use axum::http::header::SET_COOKIE;
-use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use axum::{Extension, Json, Router};
+use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -17,20 +13,13 @@ use super::{Of, themes};
 use crate::anilist::{MediaKind, user_address};
 use crate::backend::Backend;
 use crate::notifications::{self, List, News};
-use crate::player::outside::Now;
 use crate::searches;
-use crate::server::guard::{Caller, LOGIN};
-use crate::server::login::{cookie, is_same};
-use crate::server::reply::{Answer, Failure, json, only_here, work};
+use crate::server::reply::{Answer, json};
 use crate::settings::Holiday;
 use crate::theme::Theme;
-use crate::util::Error;
 
-/// Whoever guesses passwords waits this long for every one.
-const WRONG_PASSWORD_WAIT: Duration = Duration::from_secs(1);
 pub fn routes() -> Router<Arc<Backend>> {
     Router::new()
-        .route(LOGIN, post(login))
         .route("/api/status", get(status))
         .route("/api/app", get(app))
         .route("/api/filters", get(filters))
@@ -42,37 +31,6 @@ pub fn routes() -> Router<Arc<Backend>> {
         .route("/api/news/said", get(said))
 }
 
-#[derive(Deserialize)]
-struct Password {
-    password: String,
-}
-
-/// Lets a device in that has the password.
-async fn login(
-    State(backend): Of,
-    Extension(caller): Extension<Caller>,
-    Json(given): Json<Password>,
-) -> Answer<Response> {
-    let server = &backend.server;
-    if let Some(wait) = server.tries.wait(caller.ip(), Instant::now()) {
-        let minutes = wait.as_secs().div_ceil(60);
-        let text = format!("Too many wrong passwords. Try again in {minutes} min.");
-        return Err(Failure::new(StatusCode::TOO_MANY_REQUESTS, text));
-    }
-    if !is_same(&given.password, &backend.settings().server.password) {
-        server.tries.failed(caller.ip(), Instant::now());
-        tokio::time::sleep(WRONG_PASSWORD_WAIT).await;
-        return Err(Failure::new(StatusCode::UNAUTHORIZED, "Wrong password."));
-    }
-    server.tries.passed(caller.ip());
-    let session = work(backend, |b| {
-        let failed = || Error::new("The password can't be kept.");
-        Ok(b.server.session(b).ok_or_else(failed)?)
-    })
-    .await?;
-    Ok(([(SET_COOKIE, cookie(&session))], Json(())).into_response())
-}
-
 /// Asked for every few seconds: whether something is out of date, and what
 /// goes on.
 async fn status(State(backend): Of) -> Json<Value> {
@@ -82,34 +40,19 @@ async fn status(State(backend): Of) -> Json<Value> {
         "revision": backend.revision(),
         "scan": scan.map(|s| json!({"message": s.message, "done": s.done, "total": s.total})),
         "downloads": backend.downloads.active_count(),
+        "saving": backend.saved.count_left(),
+        "isSaving": backend.saved.is_saving(),
         "manga": backend.manga_downloads.active_count(),
         "torrents": if shows_torrents { backend.torrents.active_count() } else { 0 },
         "unmatched": backend.files().unmatched.len(),
         "hasServer": backend.sharing.has_hub(),
         "canSync": !backend.sharing.company().is_empty(),
         "canUpload": !backend.sharing.takers().is_empty(),
-        "mpv": backend.outside.now().map(|now| describe_now(&backend, &now)),
-        "mpvTrouble": backend.outside.trouble(),
         "said": backend.notifications.said_after(0).last().map_or(0, |(number, _)| *number),
     }))
 }
 
-/// What plays in mpv, for a bar like the window's.
-fn describe_now(backend: &Backend, now: &Now) -> Value {
-    let request = &now.request;
-    let language = backend.settings().ui.title_language;
-    json!({
-        "id": request.media.as_ref().map(|media| media.id),
-        "title": request.media.as_ref().map(|media| media.title(language)),
-        "episode": request.episode,
-        "name": request.title,
-        "position": now.position,
-        "duration": now.duration,
-        "isPaused": now.paused,
-    })
-}
-
-async fn app(State(backend): Of, Extension(caller): Extension<Caller>) -> Answer<Json<Value>> {
+async fn app(State(backend): Of) -> Answer<Json<Value>> {
     json(backend, move |b| {
         let settings = b.settings();
         let ui = &settings.ui;
@@ -122,7 +65,6 @@ async fn app(State(backend): Of, Extension(caller): Extension<Caller>) -> Answer
         let client = &settings.anilist.client_id;
         Ok(json!({
             "version": env!("CARGO_PKG_VERSION"),
-            "isHere": caller.is_here(),
             "system": std::env::consts::OS,
             "viewer": viewer.map(|v| json!({
                 "name": v.name,
@@ -146,7 +88,7 @@ async fn app(State(backend): Of, Extension(caller): Extension<Caller>) -> Answer
             "hasManga": settings.manga.enabled,
             "hasFolders": !settings.library.folders.is_empty(),
             "hasLibrary": !settings.library.off,
-            "folders": if caller.is_here() { &settings.library.folders[..] } else { &[] },
+            "folders": settings.library.folders,
             "hasExtensions": !b.extensions.installed().is_empty(),
             "playback": settings.playback,
             "manga": {"mode": settings.manga.reading_mode, "direction": settings.manga.direction},
@@ -180,15 +122,7 @@ struct Code {
     code: String,
 }
 
-async fn log_in_to_anilist(
-    State(backend): Of,
-    Extension(caller): Extension<Caller>,
-    Json(given): Json<Code>,
-) -> Answer<Json<()>> {
-    // Another device may log in, but not put another account in one's place.
-    if backend.anilist.viewer().is_some() {
-        only_here(caller)?;
-    }
+async fn log_in_to_anilist(State(backend): Of, Json(given): Json<Code>) -> Answer<Json<()>> {
     json(backend, move |b| {
         b.log_in(&given.code)?;
         Ok(())
@@ -196,11 +130,7 @@ async fn log_in_to_anilist(
     .await
 }
 
-async fn log_out_of_anilist(
-    State(backend): Of,
-    Extension(caller): Extension<Caller>,
-) -> Answer<Json<()>> {
-    only_here(caller)?;
+async fn log_out_of_anilist(State(backend): Of) -> Answer<Json<()>> {
     json(backend, |b| {
         b.logout();
         Ok(())

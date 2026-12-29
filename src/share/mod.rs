@@ -27,6 +27,7 @@ mod reception;
 mod remote;
 mod routes;
 mod rules;
+mod saving;
 mod streaming;
 mod sync;
 mod tiles;
@@ -35,7 +36,7 @@ mod upload;
 mod video;
 
 #[cfg(test)]
-mod tests;
+pub mod tests;
 
 use std::collections::HashMap;
 use std::env;
@@ -53,13 +54,13 @@ use crate::history::Entry;
 use crate::library::{Host, LocalFile};
 use crate::util::{Error, Result};
 
+use awake::Awake;
 use call::Target;
 use discovery::{Beacon, Discovery};
 use identity::{Asker, Identity};
 use parental::Received;
 use peers::{Peer, Peers, clean_name};
 
-pub use awake::{Awake, Sending};
 pub use devices::{Device, Grant, Question};
 pub use hub::{Hub, Status};
 pub use manga::SharedPage;
@@ -70,6 +71,7 @@ pub use reception::Folders;
 pub use remote::{EpisodesWish, OthersAniCli, OthersClient, TorrentsWish};
 pub use routes::routes;
 pub use rules::{GENRES, Reason, Rules, Subject};
+pub use saving::Trouble;
 pub use tiles::{Tile, size};
 pub use upload::{Item, MANGA, Progress, Sent, find_items, find_manga};
 

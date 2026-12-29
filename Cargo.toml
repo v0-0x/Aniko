@@ -56,7 +56,6 @@ hmac = "0.13"
 aes-gcm = "0.11"
 data-encoding = "2"
 flate2 = "1"
-qrcodegen = "1"
 zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
 wreq = { version = "0.16", default-features = false, features = ["brotli", "cookies", "deflate", "gzip", "stream", "tokio-rt", "zstd"] }
 wreq-util = { version = "0.2", default-features = false, features = ["emulation", "tokio-rt"] }
@@ -70,6 +69,7 @@ tungstenite = { version = "0.30", default-features = false, features = ["handsha
 
 # The window, and what else only computers have: Android's app shows the page.
 [target.'cfg(not(target_os = "android"))'.dependencies]
+lzma-rust2 = { version = "0.27", default-features = false, features = ["std", "xz"] }
 eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "glow", "links", "system_fonts", "wayland", "x11"] }
 egui = "0.38"
 libloading = "0.9"

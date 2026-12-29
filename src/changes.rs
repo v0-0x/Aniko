@@ -32,6 +32,41 @@ pub const RELEASES: &[Release] = &[
                 page: Some(Route::Lists),
             },
             Change {
+                title: "Easier on your drive",
+                text: "The library isn't read again at each start or while something downloads any more. Aniko only looks into the folders where something changed.",
+                page: Some(Route::Library),
+            },
+            Change {
+                title: "Move files and drives freely",
+                text: "Files and folders you move or rename keep their match, also while Aniko is closed. When a drive that was away is back, the library catches up by itself.",
+                page: Some(Route::LibraryTools(ToolsTab::Folders)),
+            },
+            Change {
+                title: "Subtitles for episodes without any",
+                text: "\"Find subtitles…\" in the player's subtitle menu lists what the releases on AnimeTosho have, in every language, and says which fit your video. They're saved next to it.",
+                page: Some(Route::Library),
+            },
+            Change {
+                title: "Episodes on your phone",
+                text: "The Android app saves episodes from your computer's library and plays them without a connection. Open an anime and choose Save. It goes on with the screen off, and after the connection broke.",
+                page: None,
+            },
+            Change {
+                title: "Backups by themselves",
+                text: "Aniko makes one every week and keeps the last eight. How often and where is up to you, and your logins aren't in them.",
+                page: Some(Route::SettingsAt(Section::Data)),
+            },
+            Change {
+                title: "Posters with the arrow keys",
+                text: "The arrow keys go from poster to poster on every page, Enter opens one, and going back leads to the same one.",
+                page: Some(Route::Home),
+            },
+            Change {
+                title: "No more web page",
+                text: "Aniko can't be opened in a browser any more, and its network password is gone with that. Your other devices use Aniko's own app, and sharing between them stays as it was.",
+                page: Some(Route::SettingsAt(Section::Devices)),
+            },
+            Change {
                 title: "Better matching",
                 text: "More episode names are recognized. Matches made by hand stay with a drive that wasn't connected, unmatching can be undone, and new files show up while a download still runs.",
                 page: Some(Route::LibraryTools(ToolsTab::Unmatched)),
@@ -47,19 +82,9 @@ pub const RELEASES: &[Release] = &[
                 page: Some(Route::SettingsAt(Section::Playback)),
             },
             Change {
-                title: "Playing in a browser",
-                text: "Subtitles in a video show right away and stay in step after seeking, long videos don't fill the drive, and watching goes on after Aniko restarts. On its own computer the page can play in mpv.",
-                page: Some(Route::SettingsAt(Section::Network)),
-            },
-            Change {
                 title: "Everything within reach",
                 text: "Rows move with a touchpad, Shift and the wheel, or Tab. Dialogs and the bar fit when everything is shown larger, and what you typed in the settings is kept when you leave.",
                 page: Some(Route::Home),
-            },
-            Change {
-                title: "The network password counts here too",
-                text: "A browser on this computer is asked for it once. Without one, your other devices can't delete torrents, chapters, history, playlists or download rules.",
-                page: Some(Route::SettingsAt(Section::Network)),
             },
             Change {
                 title: "Is this device yours?",
@@ -79,7 +104,7 @@ pub const RELEASES: &[Release] = &[
         changes: &[
             Change {
                 title: "Looks like Aniko",
-                text: "Every page, menu and dialog has Aniko's design, name and logo, in the window and in a browser. Only what you open it by is still called Sabiko.",
+                text: "Every page, menu and dialog has Aniko's design, name and logo, in the window and on Android. Only what you open it by is still called Sabiko.",
                 page: Some(Route::Home),
             },
             Change {
@@ -107,11 +132,6 @@ pub const RELEASES: &[Release] = &[
                 title: "Your other computers and your TV",
                 text: "Share your library with other Anikos at home, and watch, download and upload across them. Your history, lists and playlists stay in step. Each device gets only what you turn on, with parental controls if you like.",
                 page: Some(Route::SettingsAt(Section::Devices)),
-            },
-            Change {
-                title: "Aniko in a browser",
-                text: "Turn on its web page and open it on any phone, tablet or TV at home, with a password if you like. What a browser can't play is converted while it plays, which needs ffmpeg.",
-                page: Some(Route::SettingsAt(Section::Network)),
             },
             Change {
                 title: "A better player",

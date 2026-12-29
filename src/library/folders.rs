@@ -4,10 +4,10 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::io::ErrorKind;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use super::scanner::ignored_by;
-use super::{LocalFile, Store, is_video, natural_order};
+use super::{LocalFile, Store, identity, is_video, natural_order};
 use crate::anilist::{Media, MediaId};
 use crate::settings::LibrarySettings;
 use crate::util::format::count;
@@ -207,19 +207,23 @@ impl Look<'_> {
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
             let path = entry.path();
-            // Follows links.
-            let Ok(meta) = fs::metadata(&path) else {
-                continue;
+            let is_dir = match entry.file_type() {
+                // Its drive may not be there.
+                Ok(kind) if kind.is_symlink() => match fs::metadata(&path) {
+                    Ok(meta) => meta.is_dir(),
+                    Err(_) => continue,
+                },
+                kind => kind.is_ok_and(|kind| kind.is_dir()),
             };
             if name.starts_with('.') {
                 // Hidden, but for Sabiko's own downloads.
-                let is_download = meta.is_dir() && name.starts_with(".sabiko-download-");
+                let is_download = is_dir && name.starts_with(".sabiko-download-");
                 contents.unfinished += usize::from(is_download);
                 continue;
             }
             contents.is_empty = false;
             let pattern = ignored_by(&name, &self.settings.ignore_patterns);
-            if meta.is_dir() {
+            if is_dir {
                 match pattern {
                     // One inside a show, for samples say, is meant to be skipped.
                     Some(pattern) if depth == 0 => self.found.push(Folder {
@@ -376,6 +380,13 @@ fn why_unreadable(e: &std::io::Error) -> String {
     }
 }
 
+/// Whether a folder is one of the library's, or below one.
+pub fn is_in(settings: &LibrarySettings, dir: &Path) -> bool {
+    // `..` leads out of it.
+    let is_plain = !dir.components().any(|part| part == Component::ParentDir);
+    is_plain && settings.folders.iter().any(|root| dir.starts_with(root))
+}
+
 /// Adds the videos right in these folders to the index, without waiting for a
 /// scan. Gives all of their files.
 pub fn index(
@@ -385,7 +396,7 @@ pub fn index(
 ) -> Result<Vec<LocalFile>> {
     let mut found = Vec::new();
     for dir in dirs {
-        if !settings.folders.iter().any(|root| dir.starts_with(root)) {
+        if !is_in(settings, dir) {
             return Err(Error(format!("{} isn't in the library.", dir.display())));
         }
         let entries = fs::read_dir(dir)
@@ -403,12 +414,12 @@ pub fn index(
             if let Ok(meta) = fs::metadata(&path)
                 && meta.is_file()
             {
-                found.push(LocalFile::found(path, &meta, &settings.folders));
+                found.push(LocalFile::found(path, identity(&meta), &settings.folders));
             }
         }
     }
     // What's known of a file already stays.
-    store.save_scanned(&found, &HashMap::new(), &[])?;
+    store.add(&found)?;
     let mut files = store.all()?;
     files.retain(|f| !f.ignored && dirs.contains(&f.dir()));
     Ok(files)
@@ -477,8 +488,9 @@ mod tests {
         assert_eq!(names, ["2.mkv", "10.mkv"]);
         assert_eq!((show.new, show.unmatched()), (0, 2));
 
-        let outside = HashSet::from([PathBuf::from("/")]);
-        assert!(index(&store, &settings, &outside).is_err());
+        for outside in [PathBuf::from("/"), dir.path().join("..")] {
+            assert!(index(&store, &settings, &HashSet::from([outside])).is_err());
+        }
     }
 
     #[test]

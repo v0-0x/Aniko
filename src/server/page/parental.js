@@ -14,7 +14,7 @@ export function controlsHere({ from, about, hasPin }, done) {
   const lift = async () => {
     if (!pin.value.trim()) return;
     button.disabled = true;
-    const isLifted = await attempt(() => api("sharing/unlock", { pin: pin.value }), "Parental controls lifted on this computer");
+    const isLifted = await attempt(() => api("sharing/unlock", { pin: pin.value }), "Parental controls lifted on this device");
     button.disabled = false;
     pin.value = "";
     if (isLifted) done();
@@ -136,7 +136,7 @@ function theRules({ rules, genres, media, hasPin }, pin, show) {
     rules.onlyAllowed && list("allowed", "Allow an anime"),
     rule("Always blocked", "These anime, whatever else is allowed."),
     list("blocked", "Block an anime"),
-    rule(["PIN on the device", hasPin && !pin.isRemoved && el("span.badge.good", null, "Set")], "Lifts the controls on the device, in its Settings › Devices & network. This computer sets them again while it's reachable."),
+    rule(["PIN on the device", hasPin && !pin.isRemoved && el("span.badge.good", null, "Set")], "Lifts the controls on the device, in its Settings › Devices & network. This one sets them again while it's reachable."),
     el("div.with-button", null, signed("key", typed), hasPin && word(null, pin.isRemoved ? "Keep the PIN" : "Remove the PIN", turnPin, { class: "small quiet" })),
   );
 }

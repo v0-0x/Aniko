@@ -2,9 +2,9 @@
 //! PROPER. Each is downloaded into a hidden folder next to the file it's for,
 //! which goes to the trash once the new one is complete.
 
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
+use std::{fs, iter};
 
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -15,8 +15,9 @@ use super::{auto, start_own_client};
 use crate::anilist::MediaKind;
 use crate::backend::{Backend, NoticeKind};
 use crate::db::Db;
-use crate::library::LocalFile;
+use crate::library::{LocalFile, Moves, identity};
 use crate::notifications::{self, News, Topic};
+use crate::playlists;
 use crate::util::text::regex;
 use crate::util::{Result, files, unix_now};
 
@@ -344,9 +345,11 @@ fn finish(backend: &Backend, fix: &Fix) -> Result<()> {
         kind: old.kind,
         locked: old.locked,
         match_score: old.match_score,
-        ..LocalFile::found(path, &meta, folders)
+        ..LocalFile::found(path.clone(), identity(&meta), folders)
     };
     backend.library.save(&[new])?;
+    let moved = Moves::new(iter::once((old.path.clone(), path)));
+    playlists::follow(&backend.db, &moved)?;
     auto::rename_grabbed(&backend.db, (old.media_id, old.episode), &fix.name)?;
     let _ = fs::remove_dir(fix.folder());
     backend.reload_files();
@@ -491,7 +494,7 @@ mod tests {
             let meta = fs::metadata(&path).unwrap();
             let old = LocalFile {
                 kind: Kind::Special,
-                ..LocalFile::found(path, &meta, &[]).matched(7, 5)
+                ..LocalFile::found(path, identity(&meta), &[]).matched(7, 5)
             };
             backend.library.save(std::slice::from_ref(&old)).unwrap();
             backend.reload_files();

@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use axum::extract::{Path, Query, State};
 use axum::routing::{get, post};
-use axum::{Extension, Json, Router};
+use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -13,8 +13,7 @@ use crate::anilist::MediaId;
 use crate::backend::Backend;
 use crate::episodes;
 use crate::providers::{TorrentQuery, TorrentResult};
-use crate::server::guard::Caller;
-use crate::server::reply::{Answer, json, may_delete, only_here};
+use crate::server::reply::{Answer, json};
 use crate::settings::TorrentClientKind;
 use crate::torrents::client::{ClientError, Torrent, is_hash};
 use crate::torrents::{self, search::magnet_of};
@@ -24,7 +23,6 @@ pub fn routes() -> Router<Arc<Backend>> {
     Router::new()
         .route("/api/torrents", get(list))
         .route("/api/torrents/add", post(add))
-        .route("/api/torrents/start", post(start))
         .route("/api/torrents/try", post(try_client))
         .route("/api/torrents/{hash}/{act}", post(act))
         .route("/api/anime/{id}/torrents", get(search).post(download))
@@ -156,18 +154,8 @@ async fn add(State(backend): Of, Json(ask): Json<Link>) -> Answer<Json<()>> {
     json(backend, move |b| torrents::add_link(b, &ask.link)).await
 }
 
-/// Starts the client's program.
-async fn start(State(backend): Of, Extension(caller): Extension<Caller>) -> Answer<Json<()>> {
-    only_here(caller)?;
-    json(backend, |b| torrents::start_client(b)).await
-}
-
 /// Whether the client answers, with its version.
-async fn try_client(
-    State(backend): Of,
-    Extension(caller): Extension<Caller>,
-) -> Answer<Json<String>> {
-    only_here(caller)?;
+async fn try_client(State(backend): Of) -> Answer<Json<String>> {
     json(backend, |b| {
         Ok(b.torrents.client(&b.settings())?.version()?)
     })
@@ -183,13 +171,9 @@ struct Files {
 
 async fn act(
     State(backend): Of,
-    Extension(caller): Extension<Caller>,
     Path((hash, act)): Path<(String, String)>,
     Json(ask): Json<Files>,
 ) -> Answer<Json<()>> {
-    if act == "remove" {
-        may_delete(caller, &backend)?;
-    }
     json(backend, move |b| {
         if !is_hash(&hash) {
             return Err(Error::new("There's no such torrent."));

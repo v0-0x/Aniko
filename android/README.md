@@ -47,6 +47,8 @@ that come as libraries, so it's in there as `libsabiko.so`.
 - `Video.java`: mpv, which plays videos behind the page: every format, sound
   track and styled subtitle, without another computer converting them. It
   needs Android 7; before that the page plays what the browser can.
+- `Saving.java` keeps the app going while episodes are saved on the device
+  (`src/saved`), also with the screen off, and shows how far that is.
 - `Installer.java`: hands an update to Android.
 
 Torrents aren't downloaded on the device: the computer chosen under **Settings

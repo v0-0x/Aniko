@@ -4,10 +4,15 @@
 #[cfg_attr(windows, path = "windows.rs")]
 mod system;
 
-use std::fs;
+use std::fs::{self, Metadata};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-pub use system::{hide, space};
+pub use system::{dates_folders, device, hide, space};
+
+/// Some drives tell times apart by two seconds only: what changed so lately
+/// may change again without it showing.
+const COARSE: Duration = Duration::from_secs(3);
 
 /// Whether two paths lead to one file on the disk.
 pub fn is_same(a: &Path, b: &Path) -> bool {
@@ -34,6 +39,22 @@ pub fn drive_of(path: &Path) -> Option<PathBuf> {
     path.ancestors()
         .find(|folder| is_drive(folder))
         .map(Path::to_owned)
+}
+
+/// When something last came into a folder, went from it or was renamed there,
+/// in nanoseconds since 1970: only good for comparing. Not every drive notes it:
+/// see [`dates_folders`].
+pub fn time_of_change(folder: &Metadata) -> Option<i64> {
+    let time = system::time_of_change(folder)?;
+    let since = time.duration_since(UNIX_EPOCH).ok()?;
+    i64::try_from(since.as_nanos()).ok()
+}
+
+/// Whether what changes from now on will have another time than this one.
+pub fn is_past(time: i64) -> bool {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH);
+    let now = now.map_or(0, |since| since.as_nanos() as i64);
+    now.abs_diff(time) > COARSE.as_nanos() as u64
 }
 
 #[cfg(test)]

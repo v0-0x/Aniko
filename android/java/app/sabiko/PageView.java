@@ -32,6 +32,8 @@ final class PageView extends WebView {
 
         void install();
 
+        void saving();
+
         void fillScreen(boolean isFull);
     }
 
@@ -219,6 +221,11 @@ final class PageView extends WebView {
         @JavascriptInterface
         public void install(String shown) {
             if (Secret.isSame(pass, shown)) post(app::install);
+        }
+
+        @JavascriptInterface
+        public void saving(String shown) {
+            if (Secret.isSame(pass, shown)) post(app::saving);
         }
 
         @JavascriptInterface

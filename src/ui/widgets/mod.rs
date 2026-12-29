@@ -9,6 +9,7 @@ mod fields;
 mod menus;
 mod note;
 mod paint;
+mod steps;
 mod words;
 
 pub use arrange::*;
@@ -19,6 +20,7 @@ pub use fields::*;
 pub use menus::*;
 pub use note::*;
 pub use paint::*;
+pub use steps::*;
 pub use words::*;
 
 /// Space between a page's content and the window's edge.

@@ -13,6 +13,7 @@ use super::parts;
 use crate::anilist::MediaId;
 use crate::db::{Db, to_json};
 use crate::desktop::Window;
+use crate::library::Moves;
 use crate::settings::StreamMode;
 use crate::util::{Error, Result};
 
@@ -359,6 +360,19 @@ impl Downloads {
             }
         }
         self.announce();
+    }
+
+    /// Has those that are done know where their files are now, and the others
+    /// what's there of them.
+    pub fn follow(&self, moves: &Moves) {
+        for download in &mut self.state().downloads {
+            let (path, parts) = (moves.of(&download.path), moves.along(&download.parts));
+            if path.is_some() || parts.is_some() {
+                download.path = path.unwrap_or_else(|| std::mem::take(&mut download.path));
+                download.parts = parts.unwrap_or_else(|| std::mem::take(&mut download.parts));
+                self.keep(download);
+            }
+        }
     }
 
     /// Waits for something to download. `None` once the app closes.

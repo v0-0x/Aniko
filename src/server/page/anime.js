@@ -9,7 +9,7 @@ import { head, overArt } from "./media.js";
 import { addFiles, filesOf, ignore, match, unmatch } from "./match.js";
 import { online } from "./online.js";
 import { watchOrder } from "./order.js";
-import { elsewhere } from "./outside.js";
+import { isSaved, onThisDevice, saveButton, savingItem, whereItIs } from "./saved.js";
 import { slot } from "./plugins.js";
 import { torrents } from "./torrents.js";
 
@@ -144,13 +144,15 @@ function audioChoice(media) {
   return box;
 }
 
-const factsOfFile = (file) => (file ? [size(file.size), file.resolution, file.host && `on ${file.host}`] : []);
+const factsOfFile = (file) => (file ? [size(file.size), file.resolution, whereItIs(file)] : []);
 
 /** Where the episodes are: here, on other computers, or both. */
 function whereabouts(here) {
   const hosts = Array.from(new Set(here.map((episode) => episode.file.host).filter(Boolean)));
   const hasOwn = here.some((episode) => !episode.file.host);
-  return (hasOwn ? "downloaded" : "available") + (hosts.length ? ` · ${hasOwn ? "some " : ""}on ${hosts.join(", ")}` : "");
+  const saved = here.filter(isSaved).length;
+  if (saved && saved === here.length) return onThisDevice();
+  return (hasOwn ? "downloaded" : "available") + (hosts.length ? ` · ${hasOwn ? "some " : ""}on ${hosts.join(", ")}` : "") + (saved ? ` · ${saved} ${onThisDevice()}` : "");
 }
 
 function nothingHere(media, library) {
@@ -187,7 +189,7 @@ function libraryTab(media, found, library) {
         ? { icon: "play", label: resumeAt > 0 ? "Resume" : "Play", act: () => go(address) }
         : hasAired && state.app.hasOnline && { icon: "play", label: "Watch online", act: library.online },
       file && resumeAt > 0 && { icon: "retry", label: "Play from the beginning", act: () => go(address + "?start=0") },
-      file && elsewhere(address),
+      savingItem(file),
       !file && { icon: "magnet", label: "Find torrents", act: () => library.torrents(number) },
       file && { icon: "listPlus", label: "Add to playlist…", act: () => addToPlaylist([item(episode)]) },
       file && number < last && {
@@ -209,18 +211,20 @@ function libraryTab(media, found, library) {
       "div.about-files",
       null,
       el("p", null, `${here.length} of ${episodes.length || "?"} ${whereabouts(here)}`),
-      gaps.length > 0 && el("button.warning", { title: "Find torrents", onclick: () => library.torrents(gaps[0]) }, `Missing ${ranges(gaps)}`),
+      // With only what's saved here, the computer that may have them is away.
+      gaps.length > 0 && !here.every(isSaved) && el("button.warning", { title: "Find torrents", onclick: () => library.torrents(gaps[0]) }, `Missing ${ranges(gaps)}`),
       el(
         "div",
         null,
         library.audio,
         episodes.length > here.length &&
           el("button.quiet", { "aria-pressed": String(library.showsAll), onclick: turn }, library.showsAll ? "Downloaded only" : "All episodes"),
+        saveButton(episodes),
         found.hasOwn && word("settings2", "Manage files", filesMenu(media), { class: "small quiet" }),
       ),
     ),
     grid("episodes", library.showsAll ? episodes : here, card),
-    others.length > 0 && [el("h3.part", null, "Specials & extras"), el("div.episodes", null, others.map((file) => extraCard(media, file, factsOfFile(file))))],
+    others.length > 0 && [el("h3.part", null, "Specials & extras"), el("div.episodes", null, others.map((file) => extraCard(media, file, factsOfFile(file), savingItem(file))))],
     library.order,
   );
 }

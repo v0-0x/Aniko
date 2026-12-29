@@ -2,7 +2,7 @@
 // and what it logged.
 
 import {
-  api, asked, attempt, dialog, el, field, fill, filled, icon, loading, select, signed, state, timeOfDay,
+  api, asked, attempt, dialog, el, field, fill, filled, icon, loading, select, signed, timeOfDay,
   toast, toggle, word,
 } from "./ui.js";
 
@@ -16,7 +16,7 @@ export const act = (what, done) => attempt(what, done).then((isDone) => isDone &
 export async function permissions(one) {
   let asks;
   if (!(await attempt(async () => (asks = await api(path(one, "permissions")))))) return;
-  const canAllow = state.app.isHere && !(one.isOn && one.isAllowed);
+  const canAllow = !(one.isOn && one.isAllowed);
   const symbols = { usual: "check", login: "key", web: "globe" };
   const make = (body, close) => {
     const allow = () => {

@@ -38,6 +38,7 @@ mod providers;
 mod recommended;
 mod removed;
 mod routes;
+mod saved;
 mod searches;
 mod serve;
 mod server;
@@ -45,6 +46,7 @@ mod settings;
 mod share;
 mod shelf;
 mod stats;
+mod subtitles;
 mod theme;
 mod torrents;
 mod ui;
@@ -70,7 +72,8 @@ fn main() -> ExitCode {
     let is_served = arguments
         .next()
         .is_some_and(|first| first == serve::COMMAND);
-    let ended = if is_served {
+    // Only a program that's built for trying it out has the page.
+    let ended = if server::HAS_PAGE && is_served {
         serve::run(arguments)
     } else {
         start().inspect_err(|e| desktop::say_it_failed(&e.to_string()))
@@ -124,6 +127,7 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
     backend.server.stop();
     backend.torrents.streamer.stop();
     backend.downloads.close();
+    backend.saved.close();
     if backend.is_restarting() {
         // The next one is to be the one that runs.
         drop(instance);

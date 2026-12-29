@@ -8,7 +8,6 @@ use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 use serde_json::json;
 
-use super::guard::Caller;
 use crate::backend::Backend;
 use crate::util::{Error, Result};
 
@@ -62,28 +61,4 @@ pub async fn json<T: Serialize + Send + 'static>(
     job: impl FnOnce(&Arc<Backend>) -> Result<T> + Send + 'static,
 ) -> Answer<Json<T>> {
     work(backend, |b| Ok(Json(job(b)?))).await
-}
-
-/// Refuses other devices what only someone at this computer may do.
-pub fn only_here(caller: Caller) -> Answer<()> {
-    if caller.is_here() {
-        return Ok(());
-    }
-    Err(Failure::new(
-        StatusCode::FORBIDDEN,
-        "That can only be changed on the computer Aniko runs on.",
-    ))
-}
-
-/// Refuses other devices to delete what can't be brought back, unless they had
-/// to give a password: without one anybody at home could.
-pub fn may_delete(caller: Caller, backend: &Backend) -> Answer<()> {
-    if caller.is_here() || !backend.settings().server.password.is_empty() {
-        return Ok(());
-    }
-    Err(Failure::new(
-        StatusCode::FORBIDDEN,
-        "To delete from other devices, set a network password in Settings › Devices & network \
-         on the computer Aniko runs on. Or delete it there.",
-    ))
 }

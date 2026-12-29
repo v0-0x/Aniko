@@ -5,7 +5,6 @@ import {
   signed, state, word,
 } from "./ui.js";
 import { addToPlaylist, episodeCard } from "./cards.js";
-import { elsewhere } from "./outside.js";
 
 const QUALITIES = [["best", "Best"], ["1080", "1080p"], ["720", "720p"], ["480", "480p"], ["worst", "Smallest"]];
 
@@ -165,7 +164,6 @@ export function online(id) {
       onDownload: () => queue([number]),
       items: [
         { icon: "play", label: episode.resumeAt > 0 ? "Resume" : "Play", act: () => go(address) },
-        elsewhere(address, true),
         { icon: "listPlus", label: "Add to playlist…", act: () => addToPlaylist([item(episode)]) },
         rest.length > 1 && { icon: "listEnd", label: "Add the rest of the season…", act: () => addToPlaylist(rest.map(item)) },
         { icon: "download", label: "Download", act: () => queue([number]) },

@@ -1,12 +1,9 @@
 // The settings about where anime and manga come from: the library's folders,
 // streams, torrents, and extensions.
 
-import { api, asked, attempt, el, field, fill, icon, iconButton, toast, toggle, word } from "./ui.js";
+import { api, asked, attempt, el, field, icon, iconButton, toast, toggle, word } from "./ui.js";
 import { alsoFoundBy, drawer, folderField, group, line, pickOf, secret, stack } from "./settingparts.js";
 import { addLibraryFolder } from "./folders.js";
-import { PLAYERS } from "./watching.js";
-import { computer, howToGet } from "./system.js";
-import { app } from "./shell.js";
 
 const named = (list) => list.map((one) => [one.id, one.name]);
 const page = (path) => el("a.word.small.quiet", { href: "#" + path }, "Open");
@@ -36,11 +33,11 @@ function folders(make) {
 }
 
 export function library(make) {
-  const { isHere, onOff, now } = make;
-  const isOff = isHere && now("library", "off");
-  const name = "A library on this computer";
+  const { onOff, now } = make;
+  const isOff = now("library", "off");
+  const name = "A library on this device";
   const text = isOff
-    ? "Off. This computer plays only libraries shared with it. Its folders are kept."
+    ? "Off. This device plays only libraries shared with it. Its folders are kept."
     : "Turn off to use only shared libraries. Nothing is deleted from the disk.";
   const patterns = el("textarea.field", { rows: 4, "aria-label": "Ignore patterns", spellcheck: "false" });
   patterns.value = now("library", "ignorePatterns").join("\n");
@@ -50,14 +47,14 @@ export function library(make) {
   });
   const says = (percent) => `Matching threshold: ${percent}%`;
   return [
-    isHere && group("Local library", null, line(name, text, toggle(!isOff, name, (isOn) => make.redraw({ library: { off: !isOn } })))),
+    group("Local library", null, line(name, text, toggle(!isOff, name, (isOn) => make.redraw({ library: { off: !isOn } })))),
     !isOff && [
-      isHere && folders(make),
+      folders(make),
       group(
         "Scanning",
         null,
-        onOff("library", "autoRefresh", "Automatically refresh library", "Pick up new and removed files as they change"),
-        onOff("library", "refreshOnStartup", "Refresh library on startup"),
+        onOff("library", "autoRefresh", "Automatically refresh library", "Pick up videos as they come and go, and drives as they're connected"),
+        onOff("library", "refreshOnStartup", "Refresh library on startup", "Look for what changed while Aniko was closed. Only folders that did are read."),
         line("Library tools", "Match folders, find missing episodes and clean up.", page("/tools")),
       ),
     ],
@@ -76,21 +73,7 @@ export function library(make) {
 // --- streams ------------------------------------------------------------------------------
 
 export function streaming(make) {
-  const { isHere, all, onOff, pick, typed, now } = make;
-  const status = el("span.badges");
-  const help = el("div.setting", { hidden: true });
-  if (isHere) {
-    computer().then((found) => {
-      const has = (name) => found.programs.some((one) => one.name === name && one.isInstalled);
-      const extra = (name) => el("span.badge", { class: has(name) ? "good" : "" }, `${name} ${has(name) ? "✓" : "✗"}`);
-      const program = found.programs.find((one) => one.name === "ani-cli");
-      const isThere = Boolean(program && program.isInstalled);
-      fill(status, el("span.badge", { class: isThere ? "good" : "bad" }, isThere ? `ani-cli ${found.aniCli || ""}` : "ani-cli not found"), extra("yt-dlp"), extra("ffmpeg"));
-      if (!program || isThere) return;
-      help.hidden = false;
-      fill(help, el("div", null, el("strong", null, "Install ani-cli"), el("p", null, program.about)), howToGet(program, () => make.redraw({})));
-    }, () => {});
-  }
+  const { all, onOff, pick, now } = make;
   const mode = now("aniCli", "defaultMode");
   const audio = [["sub", "Sub"], ["dub", "Dub"]].map(([id, name]) => word(null, name, () => make.redraw({ aniCli: { defaultMode: id } }), { class: id === mode ? "tiny on" : "tiny quiet" }));
   return [
@@ -99,21 +82,18 @@ export function streaming(make) {
       null,
       onOff("onlineStream", "enabled", "Enable online streaming", null, true),
       pick("onlineStream", "defaultProvider", "Default provider", "Install more from the marketplace", 224, named(all.onlineProviders)),
-      !app && pick("playback", "streamScreen", "Play streams in", "Other devices always use the in-app player", 176, PLAYERS),
     ),
     group(
       "ani-cli",
       "Finds sub and dub streams and downloads. Keep it updated.",
-      isHere && [line("Status", null, status), help, typed("aniCli", "path", "Executable", null, { placeholder: "ani-cli" })],
       line("Default audio", null, audio),
       pick("aniCli", "quality", "Quality", null, 160, all.qualities),
       pick("aniCli", "downloader", "Downloader", null, 160, [["auto", "Automatic"], ["yt-dlp", "yt-dlp"], ["ffmpeg", "ffmpeg"]]),
-      isHere &&
-        stack(
-          "Download folder",
-          `Empty uses your library folder: ${all.downloadDir || "not set"}`,
-          folderField("Download folder", now("aniCli", "downloadDir"), "Library folder", (downloadDir) => make.redraw({ aniCli: { downloadDir } })),
-        ),
+      stack(
+        "Download folder",
+        `Empty uses your library folder: ${all.downloadDir || "not set"}`,
+        folderField("Download folder", now("aniCli", "downloadDir"), "Library folder", (downloadDir) => make.redraw({ aniCli: { downloadDir } })),
+      ),
     ),
   ];
 }
@@ -133,7 +113,6 @@ function connection(make, client, name) {
     { "data-words": "address connection" },
     text("host", "Host", "127.0.0.1"),
     el("div.three", null, text("username", "Username", ""), asked("Password", secret("Password", now(client, "password"), save("password"))), asked("Port", port)),
-    text("executable", "Executable", client === "qbittorrent" ? "/usr/bin/qbittorrent" : "/usr/bin/transmission-gtk"),
     text("tags", "Tags", "", "Comma separated, like aniko,anime"),
     client === "qbittorrent" && text("category", "Category", ""),
     el("label.https", null, toggle(now(client, "useHttps"), "Use HTTPS", save("useHttps")), "Use HTTPS"),
@@ -144,7 +123,7 @@ function connection(make, client, name) {
 }
 
 export function torrents(make) {
-  const { isHere, all, onOff, pick, number, now } = make;
+  const { all, onOff, pick, number, now } = make;
   const client = now("torrent", "defaultClient");
   const test = async (e) => {
     const button = e.currentTarget;
@@ -164,9 +143,8 @@ export function torrents(make) {
       "Torrent client",
       "Aniko connects to the client's web interface.",
       alsoFoundBy(pick("torrent", "defaultClient", "Use", null, 176, clients, true), "default client qbittorrent transmission"),
-      isHere && clients.slice(0, 2).map(([id, name]) => connection(make, id, name)),
-      isHere && client !== "none" && line("Check the connection", null, word("network", "Test", test, { class: "small quiet" })),
-      !isHere && el("p.row-note", null, "How to reach it is set on the computer Aniko runs on."),
+      clients.slice(0, 2).map(([id, name]) => connection(make, id, name)),
+      client !== "none" && line("Check the connection", null, word("network", "Test", test, { class: "small quiet" })),
     ),
     group(
       "Integration",
@@ -182,7 +160,7 @@ export function torrents(make) {
 // --- manga and extensions ------------------------------------------------------------------------
 
 export function manga(make) {
-  const { pick, onOff, now, isHere } = make;
+  const { pick, onOff, now } = make;
   const providers = make.all.mangaProviders;
   const save = (dir) => make.redraw({ manga: { dir } });
   return group(
@@ -190,7 +168,7 @@ export function manga(make) {
     null,
     onOff("manga", "enabled", "Enable manga", null, true),
     pick("manga", "defaultProvider", "Default provider", "Install manga providers from the marketplace", 224, [["", "First installed"]].concat(named(providers))),
-    isHere && line("Download folder", "One folder per manga. Empty uses Manga in your home folder.", folderField("Download folder", now("manga", "dir"), "~/Manga", save)),
+    line("Download folder", "One folder per manga. Empty uses Manga in your home folder.", folderField("Download folder", now("manga", "dir"), "~/Manga", save)),
     pick("manga", "readingMode", "Reading mode", null, 176, [["double", "Two pages"], ["paged", "Single page"], ["long-strip", "Long strip"]]),
     pick("manga", "direction", "Reading direction", null, 176, [["rtl", "Right to left (manga)"], ["ltr", "Left to right"]]),
   );
@@ -202,7 +180,7 @@ export function extensions(make) {
     group(
       "Extensions",
       null,
-      make.isHere && make.typed("extensions", "marketplaceUrl", "Marketplace URL", "Any compatible extension index works.", { placeholder: "https://…" }, trim),
+      make.typed("extensions", "marketplaceUrl", "Marketplace URL", "Any compatible extension index works.", { placeholder: "https://…" }, trim),
       make.onOff("extensions", "autoUpdate", "Keep extensions up to date", "Installs newer versions when Aniko starts."),
     ),
     group(

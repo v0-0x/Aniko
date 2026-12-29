@@ -524,6 +524,8 @@ impl eframe::App for App {
                 ui.push_id(visit.number, |ui| visit.page.show(ui, &mut cx));
             } else {
                 let window = ui.max_rect();
+                // A video in the corner has them.
+                let has_keys = !self.theater.is_open();
                 holiday::paint_backdrop(ui.painter(), window, self.holiday);
                 // It comes up a little as it appears.
                 let arrived = visit.arrived(ui.ctx());
@@ -534,7 +536,11 @@ impl eframe::App for App {
                     ScrollArea::vertical()
                         .id_salt(visit.number)
                         .auto_shrink(false)
-                        .show(ui, |ui| visit.page.show(ui, &mut cx))
+                        .show(ui, |ui| {
+                            visit.page.show(ui, &mut cx);
+                            let page = egui::Id::unique(("page", visit.number));
+                            widgets::go_by_arrows(ui, page, has_keys);
+                        })
                 });
                 let scrolled = scrolled.inner;
                 let bar = Bar {

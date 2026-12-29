@@ -20,21 +20,23 @@ use crate::jobs::{Pool, Task};
 use crate::library::folders::{self, Folder};
 use crate::library::trash::{Item, Outcome, Trash};
 use crate::library::{
-    self, Catalogue, Index, LocalFile, Numbering, ScanProgress, ScanResult, Watcher,
+    self, Catalogue, Index, LocalFile, Moves, Numbering, ScanProgress, ScanResult, Scope, Watcher,
 };
 use crate::manga::{self, MangaDownloads};
 use crate::notifications::{self, News, Notifications, Topic};
 use crate::player::TrackStore;
 use crate::player::outside::Outside;
 use crate::programs::Installer;
+use crate::saved::{self, Saved};
 use crate::server::Server;
-use crate::settings::Settings;
+use crate::settings::{LibrarySettings, Settings};
 use crate::share::{OthersAniCli, OthersClient, Sharing};
 use crate::torrents::{self, Torrents};
 use crate::updates::{self, Updates};
+use crate::util::drives::Drives;
 use crate::util::format::{count, file_size};
 use crate::util::{Error, Result, http};
-use crate::{import, paths};
+use crate::{backup, import, paths, playlists};
 
 /// Enough for a page's requests at once, without asking AniList too much.
 const WORKERS: usize = 4;
@@ -99,6 +101,8 @@ pub struct Backend {
     pub installer: Installer,
     pub server: Server,
     pub sharing: Sharing,
+    /// What's kept here of the others' libraries.
+    pub saved: Arc<Saved>,
     /// Sabiko is to start again: it closes, and does so then.
     restarts: AtomicBool,
     is_quitting: AtomicBool,
@@ -121,9 +125,11 @@ pub struct Backend {
 
 #[derive(Default)]
 struct Scan {
+    is_running: bool,
+    /// While there's something to see of it.
     progress: Option<ScanProgress>,
-    /// Something changed while scanning: scan again after.
-    again: bool,
+    /// What changed while scanning: that's looked at after.
+    next: Option<Scope>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -196,6 +202,7 @@ impl Backend {
             installer: Installer::default(),
             server: Server::new(dir.join("converted")),
             sharing: Sharing::load(&db, dir.join("streams-for-others"))?,
+            saved: Arc::new(Saved::load(&db, dir.join("saved"))),
             restarts: AtomicBool::new(false),
             is_quitting: AtomicBool::new(false),
             tray: Mutex::default(),
@@ -225,22 +232,23 @@ impl Backend {
 
     /// Brings everything up to date, in the background.
     pub fn start(self: &Arc<Self>) {
-        let library = &self.settings().library;
-        if library.refresh_on_startup && !library.off && !library.folders.is_empty() {
-            self.scan(false);
-        } else {
-            self.watch_folders();
-        }
+        self.start_library();
         self.update_tray();
         self.run(|b| {
             b.server.follow(b);
             b.sharing.follow(b);
         });
+        self.follow_drives();
         downloads::start(self);
         manga::go_on(self);
+        saved::start(self);
         torrents::start(self);
         notifications::start(self);
         updates::start(self);
+        // On a phone they'd go with the app: nothing else can get at them.
+        if cfg!(not(target_os = "android")) {
+            backup::schedule::start(self);
+        }
         extensions::start(self);
         if self.settings().extensions.auto_update {
             self.run(|b| extensions::update_all(b));
@@ -309,7 +317,7 @@ impl Backend {
         self.anilist.viewer().is_some() || Settings::are_saved(&self.db)
     }
 
-    /// Stops downloading what was played from a torrent, unless a browser still
+    /// Stops downloading what was played from a torrent, unless someone still
     /// plays it.
     pub fn forget_torrent(&self) {
         let streamer = &self.torrents.streamer;
@@ -441,15 +449,19 @@ impl Backend {
         if library.off != old.library.off {
             self.reload_files();
         }
-        if library.off {
-            self.watch_folders();
-        } else if library.off != old.library.off
-            || library.folders != old.library.folders
+        let is_followed = |library: &LibrarySettings| library.auto_refresh && !library.off;
+        if is_followed(&library) && !is_followed(&old.library) || old.library.off && !library.off {
+            // Much may have changed while nobody looked.
+            self.look(Scope {
+                check: library.folders,
+                ..Scope::default()
+            });
+        } else if library.folders != old.library.folders
             || library.ignore_patterns != old.library.ignore_patterns
         {
-            self.scan(false);
-        } else if library.auto_refresh != old.library.auto_refresh {
-            self.watch_folders();
+            self.look(Scope::default());
+        } else if is_followed(&library) != is_followed(&old.library) {
+            self.run(|b| b.watch_folders(&[]));
         }
         if old.desktop.keep_running != self.settings().desktop.keep_running {
             self.update_tray();
@@ -483,65 +495,93 @@ impl Backend {
             self.report(self.library.all())
         };
         let Some(own) = own else { return };
-        let all = own.into_iter().chain(self.sharing.files());
+        let all = own.into_iter().chain(self.files_of_others());
         let all = all.filter(|f| self.anilist.is_allowed(f.media_id));
         replace(&self.files, Index::new(all));
         self.changed();
+    }
+
+    /// What others share, and what's saved here of it: also while they're off.
+    pub fn files_of_others(&self) -> Vec<LocalFile> {
+        self.saved.with_copies(self.sharing.files())
     }
 
     pub fn scan_progress(&self) -> Option<ScanProgress> {
         lock(&self.scan).progress.clone()
     }
 
-    /// Scans the library on a thread of its own, or again after the scan
-    /// that's running.
+    /// Looks for what's new in all of the library, because the user asked to.
+    /// Also matches everything again when `full`.
     pub fn scan(self: &Arc<Self>, full: bool) {
+        self.look(Scope {
+            everything: true,
+            rematch: full,
+            ..Scope::default()
+        });
+    }
+
+    /// Brings the library up to date with some of its folders on a thread of
+    /// its own, or after the scan that's running.
+    pub fn look(self: &Arc<Self>, scope: Scope) {
         if self.settings().library.off {
             return;
         }
         {
             let mut scan = lock(&self.scan);
-            if scan.progress.is_some() {
-                scan.again = true;
+            if scope.everything {
+                scan.progress.get_or_insert_default();
+            }
+            if scan.is_running {
+                scan.next.get_or_insert_default().add(scope);
                 return;
             }
-            scan.progress = Some(ScanProgress::default());
+            scan.is_running = true;
         }
         let backend = Arc::clone(self);
         thread::spawn(move || {
-            let mut full = full;
+            let mut scope = scope;
+            // From before it's looked at: nothing that changes meanwhile is
+            // missed.
+            backend.watch_folders(&[]);
             loop {
-                backend.scan_now(full);
-                full = false;
+                backend.scan_now(&scope);
+                backend.watch_folders(&[]);
                 let mut scan = lock(&backend.scan);
-                if !std::mem::take(&mut scan.again) {
-                    scan.progress = None;
+                if let Some(next) = scan.next.take() {
+                    scope = next;
+                } else {
+                    *scan = Scan::default();
                     break;
                 }
             }
-            backend.watch_folders();
-            backend.reload_files();
+            backend.redraw();
         });
     }
 
-    fn scan_now(&self, full: bool) {
+    fn scan_now(&self, scope: &Scope) {
         let settings = self.settings();
         let result = library::scan(
             &self.db,
             &self.library,
             &OnAniList {
                 anilist: &self.anilist,
-                refresh: full,
+                refresh: scope.rematch,
             },
             &settings.library,
-            full,
+            scope,
             |progress| {
                 lock(&self.scan).progress = Some(progress);
                 self.window.redraw();
             },
+            |folder| {
+                if let Some(watcher) = &mut *lock(&self.watcher) {
+                    watcher.add(folder);
+                }
+            },
         );
         match result {
             Ok(result) => {
+                self.follow_moves(&result.moves);
                 if let Some(text) = describe(&result) {
                     let news = News {
                         title: "Library".to_owned(),
@@ -554,8 +594,12 @@ impl Backend {
                     self.notify(NoticeKind::Success, format!("Library: {text}"));
                 }
                 for root in &result.missing {
-                    let text = format!("{} is empty. Is its drive connected?", root.display());
+                    let root = root.display();
+                    let text = format!("{root} is empty or gone. Is its drive connected?");
                     self.notify(NoticeKind::Error, text);
+                }
+                if result.has_changed {
+                    self.reload_files();
                 }
             }
             Err(e) => {
@@ -569,22 +613,100 @@ impl Backend {
                 self.tell_of(Notice::new(NoticeKind::Error, e.0));
             }
         }
-        self.reload_files();
     }
 
-    fn watch_folders(self: &Arc<Self>) {
-        let settings = self.settings();
-        let is_watched = settings.library.auto_refresh && !settings.library.off;
-        let watcher = is_watched.then(|| {
+    /// Has all that's saved of files know where they are now.
+    fn follow_moves(&self, moves: &Moves) {
+        if moves.is_empty() {
+            return;
+        }
+        self.report(playlists::follow(&self.db, moves));
+        self.report(self.trash.follow(moves));
+        self.downloads.follow(moves);
+    }
+
+    /// Looks for what changed in the library while Sabiko was closed, and
+    /// notices what does from now on.
+    fn start_library(self: &Arc<Self>) {
+        let library = &self.settings().library;
+        if library.folders.is_empty() || library.off {
+            return;
+        }
+        let is_known = || self.library.folders().is_ok_and(|known| !known.is_empty());
+        if library.refresh_on_startup || library.auto_refresh && !is_known() {
+            self.look(Scope {
+                check: library.folders.clone(),
+                ..Scope::default()
+            });
+        } else {
+            self.run(|b| b.watch_folders(&[]));
+        }
+    }
+
+    /// Watches the folders that are known, if that's wanted. Those on drives
+    /// that `came` are watched again.
+    fn watch_folders(self: &Arc<Self>, came: &[PathBuf]) {
+        let library = &self.settings().library;
+        let mut watcher = lock(&self.watcher);
+        if !library.auto_refresh || library.off {
+            *watcher = None;
+            return;
+        }
+        if !watcher.as_ref().is_some_and(|w| w.is_for(library)) {
             // The watcher is the backend's own: a strong link would keep both.
             let backend = Arc::downgrade(self);
-            Watcher::start(&settings.library, move || {
+            let started = Watcher::start(library, move |scope| {
                 if let Some(backend) = backend.upgrade() {
-                    backend.scan(false);
+                    backend.look(scope);
                 }
-            })
+            });
+            *watcher = started
+                .inspect_err(|e| crate::log!("library: its folders can't be watched: {e}"))
+                .ok();
+        }
+        match (&mut *watcher, self.library.folders()) {
+            (Some(watcher), Ok(known)) => watcher.follow(&known, came),
+            (_, Err(e)) => crate::log!("library: {e}"),
+            (None, _) => {}
+        }
+    }
+
+    /// Brings the library up to date with drives when they come back.
+    fn follow_drives(self: &Arc<Self>) {
+        let backend = Arc::downgrade(self);
+        let follow = move || -> Result<()> {
+            let mut drives = Drives::now()?;
+            let mut back = library::Back::default();
+            loop {
+                let mut came = drives.wait()?;
+                let Some(backend) = backend.upgrade() else {
+                    return Ok(());
+                };
+                let library = &backend.settings().library;
+                if library.auto_refresh && !library.off {
+                    came.extend(back.look(&backend.db));
+                    backend.drives_came(&came)?;
+                }
+            }
+        };
+        thread::spawn(move || {
+            if let Err(e) = follow() {
+                crate::log!("library: drives that come aren't noticed: {e}");
+            }
         });
-        *lock(&self.watcher) = watcher;
+    }
+
+    fn drives_came(self: &Arc<Self>, places: &[PathBuf]) -> Result<()> {
+        let folders = self.settings().library.folders.clone();
+        let folders = library::folders_on(places, &folders, &self.library.folders()?);
+        if !folders.is_empty() {
+            self.watch_folders(&folders);
+            self.look(Scope {
+                check: folders,
+                ..Scope::default()
+            });
+        }
+        Ok(())
     }
 
     /// Saves what's known of files.
@@ -677,7 +799,7 @@ impl Backend {
         let restored: Vec<_> = restored.collect();
         self.save_files(&restored)?;
         if restored.iter().any(|f| f.media_id == 0) {
-            self.scan(false);
+            self.look(Scope::default());
         }
         Ok(())
     }
@@ -871,6 +993,9 @@ impl Backend {
 
     /// An episode was played to its end.
     pub fn finished_episode(self: &Arc<Self>, id: MediaId, episode: i32) {
+        if self.settings().sharing.remove_watched {
+            self.saved.watched(id, episode);
+        }
         if self.settings().playback.auto_update_progress {
             self.mark_watched(id, episode);
         }
@@ -972,10 +1097,12 @@ impl Backend {
 
 fn describe(result: &ScanResult) -> Option<String> {
     let part = |n, what| (n > 0).then(|| format!("{} {what}", count(n, "file")));
-    let parts: Vec<String> = [part(result.added, "added"), part(result.removed, "removed")]
-        .into_iter()
-        .flatten()
-        .collect();
+    let parts = [
+        part(result.added, "added"),
+        part(result.moves.len(), "moved"),
+        part(result.removed, "removed"),
+    ];
+    let parts: Vec<String> = parts.into_iter().flatten().collect();
     (!parts.is_empty()).then(|| parts.join(", "))
 }
 

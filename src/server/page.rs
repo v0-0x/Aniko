@@ -1,4 +1,4 @@
-//! The page for browsers: its files are a part of the program.
+//! The page that the app for Android shows: its files are a part of the program.
 
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -69,7 +69,6 @@ const ICONS: &[(&str, Icon)] = &[
     ("edit", Icon::Pencil),
     ("eye", Icon::Eye),
     ("eyeOff", Icon::EyeOff),
-    ("fast", Icon::Gauge),
     ("file", Icon::FileText),
     ("filePlus", Icon::FilePlus2),
     ("fileVideo", Icon::FileVideo),
@@ -85,7 +84,6 @@ const ICONS: &[(&str, Icon)] = &[
     ("folderSync", Icon::FolderSync),
     ("forward", Icon::RotateCw),
     ("fullscreen", Icon::Maximize),
-    ("gamepad", Icon::Gamepad2),
     ("globe", Icon::Globe),
     ("grid", Icon::LayoutGrid),
     ("heart", Icon::Heart),
@@ -148,7 +146,6 @@ const ICONS: &[(&str, Icon)] = &[
     ("subtitles", Icon::Captions),
     ("sync", Icon::ArrowLeftRight),
     ("table", Icon::Table),
-    ("terminal", Icon::Terminal),
     ("test", Icon::FlaskConical),
     ("thread", Icon::MessageSquareText),
     ("tools", Icon::Hammer),
@@ -171,7 +168,6 @@ const ICONS: &[(&str, Icon)] = &[
     ("wifiOff", Icon::WifiOff),
     ("window", Icon::AppWindow),
     ("windowed", Icon::Minimize),
-    ("wrench", Icon::Wrench),
     ("wrong", Icon::CircleAlert),
     ("zoomIn", Icon::ZoomIn),
     ("zoomOut", Icon::ZoomOut),
@@ -205,7 +201,6 @@ static FILES: LazyLock<BTreeMap<&str, File>> = LazyLock::new(|| {
         ("app.js", SCRIPT, include_bytes!("page/app.js")),
         ("old.js", SCRIPT, include_bytes!("page/old.js")),
         ("alerts.js", SCRIPT, include_bytes!("page/alerts.js")),
-        ("outside.js", SCRIPT, include_bytes!("page/outside.js")),
         (
             "quicksearch.js",
             SCRIPT,
@@ -244,6 +239,7 @@ static FILES: LazyLock<BTreeMap<&str, File>> = LazyLock::new(|| {
         ("live.js", SCRIPT, include_bytes!("page/live.js")),
         ("client.js", SCRIPT, include_bytes!("page/client.js")),
         ("downloads.js", SCRIPT, include_bytes!("page/downloads.js")),
+        ("saved.js", SCRIPT, include_bytes!("page/saved.js")),
         ("playlists.js", SCRIPT, include_bytes!("page/playlists.js")),
         ("settings.js", SCRIPT, include_bytes!("page/settings.js")),
         ("home.js", SCRIPT, include_bytes!("page/home.js")),
@@ -309,11 +305,6 @@ static FILES: LazyLock<BTreeMap<&str, File>> = LazyLock::new(|| {
         ("ass.js", SCRIPT, include_bytes!("page/ass.js")),
         ("remote.js", SCRIPT, include_bytes!("page/remote.js")),
         ("icons.js", SCRIPT, icons.as_bytes()),
-        (
-            "page.webmanifest",
-            "application/manifest+json",
-            include_bytes!("page/page.webmanifest"),
-        ),
         ("logo.png", "image/png", crate::desktop::LOGO),
         ("inter.ttf", "font/ttf", crate::theme::INTER),
         ("mono.ttf", "font/ttf", crate::theme::JETBRAINS_MONO),
@@ -347,7 +338,7 @@ pub fn routes() -> Router<Arc<Backend>> {
         )
 }
 
-/// A file, unless the browser has it as it is. A new version is noticed at
+/// A file, unless the page has it as it is. A new version is noticed at
 /// once.
 fn give(name: &str, headers: &HeaderMap) -> Response {
     let Some(file) = FILES.get(name) else {

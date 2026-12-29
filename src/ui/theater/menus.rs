@@ -99,7 +99,9 @@ impl Theater {
         let mut settings = cx.settings.clone();
         let mut chosen = None;
         let mut delays = (subtitle_delay, audio_delay);
+        let can_find = !is_small && self.request().is_some_and(|r| r.tracked().is_some());
         let mut wants_file = false;
+        let mut wants_found = false;
         lasting_menu(&opener, ui, 500.0, |ui| {
             if has_audio {
                 menu_label(ui, "Audio");
@@ -120,6 +122,7 @@ impl Theater {
                 }
             }
             wants_file = menu_item(ui, None, "Load file…");
+            wants_found = can_find && menu_item(ui, None, "Find subtitles…");
             if shows_subtitles {
                 menu_line(ui);
                 delays.0 = timing(ui, "Timing", subtitle_delay);
@@ -154,6 +157,9 @@ impl Theater {
                 files.pick_file()
             };
             self.choosing = Some(cx.backend.run(choose));
+        }
+        if wants_found {
+            self.find_subtitles(cx);
         }
     }
 

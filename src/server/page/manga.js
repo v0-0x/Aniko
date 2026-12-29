@@ -13,7 +13,7 @@ import { slot } from "./plugins.js";
 
 const HERE = "here";
 
-/** The downloaded manga: on this computer, then on each other one. */
+/** The downloaded manga: on this device, then on each other one. */
 function downloaded(shelves) {
   if (!shelves.length) return empty("download", "No downloaded manga", "Download chapters from a manga's page.");
   const hosts = [null].concat(Array.from(new Set(shelves.map((shelf) => shelf.host).filter(Boolean))));
@@ -241,7 +241,7 @@ export async function manga(root, [id]) {
       isRead(chapter) && "Read",
     ];
     const remove = () =>
-      confirm(`Delete ${chapterName(chapter)}?`, "Its file is deleted from the computer.", "Delete", () => ask("delete", [chapter]));
+      confirm(`Delete ${chapterName(chapter)}?`, "Its file is deleted from this device.", "Delete", () => ask("delete", [chapter]));
     const name = chapter.chapter ? `chapter ${chapter.chapter}` : chapterName(chapter);
     let act = iconButton("download", `Download ${name}`, () => save([chapter]));
     if (isHere) act = el("span.good", null, icon("drive"), chapter.host ? `On ${chapter.host}` : "Downloaded");

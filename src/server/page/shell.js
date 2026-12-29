@@ -8,13 +8,14 @@ const bridge = window.SabikoApp || null;
 /** What the app wants to see: extensions' frames have its bridge too. */
 let pass = "";
 
-/** What the app can be asked for; nothing in a browser. */
+/** What the app can be asked for; nothing where the page is only tried out. */
 export const app = bridge && {
   isTv: () => bridge.isTv(),
   hasVideo: () => bridge.hasVideo(),
   video: (json) => bridge.video(pass, json),
   videoFacts: () => bridge.videoFacts(pass),
   install: () => bridge.install(pass),
+  saving: () => bridge.saving(pass),
   fillScreen: (isFull) => bridge.fillScreen(pass, isFull),
 };
 
@@ -29,8 +30,8 @@ export const ownPlayer = {
 
 const SYSTEMS = { linux: "Linux", macos: "macOS", windows: "Windows", android: "Android" };
 
-/** What Aniko runs on, and whether this page is on the same computer. */
-export const whereabouts = () => `${SYSTEMS[state.app.system] || state.app.system} · ${app ? "App" : state.app.isHere ? "Web UI" : "LAN"}`;
+/** What Aniko runs on. */
+export const whereabouts = () => `${SYSTEMS[state.app.system] || state.app.system} · App`;
 
 /** The page is laid out this wide on a TV, in its own pixels. */
 const WIDTHS = [[1600, "Smallest"], [1440, "Small"], [1280, "Normal"], [1100, "Large"], [960, "Largest"]];

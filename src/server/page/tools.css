@@ -502,16 +502,6 @@ label.one-file:hover {
   background: var(--red);
 }
 
-.only-here {
-  margin-top: 40px;
-  padding: 8px 12px;
-  border-radius: 8px;
-  background: rgba(var(--veil), 0.04);
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 16px;
-}
-
 .clean {
   margin-top: 40px;
 }

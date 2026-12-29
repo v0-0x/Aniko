@@ -1,4 +1,5 @@
 //! AnimeTosho, which knows each torrent's anime and episode by their AniDB ids.
+//! The first site of that name ended in 2026: this is the one that goes on.
 
 use serde::Deserialize;
 use url::form_urlencoded::byte_serialize;
@@ -10,7 +11,7 @@ use crate::util::{Result, http};
 
 pub struct AnimeTosho;
 
-const FEED: &str = "https://feed.animetosho.org/json?";
+pub const FEED: &str = "https://feed.animetosho.net/json?";
 
 #[derive(Default, Deserialize)]
 #[serde(default)]

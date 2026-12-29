@@ -3,10 +3,15 @@ package app.sabiko;
 import android.content.Context;
 import android.util.Log;
 
+import org.json.JSONException;
+import org.json.JSONObject;
+
 import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
@@ -35,11 +40,15 @@ final class Program {
 
     private static Program instance;
 
+    /** Whether there's a screen that shows it. Only used on the main thread. */
+    boolean isShown;
+
     /**
      * Every app here reaches 127.0.0.1, so the program only answers who shows
-     * this.
+     * this. Each start has a new one: if the program ended by itself, a page
+     * that's still open may show the last one to another app on its port.
      */
-    final String key = Secret.make();
+    volatile String key;
 
     private final Context context;
     private final ArrayDeque<String> said = new ArrayDeque<>();
@@ -88,6 +97,7 @@ final class Program {
             endEarlierOnes();
             waitForPort();
         }
+        key = Secret.make();
         ProcessBuilder builder = new ProcessBuilder(
                 file().getPath(), "serve", "--port", String.valueOf(PORT), "--until-input-ends");
         builder.directory(context.getFilesDir()).redirectErrorStream(true);
@@ -173,19 +183,32 @@ final class Program {
         }, "program-end").start();
     }
 
-    /** Whether it answers. Another app that has the port never sees the key. */
+    /** Whether it answers. */
     boolean isReady() {
+        return ask("/api/status") != null;
+    }
+
+    /**
+     * What it answers, or null when it doesn't. Another app that has the port
+     * never sees the key.
+     */
+    JSONObject ask(String path) {
         Process mine = process();
-        if (mine == null || listening != mine) return false;
+        if (mine == null || listening != mine) return null;
         HttpURLConnection connection = null;
         try {
-            connection = (HttpURLConnection) new URL(ADDRESS + "/api/status").openConnection();
+            connection = (HttpURLConnection) new URL(ADDRESS + path).openConnection();
             connection.setRequestProperty(KEY_HEADER, key);
             connection.setConnectTimeout(1000);
             connection.setReadTimeout(2000);
-            return connection.getResponseCode() == 200;
-        } catch (IOException e) {
-            return false;
+            try (InputStream answer = connection.getInputStream()) {
+                ByteArrayOutputStream all = new ByteArrayOutputStream();
+                byte[] some = new byte[4096];
+                for (int n = answer.read(some); n >= 0; n = answer.read(some)) all.write(some, 0, n);
+                return new JSONObject(all.toString("UTF-8"));
+            }
+        } catch (IOException | JSONException e) {
+            return null;
         } finally {
             if (connection != null) connection.disconnect();
         }

@@ -1,6 +1,7 @@
 //! Small helpers shared across the app.
 
 pub mod checksum;
+pub mod drives;
 pub mod files;
 pub mod format;
 pub mod http;

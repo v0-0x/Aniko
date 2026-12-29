@@ -39,6 +39,7 @@ pub struct Settings {
     pub server: ServerSettings,
     pub sharing: SharingSettings,
     pub transcode: TranscodeSettings,
+    pub backup: BackupSettings,
     /// Nothing goes to the internet.
     pub offline: bool,
     pub ui: UiSettings,
@@ -86,6 +87,7 @@ impl Default for Settings {
             server: ServerSettings::default(),
             sharing: SharingSettings::default(),
             transcode: TranscodeSettings::default(),
+            backup: BackupSettings::default(),
             offline: false,
             ui: UiSettings::default(),
         }
@@ -100,8 +102,9 @@ pub struct LibrarySettings {
     pub folders: Vec<PathBuf>,
     /// Which of the folders new downloads go to; empty for the first.
     pub download_dir: PathBuf,
-    /// Watch the folders and rescan when something changes in them.
+    /// Watch the folders, and look into those where something changes.
     pub auto_refresh: bool,
+    /// Look at the start for what changed since the last time.
     pub refresh_on_startup: bool,
     /// How alike (0 to 1) a file's title and an anime's must be to match.
     pub match_threshold: f64,
@@ -140,6 +143,26 @@ impl LibrarySettings {
     }
 }
 
+/// How often a backup is made without being asked for.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BackupEvery {
+    Never,
+    Day,
+    #[default]
+    Week,
+    Month,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct BackupSettings {
+    #[serde(deserialize_with = "known")]
+    pub every: BackupEvery,
+    /// Where they go. Empty: in Sabiko's own folder.
+    pub dir: PathBuf,
+}
+
 /// Where videos play.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -151,31 +174,20 @@ pub enum Screen {
     Mpv,
 }
 
-/// What browsers and other computers get of Sabiko.
+/// Where other computers and TVs find this one.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ServerSettings {
-    /// A page for browsers.
-    pub web_ui: bool,
-    /// Also for those on other devices at home.
-    pub allow_lan: bool,
     pub port: u16,
-    /// What other devices are asked for. Empty: nothing.
-    pub password: String,
 }
 
 impl Default for ServerSettings {
     fn default() -> Self {
-        Self {
-            web_ui: false,
-            allow_lan: false,
-            port: PORT,
-            password: String::new(),
-        }
+        Self { port: PORT }
     }
 }
 
-/// When a video is converted for a browser or another device.
+/// When a video is converted for another device.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum TranscodeMode {
@@ -293,6 +305,8 @@ pub struct SharingSettings {
     pub sync_prefs: bool,
     /// The same for the local list and changes to the watch order.
     pub sync_lists: bool,
+    /// What's saved here of the others' libraries goes once it's watched.
+    pub remove_watched: bool,
 }
 
 impl Default for SharingSettings {
@@ -305,6 +319,7 @@ impl Default for SharingSettings {
             auto_sync: true,
             sync_prefs: true,
             sync_lists: true,
+            remove_watched: false,
         }
     }
 }
@@ -1108,6 +1123,21 @@ mod tests {
             threshold.to_bits(),
             defaults.library.match_threshold.to_bits()
         );
+    }
+
+    #[test]
+    fn reads_those_of_when_it_had_a_page_for_browsers() {
+        for is_on in [true, false] {
+            let json = json!({
+                "server": {"webUi": is_on, "allowLan": is_on, "port": 5000, "password": "secret"},
+                "sharing": {"enabled": !is_on},
+                "offline": true,
+            });
+            let settings = Settings::from_json(json);
+            assert_eq!(settings.server, ServerSettings { port: 5000 });
+            assert_eq!(settings.sharing.enabled, !is_on);
+            assert!(settings.offline);
+        }
     }
 
     #[test]

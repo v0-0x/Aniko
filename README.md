@@ -15,13 +15,15 @@ with Aniko's *-ko*, and has an orange cog, so that you can have both.
 ## What it does
 
 - **Library**: finds the files in your folders, works out the anime and episode from their names, and
-  matches them on AniList. Its tools fix what's matched wrong, find missing episodes, and clean up:
-  what you delete is kept for 30 days.
+  matches them on AniList. It only reads folders that changed, notices drives that come back, and
+  files you move or rename keep their match. Its tools fix what's matched wrong, find missing
+  episodes, and clean up: what you delete is kept for 30 days.
 - **AniList**: your lists, progress, scores, profile and activity. Without an account they're kept on
   this computer.
 - **Player**: mpv in the window, in the corner, or in a small window on top of the others. It resumes
   where you stopped, remembers audio and subtitles for each anime, skips openings and endings, has
-  chapters and pictures on the seek bar, and updates your progress. mpv can also have its own window.
+  chapters and pictures on the seek bar, finds subtitles for episodes without any, and updates your
+  progress. mpv can also have its own window.
 - **Watching online** with [ani-cli](https://github.com/pystardust/ani-cli) or Aniko's extensions,
   subtitled or dubbed. When a source breaks, the next one goes on from there.
 - **Torrents**: search Nyaa, AnimeTosho and extensions, stream one while it downloads, or hand it to
@@ -33,10 +35,10 @@ with Aniko's *-ko*, and has an orange cog, so that you can have both.
 - **Sharing** with the Sabikos and Anikos on your other computers and TVs: libraries, downloads,
   uploads and torrents, with history, lists and playlists in step. Each device gets only what you
   turn on, with parental controls if you want them.
-- **In a browser**: the same on a phone, tablet or TV at home, once you turn on its web page.
-  `sabiko serve` runs Sabiko for that without a window, also on a server.
+- **On Android**, episodes from your computer's library can be saved on the phone, tablet or TV and
+  watched without a connection (Android 7 or newer).
 - **Playlists, watch order, statistics, a year in review**, notifications, Discord status, media
-  keys, a tray icon, backups, offline mode, and updates from inside.
+  keys, a tray icon, backups it makes by itself, offline mode, and updates from inside.
 - **Home, search, discover and schedule**, with Aniko's eight themes, any accent color, and a look for
   each of six holidays.
 
@@ -77,6 +79,7 @@ The program is then `target/release/sabiko`.
 | `Alt+←`, `Alt+→`, a mouse's side buttons | Back, forward |
 | `Ctrl+,` | Settings |
 | `Ctrl` and `+` `-` `0` or the wheel | Size of everything |
+| `←` `→` `↑` `↓`, `Enter` | From poster to poster, open one |
 | `F11` | Full screen |
 
 On a Mac it's `Command` instead of `Ctrl`, and `Command+[` and `Command+]` go back and forward.
@@ -124,7 +127,7 @@ On a Mac it's `Command` instead of `Ctrl`, and `Command+[` and `Command+]` go ba
 | `src/downloads` | The queue of episodes, and fetching them |
 | `src/manga` | Chapters, pages, downloads |
 | `src/player` | libmpv, drawing its video, tracks, progress |
-| `src/server` | The web page for browsers, and converting videos for them |
+| `src/server` | What your other devices ask for, the page of the Android app, and converting videos |
 | `src/share` | Finding other computers, proving who asks, and what they get |
 | `src/desktop`, `src/programs`, `src/updates` | Tray, login, notifications, installing programs and updates, with a file for each system |
 | `src/db.rs`, `src/import.rs`, `src/backup.rs` | SQLite, copying from Aniko, backups |

@@ -4,6 +4,8 @@
 //! Putting one back merges: what's newer here stays, and so does what the
 //! backup doesn't have.
 
+pub mod schedule;
+
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io::Write;
@@ -342,6 +344,9 @@ impl Backup {
         if !library.download_dir.is_dir() {
             library.download_dir.clone_from(&here.library.download_dir);
         }
+        if !schedule::dir(&settings.backup).is_dir() {
+            settings.backup.dir.clone_from(&here.backup.dir);
+        }
         for (client, here) in [
             (&mut settings.qbittorrent, &here.qbittorrent),
             (&mut settings.transmission, &here.transmission),
@@ -437,7 +442,7 @@ pub fn restore(backend: &std::sync::Arc<Backend>, backup: &Backup) -> Result<()>
     let name = format!("before-{}.json", Local::now().format("%Y-%m-%d-%H%M%S"));
     let here = backend.settings();
     Backup::new(&backend.db, &here, true)?.save(&dir.join(name))?;
-    forget_old_copies(&dir)?;
+    forget_old(&dir, "before-", KEPT_COPIES)?;
 
     backup.restore(&backend.db)?;
     if let Some(token) = backup.kv.get(TOKEN).and_then(Value::as_str)
@@ -452,16 +457,17 @@ pub fn restore(backend: &std::sync::Arc<Backend>, backup: &Backup) -> Result<()>
     Ok(())
 }
 
-fn forget_old_copies(dir: &Path) -> Result<()> {
+/// Keeps so many of the files whose names begin like this and end with their
+/// date.
+fn forget_old(dir: &Path, name: &str, kept: usize) -> Result<()> {
     let entries = fs::read_dir(dir)?.flatten().map(|entry| entry.path());
     let is_copy = |path: &PathBuf| {
-        let name = path.file_name().unwrap_or_default().to_string_lossy();
-        name.starts_with("before-") && name.ends_with(".json")
+        let file = path.file_name().unwrap_or_default().to_string_lossy();
+        file.starts_with(name) && file.ends_with(".json")
     };
     let mut copies: Vec<PathBuf> = entries.filter(is_copy).collect();
-    // By date, as they're named.
     copies.sort();
-    let old = copies.len().saturating_sub(KEPT_COPIES);
+    let old = copies.len().saturating_sub(kept);
     for path in &copies[..old] {
         fs::remove_file(path)?;
     }
@@ -554,6 +560,22 @@ mod tests {
         assert_eq!(with.kv[TOKEN], "secret");
         // Without them, those here stay.
         assert_eq!(without.settings(&settings).qbittorrent.password, "secret");
+    }
+
+    #[test]
+    fn restores_one_of_when_there_was_a_page_for_browsers() {
+        for shares in [true, false] {
+            let mut backup = Backup::new(&Db::in_memory(), &Settings::default(), false).unwrap();
+            backup.settings["server"] = serde_json::json!({
+                "webUi": true, "allowLan": true, "port": 5000, "password": "secret",
+            });
+            backup.settings["sharing"]["enabled"] = shares.into();
+            backup.settings["ui"]["theme"] = "black".into();
+            let settings = backup.settings(&Settings::default());
+            assert_eq!(settings.server.port, 5000);
+            assert_eq!(settings.sharing.enabled, shares);
+            assert_eq!(settings.ui.theme, "black");
+        }
     }
 
     #[test]

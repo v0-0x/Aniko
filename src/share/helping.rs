@@ -27,6 +27,7 @@ use super::upload::MANGA;
 use crate::anicli::AniCli;
 use crate::anilist::MediaId;
 use crate::backend::{Backend, NoticeKind};
+use crate::library::Scope;
 use crate::online::Via;
 use crate::settings::StreamMode;
 use crate::torrents::client::{ClientError, is_hash};
@@ -363,7 +364,11 @@ async fn upload(
                 if is_manga {
                     b.changed();
                 } else {
-                    b.scan(false);
+                    let path = folder.join(&stand.path);
+                    b.look(Scope {
+                        changed: path.parent().map(Into::into).into_iter().collect(),
+                        ..Scope::default()
+                    });
                 }
             }
             Ok(stand)
