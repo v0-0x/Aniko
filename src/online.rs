@@ -1,4 +1,4 @@
-//! Watching online: finding an anime with ani-cli or an extension, its
+//! Watching online: finding an anime with ani-cli or another source, its
 //! episodes there, and their streams.
 
 use std::cmp::Reverse;
@@ -15,6 +15,7 @@ use crate::backend::Backend;
 use crate::db::Db;
 use crate::providers::{Headers, OnlineEpisode, OnlineProvider, OnlineServer, OnlineSource};
 use crate::settings::StreamMode;
+use crate::sources;
 use crate::util::text::similarity;
 use crate::util::{Error, Result};
 
@@ -25,7 +26,7 @@ const KEEP_EPISODES: Duration = Duration::from_secs(3600);
 /// Where to watch something, and in which language.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Via {
-    /// [`ANI_CLI`], or an extension's id.
+    /// [`ANI_CLI`], or another source's id.
     pub provider: String,
     pub mode: StreamMode,
 }
@@ -105,10 +106,10 @@ const GOOD_ENOUGH: f64 = 0.6;
 
 /// Every provider's id and name.
 pub fn providers(backend: &Backend) -> Vec<(String, String)> {
-    let extensions = backend.extensions.online_providers();
+    let others = sources::online(backend);
     std::iter::once((ANI_CLI.to_owned(), ANI_CLI.to_owned()))
         .chain(
-            extensions
+            others
                 .iter()
                 .map(|p| (p.id().to_owned(), p.name().to_owned())),
         )
@@ -125,7 +126,7 @@ pub fn via_for(backend: &Backend, id: MediaId) -> Via {
     ]
     .into_iter()
     .flatten()
-    .find(|p| extension(backend, p).is_ok())
+    .find(|p| source(backend, p).is_ok())
     .unwrap_or_else(|| ANI_CLI.to_owned());
     let mode = backend.tracks.stream_mode(id);
     Via {
@@ -144,15 +145,15 @@ fn provider_key(id: MediaId) -> String {
     format!("online-provider:{id}")
 }
 
-fn extension(backend: &Backend, id: &str) -> Result<Arc<dyn OnlineProvider>> {
-    let mut providers = backend.extensions.online_providers().into_iter();
+fn source(backend: &Backend, id: &str) -> Result<Arc<dyn OnlineProvider>> {
+    let mut providers = sources::online(backend).into_iter();
     providers
         .find(|p| p.id() == id)
         .ok_or_else(|| Error(format!("The extension “{id}” isn't installed or is off.")))
 }
 
 pub fn supports_dub(backend: &Backend, provider: &str) -> bool {
-    provider == ANI_CLI || extension(backend, provider).is_ok_and(|p| p.supports_dub())
+    provider == ANI_CLI || source(backend, provider).is_ok_and(|p| p.supports_dub())
 }
 
 /// Finds an anime and its episodes.
@@ -160,7 +161,7 @@ pub fn find(backend: &Backend, media: &Media, via: Via, refresh: bool) -> Result
     if via.provider == ANI_CLI {
         return find_with_ani_cli(backend, media, via);
     }
-    let provider = extension(backend, &via.provider)?;
+    let provider = source(backend, &via.provider)?;
     let mut choices = Vec::new();
     let mut found = load_match(&backend.db, media.id, &via);
     // One chosen by hand stays.
@@ -172,7 +173,7 @@ pub fn find(backend: &Backend, media: &Media, via: Via, refresh: bool) -> Result
         }
     }
     let episodes = match &found {
-        Some(found) => episodes_of(&backend.db, &*provider, &found.id, refresh)?,
+        Some(found) => episodes_of(&backend.db, &*provider, media, &found.id, refresh)?,
         None => Vec::new(),
     };
     Ok(Online {
@@ -252,7 +253,7 @@ pub fn search(backend: &Backend, media: &Media, via: &Via, text: &str) -> Result
         let results = backend.anicli.search(settings, text, via.mode)?;
         return Ok(ani_cli_choices(text, results));
     }
-    search_with(&*extension(backend, &via.provider)?, media, via.mode, text)
+    search_with(&*source(backend, &via.provider)?, media, via.mode, text)
 }
 
 fn search_with(
@@ -322,6 +323,7 @@ fn best_match(media: &Media, choices: &[Choice]) -> Option<Match> {
 fn episodes_of(
     db: &Db,
     provider: &dyn OnlineProvider,
+    media: &Media,
     anime: &str,
     refresh: bool,
 ) -> Result<Vec<OnlineEpisode>> {
@@ -329,7 +331,7 @@ fn episodes_of(
     if !refresh && let Some(known) = db.cached(&key) {
         return Ok(known);
     }
-    let mut episodes = provider.episodes(anime)?;
+    let mut episodes = provider.episodes(media, anime)?;
     episodes.sort_by(|a, b| a.number.total_cmp(&b.number));
     // Nothing may only be a site that's down for a moment.
     if !episodes.is_empty() {
@@ -419,7 +421,7 @@ fn streams_in(
         let stream = ani_cli_stream(backend, media, episode, via.mode, quality)?;
         return Ok(vec![stream]);
     }
-    let provider = extension(backend, &via.provider)?;
+    let provider = source(backend, &via.provider)?;
     if via.mode == StreamMode::Dub && !provider.supports_dub() {
         return Err(Error(format!("{} has no dubs.", provider.name())));
     }

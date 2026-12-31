@@ -18,6 +18,7 @@ use crate::backend::{Backend, NoticeKind};
 use crate::jobs::{Fetch, Task};
 use crate::manga::{self, Found, Job, LOCAL, Place, Position, Start, Volume};
 use crate::providers::Chapter;
+use crate::sources;
 use crate::ui::cx::{Cx, Page, Route};
 use crate::ui::plugins;
 use crate::ui::theme::{self, Theme};
@@ -67,7 +68,7 @@ impl MangaEntryPage {
         }
         self.media
             .start(backend.run(move |b| b.anilist.details(id, refresh)));
-        self.provider = manga::provider_for(backend, id);
+        self.provider = Some(manga::provider_for(backend, id));
         self.find_chapters(cx, refresh);
     }
 
@@ -128,7 +129,7 @@ impl Page for MangaEntryPage {
             jobs: jobs.into_iter().filter(|j| j.media_id == self.id).collect(),
             progress: entry.as_ref().map_or(0, |e| e.progress),
         };
-        // Offline, or without a provider: what's downloaded.
+        // When the provider has nothing, or is out of reach: what's downloaded.
         let local = manga::local_chapters(&here);
         let is_local = view.chapters.is_empty() && !self.found.is_loading();
         if is_local {
@@ -267,7 +268,7 @@ impl MangaEntryPage {
     /// Where the chapters are from, to choose from all there are.
     fn providers(&mut self, ui: &mut egui::Ui, cx: &Cx<'_>) {
         const WIDTH: f32 = 240.0;
-        let providers = cx.backend.extensions.manga_providers();
+        let providers = sources::manga(cx.backend);
         let options = providers.iter().map(|p| (p.id().to_owned(), p.name()));
         let options: Vec<_> = options.collect();
         let mut provider = self.provider.clone().unwrap_or_default();
@@ -290,13 +291,6 @@ impl MangaEntryPage {
             let size = vec2(ui.available_width(), 256.0);
             let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
             return paint_waiting(ui, rect, 8);
-        }
-        if self.provider.is_none() {
-            empty(ui, None, "No manga provider installed", "");
-            if below_empty(ui, Button::new("Marketplace").look(Look::Filled)) {
-                cx.open(Route::Marketplace);
-            }
-            return;
         }
         let (title, text) = match self.found.error() {
             Some(e) => ("Couldn't load chapters", e.to_string()),

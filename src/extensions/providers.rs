@@ -257,7 +257,7 @@ impl OnlineProvider for Provider {
         self.list("search", &[query])
     }
 
-    fn episodes(&self, anime: &str) -> Result<Vec<OnlineEpisode>> {
+    fn episodes(&self, _: &Media, anime: &str) -> Result<Vec<OnlineEpisode>> {
         self.list("findEpisodes", &[anime])
     }
 

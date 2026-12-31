@@ -14,7 +14,7 @@ use crate::downloads::{QUALITIES, download_dir};
 use crate::server::reply::{Answer, Failure, json, work};
 use crate::settings::Settings;
 use crate::util::Error;
-use crate::{online, torrents};
+use crate::{online, sources, torrents};
 
 /// A section of the settings with what the page has of it; without any keys
 /// it's a setting by itself.
@@ -181,7 +181,7 @@ async fn show(State(backend): Of) -> Answer<Json<Value>> {
             all.map(|(id, name)| json!({"id": id, "name": name}))
                 .collect()
         };
-        let manga = b.extensions.manga_providers();
+        let manga = sources::manga(b);
         let manga = manga
             .iter()
             .map(|p| json!({"id": p.id(), "name": p.name()}));

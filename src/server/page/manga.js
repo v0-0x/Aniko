@@ -66,8 +66,6 @@ export async function mangaList(root) {
             el("h1", null, "Manga"),
             el("div.buttons", null, items.length > 1 && word("dice", "Surprise me", surprise), find()),
           ),
-          !here.hasProvider &&
-            el("div.notice", null, icon("puzzle"), el("p", null, "No manga provider installed"), filled(null, "Marketplace", () => go("/extensions?tab=marketplace"), { class: "small" })),
           el("div.which", null, el("div.choices", null, names), items.length > 1 && el("div.narrowed", null, signed("search", search))),
           here.jobs.length > 0 && jobs(here.jobs, update),
           box,
@@ -276,14 +274,11 @@ export async function manga(root, [id]) {
       ]);
     const missing = found.error
       ? empty("alert", "Couldn't load chapters", found.error, word(null, "Retry", () => find({ provider: found.provider })))
-      : providers.length
-        ? empty("search", "No match found", "This provider doesn't have it, or has it by another name.", filled(null, "Search manually", match))
-        : empty("puzzle", "No manga provider installed", null, filled(null, "Marketplace", () => go("/extensions?tab=marketplace")));
+      : empty("search", "No match found", "This provider doesn't have it, or has it by another name.", filled(null, "Search manually", match));
     return el(
       "div.files",
       null,
-      providers.length > 0 &&
-        el(
+      el(
           "div.source",
           null,
           select(providers, found.provider, (provider) => find({ provider })),

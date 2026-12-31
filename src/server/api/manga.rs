@@ -19,6 +19,7 @@ use crate::backend::Backend;
 use crate::manga::{self, Job, LOCAL, Match, Place, Position, Start, Volume};
 use crate::providers::{Chapter, FoundManga};
 use crate::server::reply::{Answer, Failure, json, work};
+use crate::sources;
 use crate::util::{Error, Result};
 
 /// Chapters pages can be asked for of at once, at most.
@@ -74,7 +75,6 @@ async fn shelves(State(backend): Of) -> Answer<Json<Value>> {
         Ok(json!({
             "shelves": shelves.collect::<Vec<_>>(),
             "jobs": b.manga_downloads.jobs().iter().map(describe_job).collect::<Vec<_>>(),
-            "hasProvider": !b.extensions.manga_providers().is_empty(),
         }))
     })
     .await
@@ -148,18 +148,16 @@ async fn chapters(
             manga::choose_provider(&b.db, id, provider)?;
         }
         let provider = manga::provider_for(b, id);
-        let found = match &provider {
-            Some(provider) => manga::chapters(b, provider, &*b.media(id)?, ask.refresh),
-            None => Ok(manga::Found::default()),
-        };
+        let found = manga::chapters(b, &provider, &*b.media(id)?, ask.refresh);
         let error = found.as_ref().err().map(|e| e.0.clone());
         let found = found.unwrap_or_default();
         let here = manga::volumes(b, id);
-        // Offline, or without a provider: what's downloaded.
+        // When the provider has nothing, or is out of reach: what's downloaded.
         let is_local = found.chapters.is_empty();
-        let (shown_by, chapters) = match (is_local, &provider) {
-            (false, Some(provider)) => (provider.as_str(), found.chapters),
-            _ => (LOCAL, manga::local_chapters(&here)),
+        let (shown_by, chapters) = if is_local {
+            (LOCAL, manga::local_chapters(&here))
+        } else {
+            (provider.as_str(), found.chapters)
         };
         let progress = b.anilist.entry(id).map_or(0, |e| e.progress);
         let position = manga::position(&b.db, id);
@@ -170,7 +168,7 @@ async fn chapters(
         });
         let jobs = b.manga_downloads.jobs();
         let jobs = jobs.iter().filter(|job| job.media_id == id);
-        let providers = b.extensions.manga_providers();
+        let providers = sources::manga(b);
         let providers = providers
             .iter()
             .map(|p| json!({"id": p.id(), "name": p.name()}));

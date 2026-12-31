@@ -10,6 +10,7 @@ use base64::engine::general_purpose::STANDARD;
 use futures_util::StreamExt;
 use percent_encoding::percent_decode_str;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use tokio::runtime::Runtime;
 use url::Url;
 use wreq::dns::{Name, Resolve, Resolving};
@@ -249,17 +250,38 @@ pub fn picture(url: &str, headers: &BTreeMap<String, String>) -> Result<Vec<u8>>
     if let Some(data) = url.strip_prefix("data:") {
         return in_address(data).ok_or_else(|| Error::new("the picture can't be read"));
     }
-    static FETCHER: LazyLock<Fetcher> = LazyLock::new(Fetcher::default);
     let mut headers = headers.clone();
     let accepts = "image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8";
     headers.insert("Accept".to_owned(), accepts.to_owned());
+    get(url, &headers)
+}
+
+/// What's at an address, asked for as a browser does.
+pub fn get(url: &str, headers: &BTreeMap<String, String>) -> Result<Vec<u8>> {
+    send("GET", url, headers.clone(), Vec::new())
+}
+
+/// What a site answers to something it's sent.
+pub fn post(url: &str, headers: &BTreeMap<String, String>, body: &Value) -> Result<Vec<u8>> {
+    let mut headers = headers.clone();
+    headers.insert("Content-Type".to_owned(), "application/json".to_owned());
+    send("POST", url, headers, body.to_string().into_bytes())
+}
+
+fn send(
+    method: &str,
+    url: &str,
+    headers: BTreeMap<String, String>,
+    body: Vec<u8>,
+) -> Result<Vec<u8>> {
+    static FETCHER: LazyLock<Fetcher> = LazyLock::new(Fetcher::default);
     let ask = Ask {
         url: url.to_owned(),
-        method: "GET".to_owned(),
+        method: method.to_owned(),
         headers,
         ..Ask::default()
     };
-    let (answer, bytes) = runtime()?.block_on(FETCHER.fetch(ask, Vec::new()))?;
+    let (answer, bytes) = runtime()?.block_on(FETCHER.fetch(ask, body))?;
     match answer.status {
         200 => Ok(bytes),
         status => Err(Error(format!("the site answered {status}"))),

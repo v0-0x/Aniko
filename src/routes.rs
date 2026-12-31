@@ -35,8 +35,6 @@ pub enum Route {
     Torrents,
     AutoDownloader,
     Extensions,
-    /// The same, open at those that can be installed.
-    Marketplace,
     Playlists,
     /// One of them, by its id.
     Playlist(String),

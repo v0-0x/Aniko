@@ -6,6 +6,7 @@ use super::fields::folder;
 use super::looking;
 use super::rows::{setting, toggle};
 use crate::settings::{ReadingDirection, ReadingMode, Settings};
+use crate::sources;
 use crate::ui::cx::Cx;
 use crate::ui::widgets::dropdown_of;
 
@@ -13,10 +14,10 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, settings: &mut Settings) {
     let manga = &mut settings.manga;
     looking::group(ui, "Manga", "", |ui| {
         toggle(ui, "Enable manga", "", &mut manga.enabled);
-        let help = "Install manga providers from the marketplace";
+        let help = "Install more from the marketplace";
         setting(ui, "Default provider", help, |ui| {
-            let providers = cx.backend.extensions.manga_providers();
-            let mut options = vec![(String::new(), "First installed")];
+            let providers = sources::manga(cx.backend);
+            let mut options = vec![(String::new(), "The first there is")];
             options.extend(providers.iter().map(|p| (p.id().to_owned(), p.name())));
             let chosen = &mut manga.default_provider;
             dropdown_of(ui, "provider", 224.0, chosen, &options);

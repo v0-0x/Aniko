@@ -53,7 +53,6 @@ pub fn open(route: &Route) -> Box<dyn Page> {
         Route::Torrents => Box::<torrents::TorrentsPage>::default(),
         Route::AutoDownloader => Box::<auto_downloader::AutoDownloaderPage>::default(),
         Route::Extensions => Box::<extensions::ExtensionsPage>::default(),
-        Route::Marketplace => Box::new(extensions::ExtensionsPage::at_marketplace()),
         Route::Playlists => Box::<playlists::PlaylistsPage>::default(),
         Route::Playlist(id) => Box::new(playlists::PlaylistPage::new(id)),
         Route::Server => Box::<server::ServerPage>::default(),

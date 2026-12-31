@@ -24,14 +24,15 @@ with Aniko's *-ko*, and has an orange cog, so that you can have both.
   where you stopped, remembers audio and subtitles for each anime, skips openings and endings, has
   chapters and pictures on the seek bar, finds subtitles for episodes without any, and updates your
   progress. mpv can also have its own window.
-- **Watching online** with [ani-cli](https://github.com/pystardust/ani-cli) or Aniko's extensions,
-  subtitled or dubbed. When a source breaks, the next one goes on from there.
+- **Watching online** with [ani-cli](https://github.com/pystardust/ani-cli), Aniko's own source or
+  extensions, subtitled or dubbed. When a source breaks, the next one goes on from there.
 - **Torrents**: search Nyaa, AnimeTosho and extensions, stream one while it downloads, or hand it to
   qBittorrent or Transmission. The auto-downloader gets new episodes of what you follow, replaces
   those their group fixed, and gets finished shows as a whole season.
 - **Downloads** of episodes and chapters. They go on where they were cut off, also after a restart,
   and can be paused.
-- **Manga**: extensions, downloads, and a reader with single pages, spreads and a long strip.
+- **Manga** from MangaBats, MangaFreak and extensions, with downloads, and a reader with single
+  pages, spreads and a long strip.
 - **Extensions and plugins** from Aniko's marketplace, with permissions you grant. Some need Chrome
   or Chromium.
 - **Sharing** with the Sabikos and Anikos on your other computers and TVs: libraries, downloads,
@@ -125,6 +126,7 @@ On a Mac it's `Command` instead of `Ctrl`, and `Command+[` and `Command+]` go ba
 | `src/library` | Scanning folders, reading file names, matching |
 | `src/anicli` | Running ani-cli and reading its menus |
 | `src/extensions` | Aniko's extensions, run with QuickJS, and their marketplace |
+| `src/sources` | The sites Aniko watches and reads from by itself |
 | `src/torrents` | Searching, streaming, torrent clients, the auto-downloader |
 | `src/downloads` | The queue of episodes, and fetching them |
 | `src/manga` | Chapters, pages, downloads |

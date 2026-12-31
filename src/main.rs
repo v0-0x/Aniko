@@ -45,6 +45,7 @@ mod server;
 mod settings;
 mod share;
 mod shelf;
+mod sources;
 mod stats;
 mod subtitles;
 mod theme;

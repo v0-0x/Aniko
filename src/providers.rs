@@ -141,7 +141,7 @@ pub trait OnlineProvider: Send + Sync {
     /// Its servers' names; never empty.
     fn servers(&self) -> Vec<String>;
     fn search(&self, media: &Media, text: &str, dub: bool) -> Result<Vec<OnlineAnime>>;
-    fn episodes(&self, anime: &str) -> Result<Vec<OnlineEpisode>>;
+    fn episodes(&self, media: &Media, anime: &str) -> Result<Vec<OnlineEpisode>>;
     fn server(&self, episode: &OnlineEpisode, server: &str) -> Result<OnlineServer>;
 }
 

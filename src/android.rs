@@ -43,6 +43,7 @@ mod server;
 mod settings;
 mod share;
 mod shelf;
+mod sources;
 mod stats;
 mod theme;
 mod torrents;

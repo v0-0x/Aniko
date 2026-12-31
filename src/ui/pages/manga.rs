@@ -12,8 +12,8 @@ use crate::ui::cards;
 use crate::ui::cx::{Cx, Page, Route};
 use crate::ui::theme::{self, Theme};
 use crate::ui::widgets::{
-    Button, Look, Size, below_empty, button, chips, empty, focus_line, grid, grid_apart, icon,
-    inside, loading, page_head, paint_icon, paint_in_line, paint_picture, step,
+    Button, Look, below_empty, button, chips, empty, focus_line, grid, grid_apart, icon, loading,
+    page_head, paint_icon, paint_in_line, paint_picture, step,
 };
 use crate::util::format::count;
 
@@ -71,9 +71,6 @@ impl Page for MangaPage {
                     cx.open_media(&shown[at % shown.len()].media);
                 }
             });
-            if cx.backend.extensions.manga_providers().is_empty() {
-                no_provider(ui, cx);
-            }
             let lists = Status::ALL.map(|s| {
                 let name = s.label(MediaKind::Manga);
                 (Tab::List(s), name, Some(list(&s).len()))
@@ -107,46 +104,6 @@ impl Page for MangaPage {
 
 fn find_button() -> Button<'static> {
     Button::new("Find manga").with(Icon::Search)
-}
-
-/// Says that there's nothing to read chapters from, and where to get it.
-fn no_provider(ui: &mut egui::Ui, cx: &mut Cx<'_>) {
-    let theme = Theme::of(ui.ctx());
-    let size = vec2(ui.available_width(), 50.0);
-    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-    let painter = ui.painter();
-    for y in [rect.top() + 0.5, rect.bottom() - 0.5] {
-        painter.hline(rect.x_range(), y, theme.line());
-    }
-    let middle = rect.left_center();
-    paint_icon(
-        painter,
-        middle + vec2(8.0, 0.0),
-        Icon::Puzzle,
-        16.0,
-        theme.muted,
-    );
-    let at = middle + vec2(28.0, -10.0);
-    let text = "No manga provider installed";
-    let font = theme::sans(14.0);
-    paint_in_line(
-        painter,
-        at,
-        20.0,
-        text,
-        font,
-        theme.muted,
-        rect.width() - 160.0,
-    );
-    inside(ui, "marketplace", rect.shrink2(vec2(0.0, 9.0)), |ui| {
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
-            let button = Button::new("Marketplace").look(Look::Filled);
-            if button.size(Size::Small).show(ui).clicked() {
-                cx.open(Route::Marketplace);
-            }
-        });
-    });
-    ui.add_space(24.0);
 }
 
 impl MangaPage {

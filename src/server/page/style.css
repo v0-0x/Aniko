@@ -902,23 +902,6 @@ input[type="radio"] {
   border-radius: 12px;
 }
 
-/* A line across the page that says what's missing. */
-.notice {
-  display: flex;
-  align-items: center;
-  margin-bottom: 32px;
-  padding: 8px 0;
-  border: solid var(--thin);
-  border-width: 1px 0;
-  color: var(--muted);
-}
-
-.notice > p {
-  flex: 1;
-  min-width: 0;
-  margin: 0 12px;
-}
-
 /* A word in its tone. */
 .badge {
   display: inline-flex;

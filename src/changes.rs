@@ -32,6 +32,11 @@ pub const RELEASES: &[Release] = &[
                 page: Some(Route::Lists),
             },
             Change {
+                title: "Sources of its own",
+                text: "\"Aniko\" is a new source for watching online, next to ani-cli and your extensions. It goes by the anime's number instead of its title, so it can't find the wrong one. For manga, MangaBats and MangaFreak are here without installing anything.",
+                page: Some(Route::SettingsAt(Section::Online)),
+            },
+            Change {
                 title: "Easier on your drive",
                 text: "The library isn't read again at each start or while something downloads any more. Aniko only looks into the folders where something changed.",
                 page: Some(Route::Library),

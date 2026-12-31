@@ -27,6 +27,7 @@ use crate::paths;
 use crate::providers::{Chapter, ChapterPage, FoundManga, MangaProvider};
 use crate::settings::MangaSettings;
 use crate::share::SharedPage;
+use crate::sources;
 use crate::util::text::similarity;
 use crate::util::{Error, Result, unix_now};
 
@@ -113,7 +114,7 @@ pub struct Found {
 }
 
 fn provider(backend: &Backend, id: &str) -> Result<Arc<dyn MangaProvider>> {
-    let mut all = backend.extensions.manga_providers().into_iter();
+    let mut all = sources::manga(backend).into_iter();
     all.find(|p| p.id() == id)
         .ok_or_else(|| Error::new("Its extension isn't installed, or is turned off."))
 }
@@ -246,15 +247,15 @@ fn likeness(media: &Media, found: &FoundManga) -> f64 {
 
 /// The provider a manga is read from: the one chosen for it, else the one
 /// chosen for all, else the first there is.
-pub fn provider_for(backend: &Backend, id: MediaId) -> Option<String> {
-    let installed = backend.extensions.manga_providers();
-    let is_installed = |id: &String| installed.iter().any(|p| p.id() == id);
+pub fn provider_for(backend: &Backend, id: MediaId) -> String {
+    let all = sources::manga(backend);
+    let is_there = |id: &String| all.iter().any(|p| p.id() == id);
     let chosen = backend.db.get_kv(&format!("manga-provider:{id}"));
     let usual = backend.settings().manga.default_provider.clone();
     chosen
-        .filter(is_installed)
-        .or_else(|| Some(usual).filter(is_installed))
-        .or_else(|| installed.first().map(|p| p.id().to_owned()))
+        .filter(is_there)
+        .or_else(|| Some(usual).filter(is_there))
+        .unwrap_or_else(|| all[0].id().to_owned())
 }
 
 pub fn choose_provider(db: &Db, id: MediaId, provider: &str) -> Result<()> {
@@ -328,7 +329,7 @@ pub struct Reading {
 
 pub fn start_reading(backend: &Backend, id: MediaId, start: &Start) -> Result<Reading> {
     let provider = match start {
-        Start::GoOn => provider_for(backend, id).unwrap_or_else(|| LOCAL.to_owned()),
+        Start::GoOn => provider_for(backend, id),
         Start::Chapter { provider, .. } => provider.clone(),
     };
     let mut reading = Reading {
@@ -427,7 +428,7 @@ const NOTICED: &str = "manga-noticed";
 /// when. What one has the first time it's looked at isn't new.
 pub fn new_chapters(backend: &Backend, reading: &[&ListEntry]) -> HashMap<MediaId, (i32, i64)> {
     let db = &backend.db;
-    let providers = backend.extensions.manga_providers();
+    let providers = sources::manga(backend);
     let providers: Vec<_> = providers.iter().map(|p| p.id().to_owned()).collect();
     let noticed: HashMap<MediaId, Noticed> = db.get_kv(NOTICED).unwrap_or_default();
     let mut now_noticed = HashMap::new();
@@ -504,7 +505,7 @@ pub fn look_for_new_chapters(backend: &Backend) -> bool {
     let reading = list.entries().iter().filter(|e| e.status.is_watching());
     let db = &backend.db;
     for entry in reading {
-        for provider in backend.extensions.manga_providers() {
+        for provider in sources::manga(backend) {
             let key = chapters_key(provider.id(), entry.media_id);
             let is_stale =
                 db.cached::<Found>(&key).is_none() && db.cached_stale::<Found>(&key).is_some();

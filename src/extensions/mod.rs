@@ -28,6 +28,10 @@ pub use self::agent::agent as public_agent;
 pub use self::extension::Extension;
 use self::extension::State;
 pub use self::fetch::picture;
+/// Asking sites as browsers do.
+pub mod web {
+    pub use super::fetch::{BROWSER, get, post};
+}
 use self::manifest::SavedConfig;
 pub use self::manifest::{ConfigField, Kind, Manifest};
 pub use self::marketplace::{Entry, marketplace, missing_scopes, update_all, updates};
