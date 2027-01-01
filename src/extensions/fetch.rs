@@ -293,7 +293,8 @@ fn send(
     };
     let (answer, bytes) = runtime()?.block_on(FETCHER.fetch(ask, body))?;
     match answer.status {
-        200 => Ok(bytes),
+        // The second is for a part of it.
+        200 | 206 => Ok(bytes),
         _ => Err(Error(answer.refusal())),
     }
 }

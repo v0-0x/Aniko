@@ -8,12 +8,10 @@ use base64::engine::general_purpose::STANDARD;
 use regex::Regex;
 use serde::Deserialize;
 
-use super::{read_json, stream_of};
+use super::{Track, captions, read_json, stream_of, title_of};
 use crate::anilist::Media;
 use crate::extensions::web;
-use crate::providers::{
-    Headers, OnlineAnime, OnlineEpisode, OnlineProvider, OnlineServer, OnlineSubtitle,
-};
+use crate::providers::{Headers, OnlineAnime, OnlineEpisode, OnlineProvider, OnlineServer};
 use crate::util::text::regex;
 use crate::util::{Error, Result};
 
@@ -41,12 +39,9 @@ impl OnlineProvider for Players {
 
     fn search(&self, media: &Media, _: &str, dub: bool) -> Result<Vec<OnlineAnime>> {
         let mode = if dub { "dub" } else { "sub" };
-        let title = [&media.title.romaji, &media.title.english]
-            .into_iter()
-            .find(|title| !title.is_empty());
         Ok(vec![OnlineAnime {
             id: format!("{}/{}/{mode}", media.id, media.id_mal.unwrap_or(0)),
-            title: title.unwrap_or(&media.title.native).clone(),
+            title: title_of(media).to_owned(),
             sub_or_dub: mode.to_owned(),
             ..OnlineAnime::default()
         }])
@@ -69,15 +64,7 @@ impl OnlineProvider for Players {
         };
         let video = video?;
         let headers = [("Referer", site), ("User-Agent", web::BROWSER)];
-        let subtitles = video.subtitles.into_iter();
-        // The others are the pictures shown above the time.
-        let subtitles = subtitles.filter(|t| t.kind.is_empty() || t.kind == "captions");
-        stream_of(
-            server,
-            video.url,
-            &headers,
-            subtitles.map(Track::into).collect(),
-        )
+        stream_of(server, video.url, &headers, captions(video.subtitles))
     }
 }
 
@@ -113,29 +100,6 @@ impl<'a> Asked<'a> {
 struct Video {
     url: String,
     subtitles: Vec<Track>,
-}
-
-#[derive(Deserialize)]
-struct Track {
-    #[serde(alias = "src")]
-    file: String,
-    #[serde(default)]
-    label: String,
-    #[serde(default)]
-    kind: String,
-    #[serde(default)]
-    default: bool,
-}
-
-impl From<Track> for OnlineSubtitle {
-    fn from(track: Track) -> Self {
-        Self {
-            id: track.file.clone(),
-            url: track.file,
-            language: track.label,
-            is_default: track.default,
-        }
-    }
 }
 
 /// It goes by either number.

@@ -4,7 +4,7 @@
 
 mod agent;
 pub mod browser;
-mod cipher;
+pub mod cipher;
 mod compile;
 mod document;
 mod extension;

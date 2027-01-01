@@ -33,7 +33,7 @@ pub const RELEASES: &[Release] = &[
             },
             Change {
                 title: "Sources of its own",
-                text: "Next to ani-cli and your extensions there are now \"Aniko\", KickAssAnime and AniPM for watching online, and MangaBats and MangaFreak for manga. \"Aniko\" goes by the anime's number instead of its title, so it can't find the wrong one.",
+                text: "Next to ani-cli and your extensions there are now \"Aniko\", KickAssAnime, AniPM, Anikoto, MKissa and Reanime for watching online, and MangaBats and MangaFreak for manga. \"Aniko\" goes by the anime's number instead of its title, so it can't find the wrong one.",
                 page: Some(Route::SettingsAt(Section::Online)),
             },
             Change {

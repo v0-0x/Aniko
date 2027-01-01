@@ -1,22 +1,30 @@
 //! The sites Aniko watches and reads from by itself. ani-cli and extensions
 //! come next to them.
 
+mod anikoto;
 mod anipm;
 mod kickassanime;
 mod mangabats;
 mod mangafreak;
+mod mkissa;
 mod players;
+mod reanime;
 
 use std::sync::Arc;
 
+use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use url::Url;
 
+use self::anikoto::Anikoto;
 use self::anipm::AniPm;
 use self::kickassanime::KickAssAnime;
 use self::mangabats::MangaBats;
 use self::mangafreak::MangaFreak;
+use self::mkissa::MKissa;
 use self::players::Players;
+use self::reanime::Reanime;
+use crate::anilist::Media;
 use crate::backend::Backend;
 use crate::extensions::web;
 use crate::providers::{
@@ -28,8 +36,15 @@ use crate::util::{Error, Result};
 /// place of the source of its id: they know their manga by the same names.
 pub fn online(backend: &Backend) -> Vec<Arc<dyn OnlineProvider>> {
     let others = backend.extensions.online_providers();
-    let own: [Arc<dyn OnlineProvider>; 3] =
-        [Arc::new(Players), Arc::new(KickAssAnime), Arc::new(AniPm)];
+    let own: [Arc<dyn OnlineProvider>; 6] = [
+        Arc::new(Players),
+        Arc::new(KickAssAnime),
+        Arc::new(AniPm),
+        Arc::new(Anikoto),
+        Arc::new(MKissa),
+        // It goes by way of a server that isn't the site's: last.
+        Arc::new(Reanime),
+    ];
     let is_replaced =
         |source: &Arc<dyn OnlineProvider>| others.iter().any(|p| p.id() == source.id());
     let mut all: Vec<_> = own
@@ -70,14 +85,50 @@ fn read_json<T: DeserializeOwned>(answer: &[u8]) -> Result<T> {
     serde_json::from_slice(answer).map_err(|e| Error(format!("The answer can't be read: {e}.")))
 }
 
+/// What those that go by number call an anime.
+fn title_of(media: &Media) -> &str {
+    let titles = [&media.title.romaji, &media.title.english];
+    let title = titles.into_iter().find(|title| !title.is_empty());
+    title.unwrap_or(&media.title.native)
+}
+
+/// Subtitles as most players list them.
+#[derive(Deserialize)]
+struct Track {
+    #[serde(alias = "src")]
+    file: String,
+    #[serde(default)]
+    label: String,
+    #[serde(default)]
+    kind: String,
+    #[serde(default)]
+    default: bool,
+}
+
+/// The others are the pictures shown above the time.
+fn captions(tracks: Vec<Track>) -> Vec<OnlineSubtitle> {
+    let kinds = ["", "captions", "subtitles"];
+    let tracks = tracks.into_iter();
+    let tracks = tracks.filter(|track| kinds.contains(&&*track.kind));
+    let subtitles = tracks.map(|track| OnlineSubtitle {
+        id: track.file.clone(),
+        url: track.file,
+        language: track.label,
+        is_default: track.default,
+    });
+    subtitles.collect()
+}
+
 /// What a server has to play, once it's sure that it's there: one that's gone
 /// would otherwise be played before those that work.
 fn stream_of(
     server: &str,
     url: String,
     headers: &[(&str, &str)],
-    subtitles: Vec<OnlineSubtitle>,
+    mut subtitles: Vec<OnlineSubtitle>,
 ) -> Result<OnlineServer> {
+    // Of several in a language, the others are often only for signs.
+    subtitles.sort_by_key(|subtitle| !subtitle.is_default);
     let headers = headers.iter();
     let headers: Headers = headers
         .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))

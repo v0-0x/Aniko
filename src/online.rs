@@ -586,6 +586,18 @@ mod tests {
     }
 
     #[test]
+    fn ani_cli_comes_first() {
+        let backend = Backend::open_in(tempfile::tempdir().unwrap().path()).unwrap();
+        let all = providers(&backend);
+        assert_eq!(all[0].0, ANI_CLI);
+        assert!(all.len() > 1);
+        assert_eq!(via_for(&backend, 1).provider, ANI_CLI);
+        // Also when the one picked for an anime is gone.
+        backend.db.set_kv(&provider_key(1), &"gone").unwrap();
+        assert_eq!(via_for(&backend, 1).provider, ANI_CLI);
+    }
+
+    #[test]
     fn picks_the_quality_asked_for() {
         let sources = [
             source("file:///etc/passwd", "4320p"),
