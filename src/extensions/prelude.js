@@ -1,7 +1,7 @@
 // What extensions find when they start: the parts of browsers, Node and
-// Seanime's extension API that they use. `host` is Sabiko's side of it.
+// Seanime's extension API that they use. `host` is Aniko's side of it.
 //
-// Returns what Sabiko calls: how a request ended, a timer that's due, and a
+// Returns what Aniko calls: how a request ended, a timer that's due, and a
 // method of the extension's provider that's wanted.
 (function (host) {
     "use strict"
@@ -779,7 +779,7 @@
         },
     }
 
-    // --- what Sabiko calls ----------------------------------------------------------------
+    // --- what Aniko calls ----------------------------------------------------------------
 
     const messageOf = e => (typeof e?.message === "string" ? e.message : String(e ?? "it failed"))
 

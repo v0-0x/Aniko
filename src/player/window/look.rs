@@ -17,7 +17,7 @@ impl Player {
         let Some(request) = self.request() else {
             return Err(Error::new("Nothing is playing."));
         };
-        let dir = paths::pictures_dir().join("Sabiko");
+        let dir = paths::pictures_dir().join("Aniko");
         std::fs::create_dir_all(&dir)?;
         let anime = request.media.as_ref().map_or(&*request.title, |media| {
             media.title(self.backend.settings().ui.title_language)
@@ -28,7 +28,7 @@ impl Player {
             episode => format!("{anime} {episode} {time}"),
         };
         let path = dir.join(format!("{}.png", file_name(&name)));
-        // The mpv in Sabiko's app for macOS can't write pictures.
+        // The mpv in Aniko's app for macOS can't write pictures.
         if cfg!(target_os = "macos") {
             self.mpv.ask_for_picture();
             self.screenshot = Some(path.clone());

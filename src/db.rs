@@ -1,4 +1,4 @@
-//! The SQLite database behind everything Sabiko remembers.
+//! The SQLite database behind everything Aniko remembers.
 //!
 //! The tables have the same columns as the Electron Aniko's, which keeps the
 //! import (see [`crate::import`]) a plain copy.

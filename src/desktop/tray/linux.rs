@@ -16,7 +16,7 @@ struct Menu {
 }
 
 impl Tray {
-    /// Also without a tray: a desktop's may start after Sabiko.
+    /// Also without a tray: a desktop's may start after Aniko.
     pub fn show(backend: &Backend) -> Option<Self> {
         let logo = desktop::logo().ok()?;
         let menu = Menu {
@@ -47,21 +47,21 @@ impl Drop for Tray {
 
 impl ksni::Tray for Menu {
     fn id(&self) -> String {
-        "sabiko".into()
+        "aniko".into()
     }
 
     fn title(&self) -> String {
-        "Sabiko".into()
+        "Aniko".into()
     }
 
-    // Not by its name: that only works once Sabiko is installed.
+    // Not by its name: that only works once Aniko is installed.
     fn icon_pixmap(&self) -> Vec<Icon> {
         vec![self.icon.clone()]
     }
 
     fn tool_tip(&self) -> ToolTip {
         ToolTip {
-            title: "Sabiko".into(),
+            title: "Aniko".into(),
             ..ToolTip::default()
         }
     }
@@ -80,9 +80,9 @@ impl ksni::Tray for Menu {
             .into()
         };
         vec![
-            item("Open Sabiko", Request::Open(None)),
+            item("Open Aniko", Request::Open(None)),
             MenuItem::Separator,
-            item("Quit Sabiko", Request::Quit),
+            item("Quit Aniko", Request::Quit),
         ]
     }
 }

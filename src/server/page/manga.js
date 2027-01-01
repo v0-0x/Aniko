@@ -128,7 +128,7 @@ export async function manga(root, [id]) {
     draw();
   };
   const draw = () => {
-    document.title = page.title + " · Sabiko";
+    document.title = page.title + " · Aniko";
     const refresh = { icon: "refresh", label: "Refresh metadata", act: () => attempt(again, "Metadata refreshed") };
     const choose = (chosen) => {
       tab = chosen;
@@ -295,7 +295,7 @@ export async function manga(root, [id]) {
   draw();
   find();
   return {
-    leave: () => (document.title = "Sabiko"),
+    leave: () => (document.title = "Aniko"),
     update: async () => {
       page = await media();
       await find();

@@ -1,7 +1,7 @@
 //! Brings a library over from the Electron Aniko, once, on the first start.
 //!
-//! Aniko's database is only read. Both apps keep their own copy afterwards,
-//! so they can be used side by side.
+//! That one's database is only read: who goes back to it finds everything as
+//! it was.
 
 use std::path::{Path, PathBuf};
 
@@ -27,7 +27,9 @@ const TABLES: [Table; 7] = [
     (
         "kv",
         "key, value",
-        "key IN ('anilist_token', 'anilist_viewer', 'continue-hidden')",
+        "key IN ('anilist_token', 'anilist_viewer', 'continue-hidden')
+            OR key LIKE 'anilist_pending:%'
+            OR key IN ('share:identity', 'share:peers', 'share:account', 'parental:received')",
     ),
     (
         "cache",
@@ -61,7 +63,7 @@ const TABLES: [Table; 7] = [
     ),
 ];
 
-/// What Sabiko's first beta had no use for.
+/// What the first beta had no use for.
 const REST: [Table; 7] = [
     (
         "local_list",
@@ -92,7 +94,7 @@ const LISTS: [Table; 1] = [(
     "key LIKE 'playlist:%' OR key LIKE 'watch-order:%'",
 )];
 
-/// Whether Sabiko has something of the user's that Aniko's would replace.
+/// Whether there's something of the user's here that the other's would replace.
 fn is_used(db: &Db) -> Result<bool> {
     let has_rows = "SELECT EXISTS(SELECT 1 FROM watch_history)
         OR EXISTS(SELECT 1 FROM local_files) OR EXISTS(SELECT 1 FROM local_list)
@@ -101,9 +103,9 @@ fn is_used(db: &Db) -> Result<bool> {
     Ok(has_rows || Settings::are_saved(db))
 }
 
-/// Copies Aniko's data on the first start, if there is any. Says whether it
-/// did. An Aniko installed later is left alone: its data would replace what's
-/// here by then.
+/// Copies the other Aniko's data on the first start, if there is any. Says
+/// whether it did. One installed later is left alone: its data would replace
+/// what's here by then.
 pub fn import_once(db: &Db, aniko_db: Option<&Path>) -> Result<bool> {
     let is_first = db.get_kv::<bool>(IMPORTED).is_none();
     let Some(aniko_db) = aniko_db.filter(|_| !is_first || !is_used(db).unwrap_or(true)) else {
@@ -149,7 +151,7 @@ pub fn import_once(db: &Db, aniko_db: Option<&Path>) -> Result<bool> {
     Ok(has_copied)
 }
 
-/// Copies tables, and returns Aniko's settings as they'd be here.
+/// Copies tables, and returns the other's settings as they'd be here.
 fn import(db: &Db, aniko_db: &Path, tables: &[Table]) -> Result<Option<Settings>> {
     let settings = {
         let mut conn = db.conn();
@@ -166,7 +168,7 @@ fn import(db: &Db, aniko_db: &Path, tables: &[Table]) -> Result<Option<Settings>
         .map(convert_settings))
 }
 
-/// Copies the rows in one transaction, and returns Aniko's settings.
+/// Copies the rows in one transaction, and returns the other's settings.
 fn copy_tables(conn: &mut rusqlite::Connection, tables: &[Table]) -> Result<Option<String>> {
     let tx = conn.transaction()?;
     for (table, columns, rows) in tables {
@@ -189,7 +191,7 @@ fn copy_tables(conn: &mut rusqlite::Connection, tables: &[Table]) -> Result<Opti
     Ok(settings)
 }
 
-/// Most settings have the same names in both apps; these don't.
+/// Most settings have the same names in both; these don't.
 pub fn convert_settings(aniko: Value) -> Settings {
     let library = &aniko["library"];
     let mut folders: Vec<PathBuf> = Vec::new();
@@ -204,9 +206,11 @@ pub fn convert_settings(aniko: Value) -> Settings {
     }
     let ui = aniko["ui"].clone();
     let offline = aniko["server"]["offline"] == Value::Bool(true);
+    let is_beta = aniko["updates"]["channel"] == "beta";
     let mut settings = Settings::from_json(aniko);
-    // Aniko itself may still serve there.
+    // It was for browsers.
     settings.server = ServerSettings::default();
+    settings.updates.beta = is_beta;
     settings.library.folders = folders;
     settings.offline |= offline;
     convert_look(&ui, &mut settings.ui);
@@ -214,7 +218,7 @@ pub fn convert_settings(aniko: Value) -> Settings {
 }
 
 fn convert_look(aniko: &Value, ui: &mut UiSettings) {
-    /// Saved by Aniko as its default: not a choice.
+    /// Saved as the default: not a choice.
     const NOT_CHOSEN: [&str; 2] = ["#7c6cf2", "#ff7eb6"];
     if let Some(theme) = aniko["colorTheme"].as_str() {
         ui.theme = theme.to_owned();
@@ -232,7 +236,7 @@ fn convert_look(aniko: &Value, ui: &mut UiSettings) {
         ui.holiday_effects = moves;
     }
     let holiday = Holiday::deserialize(&aniko["seasonal"]).ok();
-    // By the date is Aniko's default.
+    // By the date is the default.
     if let Some(holiday) = holiday.filter(|h| *h != Holiday::Auto) {
         ui.holiday = holiday;
     }
@@ -251,7 +255,7 @@ mod tests {
     use crate::settings::StreamMode;
 
     #[test]
-    fn copies_what_sabiko_uses_once() {
+    fn copies_what_aniko_uses_once() {
         let dir = tempfile::tempdir().unwrap();
         let aniko_path = dir.path().join("aniko.db");
         let aniko = Db::open(&aniko_path).unwrap();
@@ -262,6 +266,7 @@ mod tests {
                     "library": {"dir": "/anime", "extraDirs": ["/more", "/anime"]},
                     "playback": {"defaultPlayer": "mpv", "autoPlayNext": true},
                     "aniCli": {"defaultMode": "dub"},
+                    "updates": {"channel": "stable"},
                     "ui": {
                         "colorTheme": "black",
                         "accentColor": "#7c6cf2",
@@ -274,7 +279,8 @@ mod tests {
             )
             .unwrap();
         aniko.set_kv("anilist_token", "secret").unwrap();
-        aniko.set_kv("share_key", "not ours").unwrap();
+        aniko.set_kv("share:identity", "known to others").unwrap();
+        aniko.set_kv("session_secret", "not ours").unwrap();
         aniko.set_kv("playlist:a1", "a playlist").unwrap();
         aniko
             .conn()
@@ -294,6 +300,7 @@ mod tests {
             [PathBuf::from("/anime"), "/more".into()]
         );
         assert!(settings.playback.auto_play_next);
+        assert!(!settings.updates.beta);
         assert!(!settings.ui.hide_adult);
         let ui = &settings.ui;
         assert_eq!((ui.theme.as_str(), ui.accent.as_str()), ("black", ""));
@@ -304,7 +311,8 @@ mod tests {
             db.get_kv::<String>("anilist_token").as_deref(),
             Some("secret")
         );
-        assert_eq!(db.get_kv::<String>("share_key"), None);
+        assert!(db.get_kv::<String>("share:identity").is_some());
+        assert_eq!(db.get_kv::<String>("session_secret"), None);
         assert!(db.get_kv::<String>("playlist:a1").is_some());
         let rows: i64 = db
             .conn()
@@ -323,9 +331,9 @@ mod tests {
 
         // Used since before this was noted.
         let used = Db::in_memory();
-        used.set_kv("anilist_token", "of sabiko").unwrap();
+        used.set_kv("anilist_token", "of here").unwrap();
         assert_eq!(import_once(&used, Some(&aniko_path)), Ok(false));
-        assert_eq!(token(&used).as_deref(), Some("of sabiko"));
+        assert_eq!(token(&used).as_deref(), Some("of here"));
 
         // Installed after the first start.
         let new = Db::in_memory();

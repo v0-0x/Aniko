@@ -10,14 +10,14 @@ use crate::desktop::IN_BACKGROUND;
 use crate::paths;
 use crate::util::macos;
 
-const NAME: &str = "app.sabiko.desktop.login";
+const NAME: &str = "app.kumo.desktop.login";
 
 fn file() -> PathBuf {
     let agents = paths::home().join("Library/LaunchAgents");
     agents.join(format!("{NAME}.plist"))
 }
 
-/// Only for this copy of Sabiko: another one's doesn't start it.
+/// Only for this copy of Aniko: another one's doesn't start it.
 pub fn is_on() -> bool {
     let program = env::current_exe().map(|program| describe(&program));
     program.is_ok_and(|program| fs::read_to_string(file()).is_ok_and(|known| known == program))
@@ -78,12 +78,12 @@ mod tests {
     fn macos_can_read_it() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("a.plist");
-        fs::write(&file, describe(Path::new("/A & <B>/sabiko"))).unwrap();
+        fs::write(&file, describe(Path::new("/A & <B>/aniko"))).unwrap();
         let read = Command::new("/usr/libexec/PlistBuddy")
             .args(["-c", "Print :ProgramArguments:0"])
             .arg(&file)
             .output()
             .unwrap();
-        assert_eq!(read.stdout, b"/A & <B>/sabiko\n");
+        assert_eq!(read.stdout, b"/A & <B>/aniko\n");
     }
 }

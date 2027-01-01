@@ -1,4 +1,4 @@
-//! Sabiko's side of what plugins can do: `host` in `plugin.js`. What wasn't
+//! Aniko's side of what plugins can do: `host` in `plugin.js`. What wasn't
 //! allowed isn't there.
 
 use std::rc::Rc;

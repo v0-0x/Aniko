@@ -1,4 +1,4 @@
-//! What GitHub knows of Sabiko's versions.
+//! What GitHub knows of Aniko's versions.
 
 use std::env;
 use std::process::Stdio;
@@ -16,7 +16,9 @@ use crate::util::http::AGENT;
 use crate::util::process::{command, find_program};
 
 const API: &str = "https://api.github.com";
-const NAME: &str = "v0-0x/anikorust";
+const NAME: &str = "v0-0x/Aniko";
+/// Its number, which stays if it gets another name.
+const PLACE: &str = "/repositories/1406820679";
 
 /// How long GitHub may take to answer, and to send a file.
 const PATIENCE: Duration = Duration::from_secs(25);
@@ -56,7 +58,7 @@ impl Failure {
             ),
             Self::Status(status @ (401 | 404), _) => (
                 format!("Aniko can't read github.com/{NAME} (HTTP {status})."),
-                "It's private: sign in with the GitHub CLI (gh auth login) and check again.".into(),
+                format!("Newer versions are at github.com/{NAME}/releases."),
             ),
             Self::Status(status, said) => (format!("GitHub answered HTTP {status}."), said.clone()),
             Self::Other(e) => (
@@ -124,7 +126,7 @@ impl GitHub {
     pub fn new() -> Self {
         Self {
             api: API.to_owned(),
-            place: format!("/repos/{NAME}"),
+            place: PLACE.to_owned(),
             token: token(),
         }
     }
@@ -231,7 +233,7 @@ pub fn first_lines<'c>(commits: impl Iterator<Item = &'c Commit>) -> Vec<String>
 /// The user's token for GitHub, if there's one without asking: from the
 /// environment, or the GitHub CLI's.
 fn token() -> String {
-    let given = ["SABIKO_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"]
+    let given = ["ANIKO_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"]
         .into_iter()
         .filter_map(|name| env::var(name).ok())
         .map(|token| token.trim().to_owned())

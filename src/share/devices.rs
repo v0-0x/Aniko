@@ -89,13 +89,13 @@ const ADOPTED: &str = "share:own-adopted";
 
 /// The version of this one, as the user sees it.
 pub fn here() -> &'static str {
-    VERSION.trim_end_matches("-sabiko")
+    VERSION
 }
 
 impl Device {
     fn new(peers: &Peers, peer: &Peer, me: i64, account_host: Option<&str>, now: Instant) -> Self {
         let known = &peer.known;
-        let version = peer.version.trim_end_matches("-sabiko");
+        let version = peer.version.as_str();
         Self {
             id: peer.id.clone(),
             name: peers.name_of(peer),

@@ -25,9 +25,9 @@ pub const CHANNEL: Channel = Channel {
     is_file: |name| name.ends_with("-x86_64.pkg.tar.zst"),
 };
 
-/// Where the package installs Sabiko: only that copy updates itself.
-const PACKAGED: &str = "/usr/bin/sabiko";
-const FILE: &str = "sabiko.pkg.tar.zst";
+/// Where the package installs Aniko: only that copy updates itself.
+const PACKAGED: &str = "/usr/bin/aniko";
+const FILE: &str = "aniko.pkg.tar.zst";
 /// Also for entering the password.
 const PATIENCE: Duration = Duration::from_secs(30 * 60);
 

@@ -1,4 +1,4 @@
-//! The part of libmpv's C interface Sabiko uses, loaded when it starts: the
+//! The part of libmpv's C interface Aniko uses, loaded when it starts: the
 //! app runs, and can say what's missing, on a computer without mpv.
 //!
 //! Names and values are those of mpv's `client.h` and `render_gl.h`.
@@ -207,9 +207,9 @@ const LIBRARY_NAMES: &[&str] = &["libmpv.so.2", "libmpv.so"];
 
 #[cfg(target_os = "linux")]
 const MISSING: &str = "Install mpv (with its library, libmpv) to play videos";
-/// There it comes with Sabiko.
+/// There it comes with Aniko.
 #[cfg(not(target_os = "linux"))]
-const MISSING: &str = "Install Sabiko again: the part that plays videos is missing";
+const MISSING: &str = "Install Aniko again: the part that plays videos is missing";
 
 /// libmpv, loaded the first time it's needed.
 pub fn lib() -> Result<&'static Lib, &'static str> {

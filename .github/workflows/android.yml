@@ -1,10 +1,10 @@
-# Makes Sabiko's app for Android, one file for TVs, phones and tablets of
+# Makes Aniko's app for Android, one file for TVs, phones and tablets of
 # every kind, and tries it in an emulator. By hand it can also try one that an
 # earlier run made, which takes minutes.
 #
 # It only runs for commits whose message has [build] in it (or [build
 # android], for this alone), or by hand. One with [release] in it also
-# publishes the app as a beta, tagged android-v0.1.<commits>; with [stable] in
+# publishes the app as a beta, tagged android-v3.0.<number>; with [stable] in
 # it too, for everyone. The newest 10 of each are kept.
 #
 # Published apps are signed with the key in the repository's secrets
@@ -72,8 +72,9 @@ jobs:
           STABLE: ${{ inputs.stable }}
           HAS_KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
         run: |
-          code=$(git rev-list --count HEAD)
-          version="0.1.$code"
+          # Android only takes an update with a higher one. They began there.
+          code=$((100000 + $(git rev-list --count HEAD)))
+          version="$(packaging/version.sh)"
           publish=false stable=false
           if [ "$PUBLISH" = true ] || [[ $MESSAGE == *'[release]'* ]]; then publish=true; fi
           if [ "$STABLE" = true ] || [[ $MESSAGE == *'[stable]'* ]]; then stable=true; fi
@@ -103,8 +104,8 @@ jobs:
     env:
       CARGO_TERM_COLOR: never
       CARGO_INCREMENTAL: 0
-      SABIKO_VERSION: ${{ needs.version.outputs.version }}
-      SABIKO_COMMIT: ${{ github.sha }}
+      ANIKO_VERSION: ${{ needs.version.outputs.version }}
+      ANIKO_COMMIT: ${{ github.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -126,7 +127,7 @@ jobs:
           rustup toolchain install stable --profile minimal --target ${{ matrix.target }}
           rustup default stable
 
-      # The version Sabiko was tried with: GitHub's computers have others.
+      # The version Aniko was tried with: GitHub's computers have others.
       - name: Set up the NDK
         run: |
           ndk=28.2.13676358
@@ -158,7 +159,7 @@ jobs:
             exit 1
           fi
           mkdir -p "programs/$ABI"
-          cp "target/$TARGET/release/sabiko-android" "programs/$ABI/libsabiko.so"
+          cp "target/$TARGET/release/aniko-android" "programs/$ABI/libaniko.so"
           ls -l programs/*
 
       - uses: actions/upload-artifact@v4
@@ -194,15 +195,15 @@ jobs:
 
       - name: Make the app
         env:
-          SABIKO_VERSION: ${{ needs.version.outputs.version }}
+          ANIKO_VERSION: ${{ needs.version.outputs.version }}
           CODE: ${{ needs.version.outputs.code }}
           PUBLISH: ${{ needs.version.outputs.publish }}
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS || 'kumo' }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD || secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
-          export KEYSTORE="$RUNNER_TEMP/sabiko.p12"
+          export KEYSTORE="$RUNNER_TEMP/aniko.p12"
           trap 'rm -f "$KEYSTORE"' EXIT
           if [ -n "$KEYSTORE_BASE64" ]; then
             base64 -d <<< "$KEYSTORE_BASE64" > "$KEYSTORE"
@@ -213,11 +214,11 @@ jobs:
             export KEYSTORE_PASSWORD=$(openssl rand -hex 24) KEY_ALIAS=trial
             export KEY_PASSWORD=$KEYSTORE_PASSWORD
             keytool -genkeypair -keystore "$KEYSTORE" -storetype PKCS12 -storepass "$KEYSTORE_PASSWORD" \
-              -alias $KEY_ALIAS -keyalg RSA -keysize 2048 -validity 30 -dname "CN=Sabiko trial" 2> /dev/null
+              -alias $KEY_ALIAS -keyalg RSA -keysize 2048 -validity 30 -dname "CN=Aniko trial" 2> /dev/null
           fi
-          APK=dist/Sabiko-$SABIKO_VERSION-android.apk
+          APK=dist/Aniko-$ANIKO_VERSION-android.apk
           mkdir -p dist
-          if ! packaging/android/build-apk.sh programs "$SABIKO_VERSION" "$CODE" "$APK" > apk.txt 2>&1; then
+          if ! packaging/android/build-apk.sh programs "$ANIKO_VERSION" "$CODE" "$APK" > apk.txt 2>&1; then
             cat apk.txt
             tail -12 apk.txt | cut -c1-300 | sed 's/^/::error::/'
             exit 1
@@ -225,10 +226,18 @@ jobs:
           tail -1 apk.txt
           "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs "$APK" | head -3
 
+      # Only what's published has the key for it.
+      - name: See whether it can replace the Aniko of before
+        if: needs.version.outputs.publish == 'true'
+        run: |
+          before=Aniko-3.0.69-android.apk
+          curl -fsSLO --retry 3 "https://github.com/v0-0x/Aniko/releases/download/android-v3.0.69/$before"
+          packaging/android/can-update.sh "$before" dist/Aniko-*.apk
+
       - uses: actions/upload-artifact@v4
         with:
-          name: Sabiko-${{ needs.version.outputs.version }}-android
-          path: dist/Sabiko-*.apk
+          name: Aniko-${{ needs.version.outputs.version }}-android
+          path: dist/Aniko-*.apk
           compression-level: 0
 
   # On a computer of its own: the emulator's systems wouldn't fit next to what
@@ -248,7 +257,7 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          pattern: Sabiko-*-android
+          pattern: Aniko-*-android
           merge-multiple: true
           path: dist
           run-id: ${{ inputs.run || github.run_id }}
@@ -256,7 +265,7 @@ jobs:
 
       - name: Set up the emulator
         run: |
-          echo "APK=$(ls dist/Sabiko-*.apk)" >> "$GITHUB_ENV"
+          echo "APK=$(ls dist/Aniko-*.apk)" >> "$GITHUB_ENV"
           # A device takes 7 GB. GitHub's computer, which is only for this, comes
           # with more than it needs here.
           sudo rm -rf /usr/local/lib/android/sdk/ndk /usr/share/dotnet /opt/ghc /usr/local/.ghcup
@@ -328,7 +337,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          pattern: Sabiko-*-android
+          pattern: Aniko-*-android
           merge-multiple: true
           path: dist
 
@@ -336,20 +345,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          SABIKO_VERSION: ${{ needs.version.outputs.version }}
+          ANIKO_VERSION: ${{ needs.version.outputs.version }}
           STABLE: ${{ needs.version.outputs.stable }}
         run: |
-          APK=dist/Sabiko-$SABIKO_VERSION-android.apk
-          tag="android-v$SABIKO_VERSION" title="Sabiko $SABIKO_VERSION for Android" beta=()
+          APK=dist/Aniko-$ANIKO_VERSION-android.apk
+          tag="android-v$ANIKO_VERSION" title="Aniko $ANIKO_VERSION for Android" beta=()
           if [ "$STABLE" = false ]; then
-            title="Sabiko $SABIKO_VERSION beta for Android" beta=(--prerelease)
+            title="Aniko $ANIKO_VERSION beta for Android" beta=(--prerelease)
           fi
           cat > notes.md <<EOF
           For Android and Fire TVs, phones and tablets with Android 5.1 or newer.
 
-          Open **${APK##*/}** on the device, and allow it to install apps when it asks. On a Fire TV, the Downloader app gets it there; see android/README.md. Sabiko updates itself after that.
+          Open **${APK##*/}** on the device, and allow it to install apps when it asks. On a Fire TV, the Downloader app gets it there; see android/README.md. Aniko updates itself after that.
 
-          It plays what your computers at home share: turn on **Library sharing** in Sabiko there, under Settings › Devices.
+          It plays what your computers at home share: turn on **Library sharing** in Aniko there, under Settings › Devices.
           EOF
           gh release create "$tag" "$APK" --target "$GITHUB_SHA" --title "$title" --notes-file notes.md --latest=false "${beta[@]}"
           for is_beta in true false; do

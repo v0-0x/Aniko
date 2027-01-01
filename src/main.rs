@@ -1,4 +1,4 @@
-//! Sabiko: Aniko rebuilt as one native program.
+//! Aniko, as one native program.
 
 // Without a terminal's window behind its own.
 #![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
@@ -133,12 +133,12 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
         // The next one is to be the one that runs.
         drop(instance);
         let e = program.start_again(left.as_deref());
-        return Err(format!("Sabiko couldn't start again: {e}").into());
+        return Err(format!("Aniko couldn't start again: {e}").into());
     }
     Ok(())
 }
 
-/// The video Sabiko is to open, if it was started with one.
+/// The video Aniko is to open, if it was started with one.
 fn file_to_open(mut arguments: impl Iterator<Item = OsString>) -> Option<PathBuf> {
     let file = arguments.find(|a| !a.as_encoded_bytes().starts_with(b"-"))?;
     let address = file.to_str().and_then(|text| Url::parse(text).ok());
@@ -148,8 +148,8 @@ fn file_to_open(mut arguments: impl Iterator<Item = OsString>) -> Option<PathBuf
     }
 }
 
-/// Shows the window whenever it's wanted, until Sabiko is to end. Gives the
-/// video that was to be opened, when that's left to a newer Sabiko.
+/// Shows the window whenever it's wanted, until Aniko is to end. Gives the
+/// video that was to be opened, when that's left to a newer Aniko.
 fn run(
     main_thread: &mut MainThread,
     backend: &Arc<Backend>,
@@ -202,8 +202,8 @@ fn show_window(
         }
     };
     let window = ViewportBuilder::default()
-        .with_title("Sabiko")
-        .with_app_id("sabiko")
+        .with_title("Aniko")
+        .with_app_id("aniko")
         .with_icon(icon);
     let place = ui::WindowPlace::load(&backend.db);
     let options = eframe::NativeOptions {

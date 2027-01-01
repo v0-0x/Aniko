@@ -1,6 +1,6 @@
 //! Puts a new version's files in the place of this one's. Windows lets a
 //! program that runs be renamed, not replaced: the old files are moved aside,
-//! and deleted once the new Sabiko runs.
+//! and deleted once the new Aniko runs.
 
 use std::fs::{self, File};
 use std::io;
@@ -11,6 +11,7 @@ use windows_sys::Win32::System::Registry::HKEY_CURRENT_USER;
 use super::unpack::unpack;
 use super::{Channel, download_release, step};
 use crate::backend::Backend;
+use crate::desktop::autostart;
 use crate::updates::{COMMIT, Stage, Version};
 use crate::util::windows::{registry_text, set_registry_text};
 use crate::util::{Error, Result};
@@ -20,12 +21,30 @@ pub const CHANNEL: Channel = Channel {
     is_file: |name| name.ends_with("-portable.zip"),
 };
 
-const PROGRAM: &str = "Sabiko.exe";
+const PROGRAM: &str = "Aniko.exe";
 /// Where the new files are until they're all there, and then the old ones.
 const NEW: &str = "update.new";
 const OLD: &str = "update.old";
+/// What only the Electron Aniko has, and the files next to it.
+const ELECTRON: &str = r"resources\app.asar";
+const ELECTRON_FILES: [&str; 14] = [
+    "chrome_100_percent.pak",
+    "chrome_200_percent.pak",
+    "d3dcompiler_47.dll",
+    "dxcompiler.dll",
+    "dxil.dll",
+    "ffmpeg.dll",
+    "icudtl.dat",
+    "LICENSE.electron.txt",
+    "LICENSES.chromium.html",
+    "resources.pak",
+    "snapshot_blob.bin",
+    "v8_context_snapshot.bin",
+    "vk_swiftshader.dll",
+    "vk_swiftshader_icd.json",
+];
 /// What the installer tells Windows of itself.
-const INSTALLED: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Sabiko";
+const INSTALLED: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Aniko";
 
 pub fn is_possible() -> Result<&'static str, String> {
     if COMMIT.is_empty() {
@@ -39,7 +58,7 @@ pub fn is_possible() -> Result<&'static str, String> {
     )
 }
 
-/// Sabiko's own folder.
+/// Aniko's own folder.
 fn folder() -> Result<PathBuf> {
     let program = std::env::current_exe()?;
     match (program.file_name(), program.parent()) {
@@ -53,11 +72,31 @@ fn folder() -> Result<PathBuf> {
 /// Removes what the last update left, once the version before has ended.
 pub fn clean_up() {
     let Ok(folder) = folder() else { return };
+    if let Err(e) = replace_electron(&folder) {
+        crate::log!("updates: what the last Aniko left: {e}");
+    }
     for left in [NEW, OLD] {
         if let Err(e) = remove(&folder.join(left)) {
             crate::log!("updates: {left}: {e}");
         }
     }
+}
+
+/// The Electron Aniko of before 3.0.70 puts an update's files among its own,
+/// where it wasn't installed but unpacked.
+fn replace_electron(folder: &Path) -> io::Result<()> {
+    autostart::take_over()?;
+    if !folder.join(ELECTRON).is_file() {
+        return Ok(());
+    }
+    for name in ELECTRON_FILES {
+        match fs::remove_file(folder.join(name)) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
+    }
+    remove(&folder.join("locales"))?;
+    remove(&folder.join("resources"))
 }
 
 fn remove(folder: &Path) -> io::Result<()> {

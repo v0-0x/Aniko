@@ -18,7 +18,7 @@ use crate::extensions::plugins::{Event, Plugin, changes};
 use crate::server::reply::{Answer, Failure, json, work};
 
 /// Plugins' pages run their scripts, but as a site of their own that can't
-/// ask Sabiko for anything, and only reaches others that are encrypted: what's
+/// ask Aniko for anything, and only reaches others that are encrypted: what's
 /// in this home seldom is. Which ones is in the page itself.
 const PAGE_POLICY: &str = "sandbox allow-scripts allow-forms; \
     default-src https: data: blob: 'unsafe-inline' 'unsafe-eval'; frame-ancestors 'self'";
@@ -74,7 +74,7 @@ async fn shown(State(backend): Of, Query(known): Query<Known>) -> Answer<Json<Va
         if known.after == now && now != 0 {
             return Ok(json!({ "now": now }));
         }
-        // Another run of Sabiko counted further.
+        // Another run of Aniko counted further.
         let after = if known.after > now { 0 } else { known.after };
         let plugins = b.extensions.plugins();
         let plugins: Vec<_> = plugins.iter().map(|p| describe(p, after, now)).collect();

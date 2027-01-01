@@ -1,4 +1,4 @@
-//! What's shown when Sabiko can't start.
+//! What's shown when Aniko can't start.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -27,8 +27,8 @@ pub fn show(main_thread: &mut MainThread, reason: &str) -> eframe::Result<bool> 
     };
     let options = eframe::NativeOptions {
         viewport: ViewportBuilder::default()
-            .with_title("Sabiko")
-            .with_app_id("sabiko")
+            .with_title("Aniko")
+            .with_app_id("aniko")
             .with_inner_size([520.0, 260.0]),
         renderer: eframe::Renderer::Glow,
         centered: true,

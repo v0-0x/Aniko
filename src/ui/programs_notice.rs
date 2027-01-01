@@ -1,4 +1,4 @@
-//! Says that programs Sabiko uses aren't installed, and how to get them.
+//! Says that programs Aniko uses aren't installed, and how to get them.
 
 use std::sync::Arc;
 

@@ -71,7 +71,7 @@ fn read(mut list: Value) -> Result<Vec<Entry>> {
     Ok(entries.into_iter().filter(is_whole).collect())
 }
 
-/// What the plugins of the list ask for that Sabiko has nothing for, by the
+/// What the plugins of the list ask for that Aniko has nothing for, by the
 /// addresses of their manifests, where that's kept for a day.
 pub fn missing_scopes(backend: &Backend, entries: &[Entry]) -> BTreeMap<String, Vec<String>> {
     const AT_ONCE: usize = 4;

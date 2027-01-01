@@ -1,4 +1,4 @@
-//! Calling the Sabiko that runs through a pipe of its own.
+//! Calling the Aniko that runs through a pipe of its own.
 
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, File, OpenOptions};
@@ -66,7 +66,7 @@ impl Calls {
     }
 }
 
-/// Says something to the Sabiko that runs.
+/// Says something to the Aniko that runs.
 pub fn call(dir: &Path, text: &OsStr) -> Result<()> {
     // It may not come to the front by itself, but this one was just started
     // by the user and can let it.
@@ -77,9 +77,9 @@ pub fn call(dir: &Path, text: &OsStr) -> Result<()> {
     pipe.write_all(&bytes)
 }
 
-/// The pipe of the Sabiko with this data folder.
+/// The pipe of the Aniko with this data folder.
 fn name(dir: &Path) -> Result<String> {
     let mut hasher = DefaultHasher::new();
     fs::canonicalize(dir)?.hash(&mut hasher);
-    Ok(format!(r"\\.\pipe\sabiko-{:016x}", hasher.finish()))
+    Ok(format!(r"\\.\pipe\aniko-{:016x}", hasher.finish()))
 }

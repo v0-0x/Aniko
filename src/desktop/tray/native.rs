@@ -16,8 +16,8 @@ pub type Ask = Arc<dyn Fn(Request) + Send + Sync>;
 pub fn show(ask: &Ask) -> Result<TrayIcon, Box<dyn Error>> {
     let logo = desktop::logo()?;
     let (width, height) = logo.dimensions();
-    let open = MenuItem::new("Open Sabiko", true, None);
-    let quit = MenuItem::new("Quit Sabiko", true, None);
+    let open = MenuItem::new("Open Aniko", true, None);
+    let quit = MenuItem::new("Quit Aniko", true, None);
     let menu = Menu::with_items(&[&open, &PredefinedMenuItem::separator(), &quit])?;
     let chosen = Arc::clone(ask);
     let quit = quit.id().clone();
@@ -44,7 +44,7 @@ pub fn show(ask: &Ask) -> Result<TrayIcon, Box<dyn Error>> {
     }));
     let icon = TrayIconBuilder::new()
         .with_icon(Icon::from_rgba(logo.into_raw(), width, height)?)
-        .with_tooltip("Sabiko")
+        .with_tooltip("Aniko")
         .with_menu(Box::new(menu))
         .with_menu_on_left_click(false);
     Ok(icon.build()?)

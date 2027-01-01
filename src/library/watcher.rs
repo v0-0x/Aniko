@@ -238,6 +238,25 @@ fn read(event: Event) -> Vec<News> {
 struct Due {
     at: Instant,
     is_new: bool,
+    /// What a file had by then. Windows and macOS tell of what's written to it
+    /// only once it's closed.
+    size: Option<u64>,
+}
+
+impl Due {
+    fn new(path: &Path, is_new: bool, pace: Pace) -> Self {
+        let wait = if is_new { pace.new } else { pace.written };
+        Self {
+            at: Instant::now() + wait,
+            is_new,
+            size: size(path),
+        }
+    }
+}
+
+fn size(path: &Path) -> Option<u64> {
+    let about = path.metadata().ok()?;
+    about.is_file().then(|| about.len())
 }
 
 fn report(
@@ -259,15 +278,14 @@ fn report(
         };
         match told {
             Ok(News::Moved(path)) if concerns_library(&path, folders) => {
-                let at = Instant::now() + pace.new;
-                due.insert(path, Due { at, is_new: true });
+                let soon = Due::new(&path, true, pace);
+                due.insert(path, soon);
             }
             Ok(News::Moved(_)) | Err(RecvTimeoutError::Timeout) => {}
             Ok(News::Written(path)) => {
                 let is_new = due.get(&path).is_some_and(|due| due.is_new);
-                let wait = if is_new { pace.new } else { pace.written };
-                let at = Instant::now() + wait;
-                due.insert(path, Due { at, is_new });
+                let soon = Due::new(&path, is_new, pace);
+                due.insert(path, soon);
             }
             Ok(News::Lost) => lost = Some(Instant::now() + pace.new),
             Err(RecvTimeoutError::Disconnected) => return,
@@ -282,6 +300,10 @@ fn report(
         }
         due.retain(|path, due| {
             if due.at > now + TOGETHER {
+                return true;
+            }
+            if due.size != size(path) {
+                *due = Due::new(path, due.is_new, pace);
                 return true;
             }
             let is_root = roots.contains(path);
@@ -315,7 +337,7 @@ mod tests {
     use super::*;
 
     const QUICK: Pace = Pace {
-        new: Duration::from_millis(300),
+        new: Duration::from_millis(500),
         written: Duration::from_millis(900),
     };
 
@@ -394,7 +416,7 @@ mod tests {
             fs::write(library.path("Show").join(name), "x").unwrap();
             fs::remove_file(library.path("Show").join(name)).unwrap();
         }
-        fs::create_dir(library.path(".sabiko-download-1")).unwrap();
+        fs::create_dir(library.path(".aniko-download-1")).unwrap();
         fs::read(library.path("Show/1.mkv")).unwrap();
         assert_eq!(library.changed(), None);
     }
@@ -429,7 +451,7 @@ mod tests {
             ignored: vec!["*sample*".into()],
         };
         let concerns = |path: &str| rules.concerns(&News::Moved(path.into()));
-        assert!(!concerns("/a/.anime/Show/.sabiko-download-1/1.mp4"));
+        assert!(!concerns("/a/.anime/Show/.aniko-download-1/1.mp4"));
         assert!(!concerns("/a/.anime/Show/Samples/1.mp4"));
         assert!(concerns("/a/.anime/Show/1.mp4"));
         assert!(concerns("/a/.anime"));

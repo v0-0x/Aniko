@@ -27,13 +27,13 @@ use super::keys::is_same;
 use crate::backend::Backend;
 
 /// What shows the page's key, of who can say it so: the app's player, and what
-/// Sabiko starts.
-pub const KEY: &str = "x-sabiko-key";
+/// Aniko starts.
+pub const KEY: &str = "x-aniko-key";
 
 /// Where the app keeps the same for its page.
-const KEY_COOKIE: &str = "sabiko_app";
+const KEY_COOKIE: &str = "aniko_app";
 
-/// Other computers' Sabiko: they prove who they are themselves.
+/// Other computers' Aniko: they prove who they are themselves.
 const PEERS: &str = "/api/peer/";
 
 const API_POLICY: &str = "sandbox; default-src 'none'";
@@ -68,7 +68,7 @@ impl Asked<'_> {
         self.uri.path().starts_with("/api/")
     }
 
-    /// Whether it's for another computer's Sabiko, and not for the page.
+    /// Whether it's for another computer's Aniko, and not for the page.
     fn is_peers(&self) -> bool {
         self.uri.path().starts_with(PEERS)
     }
@@ -90,7 +90,7 @@ impl Asked<'_> {
             return true;
         }
         // An old browser says neither, and lets any page send a form. Another
-        // computer's Sabiko sends files too, and proves that it's one.
+        // computer's Aniko sends files too, and proves that it's one.
         !self.is_peers() && !is_json(self.headers) && !matches!(site, "same-origin" | "none")
     }
 
@@ -268,9 +268,9 @@ mod tests {
         assert_eq!(get(HERE, &[]), stranger);
         assert_eq!(get(HERE, &[(KEY, "guess")]), stranger);
         assert_eq!(get(HERE, &[(KEY, "")]), stranger);
-        assert_eq!(get(HERE, &[("cookie", "sabiko_app=guess")]), stranger);
+        assert_eq!(get(HERE, &[("cookie", "aniko_app=guess")]), stranger);
         assert_eq!(get(HERE, &[(KEY, "known")]), Ok(()));
-        let cookie = [("cookie", "a=b; sabiko_app=known")];
+        let cookie = [("cookie", "a=b; aniko_app=known")];
         assert_eq!(get(HERE, &cookie), Ok(()));
         // It's for this device alone.
         assert_eq!(get(HOME, &[(KEY, "known")]), stranger);

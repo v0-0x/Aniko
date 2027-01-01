@@ -279,7 +279,7 @@ pub fn install_fonts(ui: &egui::Context) {
         definitions.font_data.insert(name.into(), Arc::new(data));
         definitions.families.insert(family, vec![name.into()]);
     }
-    // Only the icons used in Sabiko are in the fine one: another is as usual.
+    // Only the icons used in Aniko are in the fine one: another is as usual.
     let fine = FontFamily::Name(FINE_ICONS.into());
     definitions
         .families

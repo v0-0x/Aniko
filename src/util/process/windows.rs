@@ -24,8 +24,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
 use crate::util::windows::{check, registry_text, wide};
 
-/// Where programs may be that aren't in `PATH`: what Sabiko installed, and
-/// what was installed since Sabiko started, which only the registry knows.
+/// Where programs may be that aren't in `PATH`: what Aniko installed, and
+/// what was installed since Aniko started, which only the registry knows.
 pub fn usual_folders() -> Vec<PathBuf> {
     let for_all = r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment";
     let paths = [
@@ -85,7 +85,7 @@ unsafe extern "system" {
 }
 
 /// A program and what it started. They end when this is dropped, and with
-/// Sabiko however that ends.
+/// Aniko however that ends.
 pub struct Group(OwnedHandle);
 
 /// What Windows fills in when it's asked for a job's processes: how many

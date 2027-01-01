@@ -1,5 +1,5 @@
 //! Puts a new version's app in the place of this one's. The one that runs can
-//! be moved aside meanwhile, and is deleted once the new Sabiko runs.
+//! be moved aside meanwhile, and is deleted once the new Aniko runs.
 
 use std::env;
 use std::fs::{self, File};
@@ -18,10 +18,10 @@ pub const CHANNEL: Channel = Channel {
     is_file: |name| name.ends_with("-macos-universal.zip"),
 };
 
-const APP: &str = "Sabiko.app";
+const APP: &str = "Aniko.app";
 /// Next to the app, as moving it there from another drive wouldn't be one
 /// step.
-const FOLDER: &str = ".sabiko-update";
+const FOLDER: &str = ".aniko-update";
 /// The version before, in there.
 const OLD: &str = "old.app";
 
@@ -91,7 +91,7 @@ fn replace(backend: &Backend, version: &Version, app: &Path, folder: &Path) -> R
 /// Macs with Apple silicon don't start an app whose files aren't those that
 /// were signed.
 fn check(app: &Path) -> Result<()> {
-    if !app.join("Contents/MacOS/sabiko").is_file() {
+    if !app.join("Contents/MacOS/aniko").is_file() {
         return Err(Error(format!("The new version has no {APP}.")));
     }
     let said = command("/usr/bin/codesign")

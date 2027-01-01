@@ -1,7 +1,7 @@
-// Uses Sabiko like someone at a phone and at a TV would, on the Android that
+// Uses Aniko like someone at a phone and at a TV would, on the Android that
 // adb reaches (an emulator: it has to let adb be root), and takes pictures:
 //
-//   node try.mjs SABIKO.apk VIDEO.mkv FOLDER
+//   node try.mjs ANIKO.apk VIDEO.mkv FOLDER
 //
 // Fails when the app doesn't start, or doesn't play the video itself.
 
@@ -9,7 +9,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 
 const [apk, video, folder] = process.argv.slice(2);
-const APP = "app.sabiko";
+const APP = "app.kumo";
 const OWN = `/data/data/${APP}/files`;
 const PORT = 9322;
 
@@ -115,7 +115,10 @@ class Page {
 
   /** What the app's own player says of the video. */
   async facts() {
-    return JSON.parse(await this.run("SabikoApp.videoFacts()"));
+    return JSON.parse(await this.run(`new Promise((resolve) => {
+      aniko.givePass = (pass) => resolve(AnikoApp.videoFacts(pass));
+      AnikoApp.askForPass();
+    })`));
   }
 
   time() {
@@ -176,7 +179,7 @@ async function main() {
   console.log(`::notice::${shell("getprop ro.build.version.release")}: the app started`);
 
   adb("push", video, "/data/local/tmp/video.mkv");
-  const file = `${OWN}/videos/Sabiko test 01.mkv`;
+  const file = `${OWN}/videos/Aniko test 01.mkv`;
   shell(`mkdir -p ${OWN}/videos && cp /data/local/tmp/video.mkv "${file}" && chown -R $(stat -c %u:%g ${OWN}) ${OWN}/videos && restorecon -R ${OWN}/videos`);
   await page.api("settings", { library: { off: false, folders: [`${OWN}/videos`] } });
   await page.api("library/scan", {});
@@ -196,13 +199,13 @@ async function main() {
     source: `{
       let real;
       const tv = { isTv: () => true };
-      for (const name of ["hasVideo", "video", "videoFacts", "install", "fillScreen"]) tv[name] = (...given) => real[name](...given);
-      Object.defineProperty(window, "SabikoApp", { get: () => real && tv, set: (app) => (real = app) });
+      for (const name of ["hasVideo", "askForPass", "video", "videoFacts", "install", "saving", "fillScreen"]) tv[name] = (...given) => real[name](...given);
+      Object.defineProperty(window, "AnikoApp", { get: () => real && tv, set: (app) => (real = app) });
     }`,
   });
   await page.run(`void (location.href = "/")`);
   await wait(3);
-  await until("The page doesn't take it for a TV", 30, () => page.run("Boolean(document.querySelector('main *')) && SabikoApp.isTv()"));
+  await until("The page doesn't take it for a TV", 30, () => page.run("Boolean(document.querySelector('main *')) && AnikoApp.isTv()"));
   await wait(5);
   press("DPAD_DOWN", "DPAD_DOWN");
   await wait(1);
@@ -214,7 +217,7 @@ async function main() {
   await page.show("#/");
   press("BACK");
   await wait(2);
-  if (shell("dumpsys activity activities").match(/(topResumedActivity|mResumedActivity).*app\.sabiko/)) throw new Error("The back button doesn't leave the app");
+  if (shell("dumpsys activity activities").match(/(topResumedActivity|mResumedActivity).*app\.aniko/)) throw new Error("The back button doesn't leave the app");
   if (!shell(`pidof ${APP}`)) throw new Error("The app ended when it was left");
   console.log("::notice::It started, played on a phone and a TV, and was left");
 }
@@ -225,7 +228,7 @@ try {
   console.log(`::error::${e.message}`);
   try {
     picture("failed");
-    const log = shell(`logcat -d -v brief -t 4000 | grep -E "sabiko|AndroidRuntime|DEBUG  |chromium" | tail -60`);
+    const log = shell(`logcat -d -v brief -t 4000 | grep -E "aniko|AndroidRuntime|DEBUG  |chromium" | tail -60`);
     writeFileSync(`${folder}/log.txt`, log);
     log.split("\n").slice(-20).forEach((line) => console.log(`::notice::${line.slice(0, 300)}`));
   } catch (e) {

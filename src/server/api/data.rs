@@ -1,5 +1,5 @@
 //! The user's data as one file and back, what's kept on the disk, and what
-//! Sabiko said of itself.
+//! Aniko said of itself.
 
 use std::sync::Arc;
 
@@ -67,7 +67,7 @@ async fn look(State(backend): Of, file: Bytes) -> Answer<Json<Value>> {
     .await
 }
 
-/// Sabiko starts again after.
+/// Aniko starts again after.
 async fn restore(State(backend): Of, file: Bytes) -> Answer<Json<()>> {
     json(backend, move |b| {
         backup::restore(b, &Backup::read(&file)?)?;

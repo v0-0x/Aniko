@@ -75,12 +75,11 @@ pub use saving::Trouble;
 pub use tiles::{Tile, size};
 pub use upload::{Item, MANGA, Progress, Sent, find_items, find_manga};
 
-/// The version others are told. Another program's than Aniko's, whose
-/// versions it can't be compared to.
-pub const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "-sabiko");
+/// The version others are told.
+pub use crate::updates::VERSION;
 
 /// What the others call this one, if it has no better name.
-const NAME: &str = "SABIKO_DEVICE_NAME";
+const NAME: &str = "ANIKO_DEVICE_NAME";
 
 /// How often this computer says that it's there.
 const ANNOUNCE_EVERY: Duration = Duration::from_secs(5);

@@ -31,7 +31,7 @@ impl MainThread {
 
     /// Shows the window until it's closed.
     pub fn show(&mut self, options: NativeOptions, start: AppCreator<'_>) -> eframe::Result {
-        eframe::run_native("Sabiko", options, start)
+        eframe::run_native("Aniko", options, start)
     }
 
     /// The next thing that's asked, whenever that is.

@@ -52,7 +52,7 @@ pub fn routes() -> Router<Arc<Backend>> {
         .route("/api/video/{key}/torrent", get(torrent))
 }
 
-/// Players come back after a restart of Sabiko, or a day: they ask to play
+/// Players come back after a restart of Aniko, or a day: they ask to play
 /// it again then.
 fn find(backend: &Backend, key: &str) -> Answer<Arc<Video>> {
     let gone = || Failure::new(StatusCode::GONE, "This video isn't open any more.");
@@ -83,7 +83,7 @@ async fn play(State(backend): Of, Json(ask): Json<Play>) -> Answer<Json<Value>> 
     .await
 }
 
-/// What a player watched while Sabiko was away, or had forgotten its video.
+/// What a player watched while Aniko was away, or had forgotten its video.
 async fn watched_late(State(backend): Of, Json(late): Json<Late>) -> Answer<Json<()>> {
     json(backend, move |b| late.keep(b)).await
 }
@@ -322,8 +322,8 @@ struct Lines {
 
 /// Where subtitles start, when not at the video's start, and whether there
 /// are more to come.
-const LINES_FROM: &str = "x-sabiko-from";
-const HAS_MORE: &str = "x-sabiko-more";
+const LINES_FROM: &str = "x-aniko-from";
+const HAS_MORE: &str = "x-aniko-more";
 
 async fn subtitles(
     State(backend): Of,

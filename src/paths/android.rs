@@ -1,4 +1,4 @@
-//! Where files go in the app, which says so when it starts Sabiko.
+//! Where files go in the app, which says so when it starts Aniko.
 
 use std::path::PathBuf;
 

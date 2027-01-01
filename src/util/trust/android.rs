@@ -1,4 +1,4 @@
-//! What browsers trust, by a list that's a part of Sabiko: Android only tells
+//! What browsers trust, by a list that's a part of Aniko: Android only tells
 //! apps what it trusts, not their programs, and old versions miss the newest.
 
 use ureq::tls::RootCerts;

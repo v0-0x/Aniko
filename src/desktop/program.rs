@@ -1,4 +1,4 @@
-//! Sabiko's own file: whether a newer one took its place, starting that, and
+//! Aniko's own file: whether a newer one took its place, starting that, and
 //! having the desktop see its icon.
 
 use std::env;
@@ -59,7 +59,7 @@ impl Program {
         }
     }
 
-    /// Becomes the Sabiko that's installed now, a newer one maybe. Only
+    /// Becomes the Aniko that's installed now, a newer one maybe. Only
     /// returns when that didn't work.
     pub fn start_again<A: AsRef<OsStr>>(
         &self,
@@ -107,7 +107,7 @@ mod tests {
     #[test]
     fn sees_that_it_was_replaced() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("sabiko");
+        let path = dir.path().join("aniko");
         fs::write(&path, "old").unwrap();
         let program = Program::at(path.clone());
         assert!(!program.was_replaced());

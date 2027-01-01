@@ -1,7 +1,7 @@
-# Installs Sabiko like a user would, and uses it, to see that it works on this
+# Installs Aniko like a user would, and uses it, to see that it works on this
 # computer: it opens its window, plays -Video, closes the window, comes back,
 # and is uninstalled.
-# -Pictures gets pictures of the screen and what Sabiko said. Fails when it
+# -Pictures gets pictures of the screen and what Aniko said. Fails when it
 # doesn't open or doesn't go on. -OpenGL is a folder with an opengl32.dll that
 # draws without a graphics card, for computers that have none.
 param(
@@ -16,10 +16,10 @@ New-Item -ItemType Directory -Force $Pictures | Out-Null
 $Pictures = Resolve-Path $Pictures
 $Video = Resolve-Path $Video
 $log = "$Pictures\log.txt"
-$folder = "$env:LOCALAPPDATA\Programs\Sabiko"
-$program = "$folder\Sabiko.exe"
-$shortcut = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Sabiko.lnk"
-$env:SABIKO_DATA_DIR = "$([IO.Path]::GetTempPath())sabiko-$PID"
+$folder = "$env:LOCALAPPDATA\Programs\Aniko"
+$program = "$folder\Aniko.exe"
+$shortcut = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Aniko.lnk"
+$env:SABIKO_DATA_DIR = "$([IO.Path]::GetTempPath())aniko-$PID"
 
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
@@ -71,7 +71,7 @@ function Stop-Trying([string]$why) {
     # What Windows itself says of a program that crashed.
     Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'Application Error'; StartTime = (Get-Date).AddMinutes(-10) } -ErrorAction SilentlyContinue |
         Select-Object -First 3 | ForEach-Object { Write-Host "::notice::$($_.Message -replace '\s+', ' ')" }
-    Stop-Process -Name Sabiko -Force -ErrorAction SilentlyContinue
+    Stop-Process -Name Aniko -Force -ErrorAction SilentlyContinue
     exit 1
 }
 # Where in the program it ended, by Microsoft's debugger.
@@ -104,9 +104,9 @@ if ($done.ExitCode -ne 0) { Stop-Trying "the installer ended with $($done.ExitCo
 foreach ($file in $program, "$folder\libmpv-2.dll", "$folder\vulkan-1.dll", "$folder\Uninstall.exe", $shortcut) {
     if (-not (Test-Path $file)) { Stop-Trying "the installer didn't put $file there" }
 }
-$offered = Get-ItemProperty 'HKCU:\Software\Classes\.mkv\OpenWithProgids' -Name 'Sabiko.Video' -ErrorAction SilentlyContinue
-if (-not $offered) { Stop-Trying "Sabiko isn't offered for videos" }
-Write-Host "::notice::installed Sabiko $((Get-Item $program).VersionInfo.ProductVersion)"
+$offered = Get-ItemProperty 'HKCU:\Software\Classes\.mkv\OpenWithProgids' -Name 'Aniko.Video' -ErrorAction SilentlyContinue
+if (-not $offered) { Stop-Trying "Aniko isn't offered for videos" }
+Write-Host "::notice::installed Aniko $((Get-Item $program).VersionInfo.ProductVersion)"
 if ($OpenGL) {
     Copy-Item "$OpenGL\*.dll" $folder
     # By itself Mesa would draw with Direct3D, which fails on such computers.
@@ -114,15 +114,15 @@ if ($OpenGL) {
 }
 
 # Its window
-$sabiko = Start-Process $program -PassThru -RedirectStandardError $log -RedirectStandardOutput "$log.out"
-$null = $sabiko.Handle
-$has = { $sabiko.HasExited -or [Screen]::WindowOf($sabiko.Id) -ne [IntPtr]::Zero }
+$aniko = Start-Process $program -PassThru -RedirectStandardError $log -RedirectStandardOutput "$log.out"
+$null = $aniko.Handle
+$has = { $aniko.HasExited -or [Screen]::WindowOf($aniko.Id) -ne [IntPtr]::Zero }
 $null = Wait-Until 40 $has
-if ($sabiko.HasExited) {
+if ($aniko.HasExited) {
     Show-Cause
-    Stop-Trying "Sabiko ended by itself with $($sabiko.ExitCode)"
+    Stop-Trying "Aniko ended by itself with $($aniko.ExitCode)"
 }
-if ([Screen]::WindowOf($sabiko.Id) -eq [IntPtr]::Zero) { Stop-Trying 'Sabiko has no window' }
+if ([Screen]::WindowOf($aniko.Id) -eq [IntPtr]::Zero) { Stop-Trying 'Aniko has no window' }
 Start-Sleep 8
 Save-Picture 'window'
 
@@ -134,38 +134,38 @@ Start-Sleep 8
 Save-Picture 'video'
 Start-Sleep 4
 Save-Picture 'video-later'
-if ($sabiko.HasExited) { Stop-Trying "Sabiko ended when it played a video, with $($sabiko.ExitCode)" }
+if ($aniko.HasExited) { Stop-Trying "Aniko ended when it played a video, with $($aniko.ExitCode)" }
 
-# Closing the window ends Sabiko, unless it's to keep running
-[Screen]::Close([Screen]::WindowOf($sabiko.Id))
-if (-not $sabiko.WaitForExit(20000)) { Stop-Trying "Sabiko didn't end with its window" }
-if ($sabiko.ExitCode -ne 0) { Stop-Trying "Sabiko ended with $($sabiko.ExitCode)" }
+# Closing the window ends Aniko, unless it's to keep running
+[Screen]::Close([Screen]::WindowOf($aniko.Id))
+if (-not $aniko.WaitForExit(20000)) { Stop-Trying "Aniko didn't end with its window" }
+if ($aniko.ExitCode -ne 0) { Stop-Trying "Aniko ended with $($aniko.ExitCode)" }
 
 # Kept running, it starts without its window, and shows and closes it as often
 # as is wanted
 python -c "import json, os, sqlite3; db = sqlite3.connect(os.path.join(os.environ['SABIKO_DATA_DIR'], 'sabiko.db')); db.execute('insert or replace into kv (key, value) values (?, ?)', ('settings', json.dumps({'desktop': {'keepRunning': True}}))); db.commit()"
-if ($LASTEXITCODE -ne 0) { Stop-Trying "Sabiko's settings couldn't be written" }
-$sabiko = Start-Process $program '--background' -PassThru -RedirectStandardError "$log.2" -RedirectStandardOutput "$log.out"
-$null = $sabiko.Handle
+if ($LASTEXITCODE -ne 0) { Stop-Trying "Aniko's settings couldn't be written" }
+$aniko = Start-Process $program '--background' -PassThru -RedirectStandardError "$log.2" -RedirectStandardOutput "$log.out"
+$null = $aniko.Handle
 Start-Sleep 10
-if ($sabiko.HasExited) { Stop-Trying "Sabiko ended without its window, with $($sabiko.ExitCode)" }
-if ([Screen]::WindowOf($sabiko.Id) -ne [IntPtr]::Zero) { Stop-Trying 'Sabiko has a window it was not to have' }
+if ($aniko.HasExited) { Stop-Trying "Aniko ended without its window, with $($aniko.ExitCode)" }
+if ([Screen]::WindowOf($aniko.Id) -ne [IntPtr]::Zero) { Stop-Trying 'Aniko has a window it was not to have' }
 foreach ($time in 1, 2) {
     Start-Process $program
     $null = Wait-Until 20 $has
-    if ($sabiko.HasExited -or [Screen]::WindowOf($sabiko.Id) -eq [IntPtr]::Zero) { Stop-Trying "Sabiko didn't come back, time $time" }
+    if ($aniko.HasExited -or [Screen]::WindowOf($aniko.Id) -eq [IntPtr]::Zero) { Stop-Trying "Aniko didn't come back, time $time" }
     Start-Sleep 4
     Save-Picture "back-$time"
-    [Screen]::Close([Screen]::WindowOf($sabiko.Id))
+    [Screen]::Close([Screen]::WindowOf($aniko.Id))
     Start-Sleep 4
-    if ($sabiko.HasExited) { Stop-Trying "Sabiko ended with its window, though it's to keep running" }
-    if ([Screen]::WindowOf($sabiko.Id) -ne [IntPtr]::Zero) { Stop-Trying "Sabiko's window didn't close" }
+    if ($aniko.HasExited) { Stop-Trying "Aniko ended with its window, though it's to keep running" }
+    if ([Screen]::WindowOf($aniko.Id) -ne [IntPtr]::Zero) { Stop-Trying "Aniko's window didn't close" }
 }
 Save-Picture 'closed'
-$sabiko.Refresh()
-Write-Host "::notice::without its window it uses $([math]::Round($sabiko.WorkingSet64 / 1MB)) MB"
-Stop-Process $sabiko
-$sabiko.WaitForExit()
+$aniko.Refresh()
+Write-Host "::notice::without its window it uses $([math]::Round($aniko.WorkingSet64 / 1MB)) MB"
+Stop-Process $aniko
+$aniko.WaitForExit()
 
 if ($failed = Get-Log | Select-String "couldn't|can't|failed|mpv" | Select-Object -First 5) {
     $failed | ForEach-Object { Write-Host "::notice::it said: $_" }
@@ -174,6 +174,6 @@ if ($failed = Get-Log | Select-String "couldn't|can't|failed|mpv" | Select-Objec
 # Uninstalling
 Start-Process "$folder\Uninstall.exe" '/S' -Wait
 $gone = Wait-Until 30 { -not (Test-Path $program) -and -not (Test-Path $shortcut) }
-if (-not $gone) { Stop-Trying "Sabiko wasn't uninstalled" }
-if (-not (Test-Path "$env:SABIKO_DATA_DIR\sabiko.db")) { Stop-Trying "Sabiko's data isn't there" }
-Write-Host '::notice::Sabiko installed, opened, played a video, ended and was uninstalled'
+if (-not $gone) { Stop-Trying "Aniko wasn't uninstalled" }
+if (-not (Test-Path "$env:SABIKO_DATA_DIR\sabiko.db")) { Stop-Trying "Aniko's data isn't there" }
+Write-Host '::notice::Aniko installed, opened, played a video, ended and was uninstalled'

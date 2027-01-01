@@ -1,4 +1,4 @@
-//! A newer Sabiko: what's new in it, and installing it.
+//! A newer Aniko: what's new in it, and installing it.
 
 use egui::{RichText, Ui, vec2};
 use lucide_icons::Icon;

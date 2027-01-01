@@ -111,7 +111,7 @@ impl Remote {
 impl Drop for Remote {
     fn drop(&mut self) {
         autoreleasepool(|_| {
-            // SAFETY: takes away all of Sabiko's handlers, and what it said.
+            // SAFETY: takes away all of Aniko's handlers, and what it said.
             unsafe {
                 let center = MPRemoteCommandCenter::sharedCommandCenter();
                 let commands = [

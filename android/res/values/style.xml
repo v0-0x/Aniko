@@ -4,9 +4,9 @@
     <color name="ground">#0A0A0A</color>
     <color name="accent">#EDEDED</color>
     <!-- Behind the launcher's icon. -->
-    <color name="icon">#E8622C</color>
+    <color name="icon_background">#FF8FB1</color>
 
-    <style name="Sabiko" parent="@android:style/Theme.Material.NoActionBar">
+    <style name="Aniko" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/ground</item>
         <item name="android:colorAccent">@color/accent</item>
         <item name="android:statusBarColor">@color/ground</item>

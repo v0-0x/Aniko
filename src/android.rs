@@ -1,4 +1,4 @@
-//! Sabiko inside its app for Android, which shows the page: everything but the
+//! Aniko inside its app for Android, which shows the page: everything but the
 //! window. The rest of the app is in `android/`.
 
 mod anicli;
@@ -60,7 +60,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some(serve::COMMAND) => serve::run(arguments),
         // What the app asks for to know whether this runs at all.
         _ => {
-            println!("Sabiko {}", env!("CARGO_PKG_VERSION"));
+            println!("Aniko {}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
     }

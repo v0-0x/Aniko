@@ -1,5 +1,5 @@
 //! Through macOS' notification center, which asks the user the first time.
-//! It only knows apps: a Sabiko that's no `.app` has none.
+//! It only knows apps: a Aniko that's no `.app` has none.
 
 use std::collections::VecDeque;
 use std::io;
@@ -39,7 +39,7 @@ define_class!(
     unsafe impl NSObjectProtocol for Listener {}
 
     unsafe impl UNUserNotificationCenterDelegate for Listener {
-        /// Also while Sabiko is in front.
+        /// Also while Aniko is in front.
         #[unsafe(method(userNotificationCenter:willPresentNotification:withCompletionHandler:))]
         fn will_present(
             &self,
@@ -72,14 +72,14 @@ define_class!(
     }
 );
 
-/// Those of an earlier Sabiko have none any more.
+/// Those of an earlier Aniko have none any more.
 fn take_click(name: &str) -> Option<OnClick> {
     let mut clicks = clicks();
     let index = clicks.iter().position(|(known, _)| known == name)?;
     clicks.remove(index).map(|(_, on_click)| on_click)
 }
 
-/// Hears of clicks, for as long as Sabiko runs.
+/// Hears of clicks, for as long as Aniko runs.
 fn listen(center: &UNUserNotificationCenter) {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
@@ -93,7 +93,7 @@ fn listen(center: &UNUserNotificationCenter) {
 
 pub fn show(title: &str, text: &str, on_click: impl FnOnce() + Send + 'static) -> io::Result<()> {
     if NSBundle::mainBundle().bundleIdentifier().is_none() {
-        return Err(io::Error::other("only Sabiko.app has them"));
+        return Err(io::Error::other("only Aniko.app has them"));
     }
     let number = NUMBER.fetch_add(1, Ordering::Relaxed);
     let name = format!("{}.{number}", process::id());

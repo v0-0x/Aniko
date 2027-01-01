@@ -1,5 +1,5 @@
 #!/bin/sh
-# A stand-in for ani-cli 5 in Sabiko's tests. It behaves like it where Sabiko
+# A stand-in for ani-cli 5 in Aniko's tests. It behaves like it where Aniko
 # depends on it: how a query is put together, the menus (skipped for a list
 # with one entry), -S, -e, -q, --dub, and how the player is started. Its anime
 # come from the "catalogue" file next to it, one per line:

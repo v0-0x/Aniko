@@ -20,7 +20,7 @@ pub const KEEP: i64 = 30 * 24 * 3600;
 const FOLDER: &str = ".sabiko-trash";
 const LIST: &str = "library:trash";
 const NOTE: &str = "README.txt";
-const NOTE_TEXT: &str = "Sabiko's trash: episodes put away under Library › Clean up.\n\
+const NOTE_TEXT: &str = "Aniko's trash: episodes put away under Library › Clean up.\n\
     Put them back or delete them for good there. They're deleted by themselves after 30 days.\n";
 
 /// A file in the trash, with the subtitle files that belong to it.

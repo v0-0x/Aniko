@@ -99,9 +99,7 @@ impl Browser {
 
     fn start(program: &Path, is_seen: bool) -> Result<Self> {
         let guard = Guard::start(Way::default())?;
-        let profile = tempfile::Builder::new()
-            .prefix("sabiko-browser")
-            .tempdir()?;
+        let profile = tempfile::Builder::new().prefix("aniko-browser").tempdir()?;
         let mut command = command(program);
         command.arg("--remote-debugging-port=0");
         command.arg(format!("--user-data-dir={}", profile.path().display()));

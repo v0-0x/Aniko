@@ -19,8 +19,8 @@ pub fn is_possible() -> Result<&'static str, String> {
     Ok("Android asks before it installs the new version.")
 }
 
-/// Where the app looks for it (android/java/app/sabiko/Installer.java).
-const FILE: &str = "Sabiko.apk";
+/// Where the app looks for it (android/java/app/kumo/Installer.java).
+const FILE: &str = "Aniko.apk";
 
 fn dir() -> PathBuf {
     paths::data_dir().join("update")

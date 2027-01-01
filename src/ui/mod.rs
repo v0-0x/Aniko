@@ -251,7 +251,7 @@ impl App {
         }
     }
 
-    /// Does what's asked of Sabiko from outside this window.
+    /// Does what's asked of Aniko from outside this window.
     fn answer(&mut self, ui: &egui::Context, request: Request) {
         match request {
             Request::Open(wanted) => {

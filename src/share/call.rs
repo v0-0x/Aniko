@@ -26,7 +26,7 @@ pub(super) static AGENT: LazyLock<Agent> = LazyLock::new(|| {
         .max_redirects(0)
         .max_redirects_will_error(false)
         .proxy(None)
-        .user_agent(concat!("Sabiko/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("Aniko/", env!("CARGO_PKG_VERSION")))
         .build()
         .into()
 });

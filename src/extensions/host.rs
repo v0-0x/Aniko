@@ -1,4 +1,4 @@
-//! Sabiko's side of what extensions can do: `host` in `prelude.js`.
+//! Aniko's side of what extensions can do: `host` in `prelude.js`.
 
 use std::cell::RefCell;
 use std::cmp::Reverse;

@@ -1,20 +1,20 @@
 [package]
-name = "sabiko"
-version = "0.1.0"
+name = "aniko"
+version = "3.0.0"
 edition = "2024"
 rust-version = "1.98"
-description = "Aniko rebuilt as one native Rust program: AniList, your anime library and an mpv player in one window"
+description = "AniList, your anime library and an mpv player in one window"
 license = "GPL-3.0-or-later"
-repository = "https://github.com/v0-0x/anikorust"
+repository = "https://github.com/v0-0x/Aniko"
 
 # What the app for Android runs: only its build asks for it.
 [[bin]]
-name = "sabiko-android"
+name = "aniko-android"
 path = "src/android.rs"
 required-features = ["android"]
 
 [[bin]]
-name = "sabiko"
+name = "aniko"
 path = "src/main.rs"
 
 [features]

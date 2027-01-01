@@ -1,4 +1,4 @@
-//! Calling the Sabiko that runs through a socket next to its data.
+//! Calling the Aniko that runs through a socket next to its data.
 
 use std::ffi::{OsStr, OsString};
 use std::fs;
@@ -43,7 +43,7 @@ impl Calls {
     }
 }
 
-/// Says something to the Sabiko that runs.
+/// Says something to the Aniko that runs.
 pub fn call(dir: &Path, text: &OsStr) -> Result<()> {
     UnixStream::connect(dir.join(SOCKET))?.write_all(text.as_bytes())
 }

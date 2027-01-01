@@ -11,9 +11,9 @@ use zbus::zvariant::{ObjectPath, OwnedValue, Value};
 use super::{Changes, Order, Shared, Told};
 use crate::desktop::Request;
 
-const NAME: &str = "org.mpris.MediaPlayer2.sabiko";
+const NAME: &str = "org.mpris.MediaPlayer2.aniko";
 const PATH: &str = "/org/mpris/MediaPlayer2";
-const TRACK: &str = "/moe/sabiko/track";
+const TRACK: &str = "/moe/aniko/track";
 /// Of a second: how the desktop counts time.
 const MICRO: f64 = 1e6;
 
@@ -69,7 +69,7 @@ fn track_of(told: &Told) -> String {
     format!("{TRACK}/{}", told.number)
 }
 
-/// Sabiko as a program.
+/// Aniko as a program.
 struct ProgramSide(Arc<Shared>);
 
 #[interface(name = "org.mpris.MediaPlayer2")]
@@ -99,12 +99,12 @@ impl ProgramSide {
 
     #[zbus(property)]
     fn identity(&self) -> &str {
-        "Sabiko"
+        "Aniko"
     }
 
     #[zbus(property)]
     fn desktop_entry(&self) -> &str {
-        "sabiko"
+        "aniko"
     }
 
     #[zbus(property)]
@@ -118,7 +118,7 @@ impl ProgramSide {
     }
 }
 
-/// What Sabiko plays.
+/// What Aniko plays.
 struct PlayerSide(Arc<Shared>);
 
 #[interface(name = "org.mpris.MediaPlayer2.Player")]

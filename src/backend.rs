@@ -103,7 +103,7 @@ pub struct Backend {
     pub sharing: Sharing,
     /// What's kept here of the others' libraries.
     pub saved: Arc<Saved>,
-    /// Sabiko is to start again: it closes, and does so then.
+    /// Aniko is to start again: it closes, and does so then.
     restarts: AtomicBool,
     is_quitting: AtomicBool,
     tray: Mutex<Option<Tray>>,
@@ -286,7 +286,7 @@ impl Backend {
         &self.window
     }
 
-    /// What was asked of Sabiko from outside its window.
+    /// What was asked of Aniko from outside its window.
     pub fn requests(&self) -> &Requests {
         &self.requests
     }
@@ -312,7 +312,7 @@ impl Backend {
         });
     }
 
-    /// Whether Sabiko was used on this computer before.
+    /// Whether Aniko was used on this computer before.
     pub fn was_used(&self) -> bool {
         self.anilist.viewer().is_some() || Settings::are_saved(&self.db)
     }
@@ -326,7 +326,7 @@ impl Backend {
         }
     }
 
-    /// Ends Sabiko, also if it's to keep running without its window.
+    /// Ends Aniko, also if it's to keep running without its window.
     pub fn quit(&self) {
         self.is_quitting.store(true, Ordering::Release);
     }
@@ -625,7 +625,7 @@ impl Backend {
         self.downloads.follow(moves);
     }
 
-    /// Looks for what changed in the library while Sabiko was closed, and
+    /// Looks for what changed in the library while Aniko was closed, and
     /// notices what does from now on.
     fn start_library(self: &Arc<Self>) {
         let library = &self.settings().library;

@@ -1,4 +1,4 @@
-//! Playing inside Sabiko's window, with libmpv.
+//! Playing inside Aniko's window, with libmpv.
 
 mod ffi;
 mod look;

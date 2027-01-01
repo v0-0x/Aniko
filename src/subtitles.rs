@@ -250,7 +250,7 @@ fn length(info: &str) -> Option<f64> {
 }
 
 /// Downloads them to where they're found again: next to `video`, or for one
-/// that isn't on this computer, in Sabiko's own folder.
+/// that isn't on this computer, in Aniko's own folder.
 pub fn get(found: &Found, video: Option<&Path>, id: MediaId, episode: i32) -> Result<PathBuf> {
     let packed = http::get_bytes(&found.url)?;
     let mut text = Vec::new();

@@ -52,7 +52,7 @@ pub const ANILIST_TOKEN: &str = "anilist-token";
 pub const DATABASE: &str = "database";
 pub const STORAGE: &str = "storage";
 
-/// What's of use here; the others are of parts of Seanime that Sabiko lacks.
+/// What's of use here; the others are of parts of Seanime that Aniko lacks.
 const SUPPORTED: [&str; 4] = [ANILIST, ANILIST_TOKEN, DATABASE, STORAGE];
 
 impl Permissions {
@@ -74,7 +74,7 @@ impl Permissions {
         self.domains().iter().any(|domain| is_everywhere(domain))
     }
 
-    /// The scopes that Sabiko has nothing for.
+    /// The scopes that Aniko has nothing for.
     pub fn unsupported(&self) -> impl Iterator<Item = &str> {
         let scopes = self.scopes.iter().map(String::as_str);
         scopes.filter(|scope| !SUPPORTED.contains(scope))

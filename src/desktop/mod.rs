@@ -1,4 +1,4 @@
-//! Sabiko as a program of the desktop: it runs once, may go on without its
+//! Aniko as a program of the desktop: it runs once, may go on without its
 //! window, has an icon in the tray, and may start with the computer.
 
 pub mod autostart;
@@ -35,25 +35,25 @@ pub use media_keys::{OnAir, Order};
 pub use program::Program;
 pub use tray::Tray;
 
-/// Starts Sabiko without its window, if it's to keep running without one.
+/// Starts Aniko without its window, if it's to keep running without one.
 pub const IN_BACKGROUND: &str = "--background";
 
-pub const LOGO: &[u8] = include_bytes!("../../packaging/icons/sabiko-128.png");
+pub const LOGO: &[u8] = include_bytes!("../../packaging/icons/aniko-128.png");
 
-/// That the user was told Sabiko goes on without its window.
+/// That the user was told Aniko goes on without its window.
 const TOLD: &str = "desktop:told";
 
 pub fn logo() -> image::ImageResult<image::RgbaImage> {
     Ok(image::load_from_memory(LOGO)?.into_rgba8())
 }
 
-/// Says, the first time, that closing the window didn't end Sabiko.
+/// Says, the first time, that closing the window didn't end Aniko.
 pub fn say_it_goes_on(backend: &Backend) {
     if backend.db.get_kv::<bool>(TOLD).is_some() {
         return;
     }
     let news = News {
-        title: "Sabiko keeps running".to_owned(),
+        title: "Aniko keeps running".to_owned(),
         text: if cfg!(target_os = "macos") {
             "Click it in the Dock to open its window again. Command-Q quits it."
         } else {
@@ -68,7 +68,7 @@ pub fn say_it_goes_on(backend: &Backend) {
     }
 }
 
-/// What's asked of the running Sabiko, from outside its window.
+/// What's asked of the running Aniko, from outside its window.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Request {
     /// Show the window, maybe with something in it.

@@ -7,8 +7,8 @@ use notify_rust::error::Result;
 
 pub fn show(title: &str, text: &str, on_click: impl FnOnce() + Send + 'static) -> Result<()> {
     let shown = Notification::new()
-        .appname("Sabiko")
-        .icon("sabiko")
+        .appname("Aniko")
+        .icon("aniko")
         .summary(title)
         .body(text)
         .action("default", "Open")

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="app.sabiko">
+    package="app.kumo">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -20,15 +20,15 @@
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.hardware.wifi" android:required="false" />
 
-    <!-- Sabiko itself is a program among the libraries: Android has to unpack
+    <!-- Aniko itself is a program among the libraries: Android has to unpack
          it to where it may be run. -->
     <application
         android:allowBackup="false"
         android:banner="@drawable/banner"
         android:extractNativeLibs="true"
-        android:icon="@mipmap/icon"
-        android:label="Sabiko"
-        android:theme="@style/Sabiko"
+        android:icon="@mipmap/ic_launcher"
+        android:label="Aniko"
+        android:theme="@style/Aniko"
         android:usesCleartextTraffic="true">
 
         <activity

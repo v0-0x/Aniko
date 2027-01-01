@@ -23,7 +23,7 @@ pub struct Qbittorrent {
 struct Session {
     cookie: String,
     /// A login that failed isn't tried again until then: qBittorrent bans
-    /// who fails a few times, and Sabiko asks every few seconds. Changed
+    /// who fails a few times, and Aniko asks every few seconds. Changed
     /// settings make a new client, so a right password works at once.
     refused: Option<(String, Instant)>,
 }
@@ -37,7 +37,7 @@ enum Form<'a> {
     Upload(&'a [u8]),
 }
 
-const BOUNDARY: &str = "----sabiko-form-d4be1fa0c7";
+const BOUNDARY: &str = "----aniko-form-d4be1fa0c7";
 
 /// A form with a .torrent file and fields.
 fn upload(torrent: &[u8], fields: &[(&str, &str)]) -> Vec<u8> {

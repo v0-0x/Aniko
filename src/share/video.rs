@@ -195,7 +195,7 @@ async fn probe(State(b): State<Arc<Backend>>, Asked { video, wish }: Asked) -> A
         let nearby: Vec<_> = nearby
             .map(|s| json!({ "name": s.name, "path": s.path, "language": s.lang }))
             .collect();
-        // Sabiko plays anything: it need not wait for the rest.
+        // Aniko plays anything: it need not wait for the rest.
         if wish.text("brief") == "1" {
             let size = video.file()?.metadata().map_err(|e| unreadable(&e))?.len();
             return Ok(Json(json!({ "size": size, "externalSubs": nearby })));
@@ -294,7 +294,7 @@ async fn seek_point(
 }
 
 /// A video's subtitles, its own or a file next to it: as WebVTT, but for
-/// Sabiko, which takes the file as it is.
+/// Aniko, which takes the file as it is.
 async fn subtitle(State(b): State<Arc<Backend>>, Asked { video, wish }: Asked) -> Answer<Response> {
     work(b, move |b| {
         let nearby = wish.text("external");

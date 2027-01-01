@@ -1,4 +1,4 @@
-//! Sabiko without a window: the page is all there is to see of it. That's how
+//! Aniko without a window: the page is all there is to see of it. That's how
 //! it runs inside the app for Android. On a computer only a program that's
 //! built for trying things out does it, as [`HAS_PAGE`](crate::server::HAS_PAGE)
 //! says: what's released has no page.
@@ -15,11 +15,11 @@ use crate::paths;
 use crate::server::Page;
 use crate::util::{Error, Result};
 
-/// What Sabiko is started with for this.
+/// What Aniko is started with for this.
 pub const COMMAND: &str = "serve";
 
 const USAGE: &str = "\
-sabiko serve [--port NUMBER] [--until-input-ends]
+aniko serve [--port NUMBER] [--until-input-ends]
 
   --port              Where the page is, instead of what the settings say.
   --until-input-ends  Ends with the program that started it.";
@@ -27,7 +27,7 @@ sabiko serve [--port NUMBER] [--until-input-ends]
 /// Has whoever knows this do everything, and the device's other apps nothing.
 /// The app always gives one. Without it, for trying things out, the page is
 /// there for everything on this device.
-const KEY: &str = "SABIKO_KEY";
+const KEY: &str = "ANIKO_KEY";
 
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Options {
@@ -62,7 +62,7 @@ pub fn run(
     let dir = paths::data_dir();
     paths::create_private_dir(&dir)?;
     let Some(instance) = Instance::claim(&dir, None)? else {
-        return Err("Sabiko runs already, with the same data.".into());
+        return Err("Aniko runs already, with the same data.".into());
     };
     let backend = Backend::open()?;
     backend.server.show_page(Page {
@@ -71,13 +71,13 @@ pub fn run(
     });
     backend.server.follow(&backend);
     if let Some(trouble) = backend.server.trouble() {
-        let hint = "If something else uses it, maybe another Sabiko, choose another with --port.";
+        let hint = "If something else uses it, maybe another Aniko, choose another with --port.";
         return Err(format!("{trouble}. {hint}").into());
     }
     backend.start();
     // The app for Android waits for this line before it trusts the port.
     let port = backend.server.port(&backend);
-    println!("Sabiko's page: http://localhost:{port}");
+    println!("Aniko's page: http://localhost:{port}");
     if options.until_input_ends {
         let ask = backend.asker();
         thread::spawn(move || {
@@ -96,7 +96,7 @@ pub fn run(
         drop(instance);
         let again = [OsString::from(COMMAND)].into_iter().chain(arguments);
         let e = program.start_again(again);
-        return Err(format!("Sabiko couldn't start again: {e}").into());
+        return Err(format!("Aniko couldn't start again: {e}").into());
     }
     Ok(())
 }

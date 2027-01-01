@@ -10,7 +10,7 @@ use crate::util::{Result, files};
 
 /// The start of the folders' names. What else there is of it is the
 /// download's id.
-const NAME: &str = ".sabiko-download-";
+const NAME: &str = ".aniko-download-";
 
 /// The folder of a download that goes to `dir`.
 pub fn folder(dir: &Path, id: &str) -> PathBuf {

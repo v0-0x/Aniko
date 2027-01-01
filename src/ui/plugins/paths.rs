@@ -7,7 +7,7 @@ use crate::extensions::plugins::plain;
 use crate::ui::cx::Route;
 use crate::ui::pages::settings::parts::named;
 
-/// The path of one of Sabiko's pages, and what's asked for there.
+/// The path of one of Aniko's pages, and what's asked for there.
 pub fn of(route: &Route) -> (&'static str, Value) {
     let path = match route {
         Route::Home => "/",

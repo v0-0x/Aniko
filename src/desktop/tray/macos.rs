@@ -1,4 +1,4 @@
-//! The Dock has Sabiko's icon also while there's no window, and a click on it
+//! The Dock has Aniko's icon also while there's no window, and a click on it
 //! opens one: there's no need for another one in the menu bar.
 
 use crate::backend::Backend;

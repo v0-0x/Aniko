@@ -148,7 +148,7 @@ mod tests {
     fn says_what_matters_about_a_device() {
         let mut device = Device {
             id: "a".to_owned(),
-            version: "Sabiko 0.0.1".to_owned(),
+            version: "Aniko 0.0.1".to_owned(),
             is_online: true,
             ..Device::default()
         };

@@ -1,9 +1,9 @@
-# Tests Sabiko on Windows, and makes its installer and portable zip.
+# Tests Aniko on Windows, and makes its installer and portable zip.
 #
 # These minutes cost twice as much as Linux's: it only runs for commits whose
 # message has [build] in it (or [build windows], for this alone), or by hand.
 # One with [release] in it also publishes both files as a beta, tagged
-# windows-v0.1.<commits>; with [stable] in it too, for everyone. The newest 10
+# windows-v3.0.<number>; with [stable] in it too, for everyone. The newest 10
 # of each are kept.
 name: Windows
 
@@ -63,7 +63,7 @@ jobs:
           PUBLISH: ${{ inputs.publish }}
           STABLE: ${{ inputs.stable }}
         run: |
-          version="0.1.$(git rev-list --count HEAD)"
+          version="$(packaging/version.sh)"
           publish=false stable=false
           if [ "$PUBLISH" = true ] || [[ $MESSAGE == *'[release]'* ]]; then publish=true; fi
           if [ "$STABLE" = true ] || [[ $MESSAGE == *'[stable]'* ]]; then stable=true; fi
@@ -143,7 +143,7 @@ jobs:
             exit 1
           fi
 
-      # Whether what Sabiko installs for its users is still where it was, and
+      # Whether what Aniko installs for its users is still where it was, and
       # runs. Others can break that, so it doesn't stop the rest.
       - name: Install the programs it uses
         if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
@@ -182,9 +182,15 @@ jobs:
           }
           Set-Content subtitles.srt "1`n00:00:00,500 --> 00:00:50,000`nSubtitles are here`n"
           & $ffmpeg -v error -y -f lavfi -i testsrc2=size=1280x720:rate=24 -f lavfi -i sine=440 -i subtitles.srt `
-            -t 50 -c:v libx264 -pix_fmt yuv420p -c:a aac -c:s srt -metadata:s:s:0 language=eng 'Sabiko test 01.mkv'
-          $setup = Get-Item target\windows\Sabiko-Setup-*.exe
-          packaging/windows/try.ps1 -Setup $setup -Video 'Sabiko test 01.mkv' -Pictures pictures -OpenGL mesa
+            -t 50 -c:v libx264 -pix_fmt yuv420p -c:a aac -c:s srt -metadata:s:s:0 language=eng 'Aniko test 01.mkv'
+          $setup = Get-Item target\windows\Aniko-Setup-*.exe
+          packaging/windows/try.ps1 -Setup $setup -Video 'Aniko test 01.mkv' -Pictures pictures -OpenGL mesa
+
+      - name: Update the Aniko of before
+        if: ${{ !cancelled() && steps.app.outcome == 'success' }}
+        shell: pwsh
+        timeout-minutes: 6
+        run: packaging/windows/try-update.ps1 -Setup (Get-Item target\windows\Aniko-Setup-*.exe) -OpenGL mesa
 
       # Small ones, for who can only read the log.
       - name: Show the pictures
@@ -219,8 +225,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Sabiko-${{ steps.version.outputs.version }}-windows-x64
-          path: target/windows/Sabiko-*
+          name: Aniko-${{ steps.version.outputs.version }}-windows-x64
+          path: target/windows/Aniko-*
           compression-level: 0
           if-no-files-found: ignore
 
@@ -232,17 +238,17 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
           STABLE: ${{ steps.version.outputs.stable }}
         run: |
-          tag="windows-v$VERSION" title="Sabiko $VERSION for Windows" beta=()
+          tag="windows-v$VERSION" title="Aniko $VERSION for Windows" beta=()
           if [ "$STABLE" = false ]; then
-            title="Sabiko $VERSION beta for Windows" beta=(--prerelease)
+            title="Aniko $VERSION beta for Windows" beta=(--prerelease)
           fi
-          setup="Sabiko-Setup-$VERSION-windows-x64.exe" portable="Sabiko-$VERSION-windows-x64-portable.zip"
+          setup="Aniko-Setup-$VERSION-windows-x64.exe" portable="Aniko-$VERSION-windows-x64-portable.zip"
           cat > notes.md <<EOF
           For Windows 10 and 11, 64-bit.
 
-          **$setup** installs Sabiko for your user, without an administrator. **$portable** needs no installing: unzip it anywhere and open Sabiko.exe. Your library and settings are in \`%APPDATA%\\Sabiko\` with both.
+          **$setup** installs Aniko for your user, without an administrator. **$portable** needs no installing: unzip it anywhere and open Aniko.exe. Your library and settings are in \`%APPDATA%\\Aniko\` with both.
 
-          Sabiko isn't signed (that takes a paid certificate), so Windows may say that it protected your PC. Click **More info**, then **Run anyway**.
+          Aniko isn't signed (that takes a paid certificate), so Windows may say that it protected your PC. Click **More info**, then **Run anyway**.
           EOF
           gh release create "$tag" "target/windows/$setup" "target/windows/$portable" --target "$GITHUB_SHA" \
             --title "$title" --notes-file notes.md --latest=false "${beta[@]}"

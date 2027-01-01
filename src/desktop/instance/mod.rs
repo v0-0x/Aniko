@@ -1,4 +1,4 @@
-//! Sabiko runs once for each data folder: starting it again shows the window
+//! Aniko runs once for each data folder: starting it again shows the window
 //! of the one that's running, and hands on the video it was to open.
 
 #[cfg_attr(unix, path = "unix.rs")]
@@ -17,14 +17,14 @@ use crate::backend::Backend;
 
 const LOCK: &str = "running.lock";
 
-/// What Sabiko was started for: its window, maybe with a video.
+/// What Aniko was started for: its window, maybe with a video.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Call {
     /// An absolute path.
     pub file: Option<PathBuf>,
 }
 
-/// This Sabiko is the one that runs, as long as this lives.
+/// This Aniko is the one that runs, as long as this lives.
 pub struct Instance {
     _lock: File,
     calls: Option<Calls>,
@@ -52,12 +52,12 @@ impl Instance {
         Ok(Some(Self {
             _lock: lock,
             calls: Calls::listen(dir)
-                .inspect_err(|e| crate::log!("starting Sabiko again won't show its window: {e}"))
+                .inspect_err(|e| crate::log!("starting Aniko again won't show its window: {e}"))
                 .ok(),
         }))
     }
 
-    /// Shows the window when Sabiko is started again.
+    /// Shows the window when Aniko is started again.
     pub fn answer(&mut self, backend: &Backend) {
         let Some(calls) = self.calls.take() else {
             return;
@@ -68,7 +68,7 @@ impl Instance {
                 match receive(&calls) {
                     Ok(call) => ask(Request::Open(call.file.map(Wanted::File))),
                     Err(e) => {
-                        crate::log!("what Sabiko was started with couldn't be read: {e}");
+                        crate::log!("what Aniko was started with couldn't be read: {e}");
                         thread::sleep(Duration::from_secs(1));
                     }
                 }
@@ -77,7 +77,7 @@ impl Instance {
     }
 }
 
-/// Waits for the next Sabiko that's started.
+/// Waits for the next Aniko that's started.
 fn receive(calls: &Calls) -> std::io::Result<Call> {
     let path = PathBuf::from(calls.next()?);
     Ok(Call {
@@ -85,7 +85,7 @@ fn receive(calls: &Calls) -> std::io::Result<Call> {
     })
 }
 
-/// Tells the Sabiko that runs.
+/// Tells the Aniko that runs.
 fn send(dir: &Path, call: &Call) {
     let path = call.file.as_deref().unwrap_or(Path::new(""));
     let mut trouble = None;
@@ -98,7 +98,7 @@ fn send(dir: &Path, call: &Call) {
         thread::sleep(Duration::from_millis(100));
     }
     if let Some(e) = trouble {
-        crate::log!("Sabiko runs already, but doesn't answer: {e}");
+        crate::log!("Aniko runs already, but doesn't answer: {e}");
     }
 }
 

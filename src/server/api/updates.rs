@@ -1,4 +1,4 @@
-//! Newer versions of Sabiko, and what's new in this one.
+//! Newer versions of Aniko, and what's new in this one.
 
 use std::sync::Arc;
 

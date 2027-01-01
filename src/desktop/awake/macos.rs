@@ -30,7 +30,7 @@ impl Kept {
             IOPMAssertionCreateWithName(
                 ns_string!("PreventUserIdleDisplaySleep"),
                 ON,
-                ns_string!("Sabiko plays a video"),
+                ns_string!("Aniko plays a video"),
                 &mut number,
             )
         };

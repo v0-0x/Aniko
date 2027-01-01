@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds Sabiko from this checkout and installs it: ./packaging/arch/build.sh
+# Builds Aniko from this checkout and installs it: ./packaging/arch/build.sh
 #
 # It leaves out what makes a release smaller and a little faster, as that takes
 # most of the time; --full does it like a release. What was built stays in

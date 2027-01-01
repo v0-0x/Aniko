@@ -120,7 +120,7 @@ impl Running {
     }
 }
 
-/// Starts a program that goes on by itself, also after Sabiko ends.
+/// Starts a program that goes on by itself, also after Aniko ends.
 pub fn detach(command: &mut Command) -> std::io::Result<()> {
     command
         .stdin(Stdio::null())

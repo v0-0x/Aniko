@@ -32,7 +32,7 @@ export async function anime(root, [id], asked) {
   const tagOf = ({ number }) => (filler.filler.includes(number) ? "filler" : filler.recap.includes(number) ? "recap" : null);
 
   const show = ({ media, found }) => {
-    document.title = media.title + " · Sabiko";
+    document.title = media.title + " · Aniko";
     found.episodes.forEach((episode) => (episode.tag = tagOf(episode)));
     const here = found.episodes.filter((episode) => episode.isHere).length + found.others.length;
     const { hasOnline } = state.app;
@@ -93,7 +93,7 @@ export async function anime(root, [id], asked) {
     if (root.isConnected && found.filler.length + found.recap.length > 0) show(page);
   }, () => {});
   return {
-    leave: () => (document.title = "Sabiko"),
+    leave: () => (document.title = "Aniko"),
     update: async () => {
       page = await load();
       kept = { torrents: kept.torrents };

@@ -159,7 +159,7 @@ pub enum BackupEvery {
 pub struct BackupSettings {
     #[serde(deserialize_with = "known")]
     pub every: BackupEvery,
-    /// Where they go. Empty: in Sabiko's own folder.
+    /// Where they go. Empty: in Aniko's own folder.
     pub dir: PathBuf,
 }
 
@@ -167,7 +167,7 @@ pub struct BackupSettings {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Screen {
-    /// In Sabiko's window.
+    /// In Aniko's window.
     #[default]
     Here,
     /// In an mpv of its own, set up as the user has it.
@@ -505,7 +505,7 @@ pub enum Downloader {
     YtDlp,
     #[serde(rename = "ffmpeg")]
     Ffmpeg,
-    /// Sabiko itself, with ffmpeg to join what comes in parts. What it can't
+    /// Aniko itself, with ffmpeg to join what comes in parts. What it can't
     /// download is for yt-dlp if that's there, or else ffmpeg.
     #[default]
     #[serde(rename = "auto", other)]
@@ -732,7 +732,6 @@ pub struct UpdateSettings {
 
 impl Default for UpdateSettings {
     fn default() -> Self {
-        // Until there's a stable version, betas are all there is.
         Self { beta: true }
     }
 }

@@ -24,7 +24,7 @@ pub struct LockScreen {
 }
 
 impl LockScreen {
-    /// Listens for as long as Sabiko runs.
+    /// Listens for as long as Aniko runs.
     pub fn watch(backend: &Arc<Backend>) {
         let backend = Arc::downgrade(backend);
         thread::spawn(move || {

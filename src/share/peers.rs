@@ -95,7 +95,7 @@ pub struct Peer {
     pub known: Known,
     /// The program's version there.
     pub version: String,
-    /// When it was last heard from since Sabiko started.
+    /// When it was last heard from since Aniko started.
     seen: Option<Instant>,
     /// When its beacon last came, and when it first answered.
     beacon_at: Option<Instant>,
@@ -496,11 +496,10 @@ pub fn clean_platform(name: &str) -> Option<String> {
     ((1..=16).contains(&name.len()) && name.bytes().all(is_word)).then(|| name.to_owned())
 }
 
-/// Which of two of Sabiko's versions is newer; `None` for another program's.
+/// Which of two versions is newer; `None` if one is no number.
 pub fn compare_versions(a: &str, b: &str) -> Option<std::cmp::Ordering> {
     let parts = |version: &str| -> Option<Vec<u32>> {
-        let parts = version.strip_suffix("-sabiko")?.split('.');
-        parts.map(|part| part.parse().ok()).collect()
+        version.split('.').map(|part| part.parse().ok()).collect()
     };
     Some(parts(a)?.cmp(&parts(b)?))
 }
@@ -633,11 +632,9 @@ mod tests {
     #[test]
     fn compares_versions() {
         use std::cmp::Ordering::{Equal, Greater, Less};
-        let compare = |a: &str, b: &str| compare_versions(&format!("{a}-sabiko"), b);
-        assert_eq!(compare("0.2.9", "0.2.10-sabiko"), Some(Less));
-        assert_eq!(compare("1.0.0", "0.9.9-sabiko"), Some(Greater));
-        assert_eq!(compare("0.1.0", "0.1.0-sabiko"), Some(Equal));
-        assert_eq!(compare("0.1.0", "2.1.0"), None);
-        assert_eq!(compare("dev", "0.1.0-sabiko"), None);
+        assert_eq!(compare_versions("3.0.9", "3.0.10"), Some(Less));
+        assert_eq!(compare_versions("3.1.0", "3.0.99"), Some(Greater));
+        assert_eq!(compare_versions("3.0.69", "3.0.69"), Some(Equal));
+        assert_eq!(compare_versions("dev", "3.0.69"), None);
     }
 }

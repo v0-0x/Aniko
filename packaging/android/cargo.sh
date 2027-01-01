@@ -8,7 +8,7 @@ abi=$1 command=$2
 : "${ANDROID_NDK_HOME:?has to say where the NDK is}"
 shift 2
 # The oldest Android the app is for: 5.1.
-export SABIKO_ANDROID_ABI=$abi SABIKO_ANDROID_API=22
+export ANIKO_ANDROID_ABI=$abi ANIKO_ANDROID_API=22
 
 case $abi in
     arm64-v8a) target=aarch64-linux-android clang=aarch64-linux-android ;;
@@ -23,7 +23,7 @@ esac
 
 tools=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64
 name=${target//-/_}
-clang=$tools/bin/$clang$SABIKO_ANDROID_API-clang
+clang=$tools/bin/$clang$ANIKO_ANDROID_API-clang
 export "CARGO_TARGET_${name^^}_LINKER=$clang"
 export "CC_$name=$clang" "CXX_$name=$clang++"
 export "AR_$name=$tools/bin/llvm-ar" "RANLIB_$name=$tools/bin/llvm-ranlib"
@@ -31,4 +31,4 @@ export "CMAKE_TOOLCHAIN_FILE_$name=$here/ndk.cmake"
 export "BINDGEN_EXTRA_CLANG_ARGS_$name=--sysroot=$tools/sysroot"
 export LIBCLANG_PATH=${LIBCLANG_PATH:-$tools/lib}
 
-exec cargo "$command" --target "$target" --bin sabiko-android --features android "$@"
+exec cargo "$command" --target "$target" --bin aniko-android --features android "$@"

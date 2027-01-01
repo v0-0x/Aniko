@@ -49,7 +49,7 @@ impl Kind {
         }
     }
 
-    /// Whether Sabiko can use them.
+    /// Whether Aniko can use them.
     pub fn is_supported(self) -> bool {
         !matches!(self, Self::CustomSource | Self::Unknown)
     }

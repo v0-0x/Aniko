@@ -1,5 +1,5 @@
 #!/bin/sh
-# Stands in for fzf, rofi and dmenu when Sabiko runs ani-cli: records what the
+# Stands in for fzf, rofi and dmenu when Aniko runs ani-cli: records what the
 # menu offers and chooses nothing.
 prompt=""
 while [ $# -gt 0 ]; do
@@ -17,5 +17,5 @@ case "$prompt" in
 	*pisode*) kind=episodes ;;
 	*) kind=other ;;
 esac
-cat >"${SABIKO_DUMP_DIR:?}/$kind.txt"
+cat >"${ANIKO_DUMP_DIR:?}/$kind.txt"
 exit 1

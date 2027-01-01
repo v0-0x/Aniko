@@ -1,5 +1,5 @@
 //! What's downloaded from a torrent at an address on this computer, for an
-//! mpv with a window of its own: it can't read from inside Sabiko.
+//! mpv with a window of its own: it can't read from inside Aniko.
 
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};

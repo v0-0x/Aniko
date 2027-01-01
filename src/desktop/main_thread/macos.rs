@@ -1,4 +1,4 @@
-//! Sabiko as an app of macOS: its menus, and what the Dock asks of it.
+//! Aniko as an app of macOS: its menus, and what the Dock asks of it.
 
 use std::sync::{Mutex, PoisonError};
 
@@ -25,7 +25,7 @@ use crate::backend::Backend;
 use crate::desktop::{Request, Wanted, Window};
 
 /// What macOS calls its own requests: `aevt`, and in it `rapp` for a click on
-/// the Dock's icon or opening Sabiko again, `odoc` for files to open with it,
+/// the Dock's icon or opening Aniko again, `odoc` for files to open with it,
 /// which are under `----`, and `quit`.
 const CORE_EVENTS: u32 = u32::from_be_bytes(*b"aevt");
 const OPEN_AGAIN: u32 = u32::from_be_bytes(*b"rapp");
@@ -206,7 +206,7 @@ impl App {
     pub fn start(events: &mut EventLoop<UserEvent>, backend: &Backend) -> eframe::Result<Self> {
         let listener = MainThreadMarker::new().map(|main| Listener::new(backend, main));
         if let Some(listener) = &listener {
-            // What Sabiko was started for is asked while it starts, right
+            // What Aniko was started for is asked while it starts, right
             // after macOS put its own answers in place.
             // SAFETY: the method is there, and takes the notification.
             unsafe {
@@ -276,7 +276,7 @@ impl Menus<'_> {
         option_h.setKeyEquivalentModifierMask(
             NSEventModifierFlags::Command | NSEventModifierFlags::Option,
         );
-        let quit = self.item("Quit Sabiko", Some(sel!(quit:)), "q");
+        let quit = self.item("Quit Aniko", Some(sel!(quit:)), "q");
         self.tell(&quit);
         let full = self.item("Enter Full Screen", Some(sel!(toggleFullScreen:)), "f");
         full.setKeyEquivalentModifierMask(
@@ -295,15 +295,15 @@ impl Menus<'_> {
         );
         let menus = [
             self.menu(
-                "Sabiko",
+                "Aniko",
                 &[
-                    self.item("About Sabiko", Some(about), ""),
+                    self.item("About Aniko", Some(about), ""),
                     line(),
                     self.shortcut("Settings…"),
                     line(),
                     service_item,
                     line(),
-                    self.item("Hide Sabiko", Some(sel!(hide:)), "h"),
+                    self.item("Hide Aniko", Some(sel!(hide:)), "h"),
                     option_h,
                     self.item("Show All", Some(sel!(unhideAllApplications:)), ""),
                     line(),

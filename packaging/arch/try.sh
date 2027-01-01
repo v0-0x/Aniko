@@ -1,5 +1,5 @@
 #!/bin/bash
-# Installs the package on an Arch that has nothing for it yet, and uses Sabiko
+# Installs the package on an Arch that has nothing for it yet, and uses Aniko
 # like a user would, on a screen that isn't there:
 #   packaging/arch/try.sh PACKAGE FOLDER
 # It opens its window, plays a video, is installed anew while it runs like an
@@ -13,7 +13,7 @@ to=$(cd "$to" && pwd)
 export DISPLAY=:77 LIBGL_ALWAYS_SOFTWARE=1
 
 picture() { import -window "${window:-root}" "$to/$1.png" || echo "::notice::no picture of $1"; }
-runs() { pgrep -x sabiko >/dev/null; }
+runs() { pgrep -x aniko >/dev/null; }
 fail() {
     echo "::error::$1"
     picture failed
@@ -21,10 +21,10 @@ fail() {
     exit 1
 }
 memory() {
-    echo "::notice::memory $1: $(($(ps -o rss= -C sabiko | head -1) / 1024)) MB"
+    echo "::notice::memory $1: $(($(ps -o rss= -C aniko | head -1) / 1024)) MB"
 }
 start() {
-    runuser -u tester -- env HOME=/home/tester XDG_RUNTIME_DIR=/home/tester/run dbus-run-session sabiko "$@"
+    runuser -u tester -- env HOME=/home/tester XDG_RUNTIME_DIR=/home/tester/run dbus-run-session aniko "$@"
 }
 packages() {
     pacman "$@" --noconfirm >pacman.txt 2>&1 || {
@@ -35,13 +35,13 @@ packages() {
 
 packages -Syu --needed
 packages -U "$package"
-! ldd /usr/bin/sabiko | grep "not found" || fail "Libraries are missing"
-# What only this needs, after the package brought all that Sabiko needs.
+! ldd /usr/bin/aniko | grep "not found" || fail "Libraries are missing"
+# What only this needs, after the package brought all that Aniko needs.
 packages -S --needed xorg-server-xvfb openbox xdotool imagemagick mesa ffmpeg
 
 useradd -m tester
 install -d -o tester -m 700 /home/tester/run
-video="/home/tester/Sabiko test 01.mkv"
+video="/home/tester/Aniko test 01.mkv"
 printf '1\n00:00:00,500 --> 00:00:50,000\nSubtitles are here\n' >subtitles.srt
 ffmpeg -v error -y -f lavfi -i testsrc2=size=1280x720:rate=24 -f lavfi -i sine=440 -i subtitles.srt \
     -t 50 -c:v libx264 -pix_fmt yuv420p -c:a aac -c:s srt "$video"
@@ -55,14 +55,14 @@ sleep 1
 start >"$to/log.txt" 2>&1 &
 for _ in $(seq 30); do
     sleep 1
-    window=$(xdotool search --name '^Sabiko$' | head -1)
+    window=$(xdotool search --name '^Aniko$' | head -1)
     [ -n "$window" ] && break
 done
-[ -n "$window" ] || fail "Sabiko opened no window"
+[ -n "$window" ] || fail "Aniko opened no window"
 # A processor draws it all here, which takes long for a large one.
 xdotool windowsize "$window" 1280 800
 sleep 6
-runs || fail "Sabiko ended by itself"
+runs || fail "Aniko ended by itself"
 picture window
 memory "with a window"
 
@@ -72,7 +72,7 @@ sleep 8
 picture video
 sleep 3
 picture later
-runs || fail "Sabiko ended when it played a video"
+runs || fail "Aniko ended when it played a video"
 memory "with a video"
 # In the middle, where the player has no buttons: over 25000 between any two
 # parts of this video, and none if it stands still.
@@ -90,7 +90,7 @@ echo "::notice::white points of the subtitles: $white"
 
 packages -U "$package"
 sleep 1
-runs || fail "Sabiko ended when it was updated"
+runs || fail "Aniko ended when it was updated"
 
 xdotool windowquit "$window"
 for _ in $(seq 15); do
@@ -100,4 +100,4 @@ for _ in $(seq 15); do
     }
     sleep 1
 done
-fail "Sabiko didn't end with its window"
+fail "Aniko didn't end with its window"

@@ -216,8 +216,8 @@ impl Look<'_> {
                 kind => kind.is_ok_and(|kind| kind.is_dir()),
             };
             if name.starts_with('.') {
-                // Hidden, but for Sabiko's own downloads.
-                let is_download = is_dir && name.starts_with(".sabiko-download-");
+                // Hidden, but for Aniko's own downloads.
+                let is_download = is_dir && name.starts_with(".aniko-download-");
                 contents.unfinished += usize::from(is_download);
                 continue;
             }

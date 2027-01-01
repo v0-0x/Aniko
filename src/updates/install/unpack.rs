@@ -8,7 +8,7 @@ use zip::ZipArchive;
 
 use crate::util::{Error, Result};
 
-/// Far more than Sabiko has.
+/// Far more than Aniko has.
 const LARGEST: u64 = 2 << 30;
 
 /// Unpacks a version, and returns the names of what's at its top. Links aren't
@@ -100,9 +100,9 @@ mod tests {
     fn programs_can_run() {
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
-        let names = unpack(archive(&["Sabiko.app/Contents/MacOS/sabiko"]), dir.path()).unwrap();
-        assert_eq!(names, ["Sabiko.app"]);
-        let program = dir.path().join("Sabiko.app/Contents/MacOS/sabiko");
+        let names = unpack(archive(&["Aniko.app/Contents/MacOS/aniko"]), dir.path()).unwrap();
+        assert_eq!(names, ["Aniko.app"]);
+        let program = dir.path().join("Aniko.app/Contents/MacOS/aniko");
         let mode = fs::metadata(program).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o755);
     }

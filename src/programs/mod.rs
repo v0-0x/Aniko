@@ -1,4 +1,4 @@
-//! The programs Sabiko uses of what's on the computer, and how to get those
+//! The programs Aniko uses of what's on the computer, and how to get those
 //! that aren't.
 
 #[cfg_attr(target_os = "android", path = "android.rs")]
@@ -74,7 +74,7 @@ impl Program {
         find_program(command).is_some()
     }
 
-    /// Whether Sabiko can install it here.
+    /// Whether Aniko can install it here.
     pub fn can_install(&self) -> bool {
         install::can_install(self.name)
     }

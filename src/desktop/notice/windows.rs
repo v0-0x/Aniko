@@ -9,8 +9,8 @@ use crate::desktop::LOGO;
 use crate::paths;
 use crate::util::windows::set_registry_text;
 
-/// What Windows knows Sabiko by here.
-const ID: &str = "Sabiko";
+/// What Windows knows Aniko by here.
+const ID: &str = "Aniko";
 
 pub fn show(
     title: &str,
@@ -36,13 +36,13 @@ pub fn show(
     toast.on_activated(clicked).show()
 }
 
-/// Says Sabiko's name and icon, also without a shortcut in the Start menu.
+/// Says Aniko's name and icon, also without a shortcut in the Start menu.
 fn introduce() -> io::Result<()> {
     let dir = paths::cache_dir();
     fs::create_dir_all(&dir)?;
-    let icon = dir.join("sabiko.png");
+    let icon = dir.join("aniko.png");
     fs::write(&icon, LOGO)?;
     let key = format!(r"Software\Classes\AppUserModelId\{ID}");
-    set_registry_text(&key, "DisplayName", "Sabiko")?;
+    set_registry_text(&key, "DisplayName", "Aniko")?;
     set_registry_text(&key, "IconUri", icon)
 }

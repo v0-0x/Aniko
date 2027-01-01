@@ -70,7 +70,7 @@ impl MainThread {
                 Err(e)
             }
         });
-        let mut app = eframe::create_native("Sabiko", options, start, &self.events);
+        let mut app = eframe::create_native("Aniko", options, start, &self.events);
         self.events.run_app_on_demand(&mut app)?;
         drop(app);
         result
@@ -83,7 +83,7 @@ impl MainThread {
             request: None,
         };
         self.events.run_app_on_demand(&mut waiting)?;
-        // Without one, the system ends Sabiko.
+        // Without one, the system ends Aniko.
         Ok(waiting.request.unwrap_or(Request::Quit))
     }
 }

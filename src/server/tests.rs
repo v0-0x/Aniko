@@ -11,7 +11,7 @@ use super::*;
 use crate::db::Db;
 use crate::settings::Settings;
 
-/// Sabiko, and what asks it for things.
+/// Aniko, and what asks it for things.
 struct Computer {
     backend: Arc<Backend>,
     address: SocketAddr,
@@ -71,8 +71,8 @@ impl Computer {
 /// What's sent without knowing the key, also by those who had the page before.
 const STRANGERS: [Headers<'static>; 4] = [
     &[],
-    &[("x-sabiko-key", "")],
-    &[("cookie", "sabiko_app=; sabiko_session=")],
+    &[("x-aniko-key", "")],
+    &[("cookie", "aniko_app=; aniko_session=")],
     &[("x-forwarded-for", "192.168.1.4")],
 ];
 
@@ -136,12 +136,12 @@ fn the_app_shows_its_key() {
         }
         assert_eq!(status(&[(guard::KEY, "guess")]), 403);
         assert_eq!(status(&[(guard::KEY, "known")]), 200);
-        assert_eq!(status(&[("cookie", "sabiko_app=known")]), 200);
+        assert_eq!(status(&[("cookie", "aniko_app=known")]), 200);
     }
     let change = json!({"playback": {"volumeBoost": true}});
     let save = |headers: Headers<'_>| phone.post("/api/settings", headers, &change).status();
     assert_eq!(save(&[]), 403);
-    let cookie = ("cookie", "sabiko_app=known");
+    let cookie = ("cookie", "aniko_app=known");
     assert_eq!(save(&[cookie, ("origin", "https://evil.example")]), 403);
     assert!(!phone.backend.settings().playback.volume_boost);
     assert_eq!(save(&[cookie]), 200);

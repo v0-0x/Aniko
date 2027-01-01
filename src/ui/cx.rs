@@ -39,7 +39,7 @@ pub enum Action {
     Control(String, String),
     /// Picks an anime to watch.
     PickAnime,
-    /// Shows what's new in Sabiko.
+    /// Shows what's new in Aniko.
     ShowNews,
 }
 

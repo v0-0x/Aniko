@@ -188,7 +188,7 @@ fn report(order: &WatchOrder, id: MediaId, edit: &Edit, note: &str, at: DateTime
     };
     let lines = |entries: &[Entry]| -> Vec<Value> { entries.iter().map(line).collect() };
     json!({
-        "sabiko": VERSION,
+        "aniko": VERSION,
         "at": at.to_rfc3339_opts(SecondsFormat::Secs, true),
         "key": order.key,
         "animeId": id,

@@ -1,4 +1,4 @@
-//! Using a hub, a server at home that everyone's Aniko or Sabiko shares: it
+//! Using a hub, a server at home that everyone's Aniko shares: it
 //! keeps the settings and lists of an account in step between its devices,
 //! and hands its AniList login to those that may have it.
 

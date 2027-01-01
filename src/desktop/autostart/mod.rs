@@ -6,6 +6,9 @@
 #[cfg_attr(windows, path = "windows.rs")]
 mod system;
 
+#[cfg(windows)]
+pub use system::take_over;
+
 use crate::util::{Error, Result};
 
 pub fn is_on() -> bool {

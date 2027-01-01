@@ -1,4 +1,4 @@
-//! News: about what's on the lists, and what Sabiko did or needs. Also on the
+//! News: about what's on the lists, and what Aniko did or needs. Also on the
 //! desktop, while the window isn't in front.
 
 use std::collections::HashMap;
@@ -88,7 +88,7 @@ pub enum List {
     /// About the user's anime and manga.
     #[default]
     Shows,
-    /// What Sabiko did or needs.
+    /// What Aniko did or needs.
     System,
 }
 

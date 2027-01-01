@@ -36,7 +36,7 @@ struct Changed {
 }
 
 /// What came from a hub, and what that is here: it knows of settings and
-/// themes that Sabiko doesn't have, which stay as they are.
+/// themes that Aniko doesn't have, which stay as they are.
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Taken {

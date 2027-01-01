@@ -1,4 +1,4 @@
-; Sabiko's installer: for the user who runs it, without an administrator.
+; Aniko's installer: for the user who runs it, without an administrator.
 ; build.ps1 gives VERSION, PARTS (the version as four numbers), FILES (the
 ; folder with what's installed) and OUT (the installer to write).
 Unicode true
@@ -8,13 +8,18 @@ Unicode true
 !include WinVer.nsh
 !include x64.nsh
 
-!define UNINSTALL "Software\Microsoft\Windows\CurrentVersion\Uninstall\Sabiko"
+!define UNINSTALL "Software\Microsoft\Windows\CurrentVersion\Uninstall\Aniko"
 !define RUN "Software\Microsoft\Windows\CurrentVersion\Run"
 !define APPROVED "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
 
-!define VIDEO "Software\Classes\Sabiko.Video"
+!define VIDEO "Software\Classes\Aniko.Video"
 
-; The kinds of files Sabiko is offered for under "Open with".
+; The Aniko of before 3.0.70, which ran in Electron, in Windows' list of
+; programs. Its updater starts this with "--updated /S --force-run".
+!define ELECTRON "29140502-c316-5a62-bc96-9626fcdd8b27"
+!define ELECTRON_UNINSTALLER "Uninstall Aniko.exe"
+
+; The kinds of files Aniko is offered for under "Open with".
 !macro EachKind DO
   !insertmacro ${DO} ".mkv"
   !insertmacro ${DO} ".mp4"
@@ -31,32 +36,32 @@ Unicode true
   !insertmacro ${DO} ".wmv"
 !macroend
 !macro Offer KIND
-  WriteRegStr HKCU "Software\Classes\${KIND}\OpenWithProgids" "Sabiko.Video" ""
+  WriteRegStr HKCU "Software\Classes\${KIND}\OpenWithProgids" "Aniko.Video" ""
 !macroend
 !macro TakeBack KIND
-  DeleteRegValue HKCU "Software\Classes\${KIND}\OpenWithProgids" "Sabiko.Video"
+  DeleteRegValue HKCU "Software\Classes\${KIND}\OpenWithProgids" "Aniko.Video"
 !macroend
 
-Name "Sabiko"
+Name "Aniko"
 OutFile "${OUT}"
 RequestExecutionLevel user
-InstallDir "$LOCALAPPDATA\Programs\Sabiko"
+InstallDir "$LOCALAPPDATA\Programs\Aniko"
 InstallDirRegKey HKCU "${UNINSTALL}" "InstallLocation"
 SetCompressor /SOLID lzma
 ManifestDPIAware true
-BrandingText "Sabiko ${VERSION}"
+BrandingText "Aniko ${VERSION}"
 
 VIProductVersion "${PARTS}"
-VIAddVersionKey "ProductName" "Sabiko"
-VIAddVersionKey "FileDescription" "Sabiko Setup"
+VIAddVersionKey "ProductName" "Aniko"
+VIAddVersionKey "FileDescription" "Aniko Setup"
 VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "ProductVersion" "${VERSION}"
 VIAddVersionKey "LegalCopyright" "GPL-3.0-or-later"
 
-!define MUI_ICON "sabiko.ico"
-!define MUI_UNICON "sabiko.ico"
+!define MUI_ICON "aniko.ico"
+!define MUI_UNICON "aniko.ico"
 !define MUI_ABORTWARNING
-!define MUI_FINISHPAGE_RUN "$INSTDIR\Sabiko.exe"
+!define MUI_FINISHPAGE_RUN "$INSTDIR\Aniko.exe"
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
@@ -64,15 +69,20 @@ VIAddVersionKey "LegalCopyright" "GPL-3.0-or-later"
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"
 
-; Waits until Sabiko has ended: its files can't be written while it runs.
-!macro WaitForSabiko UN
-Function ${UN}WaitForSabiko
+; Waits until Aniko has ended: its files can't be written while it runs. An
+; update comes while it still ends.
+!macro WaitForAniko UN
+Function ${UN}WaitForAniko
+  StrCpy $1 0
   again:
-  IfFileExists "$INSTDIR\Sabiko.exe" 0 done
+  IfFileExists "$INSTDIR\Aniko.exe" 0 done
   ClearErrors
-  FileOpen $0 "$INSTDIR\Sabiko.exe" a
+  FileOpen $0 "$INSTDIR\Aniko.exe" a
   IfErrors 0 closed
-  MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Sabiko is running. Quit it first: with a right click on its icon in the taskbar's corner, or by closing its window." /SD IDCANCEL IDRETRY again
+  IntOp $1 $1 + 1
+  Sleep 500
+  IntCmp $1 20 0 again
+  MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Aniko is running. Quit it first: with a right click on its icon in the taskbar's corner, or by closing its window." /SD IDCANCEL IDRETRY again
   SetErrorLevel 2
   Quit
   closed:
@@ -80,41 +90,60 @@ Function ${UN}WaitForSabiko
   done:
 FunctionEnd
 !macroend
-!insertmacro WaitForSabiko ""
-!insertmacro WaitForSabiko "un."
+!insertmacro WaitForAniko ""
+!insertmacro WaitForAniko "un."
 
 Function .onInit
   ${IfNot} ${RunningX64}
   ${OrIfNot} ${AtLeastWin10}
-    MessageBox MB_OK|MB_ICONSTOP "Sabiko needs a 64-bit Windows 10 or 11." /SD IDOK
+    MessageBox MB_OK|MB_ICONSTOP "Aniko needs a 64-bit Windows 10 or 11." /SD IDOK
     SetErrorLevel 3
     Quit
+  ${EndIf}
+  ; In the other one's place, unless it's told where.
+  ReadRegStr $0 HKCU "Software\${ELECTRON}" "InstallLocation"
+  ${If} $0 != ""
+  ${AndIf} $INSTDIR == "$LOCALAPPDATA\Programs\Aniko"
+    StrCpy $INSTDIR $0
+  ${EndIf}
+FunctionEnd
+
+; Its data stays, and is copied when Aniko first starts.
+Function RemoveElectron
+  ReadRegStr $0 HKCU "Software\${ELECTRON}" "InstallLocation"
+  ${If} $0 != ""
+  ${AndIf} ${FileExists} "$0\${ELECTRON_UNINSTALLER}"
+    InitPluginsDir
+    CopyFiles /SILENT "$0\${ELECTRON_UNINSTALLER}" "$PLUGINSDIR\electron.exe"
+    ExecWait '"$PLUGINSDIR\electron.exe" /S /currentuser --updated _?=$0'
+    Delete "$0\${ELECTRON_UNINSTALLER}"
   ${EndIf}
 FunctionEnd
 
 Section
-  Call WaitForSabiko
+  Call WaitForAniko
+  Call RemoveElectron
   SetOutPath "$INSTDIR"
   File /r "${FILES}\*.*"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
-  CreateShortcut "$SMPROGRAMS\Sabiko.lnk" "$INSTDIR\Sabiko.exe"
+  CreateShortcut "$SMPROGRAMS\Aniko.lnk" "$INSTDIR\Aniko.exe"
   ; An update leaves it away if the user did.
   ReadRegStr $0 HKCU "${UNINSTALL}" "DisplayVersion"
   ${If} $0 == ""
-    CreateShortcut "$DESKTOP\Sabiko.lnk" "$INSTDIR\Sabiko.exe"
+    CreateShortcut "$DESKTOP\Aniko.lnk" "$INSTDIR\Aniko.exe"
   ${EndIf}
 
   WriteRegStr HKCU "${VIDEO}" "" "Video"
-  WriteRegStr HKCU "${VIDEO}\DefaultIcon" "" "$INSTDIR\Sabiko.exe,0"
-  WriteRegStr HKCU "${VIDEO}\shell\open\command" "" '"$INSTDIR\Sabiko.exe" "%1"'
+  WriteRegStr HKCU "${VIDEO}\DefaultIcon" "" "$INSTDIR\Aniko.exe,0"
+  WriteRegStr HKCU "${VIDEO}\shell\open\command" "" '"$INSTDIR\Aniko.exe" "%1"'
   !insertmacro EachKind Offer
   ; Explorer keeps pictures of icons: it has to look at them again.
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
 
-  WriteRegStr HKCU "${UNINSTALL}" "DisplayName" "Sabiko"
+  WriteRegStr HKCU "${UNINSTALL}" "DisplayName" "Aniko"
   WriteRegStr HKCU "${UNINSTALL}" "DisplayVersion" "${VERSION}"
-  WriteRegStr HKCU "${UNINSTALL}" "DisplayIcon" "$INSTDIR\Sabiko.exe"
-  WriteRegStr HKCU "${UNINSTALL}" "Publisher" "Sabiko"
+  WriteRegStr HKCU "${UNINSTALL}" "DisplayIcon" "$INSTDIR\Aniko.exe"
+  WriteRegStr HKCU "${UNINSTALL}" "Publisher" "Aniko"
   WriteRegStr HKCU "${UNINSTALL}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${UNINSTALL}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegStr HKCU "${UNINSTALL}" "QuietUninstallString" '"$INSTDIR\Uninstall.exe" /S'
@@ -124,27 +153,34 @@ Section
   WriteRegDWORD HKCU "${UNINSTALL}" "EstimatedSize" $0
 
   ; Started at login: from where it is now.
-  ReadRegStr $0 HKCU "${RUN}" "Sabiko"
+  ReadRegStr $0 HKCU "${RUN}" "Aniko"
   ${If} $0 != ""
-    WriteRegStr HKCU "${RUN}" "Sabiko" '"$INSTDIR\Sabiko.exe" --background'
+    WriteRegStr HKCU "${RUN}" "Aniko" '"$INSTDIR\Aniko.exe" --background'
+  ${EndIf}
+
+  ${GetParameters} $0
+  ClearErrors
+  ${GetOptions} $0 "--force-run" $1
+  ${IfNot} ${Errors}
+    Exec '"$INSTDIR\Aniko.exe"'
   ${EndIf}
 SectionEnd
 
 ; The library, settings and history stay, in %APPDATA%\Sabiko.
 Section "Uninstall"
-  Call un.WaitForSabiko
-  Delete "$INSTDIR\Sabiko.exe"
+  Call un.WaitForAniko
+  Delete "$INSTDIR\Aniko.exe"
   Delete "$INSTDIR\*.dll"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir /r "$INSTDIR\licenses"
   RMDir /r "$INSTDIR\update.new"
   RMDir /r "$INSTDIR\update.old"
   RMDir "$INSTDIR"
-  Delete "$SMPROGRAMS\Sabiko.lnk"
-  Delete "$DESKTOP\Sabiko.lnk"
-  DeleteRegValue HKCU "${RUN}" "Sabiko"
-  DeleteRegValue HKCU "${APPROVED}" "Sabiko"
-  DeleteRegKey HKCU "Software\Classes\AppUserModelId\Sabiko"
+  Delete "$SMPROGRAMS\Aniko.lnk"
+  Delete "$DESKTOP\Aniko.lnk"
+  DeleteRegValue HKCU "${RUN}" "Aniko"
+  DeleteRegValue HKCU "${APPROVED}" "Aniko"
+  DeleteRegKey HKCU "Software\Classes\AppUserModelId\Aniko"
   DeleteRegKey HKCU "${UNINSTALL}"
   DeleteRegKey HKCU "${VIDEO}"
   !insertmacro EachKind TakeBack

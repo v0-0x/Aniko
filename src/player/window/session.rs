@@ -172,13 +172,13 @@ impl Player {
             ("input-vo-keyboard", "no"),
             ("ytdl", "no"),
             ("idle", "yes"),
-            ("audio-client-name", "sabiko"),
+            ("audio-client-name", "aniko"),
             // Without a sound card, videos still play.
             ("audio-fallback-to-null", "yes"),
             // Subtitle files next to the video, named like it.
             ("sub-auto", "fuzzy"),
             ("sub-font-provider", "auto"),
-            // Sabiko's own, for those that name none.
+            // Aniko's own, for those that name none.
             ("sub-font", "Inter Subtitles"),
             ("sub-bold", "yes"),
             ("sub-fonts-dir", &fonts),
@@ -194,7 +194,7 @@ impl Player {
             move || ui.request_repaint()
         };
         // Like `scale=bilinear,hwdec=no`: to find out what's wrong with a picture.
-        let extra = std::env::var("SABIKO_MPV_OPTIONS").unwrap_or_default();
+        let extra = std::env::var("ANIKO_MPV_OPTIONS").unwrap_or_default();
         let extra = extra.split(',').filter_map(|option| option.split_once('='));
         let options: Vec<_> = options.into_iter().chain(extra).collect();
         let mut mpv = Mpv::new(&options, Box::new(wake.clone()))?;

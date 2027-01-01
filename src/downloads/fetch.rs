@@ -1,4 +1,4 @@
-//! Saving a stream: Sabiko downloads files and streams in parts itself, so
+//! Saving a stream: Aniko downloads files and streams in parts itself, so
 //! that they go on where they were cut off. yt-dlp does as much for what's
 //! left; ffmpeg starts over.
 
@@ -273,7 +273,7 @@ fn lines(from: Option<impl Read>, mut read: impl FnMut(&str)) {
 const TRIES: &str = "20";
 
 static YT_DLP_PROGRESS: LazyLock<Regex> =
-    LazyLock::new(|| regex(r"^SABIKO\|\s*([\d.]+)%\|([^|]*)\|(.*)$"));
+    LazyLock::new(|| regex(r"^ANIKO\|\s*([\d.]+)%\|([^|]*)\|(.*)$"));
 
 static YT_DLP_PARTS: LazyLock<Regex> = LazyLock::new(|| regex(r"Total fragments: (\d+)"));
 /// It tries to get one for the last time.
@@ -299,10 +299,10 @@ fn with_yt_dlp(job: &Job<'_>, program: &Path, video: &str) -> Fetched<PathBuf> {
         // By itself it leaves out what it can't get, and says it went well.
         .arg("--no-skip-unavailable-fragments")
         .args(["--merge-output-format", "mp4", "--progress-template"])
-        .arg("download:SABIKO|%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s")
+        .arg("download:ANIKO|%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s")
         .arg("-o")
         .arg(to.to_string_lossy().replace('%', "%%"));
-    // It doesn't look where Sabiko does.
+    // It doesn't look where Aniko does.
     if let Some(ffmpeg) = find_program("ffmpeg") {
         command.arg("--ffmpeg-location").arg(ffmpeg);
     }
@@ -382,7 +382,7 @@ fn read_yt_dlp(line: &str) -> Option<(f32, String, String)> {
 /// Joins the parts of a stream that are all here.
 fn join(job: &Job<'_>, program: &Path, index: &Path) -> Fetched<PathBuf> {
     let video = job.dir.join("video.mp4");
-    // Another ffmpeg may still be at one that was killed with Sabiko.
+    // Another ffmpeg may still be at one that was killed with Aniko.
     let _ = fs::remove_file(&video);
     job.downloads.update(job.run, |d| {
         d.clear_pace();
@@ -608,10 +608,10 @@ mod tests {
     #[test]
     fn reads_what_yt_dlp_says() {
         assert_eq!(
-            read_yt_dlp("SABIKO|  12.5%|  3.20MiB/s|00:42"),
+            read_yt_dlp("ANIKO|  12.5%|  3.20MiB/s|00:42"),
             Some((0.125, "3.20MiB/s".into(), "00:42".into()))
         );
-        let unknown = read_yt_dlp("SABIKO|0.0%|Unknown B/s|Unknown").unwrap();
+        let unknown = read_yt_dlp("ANIKO|0.0%|Unknown B/s|Unknown").unwrap();
         assert_eq!(unknown, (0.0, String::new(), String::new()));
         assert_eq!(read_yt_dlp("[hlsnative] Total fragments: 5"), None);
     }

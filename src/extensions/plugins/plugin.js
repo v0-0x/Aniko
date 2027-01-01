@@ -1,8 +1,8 @@
 // What plugins find besides what every extension does: `$ui` with its context,
 // `$app`, and what was allowed of `$anilist` and `$database`. `host` is
-// Sabiko's side of it.
+// Aniko's side of it.
 //
-// Returns what Sabiko calls: to start, on an event of the window, and when
+// Returns what Aniko calls: to start, on an event of the window, and when
 // something happened in the app.
 (function (host) {
     "use strict"
@@ -354,7 +354,7 @@
 
     // --- the parts of the context ----------------------------------------------------------------
 
-    /** Has any function there is, which does nothing: for what Sabiko lacks. */
+    /** Has any function there is, which does nothing: for what Aniko lacks. */
     const nothing = () =>
         new Proxy({}, { get: (_, name) => (name === "then" ? undefined : () => Promise.resolve(undefined)) })
 
@@ -646,7 +646,7 @@
         }
     }
 
-    // --- what Sabiko calls -----------------------------------------------------------------------------------
+    // --- what Aniko calls -----------------------------------------------------------------------------------
 
     const byId = (all, id) => all.find(one => one.id === id)
     const on = {

@@ -20,7 +20,7 @@ pub fn usual_folders() -> Vec<PathBuf> {
 /// Nothing opens a window by itself here.
 pub fn hide(_: &mut Command) {}
 
-/// What's meant for Sabiko, like Ctrl+C in a terminal, isn't for it.
+/// What's meant for Aniko, like Ctrl+C in a terminal, isn't for it.
 pub fn set_apart(command: &mut Command) {
     command.process_group(0);
 }
@@ -35,7 +35,7 @@ pub fn open(folder: &Path) -> std::io::Result<()> {
     super::detach(Command::new(program).arg(folder))
 }
 
-/// Has a program stop when Sabiko is killed, and can't stop it any more.
+/// Has a program stop when Aniko is killed, and can't stop it any more.
 #[cfg(target_os = "linux")]
 fn end_with_parent(command: &mut Command) {
     let ask = || {

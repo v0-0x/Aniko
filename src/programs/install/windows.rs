@@ -49,7 +49,7 @@ pub fn install(backend: &Backend, program: &'static str) -> Result<()> {
     }
 }
 
-/// Removes what was left when Sabiko ended before it was done.
+/// Removes what was left when Aniko ended before it was done.
 fn sweep(dir: &Path) {
     for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
         if entry.file_name().to_string_lossy().starts_with("part-") {

@@ -191,7 +191,7 @@ fn group(ui: &mut egui::Ui, cx: &mut Cx<'_>, name: &str, all: &[&Download], is_h
 fn row(ui: &mut egui::Ui, cx: &mut Cx<'_>, download: &Download, is_here: bool) -> Option<Act> {
     let acts = Act::of(download).iter();
     // What's on another computer's list is for that one to take off, and an
-    // older Sabiko there can't pause.
+    // older Aniko there can't pause.
     let acts = acts.filter(|act| is_here || !matches!(act, Act::Remove | Act::Pause));
     let acts: Vec<Act> = acts.copied().collect();
     let mut act = None;

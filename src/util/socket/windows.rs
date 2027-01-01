@@ -18,7 +18,7 @@ use windows_sys::Win32::System::Threading::{CreateEventW, INFINITE, WaitForSingl
 
 use crate::util::windows::check;
 
-/// Where a program that Sabiko starts can listen, with a folder only it uses.
+/// Where a program that Aniko starts can listen, with a folder only it uses.
 pub fn address(dir: &Path) -> PathBuf {
     let name = dir.file_name().unwrap_or_default();
     Path::new(r"\\.\pipe").join(name)
@@ -153,7 +153,7 @@ mod tests {
 
     #[test]
     fn writes_while_it_reads() {
-        let address = PathBuf::from(format!(r"\\.\pipe\sabiko-test-{}", std::process::id()));
+        let address = PathBuf::from(format!(r"\\.\pipe\aniko-test-{}", std::process::id()));
         let mut there = listen(&address);
         let mut here = connect(&address, None).unwrap();
         // SAFETY: the handle is open.
@@ -173,7 +173,7 @@ mod tests {
 
     #[test]
     fn gives_up_waiting() {
-        let address = PathBuf::from(format!(r"\\.\pipe\sabiko-late-{}", std::process::id()));
+        let address = PathBuf::from(format!(r"\\.\pipe\aniko-late-{}", std::process::id()));
         let _there = listen(&address);
         let mut here = connect(&address, Some(Duration::from_millis(50))).unwrap();
         let error = here.read(&mut [0; 4]).unwrap_err();

@@ -1,4 +1,4 @@
-//! What Sabiko serves: to the user's other computers and TVs while it shares
+//! What Aniko serves: to the user's other computers and TVs while it shares
 //! with them, and in the app for Android the page that this shows.
 
 mod api;

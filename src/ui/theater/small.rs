@@ -131,7 +131,7 @@ impl Theater {
         };
         let builder = ViewportBuilder::default()
             .with_title(TITLE)
-            .with_app_id("sabiko")
+            .with_app_id("aniko")
             .with_position(opened.at)
             .with_inner_size(opened.size)
             .with_min_inner_size(SMALLEST)

@@ -219,7 +219,7 @@ impl Default for Progress {
     }
 }
 
-/// What a player says later, as Sabiko wasn't there or doesn't know its video
+/// What a player says later, as Aniko wasn't there or doesn't know its video
 /// any more.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]

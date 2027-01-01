@@ -253,7 +253,7 @@ pub fn download(
 pub fn go_on(backend: &Arc<Backend>) {
     let is_running = std::mem::replace(&mut backend.manga_downloads.queue().is_running, true);
     if !is_running {
-        // It may take long, and mustn't keep Sabiko from ending.
+        // It may take long, and mustn't keep Aniko from ending.
         let backend = Arc::downgrade(backend);
         thread::spawn(move || {
             while let Some(backend) = backend.upgrade()
@@ -313,7 +313,7 @@ fn save_chapter(backend: &Backend, job: &Job) -> Result<()> {
 
 /// The start of the names of folders with a chapter's pages. What else there
 /// is of it tells the chapters apart.
-const PAGES: &str = ".sabiko-chapter-";
+const PAGES: &str = ".aniko-chapter-";
 
 /// The pages of a chapter that are here, each in a file of its own.
 struct Kept {

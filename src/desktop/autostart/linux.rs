@@ -10,7 +10,7 @@ fn file() -> PathBuf {
     let config = env::var_os("XDG_CONFIG_HOME").filter(|dir| !dir.is_empty());
     config
         .map_or_else(|| paths::home().join(".config"), PathBuf::from)
-        .join("autostart/sabiko.desktop")
+        .join("autostart/aniko.desktop")
 }
 
 pub fn is_on() -> bool {
@@ -47,10 +47,10 @@ fn entry(program: &Path) -> String {
     [
         "[Desktop Entry]",
         "Type=Application",
-        "Name=Sabiko",
-        "Comment=Sabiko in the background",
+        "Name=Aniko",
+        "Comment=Aniko in the background",
         &format!("Exec=\"{quoted}\" {IN_BACKGROUND}"),
-        "Icon=sabiko",
+        "Icon=aniko",
         "Terminal=false",
         "X-GNOME-Autostart-enabled=true",
         "",
@@ -64,8 +64,8 @@ mod tests {
 
     #[test]
     fn quotes_the_program() {
-        let entry = entry(Path::new("/opt/100% me/$a/sabiko"));
-        let line = r#"Exec="/opt/100%% me/\\$a/sabiko" --background"#;
+        let entry = entry(Path::new("/opt/100% me/$a/aniko"));
+        let line = r#"Exec="/opt/100%% me/\\$a/aniko" --background"#;
         assert!(entry.lines().any(|l| l == line), "{entry}");
     }
 }

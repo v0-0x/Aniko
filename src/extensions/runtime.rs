@@ -47,7 +47,7 @@ impl Deadline {
         self.0.set(Instant::now() + RUN_TIMEOUT);
     }
 
-    /// Does something of Sabiko's meanwhile, which doesn't count.
+    /// Does something of Aniko's meanwhile, which doesn't count.
     pub fn outside<T>(&self, work: impl FnOnce() -> T) -> T {
         let started = Instant::now();
         let done = work();

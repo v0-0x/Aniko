@@ -1,4 +1,6 @@
-//! Where Sabiko keeps its files.
+//! Where Aniko keeps its files: in folders called Sabiko, the name this program
+//! had before it took the place of the Electron Aniko, whose own folder stays as
+//! it was.
 
 use std::path::{Path, PathBuf};
 use std::{env, fs};
@@ -9,7 +11,7 @@ use std::{env, fs};
 #[cfg_attr(windows, path = "windows.rs")]
 mod system;
 
-/// Sabiko's data folder: `$SABIKO_DATA_DIR`, or the system's usual place
+/// Aniko's data folder: `$SABIKO_DATA_DIR`, or the system's usual place
 /// (`~/.local/share/sabiko` on Linux, `%APPDATA%\Sabiko` on Windows).
 pub fn data_dir() -> PathBuf {
     env_dir("SABIKO_DATA_DIR").unwrap_or_else(|| system::data("Sabiko"))
@@ -20,13 +22,13 @@ pub fn image_cache_dir() -> PathBuf {
     data_dir().join("images")
 }
 
-/// The programs Sabiko installed for itself, where there are no packages.
+/// The programs Aniko installed for itself, where there are no packages.
 #[cfg(any(windows, target_os = "macos"))]
 pub fn programs_dir() -> PathBuf {
     data_dir().join("bin")
 }
 
-/// What Sabiko can make again, large things among it.
+/// What Aniko can make again, large things among it.
 pub fn cache_dir() -> PathBuf {
     system::cache()
 }

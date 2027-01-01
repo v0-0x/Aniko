@@ -1,4 +1,4 @@
-//! Newer versions of Sabiko: finds them on GitHub, and installs them.
+//! Newer versions of Aniko: finds them on GitHub, and installs them.
 //!
 //! A version is a commit: the newest release's, betas among them if the user
 //! wants those. Each system has releases of its own, with files to put in the
@@ -20,12 +20,12 @@ use crate::notifications;
 use crate::util::{Error, Result, unix_now};
 
 /// This build, as the package's build script says.
-pub const VERSION: &str = match option_env!("SABIKO_VERSION") {
+pub const VERSION: &str = match option_env!("ANIKO_VERSION") {
     Some(version) => version,
     None => env!("CARGO_PKG_VERSION"),
 };
 /// The commit it was built from, if known.
-pub const COMMIT: &str = match option_env!("SABIKO_COMMIT") {
+pub const COMMIT: &str = match option_env!("ANIKO_COMMIT") {
     Some(commit) => commit,
     None => "",
 };
@@ -36,7 +36,7 @@ const PAUSE: Duration = Duration::from_secs(6 * 3600);
 /// The version put off with Later.
 const LATER: &str = "updates:later";
 
-/// A build of Sabiko.
+/// A build of Aniko.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Version {
     pub number: String,
@@ -80,7 +80,7 @@ pub enum Stage {
     Idle,
     Downloading,
     Installing,
-    /// Installed: Sabiko has to start again.
+    /// Installed: Aniko has to start again.
     Ready,
     Failed,
 }
@@ -106,7 +106,7 @@ pub struct Status {
     pub message: String,
     /// The last lines the programs printed.
     pub log: Vec<String>,
-    /// To run in a terminal, where Sabiko can't do it itself.
+    /// To run in a terminal, where Aniko can't do it itself.
     pub command: String,
 }
 
@@ -139,7 +139,7 @@ impl Updates {
     }
 }
 
-/// Looks for newer versions, for as long as Sabiko runs.
+/// Looks for newer versions, for as long as Aniko runs.
 pub fn start(backend: &Arc<Backend>) {
     let backend = Arc::downgrade(backend);
     let work = move || {
@@ -444,6 +444,6 @@ mod tests {
         let e = find(&github, &PACKAGE, &here(), true).unwrap_err();
         let (what, hint) = e.explain();
         assert!(what.contains("404"), "{what}");
-        assert!(hint.contains("gh auth login"), "{hint}");
+        assert!(hint.contains("/releases"), "{hint}");
     }
 }

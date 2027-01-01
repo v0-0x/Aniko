@@ -1,11 +1,11 @@
-# Tests Sabiko on a Mac, and makes its app: a disk image and a zip for both
+# Tests Aniko on a Mac, and makes its app: a disk image and a zip for both
 # kinds of Mac.
 #
 # A Mac's minutes cost ten times as much as others': it only runs for commits
 # whose message has [build] in it (or [build macos], for this alone), or by
 # hand, and then makes an app that's only for this kind of Mac and not made
 # fast, which takes a fraction of the time. One with [release] in it makes and publishes the real one as a beta,
-# tagged macos-v0.1.<commits>; with [stable] in it too, for everyone. The
+# tagged macos-v3.0.<number>; with [stable] in it too, for everyone. The
 # newest 10 of each are kept.
 name: macOS
 
@@ -51,7 +51,7 @@ jobs:
       MACOSX_DEPLOYMENT_TARGET: "13.0"
       HOMEBREW_NO_AUTO_UPDATE: "1"
       HOMEBREW_NO_INSTALL_CLEANUP: "1"
-      APP: dist/Sabiko.app
+      APP: dist/Aniko.app
     steps:
       # The version counts the commits.
       - uses: actions/checkout@v4
@@ -66,7 +66,7 @@ jobs:
           PUBLISH: ${{ inputs.publish }}
           STABLE: ${{ inputs.stable }}
         run: |
-          version="0.1.$(git rev-list --count HEAD)"
+          version="$(packaging/version.sh)"
           publish=false stable=false
           if [ "$PUBLISH" = true ] || [[ $MESSAGE == *'[release]'* ]]; then publish=true; fi
           if [ "$STABLE" = true ] || [[ $MESSAGE == *'[stable]'* ]]; then stable=true; fi
@@ -74,13 +74,13 @@ jobs:
           if [ $publish = false ]; then kind=arm64-try; fi
           {
             echo "version=$version"
-            echo "name=Sabiko-$version-macos-$kind"
+            echo "name=Aniko-$version-macos-$kind"
             echo "publish=$publish"
             echo "stable=$stable"
           } >> "$GITHUB_OUTPUT"
           {
-            echo "SABIKO_VERSION=$version"
-            echo "SABIKO_COMMIT=$GITHUB_SHA"
+            echo "ANIKO_VERSION=$version"
+            echo "ANIKO_COMMIT=$GITHUB_SHA"
           } >> "$GITHUB_ENV"
 
       - name: Set up Rust
@@ -146,7 +146,7 @@ jobs:
           fi
           tail -5 test.txt
 
-      # Whether what Sabiko installs for its users is still where it was, and
+      # Whether what Aniko installs for its users is still where it was, and
       # runs. Others can break that, so it doesn't stop the rest.
       - name: Install the programs it uses
         if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
@@ -177,19 +177,19 @@ jobs:
           if [ "$PUBLISH" = true ]; then
             build --release --target aarch64-apple-darwin
             build --release --target x86_64-apple-darwin
-            programs=(target/{aarch64,x86_64}-apple-darwin/release/sabiko)
+            programs=(target/{aarch64,x86_64}-apple-darwin/release/aniko)
           else
             build
-            programs=(target/debug/sabiko)
+            programs=(target/debug/aniko)
           fi
-          packaging/macos/app.sh "$SABIKO_VERSION" libmpv/libmpv.2.dylib dist --release "${programs[@]}"
-          lipo -archs "$APP/Contents/MacOS/sabiko"
+          packaging/macos/app.sh "$ANIKO_VERSION" libmpv/libmpv.2.dylib dist --release "${programs[@]}"
+          lipo -archs "$APP/Contents/MacOS/aniko"
           if [ "$PUBLISH" = true ]; then
-            lipo "$APP/Contents/MacOS/sabiko" -verify_arch arm64 x86_64
+            lipo "$APP/Contents/MacOS/aniko" -verify_arch arm64 x86_64
           fi
           lipo "$APP/Contents/Frameworks/libmpv.2.dylib" -verify_arch arm64 x86_64
           ls -l dist "$APP/Contents"/*
-          otool -L "$APP/Contents/MacOS/sabiko"
+          otool -L "$APP/Contents/MacOS/aniko"
 
       # A video with sound and subtitles, made by the ffmpeg it installed.
       - name: Try the app
@@ -200,8 +200,8 @@ jobs:
           test -x "$ffmpeg" || { brew install --quiet ffmpeg; ffmpeg=ffmpeg; }
           printf '1\n00:00:00,500 --> 00:00:40,000\nSubtitles are here\n' > subtitles.srt
           "$ffmpeg" -v error -y -f lavfi -i testsrc2=size=1280x720:rate=24 -f lavfi -i sine=440 -i subtitles.srt \
-            -t 40 -c:v libx264 -pix_fmt yuv420p -c:a aac -c:s srt -metadata:s:s:0 language=eng "Sabiko test 01.mkv"
-          packaging/macos/try.sh "$APP" "Sabiko test 01.mkv" pictures
+            -t 40 -c:v libx264 -pix_fmt yuv420p -c:a aac -c:s srt -metadata:s:s:0 language=eng "Aniko test 01.mkv"
+          packaging/macos/try.sh "$APP" "Aniko test 01.mkv" pictures
 
       # Small ones, for those who can read the log but not download files.
       - name: Put its pictures in the log
@@ -226,7 +226,7 @@ jobs:
         if: always()
         with:
           name: ${{ steps.version.outputs.name }}
-          path: dist/Sabiko-*
+          path: dist/Aniko-*
           compression-level: 0
           if-no-files-found: ignore
 
@@ -238,16 +238,16 @@ jobs:
           NAME: ${{ steps.version.outputs.name }}
           STABLE: ${{ steps.version.outputs.stable }}
         run: |
-          tag="macos-v$SABIKO_VERSION" title="Sabiko $SABIKO_VERSION for macOS" beta=()
+          tag="macos-v$ANIKO_VERSION" title="Aniko $ANIKO_VERSION for macOS" beta=()
           if [ "$STABLE" = false ]; then
-            title="Sabiko $SABIKO_VERSION beta for macOS" beta=(--prerelease)
+            title="Aniko $ANIKO_VERSION beta for macOS" beta=(--prerelease)
           fi
           cat > notes.md <<EOF
           For macOS 13 Ventura or newer, on Apple silicon and Intel Macs.
 
-          Open **$NAME.dmg** and drag Sabiko to Applications. The zip has the same app: updates from inside Sabiko use it.
+          Open **$NAME.dmg** and drag Aniko to Applications. The zip has the same app: updates from inside Aniko use it.
 
-          Apple hasn't checked Sabiko (that takes a paid account), so macOS asks the first time. Open it once, then go to **System Settings › Privacy & Security** and click **Open Anyway**. On macOS 13 and 14, Control-click Sabiko in Applications and choose **Open** instead. Or run \`xattr -dr com.apple.quarantine /Applications/Sabiko.app\` in Terminal.
+          Apple hasn't checked Aniko (that takes a paid account), so macOS asks the first time. Open it once, then go to **System Settings › Privacy & Security** and click **Open Anyway**. On macOS 13 and 14, Control-click Aniko in Applications and choose **Open** instead. Or run \`xattr -dr com.apple.quarantine /Applications/Aniko.app\` in Terminal.
           EOF
           gh release create "$tag" "dist/$NAME.dmg" "dist/$NAME.zip" --target "$GITHUB_SHA" \
             --title "$title" --notes-file notes.md --latest=false "${beta[@]}"

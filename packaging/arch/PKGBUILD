@@ -1,11 +1,11 @@
-# Sabiko, built from the checkout this file is in:
+# Aniko, built from the checkout this file is in:
 #     cd packaging/arch && makepkg -si
-pkgname=sabiko-git
-pkgver=0.1.0
+pkgname=aniko
+pkgver=3.0.0
 pkgrel=1
-pkgdesc="Anime library with AniList and a built-in mpv player: Aniko rebuilt in Rust (beta)"
+pkgdesc="Anime library with AniList, a built-in mpv player, online sources, torrents and manga"
 arch=('x86_64' 'aarch64')
-url="https://github.com/v0-0x/anikorust"
+url="https://github.com/v0-0x/Aniko"
 license=('GPL-3.0-or-later')
 # The window loads its libraries for X11 and Wayland once it runs.
 depends=('mpv' 'libglvnd' 'hicolor-icon-theme' 'xdg-utils' 'gcc-libs'
@@ -19,28 +19,34 @@ optdepends=(
     'transmission-cli: another torrent client'
     'chromium: extensions that need a browser'
     'xdg-desktop-portal: choosing library folders'
-    'polkit: installing updates from inside Sabiko'
-    'github-cli: updates while the repository is private'
+    'polkit: installing updates from inside Aniko'
 )
-provides=('sabiko')
-conflicts=('sabiko')
+# The names it had before.
+provides=('sabiko' 'sabiko-git' 'nyakuro' 'kumo')
+conflicts=('sabiko' 'sabiko-git' 'nyakuro' 'kumo')
+replaces=('sabiko' 'sabiko-git' 'nyakuro' 'kumo')
 # SQLite is compiled in; makepkg's flags for C break its link-time optimization.
 options=('!lto' '!debug')
 
 _root="$(realpath "${startdir}/../..")"
 
-# Which commit this is: an update from inside Sabiko says so, as what it
+# Which commit this is: an update from inside Aniko says so, as what it
 # downloads has no .git.
-_commit="${SABIKO_COMMIT:-$(git -C "${_root}" rev-parse HEAD 2>/dev/null)}"
-_version="${SABIKO_VERSION:-0.1.$(git -C "${_root}" rev-list --count HEAD 2>/dev/null)}"
+_commit="${ANIKO_COMMIT:-$(git -C "${_root}" rev-parse HEAD 2>/dev/null)}"
+_version="${ANIKO_VERSION:-$("${_root}/packaging/version.sh")}"
 
 pkgver() {
-    printf '%s' "${_version%.}"
+    printf '%s' "${_version}"
 }
 
 build() {
     cd "${_root}"
-    export SABIKO_COMMIT="${_commit}" SABIKO_VERSION="${_version}"
+    export ANIKO_COMMIT="${_commit}" ANIKO_VERSION="${_version}"
+    # An Aniko of before 3.0.70 builds its update itself, on the user's
+    # computer: that takes long enough without the last bit of speed.
+    if [[ ! -e .git ]]; then
+        export CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
+    fi
     cargo build --release --locked --target-dir "${srcdir}/target"
 }
 
@@ -52,14 +58,15 @@ check() {
 package() {
     cd "${_root}"
     # It doesn't start with an older one than it was built with.
-    depends+=("glibc>=$(objdump -T "${srcdir}/target/release/sabiko" |
+    depends+=("glibc>=$(objdump -T "${srcdir}/target/release/aniko" |
         grep -oP 'GLIBC_\K[0-9.]+' | sort -Vu | tail -1)")
-    install -Dm755 "${srcdir}/target/release/sabiko" "${pkgdir}/usr/bin/sabiko"
-    install -Dm644 packaging/sabiko.desktop -t "${pkgdir}/usr/share/applications"
-    install -Dm644 packaging/icons/sabiko.svg -t "${pkgdir}/usr/share/icons/hicolor/scalable/apps"
+    install -Dm755 "${srcdir}/target/release/aniko" "${pkgdir}/usr/bin/aniko"
+    install -Dm644 packaging/aniko.desktop -t "${pkgdir}/usr/share/applications"
+    install -Dm644 packaging/icons/aniko.svg -t "${pkgdir}/usr/share/icons/hicolor/scalable/apps"
     local size
-    for size in 32 64 128 256 512; do
-        install -Dm644 "packaging/icons/sabiko-${size}.png" \
-            "${pkgdir}/usr/share/icons/hicolor/${size}x${size}/apps/sabiko.png"
+    for size in 16 32 48 64 128 256 512; do
+        install -Dm644 "packaging/icons/aniko-${size}.png" \
+            "${pkgdir}/usr/share/icons/hicolor/${size}x${size}/apps/aniko.png"
     done
+    install -Dm644 packaging/arch/electron/{main.js,package.json} -t "${pkgdir}/usr/lib/aniko/app"
 }

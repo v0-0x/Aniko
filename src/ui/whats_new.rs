@@ -1,4 +1,4 @@
-//! What's new in Sabiko, told once after an update.
+//! What's new in Aniko, told once after an update.
 
 use egui::{Context, RichText, Sense, vec2};
 use lucide_icons::Icon;
@@ -19,7 +19,7 @@ pub struct WhatsNew {
 }
 
 impl WhatsNew {
-    /// What the user didn't see yet, if Sabiko was used before.
+    /// What the user didn't see yet, if Aniko was used before.
     pub fn unseen(db: &Db, was_used: bool) -> Option<Self> {
         let newest = RELEASES.first()?.id;
         let seen = match db.get_kv::<u32>(SEEN) {

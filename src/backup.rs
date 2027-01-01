@@ -1,5 +1,6 @@
 //! The user's own data as one file, and back, on this computer or another.
-//! Aniko's backups are read too: theirs are the same but for the settings.
+//! Those of the Electron Aniko are read too: they're the same but for the
+//! settings.
 //!
 //! Putting one back merges: what's newer here stays, and so does what the
 //! backup doesn't have.
@@ -21,6 +22,7 @@ use crate::db::{Db, to_json};
 use crate::import;
 use crate::paths;
 use crate::settings::Settings;
+use crate::updates::VERSION;
 use crate::util::format::count;
 use crate::util::{Error, Result, unix_now};
 
@@ -113,11 +115,12 @@ type Rows = Vec<Value>;
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Backup {
-    /// The version of this format; Aniko's are under another name.
-    #[serde(skip_serializing_if = "is_zero")]
-    sabiko: u32,
+    /// The version of this format, by the name this program had first.
+    #[serde(rename = "sabiko", skip_serializing_if = "is_zero")]
+    format: u32,
+    /// The same of the Electron Aniko's.
     #[serde(rename = "kumo", skip_serializing_if = "is_zero")]
-    aniko: u32,
+    electron: u32,
     version: String,
     pub created_at: i64,
     /// Whether it has the AniList login and the torrent clients' passwords.
@@ -167,8 +170,8 @@ impl Backup {
         tables.insert(RULES.to_owned(), read(&tx, RULES, "id, data", "1")?);
         tables.insert(GRABBED.to_owned(), read(&tx, GRABBED, columns, "1")?);
         Ok(Self {
-            sabiko: FORMAT,
-            version: env!("CARGO_PKG_VERSION").to_owned(),
+            format: FORMAT,
+            version: VERSION.to_owned(),
             created_at: unix_now(),
             logins,
             settings: serde_json::to_value(settings).unwrap_or_default(),
@@ -189,7 +192,7 @@ impl Backup {
     pub fn read(file: &[u8]) -> Result<Self> {
         let not_one = || Error::new("That isn't a backup of Aniko.");
         let backup: Self = serde_json::from_slice(file).map_err(|_| not_one())?;
-        match backup.sabiko.max(backup.aniko) {
+        match backup.format.max(backup.electron) {
             0 => Err(not_one()),
             1..=FORMAT => Ok(backup),
             _ => Err(Error(format!(
@@ -331,7 +334,7 @@ impl Backup {
     /// Its settings, with those of `here` that belong to this computer, or
     /// that it doesn't have.
     fn settings(&self, here: &Settings) -> Settings {
-        let mut settings = if self.sabiko > 0 {
+        let mut settings = if self.format > 0 {
             serde_json::from_value(self.settings.clone()).unwrap_or_else(|_| here.clone())
         } else {
             import::convert_settings(self.settings.clone())
@@ -426,7 +429,7 @@ fn write(tx: &Transaction<'_>, table: &Table, rows: &[Value]) -> Result<()> {
 
 /// A name for a backup made today.
 pub fn file_name() -> String {
-    format!("sabiko-backup-{}.json", Local::now().format("%Y-%m-%d"))
+    format!("aniko-backup-{}.json", Local::now().format("%Y-%m-%d"))
 }
 
 /// Where what was here before a backup was put back is kept.
@@ -434,7 +437,7 @@ fn copies_dir() -> PathBuf {
     paths::data_dir().join("backups")
 }
 
-/// Puts a backup back, after keeping what's here now. Sabiko has to start
+/// Puts a backup back, after keeping what's here now. Aniko has to start
 /// again after.
 pub fn restore(backend: &std::sync::Arc<Backend>, backup: &Backup) -> Result<()> {
     let dir = copies_dir();

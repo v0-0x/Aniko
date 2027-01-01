@@ -650,7 +650,7 @@ class Theater {
     const asked = { styled: isStyled ? 1 : 0, at: Math.floor(this.source.at) };
     const answer = await fetch("/api/" + this.source.path("subtitles/" + track.id, asked));
     const number = (name) => Number(answer.headers.get(name));
-    if (answer.ok) return { text: await answer.text(), from: number("x-sabiko-from"), hasMore: number("x-sabiko-more") > 0 };
+    if (answer.ok) return { text: await answer.text(), from: number("x-aniko-from"), hasMore: number("x-aniko-more") > 0 };
     const said = await answer.json().catch(() => ({}));
     throw new Error(said.error || "They couldn't be read.");
   }
@@ -1203,7 +1203,7 @@ class Theater {
     this.source.close();
     if (this.isFull) app.fillScreen(false);
     if (this.sound) this.sound.close();
-    document.title = "Sabiko";
+    document.title = "Aniko";
     closeAll();
     // The next page shows what was just watched.
     setTimeout(() => dispatchEvent(new Event("changed")), 400);

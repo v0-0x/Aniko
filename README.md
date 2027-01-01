@@ -1,14 +1,15 @@
-# Sabiko
+# Aniko
 
-<img src="packaging/icons/sabiko-128.png" alt="" width="96" align="right">
+<img src="packaging/icons/aniko-128.png" alt="" width="96" align="right">
 
-[Aniko](https://github.com/v0-0x/Aniko) rebuilt in Rust: one native program, without Electron. The
-interface is drawn with OpenGL ([egui](https://github.com/emilk/egui)), and mpv plays videos inside
-the same window.
+An anime app for Linux, Windows, macOS and Android: your AniList, your own library, watching online,
+torrents and manga. It's one native program in Rust: the interface is drawn with OpenGL
+([egui](https://github.com/emilk/egui)), and mpv plays videos inside the same window.
 
-**This is an early beta**, with what Aniko 3.0.69 does (see [what it hasn't](#not-here)). It looks like
-Aniko and goes by its name once it's open. What you open it by is called Sabiko, 錆 (*sabi*, rust)
-with Aniko's *-ko*, and has an orange cog, so that you can have both.
+<img src="docs/screenshots/home.jpg" width="49%" alt="The Home page"> <img src="docs/screenshots/anime.jpg" width="49%" alt="An anime's page">
+<img src="docs/screenshots/player.jpg" width="49%" alt="The player"> <img src="docs/screenshots/manga.jpg" width="49%" alt="The manga reader with two pages side by side">
+
+<sub>The shows and the manga in these pictures are made up.</sub>
 
 [Install it](#install) on Linux, Windows, macOS, or Android phones, tablets and TVs.
 
@@ -34,38 +35,48 @@ with Aniko's *-ko*, and has an orange cog, so that you can have both.
   and can be paused.
 - **Manga** from MangaBats, MangaFreak and extensions, with downloads, and a reader with single
   pages, spreads and a long strip.
-- **Extensions and plugins** from Aniko's marketplace, with permissions you grant. Some need Chrome
+- **Extensions and plugins** from the marketplace, with permissions you grant. Some need Chrome
   or Chromium.
-- **Sharing** with the Sabikos and Anikos on your other computers and TVs: libraries, downloads,
+- **Sharing** with the Anikos on your other computers and TVs: libraries, downloads,
   uploads and torrents, with history, lists and playlists in step. Each device gets only what you
   turn on, with parental controls if you want them.
 - **On Android**, episodes from your computer's library can be saved on the phone, tablet or TV and
   watched without a connection (Android 7 or newer).
 - **Playlists, watch order, statistics, a year in review**, notifications, Discord status, media
   keys, a tray icon, backups it makes by itself, offline mode, and updates from inside.
-- **Home, search, discover and schedule**, with Aniko's eight themes, any accent color, and a look for
+- **Home, search, discover and schedule**, with eight themes, any accent color, and a look for
   each of six holidays.
 
-On its first start it copies your folders, matches, history, lists and login from Aniko if that's on
-the same computer. Aniko's own data is only read, so you can use both; they don't stay in sync
-unless you're logged in to AniList.
+### From an Aniko before 3.0.70
+
+Aniko ran in Electron until then. Older copies find this one as any update, and it copies what they
+have when it first starts: folders, matches, history, lists, login, settings, extensions, and the
+devices you share with. What they kept is only read, and stays where it was.
+
+On Arch Linux the old one builds the update itself, which needs other programs than before:
+
+```bash
+sudo pacman -S --needed base-devel cargo clang cmake nasm
+```
+
+It can't be opened in a browser any more, and `aniko-server` is gone. For a computer that's always on
+there's [mediaserver](https://github.com/v0-0x/mediaserver), which shares with this Aniko as before.
 
 ## Install
 
-The [releases](https://github.com/v0-0x/anikorust/releases) have a file for each system. Sabiko finds
-newer ones by itself. While this repository is private, it needs the
-[GitHub CLI](https://cli.github.com), logged in, for that.
+The [releases](https://github.com/v0-0x/Aniko/releases) have a file for each system. Aniko finds
+newer ones by itself: the betas too, if that's on in **Settings › Updates & about**.
 
 | | |
 | --- | --- |
-| **Windows** 10, 11 | `Sabiko-Setup-…-windows-x64.exe`, or the portable zip. It isn't signed: click **More info**, then **Run anyway**. |
-| **macOS** 13 or newer | `Sabiko-…-macos-universal.dmg`. Apple hasn't checked it: see [how to open it](packaging/macos/README.md#install). |
+| **Windows** 10, 11 | `Aniko-Setup-…-windows-x64.exe`, or the portable zip. It isn't signed: click **More info**, then **Run anyway**. |
+| **macOS** 13 or newer | `Aniko-…-macos-universal.dmg`. Apple hasn't checked it: see [how to open it](packaging/macos/README.md#install). |
 | **Android**, Android TV, Fire TV | The `.apk`: see [the app's page](android/README.md). |
-| **Arch Linux** | `sabiko-git-…-x86_64.pkg.tar.zst`: `sudo pacman -U` and the file. Or build and install it from a checkout: `./packaging/arch/build.sh` |
+| **Arch Linux** | `aniko-…-x86_64.pkg.tar.zst`: `sudo pacman -U` and the file. Or build and install it from a checkout: `./packaging/arch/build.sh` |
 
 On Linux it needs mpv with its library `libmpv.so.2` (tried with mpv 0.37); on the others that's
 inside. ani-cli, ffmpeg, yt-dlp, qBittorrent and Transmission are used when they're there, and
-Windows and macOS can get the first three from Sabiko's settings.
+Windows and macOS can get the first three from Aniko's settings.
 
 To build it, you need [Rust](https://rustup.rs) 1.98 or newer, a C++ compiler, clang, CMake and NASM:
 
@@ -73,7 +84,7 @@ To build it, you need [Rust](https://rustup.rs) 1.98 or newer, a C++ compiler, c
 cargo build --release
 ```
 
-The program is then `target/release/sabiko`.
+The program is then `target/release/aniko`.
 
 ## Keys
 
@@ -110,10 +121,10 @@ On a Mac it's `Command` instead of `Ctrl`, and `Command+[` and `Command+]` go ba
 
 ## Not here
 
-- Aniko's hub: Sabiko works with one, but can't be one.
+- Being a home server: that's [mediaserver](https://github.com/v0-0x/mediaserver).
 - Plugins that change Seanime's own pages have nothing to change here. Custom sources are only
-  listed, as in Aniko.
-- On Linux, installing missing programs: the settings show the commands, as in Aniko.
+  listed.
+- On Linux, installing missing programs: the settings show the commands.
 - On Android, torrents and ani-cli: the app plays what your computers share, and they do the rest.
 
 ## The code
@@ -126,7 +137,7 @@ On a Mac it's `Command` instead of `Ctrl`, and `Command+[` and `Command+]` go ba
 | `src/anilist` | AniList's API, lists and progress, with a cache |
 | `src/library` | Scanning folders, reading file names, matching |
 | `src/anicli` | Running ani-cli and reading its menus |
-| `src/extensions` | Aniko's extensions, run with QuickJS, and their marketplace |
+| `src/extensions` | Extensions, run with QuickJS, and their marketplace |
 | `src/sources` | The sites Aniko watches and reads from by itself |
 | `src/torrents` | Searching, streaming, torrent clients, the auto-downloader |
 | `src/downloads` | The queue of episodes, and fetching them |
@@ -135,7 +146,7 @@ On a Mac it's `Command` instead of `Ctrl`, and `Command+[` and `Command+]` go ba
 | `src/server` | What your other devices ask for, the page of the Android app, and converting videos |
 | `src/share` | Finding other computers, proving who asks, and what they get |
 | `src/desktop`, `src/programs`, `src/updates` | Tray, login, notifications, installing programs and updates, with a file for each system |
-| `src/db.rs`, `src/import.rs`, `src/backup.rs` | SQLite, copying from Aniko, backups |
+| `src/db.rs`, `src/import.rs`, `src/backup.rs` | SQLite, copying from the Electron Aniko, backups |
 | the other files in `src` | One feature each, named after it |
 
 ```bash
@@ -148,13 +159,14 @@ cargo clippy --all-targets -- -D warnings
 
 `packaging` has what makes the app for each system. GitHub does it for commits with `[build]` in their
 message (or `[build arch]`, `[build windows]`, `[build macos]`, `[build android]` for one of them), and publishes a
-beta for those with `[release]`.
+beta for those with `[release]`, or a version for everyone if `[stable]` is there too.
 
 `SABIKO_DATA_DIR` keeps its data somewhere else than `~/.local/share/sabiko`, `%APPDATA%\Sabiko` or
-`~/Library/Application Support/Sabiko`. `SABIKO_MPV_OPTIONS`
-passes options to mpv (`scale=bilinear,hwdec=no`), to find out what's wrong with a picture.
+`~/Library/Application Support/Sabiko`. Sabiko was this program's name until it took the Electron
+one's place. `ANIKO_MPV_OPTIONS` passes
+options to mpv (`scale=bilinear,hwdec=no`), to find out what's wrong with a picture.
 
 ## Licence
 
-[GPL-3.0-or-later](LICENSE), like Aniko. The fonts in `assets/fonts` have their own licences next to
+[GPL-3.0-or-later](LICENSE). The fonts in `assets/fonts` have their own licences next to
 them.

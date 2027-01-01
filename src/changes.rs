@@ -1,4 +1,4 @@
-//! What's new in Sabiko, the newest first: shown once after an update. New
+//! What's new in Aniko, the newest first: shown once after an update. New
 //! notes get the next id.
 
 use crate::routes::{Route, Section, ToolsTab};
@@ -17,6 +17,27 @@ pub struct Change {
 }
 
 pub const RELEASES: &[Release] = &[
+    Release {
+        id: 5,
+        title: "Aniko, all new inside",
+        changes: &[
+            Change {
+                title: "One fast program",
+                text: "Aniko was written again from the ground up and runs without Electron: it starts at once, takes less memory, and plays videos with mpv in its own window.",
+                page: Some(Route::Home),
+            },
+            Change {
+                title: "Everything came along",
+                text: "Your folders, matches, history, lists, login, settings, extensions and the devices you share with were copied from the Aniko you had. What that one kept is still where it was.",
+                page: Some(Route::Library),
+            },
+            Change {
+                title: "ani-cli first, more behind it",
+                text: "ani-cli stays what Aniko watches online with. When it doesn't find something, there are six sources built in, and your extensions.",
+                page: Some(Route::SettingsAt(Section::Online)),
+            },
+        ],
+    },
     Release {
         id: 4,
         title: "Beta 4",
@@ -119,7 +140,7 @@ pub const RELEASES: &[Release] = &[
         changes: &[
             Change {
                 title: "Looks like Aniko",
-                text: "Every page, menu and dialog has Aniko's design, name and logo, in the window and on Android. Only what you open it by is still called Sabiko.",
+                text: "Every page, menu and dialog has Aniko's design, name and logo, in the window and on Android.",
                 page: Some(Route::Home),
             },
             Change {

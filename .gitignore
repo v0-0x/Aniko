@@ -2,8 +2,10 @@
 /packaging/arch/*
 !/packaging/arch/PKGBUILD
 !/packaging/arch/build.sh
+!/packaging/arch/electron
 !/packaging/arch/try.sh
-# Keys never belong in the repository.
+# Keys never belong in the repository. This one was in it from the start.
 *.jks
+!/packaging/android/kumo.jks
 *.keystore
 *.p12

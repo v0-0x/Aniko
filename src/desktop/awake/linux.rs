@@ -8,7 +8,7 @@ use zbus::zvariant::OwnedFd;
 const SERVICE: &str = "org.freedesktop.ScreenSaver";
 const PATH: &str = "/org/freedesktop/ScreenSaver";
 
-const WHO: &str = "Sabiko";
+const WHO: &str = "Aniko";
 const WHY: &str = "Playing a video";
 
 /// The screen stays on as long as this lives.

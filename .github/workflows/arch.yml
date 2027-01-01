@@ -1,9 +1,9 @@
-# Builds Sabiko's Arch package, tests it, and tries it on a fresh Arch.
+# Builds Aniko's Arch package, tests it, and tries it on a fresh Arch.
 #
 # It runs for commits whose message has [build] in it (or [build arch], for
 # this alone), or by hand. One with [release] in it also publishes the package
-# as a beta, tagged arch-v0.1.<commits>; with [stable] in it too, for everyone.
-# Sabiko's updates on Arch are these. The newest 10 of each are kept.
+# as a beta, tagged arch-v3.0.<number>; with [stable] in it too, for everyone.
+# Aniko's updates on Arch are these. The newest 10 of each are kept.
 name: Arch
 
 on:
@@ -53,7 +53,7 @@ jobs:
       publish: ${{ steps.version.outputs.publish }}
       stable: ${{ steps.version.outputs.stable }}
     steps:
-      # makepkg doesn't run as root. What Sabiko needs to run is only there when
+      # makepkg doesn't run as root. What Aniko needs to run is only there when
       # it's tried.
       - name: Set up the tools
         run: |
@@ -75,7 +75,7 @@ jobs:
         shell: bash
         run: |
           git config --global --add safe.directory "$PWD"
-          version="0.1.$(git rev-list --count HEAD)"
+          version="$(packaging/version.sh)"
           publish=false stable=false
           if [ "$PUBLISH" = true ] || [[ $MESSAGE == *'[release]'* ]]; then publish=true; fi
           if [ "$STABLE" = true ] || [[ $MESSAGE == *'[stable]'* ]]; then stable=true; fi
@@ -85,8 +85,8 @@ jobs:
             echo "stable=$stable"
           } >> "$GITHUB_OUTPUT"
           {
-            echo "SABIKO_VERSION=$version"
-            echo "SABIKO_COMMIT=$GITHUB_SHA"
+            echo "ANIKO_VERSION=$version"
+            echo "ANIKO_COMMIT=$GITHUB_SHA"
           } >> "$GITHUB_ENV"
           # Making it smaller takes long: only for others to download.
           if [ $publish = false ]; then
@@ -132,7 +132,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Sabiko-${{ steps.version.outputs.version }}-arch
+          name: Aniko-${{ steps.version.outputs.version }}-arch
           path: packaging/arch/*.pkg.tar.zst
           compression-level: 0
 
@@ -188,7 +188,7 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          pattern: Sabiko-*-arch
+          pattern: Aniko-*-arch
           merge-multiple: true
           path: dist
 
@@ -224,7 +224,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          pattern: Sabiko-*-arch
+          pattern: Aniko-*-arch
           merge-multiple: true
           path: dist
 
@@ -232,18 +232,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          SABIKO_VERSION: ${{ needs.package.outputs.version }}
+          ANIKO_VERSION: ${{ needs.package.outputs.version }}
           STABLE: ${{ needs.package.outputs.stable }}
         run: |
           package=$(ls dist/*.pkg.tar.zst)
-          tag="arch-v$SABIKO_VERSION" title="Sabiko $SABIKO_VERSION for Arch Linux" beta=()
+          tag="arch-v$ANIKO_VERSION" title="Aniko $ANIKO_VERSION for Arch Linux" beta=()
           if [ "$STABLE" = false ]; then
-            title="Sabiko $SABIKO_VERSION beta for Arch Linux" beta=(--prerelease)
+            title="Aniko $ANIKO_VERSION beta for Arch Linux" beta=(--prerelease)
           fi
           cat > notes.md <<EOF
           For Arch Linux on x86_64, up to date.
 
-          Download the package and run \`sudo pacman -U ${package##*/}\`. Sabiko updates itself after that.
+          Download the package and run \`sudo pacman -U ${package##*/}\`. Aniko updates itself after that.
           EOF
           gh release create "$tag" "$package" --target "$GITHUB_SHA" --title "$title" --notes-file notes.md --latest=false "${beta[@]}"
           for is_beta in true false; do

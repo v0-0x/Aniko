@@ -19,12 +19,12 @@ use crate::util::{Error, Result};
 /// What Seanime gives such pages: a channel to their plugin. The bars they
 /// scroll with don't stand out, unless the page has its own.
 const BRIDGE: &str = "<script>(() => {
-    const listeners = {}, send = message => sendToSabiko(JSON.stringify(message))
+    const listeners = {}, send = message => sendToAniko(JSON.stringify(message))
     window.webview = { channel: {
         on: (name, listener) => void (listeners[name] ??= []).push(listener),
         send: (name, payload) => send({ name: String(name), payload }),
     } }
-    window.receiveFromSabiko = (name, payload) => {
+    window.receiveFromAniko = (name, payload) => {
         for (const listener of listeners[name] ?? []) {
             try { listener(payload) } catch (e) { console.error(e) }
         }
@@ -33,15 +33,15 @@ const BRIDGE: &str = "<script>(() => {
 })()</script><style>html { scrollbar-width: thin; scrollbar-color: #8888 transparent }</style>";
 
 /// The same for a page in another page: that passes on what's sent.
-/// It can't open sites by itself, and has Sabiko's page do that. What it may
+/// It can't open sites by itself, and has Aniko's page do that. What it may
 /// not load is told too.
 const FRAME: &str = "<script>
-    const sendToSabiko = message => parent.postMessage(message, '*')
+    const sendToAniko = message => parent.postMessage(message, '*')
     addEventListener('message', event => {
-        if (event.source === parent) window.receiveFromSabiko(event.data.name, event.data.payload)
+        if (event.source === parent) window.receiveFromAniko(event.data.name, event.data.payload)
     })
     window.open = url => {
-        try { sendToSabiko(JSON.stringify({ open: new URL(url, document.baseURI).href })) } catch {}
+        try { sendToAniko(JSON.stringify({ open: new URL(url, document.baseURI).href })) } catch {}
         return null
     }
     addEventListener('click', event => {
@@ -50,10 +50,10 @@ const FRAME: &str = "<script>
         event.preventDefault()
         window.open(link.href)
     })
-    addEventListener('securitypolicyviolation', event => sendToSabiko(JSON.stringify({ blocked: event.blockedURI })))
+    addEventListener('securitypolicyviolation', event => sendToAniko(JSON.stringify({ blocked: event.blockedURI })))
 </script>";
 
-/// A plugin's page, for a frame in Sabiko's own page.
+/// A plugin's page, for a frame in Aniko's own page.
 pub fn in_frame(html: &str) -> String {
     put_in(html, &format!("{FRAME}{BRIDGE}"))
 }
@@ -298,7 +298,7 @@ impl Inside {
         tab.call("Audits.enable", json!({}))?;
         if self.runs_scripts {
             tab.call("Runtime.enable", json!({}))?;
-            tab.call("Runtime.addBinding", json!({ "name": "sendToSabiko" }))?;
+            tab.call("Runtime.addBinding", json!({ "name": "sendToAniko" }))?;
         } else {
             let off = json!({ "value": true });
             tab.call("Emulation.setScriptExecutionDisabled", off)?;
@@ -358,7 +358,7 @@ impl Inside {
             Order::Copy { is_cut } => self.copy(tab, is_cut),
             Order::Send { name, payload } => {
                 let (name, payload) = (Value::from(name), payload.to_string());
-                let script = format!("window.receiveFromSabiko?.({name}, {payload})");
+                let script = format!("window.receiveFromAniko?.({name}, {payload})");
                 tab.tell("Runtime.evaluate", json!({ "expression": script }));
             }
             Order::Draw(picture, number) => {

@@ -27,7 +27,7 @@ use crate::util::{Error, Result};
 
 const MENU_SHIM: &str = include_str!("shims/menu.sh");
 const PLAYER_SHIM: &str = include_str!("shims/player.sh");
-const PLAYER_NAME: &str = "sabiko-mpv";
+const PLAYER_NAME: &str = "aniko-mpv";
 
 const TIMEOUT: Duration = Duration::from_secs(90);
 
@@ -258,7 +258,7 @@ impl AniCli {
             .args(args)
             .current_dir(&run.dir)
             .env("PATH", path_with(&self.dir))
-            .env("SABIKO_DUMP_DIR", &run.dir)
+            .env("ANIKO_DUMP_DIR", &run.dir)
             // By its name: the script takes a path with spaces apart.
             .env("ANI_CLI_PLAYER", PLAYER_NAME)
             .env("ANI_CLI_HIST_DIR", self.dir.join("history"))

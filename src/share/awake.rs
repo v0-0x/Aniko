@@ -66,7 +66,7 @@ impl Awake {
         state.kept.is_none()
     }
 
-    /// The same whatever is played: Sabiko ends.
+    /// The same whatever is played: Aniko ends.
     pub fn stop(&self) {
         lock(&self.0).kept = None;
     }
@@ -104,14 +104,14 @@ mod inhibitor {
                 let mut command = Command::new("systemd-inhibit");
                 command.args([
                     "--what=sleep",
-                    "--who=Sabiko",
+                    "--who=Aniko",
                     "--why=Another device plays from this computer",
                     "--mode=block",
                     "cat",
                 ]);
                 command
             };
-            // `cat` ends when Sabiko does, however that ends.
+            // `cat` ends when Aniko does, however that ends.
             command.stdin(Stdio::piped()).stdout(Stdio::null());
             Ok(Self(command.stderr(Stdio::null()).spawn()?))
         }

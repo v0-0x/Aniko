@@ -1,4 +1,4 @@
-//! Backups Sabiko makes by itself, and how many of them stay.
+//! Backups Aniko makes by itself, and how many of them stay.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -21,7 +21,7 @@ const LAST: &str = "backup:last";
 const TOLD: &str = "backup:failed";
 
 /// What their names begin with: others in the same folder stay.
-const NAME: &str = "sabiko-auto-";
+const NAME: &str = "aniko-auto-";
 const KEPT: usize = 8;
 
 /// The start has enough to do without one.
@@ -55,7 +55,7 @@ pub fn last(db: &Db) -> Option<i64> {
     db.get_kv(LAST)
 }
 
-/// Makes them as they're due, for as long as Sabiko runs.
+/// Makes them as they're due, for as long as Aniko runs.
 pub fn start(backend: &Arc<Backend>) {
     let backend = Arc::downgrade(backend);
     let work = move || {
@@ -157,7 +157,7 @@ mod tests {
     #[test]
     fn keeps_the_newest_and_what_is_not_its_own() {
         let dir = tempfile::tempdir().unwrap();
-        fs::write(dir.path().join("sabiko-backup-2020-01-01.json"), "mine").unwrap();
+        fs::write(dir.path().join("aniko-backup-2020-01-01.json"), "mine").unwrap();
         let backup = Backup::new(&Db::in_memory(), &Settings::default(), false).unwrap();
         for day in 10..22 {
             save(&backup, dir.path(), &format!("2026-12-{day}")).unwrap();
@@ -168,9 +168,9 @@ mod tests {
             .collect();
         names.sort();
         assert_eq!(names.len(), KEPT + 1);
-        assert_eq!(names[0], "sabiko-auto-2026-12-14.json");
-        assert_eq!(names[KEPT], "sabiko-backup-2020-01-01.json");
-        let newest = dir.path().join("sabiko-auto-2026-12-21.json");
+        assert_eq!(names[0], "aniko-auto-2026-12-14.json");
+        assert_eq!(names[KEPT], "aniko-backup-2020-01-01.json");
+        let newest = dir.path().join("aniko-auto-2026-12-21.json");
         assert!(Backup::open(&newest).is_ok());
     }
 }

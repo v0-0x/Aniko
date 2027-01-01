@@ -24,7 +24,7 @@ use crate::util::{Result, files, unix_now};
 /// Where the database has those that aren't done.
 const LIST: &str = "auto:fixes";
 /// How the hidden folders are called, before the torrent's hash.
-const FOLDER: &str = ".sabiko-fix-";
+const FOLDER: &str = ".aniko-fix-";
 
 /// How long one may take.
 const GIVE_UP_AFTER: i64 = 14 * 24 * 3600;

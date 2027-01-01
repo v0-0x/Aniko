@@ -41,7 +41,7 @@ enum Sort {
 pub struct ExtensionsPage {
     tab: Tab,
     market: Fetch<Arc<Vec<Entry>>>,
-    /// What plugins there ask for that Sabiko lacks, by their addresses.
+    /// What plugins there ask for that Aniko lacks, by their addresses.
     missing: Fetch<BTreeMap<String, Vec<String>>>,
     text: String,
     kind: Option<Kind>,

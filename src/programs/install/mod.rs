@@ -1,4 +1,4 @@
-//! Installing programs that are missing, for Sabiko alone: into its own
+//! Installing programs that are missing, for Aniko alone: into its own
 //! folder, without a password. On Linux its packages do that instead, and
 //! Android has none.
 

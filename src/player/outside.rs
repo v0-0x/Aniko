@@ -1,6 +1,6 @@
 //! Playing in an mpv with a window of its own, as the user has set it up.
-//! Sabiko follows it through its socket: progress, tracks and skipping work
-//! as in Sabiko's window.
+//! Aniko follows it through its socket: progress, tracks and skipping work
+//! as in Aniko's window.
 
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
@@ -27,7 +27,7 @@ use crate::util::{Error, Result};
 
 /// How long mpv gets until its socket is there.
 const STARTS_WITHIN: Duration = Duration::from_secs(10);
-/// Track changes this soon after a file is loaded are mpv's own, or Sabiko's.
+/// Track changes this soon after a file is loaded are mpv's own, or Aniko's.
 const SETTLES_AFTER: Duration = Duration::from_millis(2500);
 /// A track counts as chosen by hand once it stayed for this long.
 const CHOSEN_AFTER: Duration = Duration::from_secs(1);
@@ -142,7 +142,7 @@ pub fn play(backend: &Arc<Backend>, request: Request) {
     });
 }
 
-/// What may help when it stopped before its end, as in Sabiko's window. Waits
+/// What may help when it stopped before its end, as in Aniko's window. Waits
 /// for as long as that takes, unless something else is played by then.
 fn go_on(
     backend: &Backend,
@@ -232,7 +232,7 @@ fn run(backend: &Arc<Backend>, request: &Arc<Request>) -> Result<End> {
             "mpv wasn't found. Install it, or set where it is in Settings › Players & conversion.",
         )
     })?;
-    let dir = tempfile::Builder::new().prefix("sabiko-mpv").tempdir()?;
+    let dir = tempfile::Builder::new().prefix("aniko-mpv").tempdir()?;
     let socket = socket::address(dir.path());
     let title = title(request, &settings);
     let torrent = request.torrent.as_ref();

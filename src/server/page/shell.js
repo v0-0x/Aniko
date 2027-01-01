@@ -1,9 +1,9 @@
-// Sabiko's app for Android, when the page is shown in it (android/): what it
+// Aniko's app for Android, when the page is shown in it (android/): what it
 // does for the page, and what it says of the remote and of itself.
 
 import { state, topmost } from "./ui.js";
 
-const bridge = window.SabikoApp || null;
+const bridge = window.AnikoApp || null;
 
 /** What the app wants to see: extensions' frames have its bridge too. */
 let pass = "";
@@ -93,10 +93,10 @@ const tell = (name) => (detail) => dispatchEvent(new CustomEvent(name, { detail 
 /** Over once the app listens to the page. */
 export async function startShell() {
   if (!app) return;
-  window.sabiko = { back, key, video: tell("native-video"), paused: tell("app-paused"), resumed: tell("app-resumed") };
+  window.aniko = { back, key, video: tell("native-video"), paused: tell("app-paused"), resumed: tell("app-resumed") };
   if (state.isTv) layOut();
   await new Promise((resolve) => {
-    window.sabiko.givePass = (given) => resolve((pass = given));
+    window.aniko.givePass = (given) => resolve((pass = given));
     bridge.askForPass();
   });
 }

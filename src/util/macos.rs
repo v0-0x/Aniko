@@ -7,13 +7,13 @@ use std::path::{Path, PathBuf};
 use crate::util::process;
 
 /// As in `packaging/macos/Info.plist`.
-pub const BUNDLE_ID: &str = "app.sabiko.desktop";
+pub const BUNDLE_ID: &str = "app.kumo.desktop";
 
 /// How many files and connections may be open at once. Apps get 256, which
 /// torrents and large libraries don't go with.
 const OPEN_FILES: libc::rlim_t = 10_240;
 
-/// Gives Sabiko, and all it starts, what a program started in a terminal has:
+/// Gives Aniko, and all it starts, what a program started in a terminal has:
 /// the Dock's `PATH` has none of the folders programs are installed to. To be
 /// called before there are any threads.
 pub fn prepare() {
@@ -50,7 +50,7 @@ pub fn app_of(program: &Path) -> Option<&Path> {
     is_app.then_some(app)
 }
 
-/// Whether Sabiko's app is somewhere it can stay, or what to do.
+/// Whether Aniko's app is somewhere it can stay, or what to do.
 pub fn check_place(program: &Path) -> Result<(), String> {
     let move_it = "Move Aniko to your Applications folder first, and open it from there.";
     // One that was downloaded and not moved yet runs from a folder of macOS'
@@ -86,16 +86,16 @@ mod tests {
 
     #[test]
     fn knows_its_app() {
-        let program = Path::new("/Applications/Sabiko.app/Contents/MacOS/sabiko");
-        assert_eq!(app_of(program), Some(Path::new("/Applications/Sabiko.app")));
-        assert_eq!(app_of(Path::new("/usr/local/bin/sabiko")), None);
-        assert_eq!(app_of(Path::new("/a/target/debug/sabiko")), None);
+        let program = Path::new("/Applications/Aniko.app/Contents/MacOS/aniko");
+        assert_eq!(app_of(program), Some(Path::new("/Applications/Aniko.app")));
+        assert_eq!(app_of(Path::new("/usr/local/bin/aniko")), None);
+        assert_eq!(app_of(Path::new("/a/target/debug/aniko")), None);
     }
 
     #[test]
     fn has_to_be_moved_first() {
-        assert!(check_place(Path::new("/Applications/Sabiko.app/Contents/MacOS/sabiko")).is_ok());
-        let moved = "/private/var/folders/x/AppTranslocation/1/d/Sabiko.app/Contents/MacOS/sabiko";
+        assert!(check_place(Path::new("/Applications/Aniko.app/Contents/MacOS/aniko")).is_ok());
+        let moved = "/private/var/folders/x/AppTranslocation/1/d/Aniko.app/Contents/MacOS/aniko";
         assert!(check_place(Path::new(moved)).is_err());
     }
 }

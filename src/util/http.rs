@@ -59,7 +59,7 @@ pub static AGENT: LazyLock<Agent> = LazyLock::new(|| {
     Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(25)))
         .http_status_as_error(false)
-        .user_agent(concat!("Sabiko/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("Aniko/", env!("CARGO_PKG_VERSION")))
         .middleware(stop_offline)
         .tls_config(TlsConfig::builder().root_certs(trust::roots()).build())
         .build()

@@ -1,4 +1,4 @@
-//! What Sabiko can look like, in the colors CSS has.
+//! What Aniko can look like, in the colors CSS has.
 
 use std::sync::Arc;
 

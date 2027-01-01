@@ -1,4 +1,4 @@
-"""Draws LucideFine.ttf: the icons Sabiko uses, with thinner lines than those
+"""Draws LucideFine.ttf: the icons Aniko uses, with thinner lines than those
 of the font in the crate `lucide-icons`, in the same places.
 
     fine.py CRATE ICONS

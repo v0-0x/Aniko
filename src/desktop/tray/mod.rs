@@ -1,4 +1,4 @@
-//! The icon in the tray, while Sabiko keeps running without its window.
+//! The icon in the tray, while Aniko keeps running without its window.
 
 #[cfg(windows)]
 mod native;

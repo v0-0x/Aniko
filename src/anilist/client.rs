@@ -12,9 +12,9 @@ use super::types::{AiringEpisode, EntryUpdate, ListEntry, Media, MediaId, MediaK
 use crate::util::Error;
 use crate::util::http::AGENT;
 
-/// Where it's asked; `SABIKO_ANILIST` is for trying it against another one.
+/// Where it's asked; `ANIKO_ANILIST` is for trying it against another one.
 static ENDPOINT: LazyLock<String> = LazyLock::new(|| {
-    std::env::var("SABIKO_ANILIST").unwrap_or_else(|_| "https://graphql.anilist.co".to_owned())
+    std::env::var("ANIKO_ANILIST").unwrap_or_else(|_| "https://graphql.anilist.co".to_owned())
 });
 const ATTEMPTS: usize = 4;
 const MAX_BODY: u64 = 64 << 20;
