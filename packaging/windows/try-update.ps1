@@ -67,6 +67,8 @@ Assert "Windows lists one Aniko: $($listed.DisplayName)" { $listed.Count -eq 1 }
 Stop-Aniko
 
 Copy-Item "$OpenGL\*.dll" $folder
+# By itself Mesa would draw with Direct3D, which fails on such computers.
+$env:GALLIUM_DRIVER = 'llvmpipe'
 $now = Start-Process $program -RedirectStandardError "$env:RUNNER_TEMP\log.txt" -PassThru
 $null = $now.Handle
 Assert 'it has data of its own' { Test-Path "$env:APPDATA\Sabiko\sabiko.db" }
