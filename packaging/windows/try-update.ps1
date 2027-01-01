@@ -20,8 +20,12 @@ function Assert([string]$what, [scriptblock]$check) {
     }
     Write-Host "::error::not so: $what"
     Get-ChildItem $folder, "$env:APPDATA\Aniko", "$env:APPDATA\Sabiko" -ErrorAction SilentlyContinue | Out-Host
+    Show-Logins
+    Get-Process Aniko -ErrorAction SilentlyContinue | Out-Host
+    Get-Content "$env:RUNNER_TEMP\log.txt" -ErrorAction SilentlyContinue | Out-Host
     exit 1
 }
+function Show-Logins { reg.exe query HKCU\Software\Microsoft\Windows\CurrentVersion\Run | Out-Host }
 # What an installer starts isn't waited for.
 function Install([string]$setup, [string[]]$options) {
     $one = Start-Process $setup $options -PassThru
@@ -52,6 +56,7 @@ Expand-Archive -Force $Portable $unpacked
 Copy-Item "$OpenGL\*.dll" $unpacked
 
 $code = Install $Setup '--updated', '/S', '--force-run'
+Show-Logins
 Assert 'the update was installed' { $code -eq 0 -and (Test-Path "$folder\libmpv-2.dll") }
 Assert 'it was started' { Get-Process Aniko -ErrorAction SilentlyContinue }
 Assert 'nothing is left of the old program' { -not (Test-Path "$folder\resources") -and -not (Test-Path "$folder\Uninstall Aniko.exe") }
@@ -60,7 +65,7 @@ Assert "Windows lists one Aniko: $($listed.DisplayName)" { $listed.Count -eq 1 }
 Stop-Aniko
 
 Copy-Item "$OpenGL\*.dll" $folder
-Start-Process $program
+Start-Process $program -RedirectStandardError "$env:RUNNER_TEMP\log.txt"
 Assert 'it has data of its own' { Test-Path "$env:APPDATA\Sabiko\sabiko.db" }
 Assert 'it starts at login in the place of the old one' {
     $entries = Get-ItemProperty $run
