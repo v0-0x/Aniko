@@ -4,7 +4,8 @@
 # message has [build] in it (or [build windows], for this alone), or by hand.
 # One with [release] in it also publishes both files as a beta, tagged
 # windows-v3.0.<number>; with [stable] in it too, for everyone. The newest 10
-# of each are kept.
+# of each are kept. By hand it can also only see whether what an earlier run
+# made can take the place of the Aniko of before, which takes minutes.
 name: Windows
 
 on:
@@ -19,9 +20,12 @@ on:
         description: For everyone, not only for those who want betas
         type: boolean
         default: false
+      run:
+        description: Only try an update to what the run with this number made
+        type: string
 
 permissions:
-  contents: write
+  contents: read
 
 # A push that doesn't build anything has a queue of its own, as it would take
 # the place of a build that waits.
@@ -36,12 +40,16 @@ concurrency:
 jobs:
   windows:
     if: >-
-      github.event_name == 'workflow_dispatch'
+      github.event_name == 'workflow_dispatch' && !inputs.run
       || contains(github.event.head_commit.message, '[build]')
       || contains(github.event.head_commit.message, '[build windows]')
       || contains(github.event.head_commit.message, '[release]')
     runs-on: windows-latest
     timeout-minutes: 90
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      publish: ${{ steps.version.outputs.publish }}
+      stable: ${{ steps.version.outputs.stable }}
     defaults:
       run:
         shell: bash
@@ -171,10 +179,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
-          $mesa = 'https://github.com/pal1000/mesa-dist-win/releases/download/26.3.3/mesa3d-26.3.3-release-msvc.7z'
-          curl.exe --fail --location --silent --show-error --retry 3 --output mesa.7z $mesa
-          if ((Get-FileHash mesa.7z).Hash -ne '13e1eac06eae95235d9fc539479e76249aae620073db2a9f3724c25a4d92f48c') { throw 'Mesa has another checksum' }
-          7z e -y -bso0 -omesa mesa.7z x64/opengl32.dll x64/libgallium_wgl.dll
+          packaging/windows/mesa.ps1
           $ffmpeg = "$env:RUNNER_TEMP\programs\bin\ffmpeg.exe"
           if (-not (Test-Path $ffmpeg)) {
             choco install ffmpeg --yes --no-progress --limit-output
@@ -185,12 +190,6 @@ jobs:
             -t 50 -c:v libx264 -pix_fmt yuv420p -c:a aac -c:s srt -metadata:s:s:0 language=eng 'Aniko test 01.mkv'
           $setup = Get-Item target\windows\Aniko-Setup-*.exe
           packaging/windows/try.ps1 -Setup $setup -Video 'Aniko test 01.mkv' -Pictures pictures -OpenGL mesa
-
-      - name: Update the Aniko of before
-        if: ${{ !cancelled() && steps.app.outcome == 'success' }}
-        shell: pwsh
-        timeout-minutes: 6
-        run: packaging/windows/try-update.ps1 -Setup (Get-Item target\windows\Aniko-Setup-*.exe) -OpenGL mesa
 
       # Small ones, for who can only read the log.
       - name: Show the pictures
@@ -230,13 +229,54 @@ jobs:
           compression-level: 0
           if-no-files-found: ignore
 
+  update:
+    needs: windows
+    if: ${{ !cancelled() && (needs.windows.result == 'success' || inputs.run) }}
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Aniko-*-windows-x64
+          merge-multiple: true
+          path: dist
+          run-id: ${{ inputs.run || github.run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Update the Aniko of before
+        shell: pwsh
+        timeout-minutes: 8
+        run: |
+          packaging/windows/mesa.ps1
+          packaging/windows/try-update.ps1 -Setup (Get-Item dist\*.exe) -Portable (Get-Item dist\*.zip) -OpenGL mesa
+
+  publish:
+    needs: [windows, update]
+    if: needs.windows.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Aniko-*-windows-x64
+          merge-multiple: true
+          path: dist
+
       - name: Publish it
-        if: steps.version.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          VERSION: ${{ steps.version.outputs.version }}
-          STABLE: ${{ steps.version.outputs.stable }}
+          VERSION: ${{ needs.windows.outputs.version }}
+          STABLE: ${{ needs.windows.outputs.stable }}
         run: |
           tag="windows-v$VERSION" title="Aniko $VERSION for Windows" beta=()
           if [ "$STABLE" = false ]; then
@@ -246,16 +286,16 @@ jobs:
           cat > notes.md <<EOF
           For Windows 10 and 11, 64-bit.
 
-          **$setup** installs Aniko for your user, without an administrator. **$portable** needs no installing: unzip it anywhere and open Aniko.exe. Your library and settings are in \`%APPDATA%\\Aniko\` with both.
+          **$setup** installs Aniko for your user, without an administrator. **$portable** needs no installing: unzip it anywhere and open Aniko.exe. Your library and settings are in \`%APPDATA%\\Sabiko\` with both.
 
           Aniko isn't signed (that takes a paid certificate), so Windows may say that it protected your PC. Click **More info**, then **Run anyway**.
           EOF
-          gh release create "$tag" "target/windows/$setup" "target/windows/$portable" --target "$GITHUB_SHA" \
+          gh release create "$tag" "dist/$setup" "dist/$portable" --target "$GITHUB_SHA" \
             --title "$title" --notes-file notes.md --latest=false "${beta[@]}"
           for is_beta in true false; do
             gh release list --limit 200 --json tagName,isPrerelease \
               --jq ".[] | select(.isPrerelease == $is_beta) | .tagName | select(startswith(\"windows-v\"))" |
-              tr -d '\r' | sort -V -r | tail -n +11 | while read -r old; do
+              sort -V -r | tail -n +11 | while read -r old; do
                 gh release delete "$old" --cleanup-tag --yes
               done
           done
