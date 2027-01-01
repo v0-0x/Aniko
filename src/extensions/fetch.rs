@@ -212,6 +212,16 @@ fn cause(e: &wreq::Error) -> String {
 }
 
 impl Answer {
+    /// Which site didn't give what was asked for, and how it said so.
+    fn refusal(&self) -> String {
+        let site = Url::parse(&self.url).ok();
+        let site = site.as_ref().and_then(Url::host_str).unwrap_or("the site");
+        if self.headers.contains_key("Cf-Mitigated") {
+            return format!("{site} wants to check that it's a person who asks");
+        }
+        format!("{site} answered {}", self.status)
+    }
+
     fn new(response: &Response, asked: &str, method: &Method) -> Self {
         let mut raw_headers = BTreeMap::<String, Vec<String>>::new();
         for (name, value) in response.headers() {
@@ -284,7 +294,7 @@ fn send(
     let (answer, bytes) = runtime()?.block_on(FETCHER.fetch(ask, body))?;
     match answer.status {
         200 => Ok(bytes),
-        status => Err(Error(format!("the site answered {status}"))),
+        _ => Err(Error(answer.refusal())),
     }
 }
 
@@ -341,6 +351,25 @@ mod tests {
     fn writes_headers_as_usual() {
         assert_eq!(proper_name("content-type"), "Content-Type");
         assert_eq!(proper_name("x-ratelimit--a"), "X-Ratelimit--A");
+    }
+
+    #[test]
+    fn tells_which_site_refused() {
+        let mut answer = Answer {
+            status: 403,
+            status_text: "Forbidden",
+            method: "GET".into(),
+            url: "https://a.example/b".into(),
+            redirected: false,
+            headers: BTreeMap::new(),
+            raw_headers: BTreeMap::new(),
+            cookies: BTreeMap::new(),
+            content_type: String::new(),
+        };
+        assert_eq!(answer.refusal(), "a.example answered 403");
+        let sign = ("Cf-Mitigated".to_owned(), "challenge".to_owned());
+        answer.headers.extend([sign]);
+        assert!(answer.refusal().contains("a person"));
     }
 
     #[test]
