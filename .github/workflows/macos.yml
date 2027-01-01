@@ -6,7 +6,8 @@
 # hand, and then makes an app that's only for this kind of Mac and not made
 # fast, which takes a fraction of the time. One with [release] in it makes and publishes the real one as a beta,
 # tagged macos-v3.0.<number>; with [stable] in it too, for everyone. The
-# newest 10 of each are kept.
+# newest 10 of each are kept. By hand it can also only publish what an earlier
+# run made, which takes a minute.
 name: macOS
 
 on:
@@ -21,9 +22,12 @@ on:
         description: For everyone, not only for those who want betas
         type: boolean
         default: false
+      run:
+        description: Only publish what the run with this number made
+        type: string
 
 permissions:
-  contents: write
+  contents: read
 
 # A push that doesn't build anything has a queue of its own, as it would take
 # the place of a build that waits.
@@ -38,12 +42,15 @@ concurrency:
 jobs:
   macos:
     if: >-
-      github.event_name == 'workflow_dispatch'
+      github.event_name == 'workflow_dispatch' && !inputs.run
       || contains(github.event.head_commit.message, '[build]')
       || contains(github.event.head_commit.message, '[build macos]')
       || contains(github.event.head_commit.message, '[release]')
     runs-on: macos-latest
     timeout-minutes: 150
+    outputs:
+      publish: ${{ steps.version.outputs.publish }}
+      stable: ${{ steps.version.outputs.stable }}
     env:
       CARGO_TERM_COLOR: never
       CARGO_INCREMENTAL: 0
@@ -241,26 +248,43 @@ jobs:
           compression-level: 0
           if-no-files-found: ignore
 
+  publish:
+    needs: macos
+    if: ${{ !cancelled() && (needs.macos.outputs.publish == 'true' && needs.macos.result == 'success' || inputs.run) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Aniko-*-macos-universal
+          merge-multiple: true
+          path: dist
+          run-id: ${{ inputs.run || github.run_id }}
+          github-token: ${{ github.token }}
+
       - name: Publish it
-        if: steps.version.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          NAME: ${{ steps.version.outputs.name }}
-          STABLE: ${{ steps.version.outputs.stable }}
+          STABLE: ${{ needs.macos.outputs.stable || inputs.stable }}
         run: |
-          tag="macos-v$ANIKO_VERSION" title="Aniko $ANIKO_VERSION for macOS" beta=()
-          if [ "$STABLE" = false ]; then
-            title="Aniko $ANIKO_VERSION beta for macOS" beta=(--prerelease)
+          name=$(basename dist/Aniko-*.dmg .dmg)
+          version=${name#Aniko-} version=${version%-macos-universal}
+          tag="macos-v$version" title="Aniko $version for macOS" beta=()
+          if [ "$STABLE" != true ]; then
+            title="Aniko $version beta for macOS" beta=(--prerelease)
           fi
           cat > notes.md <<EOF
           For macOS 13 Ventura or newer, on Apple silicon and Intel Macs.
 
-          Open **$NAME.dmg** and drag Aniko to Applications. The zip has the same app: updates from inside Aniko use it.
+          Open **$name.dmg** and drag Aniko to Applications. The zip has the same app: updates from inside Aniko use it.
 
           Apple hasn't checked Aniko (that takes a paid account), so macOS asks the first time. Open it once, then go to **System Settings › Privacy & Security** and click **Open Anyway**. On macOS 13 and 14, Control-click Aniko in Applications and choose **Open** instead. Or run \`xattr -dr com.apple.quarantine /Applications/Aniko.app\` in Terminal.
           EOF
-          gh release create "$tag" "dist/$NAME.dmg" "dist/$NAME.zip" --target "$GITHUB_SHA" \
+          gh release create "$tag" "dist/$name.dmg" "dist/$name.zip" --target "$GITHUB_SHA" \
             --title "$title" --notes-file notes.md --latest=false "${beta[@]}"
           for is_beta in true false; do
             gh release list --limit 200 --json tagName,isPrerelease \
