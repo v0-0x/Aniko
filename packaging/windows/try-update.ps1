@@ -21,7 +21,9 @@ function Assert([string]$what, [scriptblock]$check) {
     Write-Host "::error::not so: $what"
     Get-ChildItem $folder, "$env:APPDATA\Aniko", "$env:APPDATA\Sabiko" -ErrorAction SilentlyContinue | Out-Host
     Show-Logins
-    Get-Process Aniko -ErrorAction SilentlyContinue | Out-Host
+    if ($now.HasExited) { Write-Host "::error::Aniko ended with $($now.ExitCode)" }
+    Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = (Get-Date).AddMinutes(-5) } -ErrorAction SilentlyContinue |
+        Where-Object Message -Like '*Aniko*' | ForEach-Object { Write-Host "::notice::$($_.Message -replace '\s+', ' ')" }
     Get-Content "$env:RUNNER_TEMP\log.txt" -ErrorAction SilentlyContinue | Out-Host
     exit 1
 }
@@ -65,7 +67,8 @@ Assert "Windows lists one Aniko: $($listed.DisplayName)" { $listed.Count -eq 1 }
 Stop-Aniko
 
 Copy-Item "$OpenGL\*.dll" $folder
-Start-Process $program -RedirectStandardError "$env:RUNNER_TEMP\log.txt"
+$now = Start-Process $program -RedirectStandardError "$env:RUNNER_TEMP\log.txt" -PassThru
+$null = $now.Handle
 Assert 'it has data of its own' { Test-Path "$env:APPDATA\Sabiko\sabiko.db" }
 Assert 'it starts at login in the place of the old one' {
     $entries = Get-ItemProperty $run
