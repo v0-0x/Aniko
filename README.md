@@ -24,8 +24,9 @@ with Aniko's *-ko*, and has an orange cog, so that you can have both.
   where you stopped, remembers audio and subtitles for each anime, skips openings and endings, has
   chapters and pictures on the seek bar, finds subtitles for episodes without any, and updates your
   progress. mpv can also have its own window.
-- **Watching online** with [ani-cli](https://github.com/pystardust/ani-cli), Aniko's own source or
-  extensions, subtitled or dubbed. When a source breaks, the next one goes on from there.
+- **Watching online** with [ani-cli](https://github.com/pystardust/ani-cli), the sources built in
+  (Aniko's own, KickAssAnime, AniPM) or extensions, subtitled or dubbed. When a stream breaks,
+  the next one goes on from there.
 - **Torrents**: search Nyaa, AnimeTosho and extensions, stream one while it downloads, or hand it to
   qBittorrent or Transmission. The auto-downloader gets new episodes of what you follow, replaces
   those their group fixed, and gets finished shows as a whole season.

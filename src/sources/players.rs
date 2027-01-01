@@ -7,22 +7,18 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use regex::Regex;
 use serde::Deserialize;
-use serde::de::DeserializeOwned;
-use serde_json::json;
 
+use super::{read_json, stream_of};
 use crate::anilist::Media;
 use crate::extensions::web;
 use crate::providers::{
-    Headers, OnlineAnime, OnlineEpisode, OnlineProvider, OnlineServer, OnlineSource, OnlineSubtitle,
+    Headers, OnlineAnime, OnlineEpisode, OnlineProvider, OnlineServer, OnlineSubtitle,
 };
 use crate::util::text::regex;
 use crate::util::{Error, Result};
 
 const MEGAVID: &str = "https://megavid.buzz/";
 const ZOKO: &str = "https://zokoanime.video/";
-const MEGAPLAY: &str = "https://megaplay.buzz/";
-/// Reads what Megaplay only tells its own page.
-const MEGAPLAY_READER: &str = "https://enc-dec.app/api/dec-megaplay";
 
 pub struct Players;
 
@@ -39,9 +35,8 @@ impl OnlineProvider for Players {
         true
     }
 
-    /// The one that needs another site to be read comes last.
     fn servers(&self) -> Vec<String> {
-        ["Megavid", "Zoko", "Megaplay"].map(str::to_owned).into()
+        ["Zoko", "Megavid"].map(str::to_owned).into()
     }
 
     fn search(&self, media: &Media, _: &str, dub: bool) -> Result<Vec<OnlineAnime>> {
@@ -69,29 +64,25 @@ impl OnlineProvider for Players {
     fn server(&self, episode: &OnlineEpisode, server: &str) -> Result<OnlineServer> {
         let asked = Asked::read(&episode.id)?;
         let (site, video) = match server {
-            "Megavid" => (MEGAVID, asked.first(megavid)),
             "Zoko" => (ZOKO, zoko(&asked)),
-            _ => (MEGAPLAY, asked.first(megaplay)),
+            _ => (MEGAVID, megavid(&asked)),
         };
         let video = video?;
-        let headers = headers(site);
-        // One that's gone would otherwise be played before those that work.
-        if video.is_playlist() && !web::get(&video.url, &headers)?.starts_with(b"#EXTM3U") {
-            return Err(Error(format!(
-                "{server} answered something else than a video."
-            )));
-        }
-        Ok(OnlineServer {
-            server: server.to_owned(),
-            headers,
-            video_sources: vec![video.into()],
-        })
+        let headers = [("Referer", site), ("User-Agent", web::BROWSER)];
+        let subtitles = video.subtitles.into_iter();
+        // The others are the pictures shown above the time.
+        let subtitles = subtitles.filter(|t| t.kind.is_empty() || t.kind == "captions");
+        stream_of(
+            server,
+            video.url,
+            &headers,
+            subtitles.map(Track::into).collect(),
+        )
     }
 }
 
-fn headers(site: &str) -> Headers {
-    let headers = [("Referer", site), ("User-Agent", web::BROWSER)];
-    headers.map(|(k, v)| (k.to_owned(), v.to_owned())).into()
+fn referrer(site: &str) -> Headers {
+    [("Referer".to_owned(), site.to_owned())].into()
 }
 
 /// An episode by its numbers.
@@ -117,61 +108,11 @@ impl<'a> Asked<'a> {
             number,
         })
     }
-
-    /// Where the episode is on sites that go by either number, AniList's first.
-    fn places(&self) -> Vec<String> {
-        let place = |kind, id| format!("{kind}/{id}/{}/{}", self.number, self.mode);
-        let mut places = vec![place("ani", self.anilist)];
-        if self.mal != "0" {
-            places.push(place("mal", self.mal));
-        }
-        places
-    }
-
-    fn first(&self, look: impl Fn(&str) -> Result<Video>) -> Result<Video> {
-        let mut last = Error::new("It isn't there.");
-        for place in self.places() {
-            match look(&place) {
-                Ok(video) => return Ok(video),
-                Err(e) => last = e,
-            }
-        }
-        Err(last)
-    }
 }
 
 struct Video {
     url: String,
     subtitles: Vec<Track>,
-}
-
-impl Video {
-    fn is_playlist(&self) -> bool {
-        self.url.contains(".m3u8")
-    }
-}
-
-impl From<Video> for OnlineSource {
-    fn from(video: Video) -> Self {
-        let kind = if video.is_playlist() { "m3u8" } else { "mp4" };
-        let subtitles = video.subtitles.into_iter();
-        Self {
-            kind: kind.to_owned(),
-            url: video.url,
-            quality: "auto".to_owned(),
-            subtitles: subtitles
-                // The others are the pictures shown above the time.
-                .filter(|track| track.kind.is_empty() || track.kind == "captions")
-                .map(|track| OnlineSubtitle {
-                    id: track.file.clone(),
-                    url: track.file,
-                    language: track.label,
-                    is_default: track.default,
-                })
-                .collect(),
-            ..Self::default()
-        }
-    }
 }
 
 #[derive(Deserialize)]
@@ -186,13 +127,28 @@ struct Track {
     default: bool,
 }
 
-fn read_json<T: DeserializeOwned>(answer: &[u8]) -> Result<T> {
-    serde_json::from_slice(answer).map_err(|e| Error(format!("Its answer can't be read: {e}.")))
+impl From<Track> for OnlineSubtitle {
+    fn from(track: Track) -> Self {
+        Self {
+            id: track.file.clone(),
+            url: track.file,
+            language: track.label,
+            is_default: track.default,
+        }
+    }
 }
 
-fn megavid(place: &str) -> Result<Video> {
-    let address = format!("{MEGAVID}{place}/source?axsv=loli");
-    read_megavid(&web::get(&address, &headers(MEGAVID))?)
+/// It goes by either number.
+fn megavid(asked: &Asked<'_>) -> Result<Video> {
+    let Asked { mode, number, .. } = asked;
+    let look = |kind: &str, id: &str| {
+        let address = format!("{MEGAVID}{kind}/{id}/{number}/{mode}/source?axsv=loli");
+        read_megavid(&web::get(&address, &referrer(MEGAVID))?)
+    };
+    match look("ani", asked.anilist) {
+        Err(_) if asked.mal != "0" => look("mal", asked.mal),
+        video => video,
+    }
 }
 
 fn read_megavid(answer: &[u8]) -> Result<Video> {
@@ -221,7 +177,7 @@ fn zoko(asked: &Asked<'_>) -> Result<Video> {
         mal, mode, number, ..
     } = asked;
     let address = format!("{ZOKO}stream/mal/{mal}/{number}/{mode}");
-    let page = web::get(&address, &headers(ZOKO))?;
+    let page = web::get(&address, &referrer(ZOKO))?;
     read_zoko(&String::from_utf8_lossy(&page))
 }
 
@@ -251,44 +207,6 @@ fn read_zoko(page: &str) -> Result<Video> {
     })
 }
 
-fn megaplay(place: &str) -> Result<Video> {
-    #[derive(Deserialize)]
-    struct Sources {
-        enc: String,
-        #[serde(default)]
-        tracks: Vec<Track>,
-    }
-    #[derive(Deserialize)]
-    struct Answer {
-        result: File,
-    }
-    #[derive(Deserialize)]
-    struct File {
-        file: String,
-    }
-    let address = format!("{MEGAPLAY}stream/{place}");
-    let page = web::get(&address, &headers(MEGAPLAY))?;
-    let id = megaplay_id(&String::from_utf8_lossy(&page))
-        .ok_or_else(|| Error::new("Megaplay doesn't have it."))?;
-    let sources = format!("{MEGAPLAY}stream/getSources?id={id}&platform=OTHER");
-    let sources: Sources = read_json(&web::get(&sources, &headers(&address))?)?;
-    let question = json!({ "text": sources.enc });
-    let answer: Answer = read_json(&web::post(MEGAPLAY_READER, &headers(MEGAPLAY), &question)?)?;
-    Ok(Video {
-        url: answer.result.file,
-        subtitles: sources.tracks,
-    })
-}
-
-fn megaplay_id(page: &str) -> Option<String> {
-    static ID: LazyLock<Regex> = LazyLock::new(|| {
-        regex(r#"(?i)<title>\s*File\s+#?(\d+)\s*-\s*MegaPlay|\sdata-id=["'](\d+)["']"#)
-    });
-    let found = ID.captures(page)?;
-    let id = found.get(1).or_else(|| found.get(2))?;
-    Some(id.as_str().to_owned())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -301,15 +219,18 @@ mod tests {
             status: "FINISHED".into(),
             ..Media::default()
         };
-        let places = |media: &Media| {
+        let last = |media: &Media| {
             let anime = Players.search(media, "", true).unwrap().remove(0);
-            let episodes = Players.episodes(media, &anime.id).unwrap();
+            let mut episodes = Players.episodes(media, &anime.id).unwrap();
             assert_eq!(episodes.len(), 2);
-            Asked::read(&episodes[1].id).unwrap().places()
+            episodes.remove(1).id
         };
-        assert_eq!(places(&media), ["ani/21/2/dub"]);
+        assert_eq!(last(&media), "21/0/dub/2");
         media.id_mal = Some(5);
-        assert_eq!(places(&media), ["ani/21/2/dub", "mal/5/2/dub"]);
+        let id = last(&media);
+        let asked = Asked::read(&id).unwrap();
+        let numbers = (asked.anilist, asked.mal, asked.mode, asked.number);
+        assert_eq!(numbers, ("21", "5", "dub", "2"));
         assert!(Asked::read("21").is_err());
     }
 
@@ -318,13 +239,10 @@ mod tests {
         let answer = br#"{"status": "ok", "source": "https://v.example/a.m3u8", "tracks": [
             {"kind": "captions", "file": "https://v.example/en.vtt", "label": "English", "default": true},
             {"kind": "thumbnails", "file": "https://v.example/small.vtt"}]}"#;
-        let source: OnlineSource = read_megavid(answer).unwrap().into();
-        assert_eq!(
-            (&*source.url, &*source.kind),
-            ("https://v.example/a.m3u8", "m3u8")
-        );
-        assert_eq!(source.subtitles.len(), 1);
-        assert!(source.subtitles[0].is_default && source.subtitles[0].language == "English");
+        let video = read_megavid(answer).unwrap();
+        assert_eq!(video.url, "https://v.example/a.m3u8");
+        assert_eq!(video.subtitles[0].label, "English");
+        assert!(video.subtitles[0].default && video.subtitles[1].kind == "thumbnails");
         assert!(read_megavid(br#"{"status": "error"}"#).is_err());
         assert!(read_megavid(b"<html>").is_err());
     }
@@ -342,14 +260,5 @@ mod tests {
         assert_eq!(video.url, "https://z.example/a.m3u8");
         assert_eq!(video.subtitles[0].file, "https://z.example/a.vtt");
         assert!(read_zoko("<html>").is_err());
-    }
-
-    #[test]
-    fn finds_megaplays_number() {
-        let id = |page| megaplay_id(page);
-        assert_eq!(id("<title>File 123 - MegaPlay</title>").unwrap(), "123");
-        let player = r#"<div id="megaplay-player" class="x" data-id="45"></div>"#;
-        assert_eq!(id(player).unwrap(), "45");
-        assert_eq!(id("<title>404</title>"), None);
     }
 }
