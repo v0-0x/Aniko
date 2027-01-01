@@ -1,0 +1,1224 @@
+/* The settings: their sections at the left, and groups of rows on hairlines. */
+
+.settings {
+  display: flex;
+  align-items: flex-start;
+}
+
+.settings > aside {
+  position: -webkit-sticky;
+  position: sticky;
+  top: calc(var(--bar) + 32px);
+  flex: none;
+  width: 232px;
+  max-height: calc(100vh - 80px - var(--bar));
+  margin: 0 28px 0 -4px;
+  padding: 0 4px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.settings > aside::-webkit-scrollbar {
+  display: none;
+}
+
+.settings h1 {
+  margin-bottom: 16px;
+}
+
+.settings aside > .with-sign {
+  width: auto;
+  margin: 0 2px 16px;
+}
+
+.settings nav > button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  color: var(--muted);
+  font-size: 13.5px;
+  font-weight: 500;
+  box-shadow: inset 1px 0 0 var(--thin);
+  transition: color 0.16s var(--ease);
+}
+
+.settings nav > button + button {
+  margin-top: 2px;
+}
+
+.settings nav > button:hover,
+.settings nav > .on {
+  color: var(--text);
+}
+
+.settings nav > .on {
+  box-shadow: inset 1px 0 0 var(--text);
+}
+
+.settings nav .icon {
+  margin-right: 10px;
+  font-family: Fine, Icons;
+}
+
+.settings-menu {
+  display: none;
+}
+
+.about-app {
+  margin-top: 4px;
+  padding: 0 10px;
+  color: var(--faint);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+nav + .about-app {
+  margin-top: 24px;
+}
+
+.settings-panel {
+  flex: 1;
+  min-width: 0;
+  max-width: 896px;
+}
+
+.settings-panel > header {
+  margin-bottom: 28px;
+}
+
+.settings-panel > header h2 {
+  margin: 0;
+  font-size: 20px;
+  line-height: 28px;
+}
+
+.settings-panel > header p,
+.part-about {
+  margin-top: 4px;
+  color: var(--muted);
+}
+
+.settings-part {
+  scroll-margin-top: calc(var(--bar) + 24px);
+}
+
+.settings-part + .settings-part {
+  margin-top: 32px;
+  padding-top: 32px;
+  border-top: 1px solid var(--thin);
+}
+
+.part-name {
+  display: flex;
+  align-items: center;
+  font-size: 16px;
+  line-height: 24px;
+}
+
+.part-name .icon {
+  margin-right: 8px;
+  color: var(--muted);
+}
+
+.part-about {
+  margin-bottom: 32px;
+}
+
+/* --- groups and rows --------------------------------------------------------------- */
+
+.settings-group + .settings-group,
+.settings-group + div,
+div + .settings-group {
+  margin-top: 32px;
+}
+
+div:empty + .settings-group {
+  margin-top: 32px;
+}
+
+.settings-group + div:empty {
+  margin-top: 0;
+}
+
+.settings-group > h3 {
+  margin-bottom: 8px;
+  color: var(--muted);
+  font-weight: 650;
+  line-height: 18px;
+  letter-spacing: -0.022em;
+}
+
+.settings-group > h3 + p {
+  margin: -2px 0 12px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.settings-rows {
+  border-top: 1px solid var(--strong);
+}
+
+.setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 0;
+}
+
+/* Those in a box that's filled later go on where the one before stopped. */
+.settings-rows > * + .setting,
+.settings-rows > * + p,
+.settings-rows > * + .rows-in > :first-child,
+.settings-rows > .rows-in > * + * {
+  border-top: 1px solid var(--thin);
+}
+
+.setting > div:first-child {
+  min-width: 0;
+}
+
+.setting strong,
+.rule strong {
+  display: block;
+  font-weight: 500;
+}
+
+.setting p,
+.rule p {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.375;
+}
+
+.set {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-end;
+  max-width: 70%;
+  margin-left: 24px;
+}
+
+.set > * + * {
+  margin-left: 8px;
+}
+
+.set > code {
+  min-width: 0;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.3);
+  font-size: 12px;
+  line-height: 16px;
+  overflow-wrap: anywhere;
+}
+
+.light .set > code {
+  background: rgba(0, 0, 0, 0.05);
+}
+
+.set > .folder-field {
+  width: 280px;
+}
+
+.set > .symbol.small + .symbol.small {
+  margin-left: 4px;
+}
+
+.set small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.stacked {
+  display: block;
+}
+
+.stacked > strong {
+  margin-bottom: 8px;
+}
+
+.stacked > p {
+  margin-top: 8px;
+}
+
+.stacked > input[type="range"] {
+  display: block;
+  height: 16px;
+  margin: 0;
+}
+
+.row-note {
+  padding: 14px 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.row-note.quiet {
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.settings-panel .warning {
+  color: var(--warning);
+}
+
+.with-button {
+  display: flex;
+  align-items: center;
+}
+
+.with-button > .word {
+  margin-left: 8px;
+}
+
+.secret {
+  position: relative;
+  display: block;
+}
+
+.secret > .field {
+  padding-right: 40px;
+}
+
+.secret > .symbol {
+  position: absolute;
+  top: 0;
+  right: 0;
+  color: var(--faint);
+}
+
+.secret > .symbol:not(:disabled):not(.on):hover {
+  background: none;
+}
+
+.folder-field,
+.folder-line {
+  display: flex;
+  align-items: center;
+}
+
+.folder-field .with-sign {
+  flex: 1;
+  min-width: 0;
+}
+
+.folder-field .with-sign > .icon:first-child {
+  color: var(--warning);
+}
+
+.folder-field .with-sign > .icon:last-child {
+  right: 12px;
+  left: auto;
+  color: var(--good);
+}
+
+.folder-field .field {
+  padding-right: 36px;
+}
+
+.symbol.browse {
+  width: 40px;
+  height: 40px;
+  margin-left: 8px;
+  border-radius: 12px;
+}
+
+.symbol.browse > .icon {
+  width: 20px;
+  font-size: 20px;
+}
+
+.folder-line > .browse > .icon {
+  width: 16px;
+  font-size: 16px;
+}
+
+.folder-line {
+  margin-bottom: 8px;
+}
+
+.folder-line > .folder-field {
+  flex: 1;
+  min-width: 0;
+}
+
+.symbol.round {
+  border-radius: 50%;
+  color: var(--text);
+}
+
+/* A group that's opened first: in a box, or among the rows of another. */
+.drawer {
+  border: 1px solid var(--thin);
+  border-radius: 12px;
+}
+
+.settings-rows > .drawer {
+  margin: 0;
+  border-width: 1px 0 0;
+  border-radius: 0;
+}
+
+.drawer > button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 14px 16px;
+  border-radius: 12px;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 22px;
+}
+
+.drawer > button > span {
+  display: flex;
+  align-items: center;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.drawer > button > span > .icon {
+  margin-right: 10px;
+  color: var(--muted);
+}
+
+.drawer > button .badge {
+  margin-left: 10px;
+}
+
+.drawer > button > .icon {
+  color: var(--muted);
+  transition: transform 0.2s var(--ease);
+}
+
+.drawer.open > button > .icon {
+  transform: rotate(180deg);
+}
+
+.drawer > .settings-rows {
+  display: none;
+  border-color: var(--thin);
+}
+
+.drawer.open > .settings-rows {
+  display: block;
+}
+
+.drawer .setting {
+  padding-right: 16px;
+  padding-left: 16px;
+}
+
+.client-fields {
+  display: block;
+}
+
+.client-fields > * + * {
+  margin-top: 16px;
+}
+
+.client-fields b {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+}
+
+.three {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-gap: 16px;
+}
+
+.https {
+  display: flex;
+  align-items: center;
+}
+
+.https > .switch {
+  margin-right: 12px;
+}
+
+/* --- searching -------------------------------------------------------------------------- */
+
+.found-part {
+  margin-bottom: 40px;
+}
+
+.found-part > button {
+  display: flex;
+  align-items: center;
+  margin-bottom: 16px;
+  border-radius: 6px;
+}
+
+.found-part > button > span {
+  margin: 0 8px;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 28px;
+  letter-spacing: -0.025em;
+}
+
+.found-part > button:hover > span {
+  text-decoration: underline;
+}
+
+.found-part > button > .icon {
+  color: var(--muted);
+}
+
+.found-part .drawer > .settings-rows {
+  display: block;
+}
+
+.settings .sifted,
+.settings [hidden] {
+  display: none;
+}
+
+/* --- the account, and how it looks ----------------------------------------------------------- */
+
+.account {
+  padding: 16px;
+}
+
+.account > .picture {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin-right: 12px;
+  border-radius: 50%;
+}
+
+.account > span {
+  flex: 1;
+  min-width: 0;
+}
+
+.account strong {
+  font-size: 16px;
+  line-height: 24px;
+}
+
+.account > span p {
+  margin-top: 0;
+  color: var(--faint);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.theme-tiles {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  grid-gap: 10px;
+}
+
+.theme-tile {
+  display: flex;
+  flex-direction: column;
+  padding: 8px 10px;
+  border: 1px solid var(--strong);
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 20px;
+  text-align: left;
+  transition: border-color 0.16s var(--ease);
+}
+
+.theme-tile:hover {
+  border-color: rgba(var(--veil), 0.45);
+}
+
+.theme-tile.on {
+  border-color: transparent;
+  box-shadow: 0 0 0 2px var(--background), 0 0 0 4px var(--text);
+}
+
+.small-page {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 56px;
+  margin-bottom: 8px;
+  padding: 2px 0;
+}
+
+.small-page > span {
+  display: flex;
+  justify-content: center;
+}
+
+.small-page > span:first-child > i {
+  width: 12px;
+  height: 4px;
+  margin: 0 2px;
+  border-radius: 2px;
+}
+
+.small-page > b {
+  display: flex;
+  flex: 1;
+  align-items: flex-end;
+  margin: 4px 0;
+  padding: 4px;
+  border-radius: 2px;
+}
+
+.small-page > b > i {
+  width: 16px;
+  height: 6px;
+  border-radius: 3px;
+}
+
+.small-page > span:last-child > i {
+  flex: 1;
+  height: 16px;
+  border-radius: 2px;
+}
+
+.small-page > span:last-child > i + i {
+  margin-left: 4px;
+}
+
+.accents {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: -5px 0;
+}
+
+.accents > * {
+  margin: 5px 10px 5px 0;
+}
+
+.accents > .own {
+  padding: 0 12px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.accent-dot {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+}
+
+.accent-dot:hover {
+  box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px rgba(var(--veil), 0.3);
+}
+
+.accent-dot.on {
+  box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px rgb(var(--veil));
+}
+
+.accents > input {
+  width: 36px;
+  height: 36px;
+  padding: 4px;
+  border: 1px solid var(--strong);
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+}
+
+.accents > input::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+.accents > input::-webkit-color-swatch {
+  border: 0;
+  border-radius: 50%;
+}
+
+.subtitle-sample {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  height: 112px;
+  margin: 16px 0;
+  padding-bottom: 12px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: linear-gradient(to bottom right, #024a70, #314158, #973c00);
+  color: #fff;
+}
+
+.subtitle-sample.raised {
+  padding-bottom: 40px;
+}
+
+.subtitle-sample > span {
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.5;
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.8);
+}
+
+.subtitle-sample .size-s {
+  font-size: 13.6px;
+}
+
+.subtitle-sample .size-l {
+  font-size: 21.25px;
+}
+
+.subtitle-sample .size-xl {
+  font-size: 25.5px;
+}
+
+.subtitle-sample .on-none {
+  text-shadow: 0 0 3px #000, 0 0 3px #000, 0 0 2px #000, 0 2px 4px #000;
+}
+
+.subtitle-sample .on-box {
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.subtitle-sample .on-solid {
+  background: rgba(0, 0, 0, 0.92);
+}
+
+/* --- other devices and the network ------------------------------------------------------------- */
+
+.on-network {
+  align-items: flex-start;
+  padding-bottom: 4px;
+}
+
+.on-network b {
+  color: var(--text);
+}
+
+.rows-in > .on-network + * {
+  border-top: 0;
+}
+
+.device {
+  display: block;
+}
+
+.device-head,
+.part {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.device-head > div:first-child {
+  min-width: 0;
+}
+
+.device .lamp {
+  display: inline-block;
+  margin: 0 8px 1px 0;
+  vertical-align: middle;
+}
+
+.device-head p {
+  color: var(--faint);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.given {
+  margin: 12px 0 0 4px;
+  padding-left: 16px;
+  border-left: 1px solid var(--thin);
+}
+
+.part + .part {
+  margin-top: 12px;
+}
+
+.part > div {
+  min-width: 0;
+  margin-right: 16px;
+}
+
+.part strong {
+  font-weight: 400;
+}
+
+.part strong > .badge {
+  margin-left: 8px;
+}
+
+.part p {
+  color: var(--faint);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.controlled {
+  display: block;
+  padding: 14px 16px;
+  background: rgba(0, 188, 125, 0.06);
+}
+
+.controlled strong > .icon {
+  margin-right: 8px;
+  color: var(--good);
+  vertical-align: -2px;
+}
+
+.controlled p {
+  margin-top: 12px;
+  color: var(--faint);
+  font-size: 12px;
+}
+
+.controlled .with-button {
+  max-width: 320px;
+  margin-top: 12px;
+}
+
+/* --- the log ---------------------------------------------------------------------------------- */
+
+.log-head {
+  display: flex;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.log-head > h3 {
+  flex: 1;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 24px;
+}
+
+.settings-rows.of-log,
+.of-log > .setting {
+  display: block;
+  padding: 0;
+  border: 0;
+}
+
+pre.log {
+  max-height: 60vh;
+  margin: 0;
+  overflow: auto;
+  color: rgba(var(--ink), 0.8);
+  font: 12px/19.5px var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.of-log pre {
+  padding: 16px;
+  border: 1px solid var(--thin);
+  border-radius: 12px;
+}
+
+/* --- a newer version, and what else Home says above its art ----------------------------------------------------------------------- */
+
+.update {
+  overflow: hidden;
+}
+
+/* Below the bar, which is over the art otherwise. */
+.above-art {
+  padding: var(--bar) var(--side) 0;
+}
+
+.above-art.none {
+  padding: 0;
+}
+
+.above-art:not(.none) + .art-and-tools > .cluster {
+  top: 40px;
+}
+
+.above-art:not(.none) ~ .content:not(.over) {
+  padding-top: 32px;
+}
+
+.above-art .update,
+.above-art .home-note,
+.above-art .looking {
+  margin-top: 24px;
+}
+
+.above-art .home-note + .home-note {
+  margin-top: 12px;
+}
+
+.update-head,
+.home-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 16px 20px;
+}
+
+.update-head > .icon,
+.home-note > .icon {
+  width: 20px;
+  margin-right: 16px;
+  font: 20px/1 Fine, Icons;
+}
+
+.update-head > .spinner {
+  margin-right: 16px;
+}
+
+.update-head > div,
+.home-note > div {
+  flex: 1;
+  min-width: 200px;
+}
+
+.update-head strong,
+.home-note strong {
+  display: block;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 24px;
+}
+
+.update-head p,
+.home-note p {
+  margin-top: 2px;
+  color: var(--muted);
+}
+
+.home-note > .word,
+.home-note > .filled,
+.home-note > .symbol {
+  margin-left: 8px;
+}
+
+.update.failed .update-head > .icon {
+  color: var(--bad);
+}
+
+.opens > .icon {
+  margin: 0 0 0 6px;
+  transition: transform 0.16s var(--ease);
+}
+
+.opens.open > .icon {
+  transform: rotate(180deg);
+}
+
+.more-of-it {
+  padding: 16px 20px;
+  border-top: 1px solid var(--thin);
+  color: var(--text);
+}
+
+.more-of-it ul,
+.releases ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.more-of-it li {
+  position: relative;
+  margin-top: 6px;
+  padding-left: 14px;
+}
+
+.more-of-it li::before {
+  content: "•";
+  position: absolute;
+  left: 0;
+  color: var(--faint);
+}
+
+.more-of-it > p {
+  margin-bottom: 8px;
+  color: var(--muted);
+}
+
+.more-of-it small {
+  display: block;
+  margin-top: 8px;
+  color: var(--faint);
+  font-size: 12px;
+}
+
+.more-of-it .printed {
+  overflow: hidden;
+  font-family: var(--mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.more-of-it summary {
+  color: var(--faint);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.more-of-it .log {
+  max-height: 224px;
+  margin-top: 8px;
+  padding: 12px;
+  border: 1px solid var(--thin);
+  border-radius: 4px;
+}
+
+.home-note {
+  border: 1px solid var(--thin);
+  border-radius: 12px;
+}
+
+.home-note > .icon {
+  color: var(--muted);
+}
+
+.asleep {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--thin);
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.asleep > .icon {
+  margin-right: 12px;
+  font-family: Fine, Icons;
+}
+
+.asleep > span {
+  flex: 1;
+}
+
+.asleep strong {
+  color: var(--text);
+  font-weight: 500;
+}
+
+/* --- in dialogs ------------------------------------------------------------------------------------------ */
+
+.releases > section + section {
+  margin-top: 24px;
+}
+
+.releases h3 {
+  display: flex;
+  align-items: center;
+  margin-bottom: 12px;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.releases h3 > .icon {
+  margin-right: 8px;
+  color: var(--text);
+}
+
+.releases li + li {
+  margin-top: 12px;
+}
+
+.releases li strong,
+.releases li a {
+  font-weight: 500;
+}
+
+.releases li a:hover {
+  text-decoration: underline;
+}
+
+.releases li p {
+  margin-top: 2px;
+  color: var(--muted);
+}
+
+.rule {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 20px;
+}
+
+.rule:first-child {
+  margin-top: 0;
+}
+
+.rule > div {
+  min-width: 0;
+  margin-right: 16px;
+}
+
+.rules > .genres {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 8px 0 0;
+}
+
+.rules > .genres > .word {
+  height: 28px;
+  margin: 0 6px 6px 0;
+  padding: 0 10px;
+  color: var(--muted);
+  opacity: 1;
+}
+
+.rules > .genres > .word.on {
+  color: var(--bad);
+}
+
+.genres small {
+  margin-left: 4px;
+  font-size: 11px;
+}
+
+.rules > .with-button,
+.rule + div:not(.genres):not(.rule) {
+  margin-top: 8px;
+}
+
+.dialog .tabs {
+  margin: -4px 0 16px;
+}
+
+.ruled {
+  display: flex;
+  align-items: center;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--thin);
+}
+
+.ruled > .picture {
+  flex: none;
+  width: 28px;
+  height: 40px;
+  margin-right: 12px;
+  border-radius: 4px;
+  background: var(--raised);
+  object-fit: cover;
+}
+
+.ruled > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ruled + .word {
+  margin-top: 6px;
+}
+
+.ruled.tall {
+  padding: 10px 0;
+}
+
+.ruled.tall > .picture {
+  width: 40px;
+  height: 56px;
+}
+
+.ruled strong {
+  font-weight: 500;
+}
+
+.ruled strong > .badge {
+  margin-left: 8px;
+}
+
+.ruled p {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.ruled .progress {
+  margin-top: 6px;
+}
+
+/* --- other sizes --------------------------------------------------------------------------------------------- */
+
+@media (min-width: 1024px) {
+  .settings > aside {
+    margin-right: 44px;
+  }
+
+  .settings-panel {
+    margin-top: 60px;
+  }
+}
+
+@media (max-width: 767px) {
+  .settings {
+    display: block;
+  }
+
+  .settings > aside {
+    position: static;
+    width: auto;
+    max-height: none;
+    margin: 0 0 24px;
+    padding: 0;
+  }
+
+  .settings aside > .with-sign {
+    margin: 0 0 16px;
+  }
+
+  .settings nav,
+  .about-app {
+    display: none;
+  }
+
+  .settings-menu {
+    display: block;
+  }
+
+  .settings-menu > .select {
+    width: 100%;
+  }
+}
+
+@media (max-width: 639px) {
+  .three {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .theme-tiles {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .setting:not(.stacked):not(.device):not(.account):not(.controlled) {
+    flex-wrap: wrap;
+    padding-top: 9px;
+    padding-bottom: 9px;
+  }
+
+  .setting:not(.stacked):not(.device):not(.account):not(.controlled) > * {
+    margin-top: 5px;
+    margin-bottom: 5px;
+  }
+
+  .setting:not(.stacked):not(.device):not(.controlled) > div:first-child {
+    flex: 1 1 192px;
+    margin-right: 24px;
+  }
+
+  .set {
+    max-width: 100%;
+    margin-left: 0;
+  }
+
+  .device-head {
+    flex-wrap: wrap;
+  }
+}

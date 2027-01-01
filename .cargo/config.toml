@@ -1,0 +1,3 @@
+# The window isn't built for Android, and what only it uses isn't needed then.
+[target.'cfg(target_os = "android")']
+rustflags = ["-A", "dead_code", "-A", "unused_imports"]

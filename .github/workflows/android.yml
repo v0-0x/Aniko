@@ -1,382 +1,370 @@
-# Builds Aniko for Android (made for TVs: a Fire TV Stick, mainly for the
-# libraries the computers at home share) and publishes the APK as the GitHub
-# Release "Aniko <version> for Android", tagged android-v<version> on the
-# commit it built.
+# Makes Aniko's app for Android, one file for TVs, phones and tablets of
+# every kind, and tries it in an emulator. By hand it can also try one that an
+# earlier run made, which takes minutes.
 #
-# The app (android/) runs Aniko's server, built here for Android with the NDK
-# (32-bit ARM, which most Fire TV sticks run, and 64-bit), and shows its web
-# UI. The version is 2.0.<commits since 2.0.0's>, like the other releases'
-# (its version code is the number of commits, always higher):
-# installed copies look for the android-v release with the highest version
-# and update from their Home page (server/internal/update).
+# It only runs for commits whose message has [build] in it (or [build
+# android], for this alone), or by hand. One with [release] in it also
+# publishes the app as a beta, tagged android-v3.0.<number>; with [stable] in
+# it too, for everyone. The newest 10 of each are kept.
 #
-# The APK is signed with Aniko's key, in the repository's secrets
+# Published apps are signed with the key in the repository's secrets
 # ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and
-# ANDROID_KEY_PASSWORD (packaging/android/new-signing-key.sh makes it and puts
-# it there), with the proof that it replaces the first key,
-# packaging/android/kumo.jks, which is public: see "Sign the APK". Without
-# the secrets, nothing is published.
-#
-# Runs on every push to the repository's default branch (except pushes that
-# only change docs or another system's packaging), and by hand from the
-# Actions tab. Each one is a beta (a pre-release) unless the pushed commit's
-# message says [stable] or it's run by hand as stable (see windows.yml). The
-# newest 10 stable releases and the newest 10 betas are kept.
-
-name: Android release
+# ANDROID_KEY_PASSWORD, which packaging/android/new-signing-key.sh makes.
+# Without them nothing is published, and what's tried gets a key that's thrown
+# away after.
+name: Android
 
 on:
-  # Pushes to other branches are skipped (see the job's condition).
   push:
-    paths-ignore:
-      - "**.md"
-      - "desktop/**"
-      - "packaging/arch/**"
-      - "packaging/macos/**"
-      - "packaging/windows/**"
   workflow_dispatch:
     inputs:
       publish:
-        description: Publish the build as the GitHub Release android-v<version> (otherwise it's only kept as a workflow artifact)
+        description: Publish it as a release
         type: boolean
-        default: true
-      channel:
-        description: "beta: a pre-release, offered to copies with Beta updates on; stable: a release for everyone"
-        type: choice
-        options: [beta, stable]
-        default: beta
+        default: false
+      stable:
+        description: For everyone, not only for those who want betas
+        type: boolean
+        default: false
+      run:
+        description: Only try the app that the run with this number made
+        type: string
 
 permissions:
-  contents: write
+  contents: read
 
+# A push that doesn't build anything has a queue of its own, as it would take
+# the place of a build that waits.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
+  group: >-
+    android-${{ (github.event_name == 'workflow_dispatch'
+    || contains(github.event.head_commit.message, '[build]')
+    || contains(github.event.head_commit.message, '[build android]')
+    || contains(github.event.head_commit.message, '[release]')) && github.ref || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
-  android:
-    name: Build and package (Android)
-    if: github.event_name != 'push' || github.ref_name == github.event.repository.default_branch || github.ref_name == '3.0'
+  version:
+    if: >-
+      github.event_name == 'workflow_dispatch' && !inputs.run
+      || contains(github.event.head_commit.message, '[build]')
+      || contains(github.event.head_commit.message, '[build android]')
+      || contains(github.event.head_commit.message, '[release]')
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      code: ${{ steps.version.outputs.code }}
+      publish: ${{ steps.version.outputs.publish }}
+      stable: ${{ steps.version.outputs.stable }}
     steps:
-      # The whole history: the version counts its commits.
-      - name: Check out
-        uses: actions/checkout@v7
+      # The version counts the commits.
+      - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          # The token stays out of .git/config, where the build's
-          # dependencies (npm scripts…) could read it: only the release
-          # steps get it.
           persist-credentials: false
 
-      # Each push is a beta (a GitHub pre-release, which only copies with
-      # Beta updates on are offered) unless its newest commit's message has
-      # [stable] in it, or the workflow is run by hand as stable.
-      # On the 3.0 branch, a build is a preview of Aniko 3.0: always a beta,
-      # tagged <system>-next-v<version>, which copies of Aniko 2 don't look
-      # at (theirs are <system>-v…), so none is offered it; a copy of 3.0
-      # with Beta updates on is.
-      - name: Pick the channel
-        id: channel
-        env:
-          INPUT: ${{ inputs.channel }}
-        run: |
-          if [ "$GITHUB_REF_NAME" = 3.0 ]; then
-            echo "channel=beta" >> "$GITHUB_OUTPUT"
-            echo "A preview of 3.0 (a beta)"
-          elif [ "$INPUT" = stable ] || git log -1 --format=%B | grep -qF '[stable]'; then
-            echo "channel=stable" >> "$GITHUB_OUTPUT"
-            echo "A stable release"
-          else
-            echo "channel=beta" >> "$GITHUB_OUTPUT"
-            echo "A beta (pre-release)"
-          fi
-
-      - name: Read the version
+      - name: Pick the version
         id: version
+        env:
+          MESSAGE: ${{ github.event.head_commit.message }}
+          PUBLISH: ${{ inputs.publish }}
+          STABLE: ${{ inputs.stable }}
+          HAS_KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
         run: |
-          base=$(node -p 'require("./desktop/package.json").version')
-          if ! [[ $base =~ ^([0-9]+)\.([0-9]+)\. ]]; then
-            echo "::error::desktop/package.json has no version like 1.0.0 (it says '$base')"
-            exit 1
-          fi
-          count=$(git rev-list --count HEAD)
-          # The commits since the one anikoVersionBase counts (2.0.0's); the
-          # app's code stays the count, always higher than the last one.
-          from=$(node -p 'require("./desktop/package.json").anikoVersionBase || 0')
-          patch=$(( count - from ))
-          if (( patch < 0 )); then
-            echo "::error::This commit is before anikoVersionBase ($from) in desktop/package.json"
-            exit 1
-          fi
-          version="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.$patch"
-          next=""
-          if [ "$GITHUB_REF_NAME" = 3.0 ]; then next="next-"; fi
+          # Android only takes an update with a higher one. They began there.
+          code=$((100000 + $(git rev-list --count HEAD)))
+          version="$(packaging/version.sh)"
+          publish=false stable=false
+          if [ "$PUBLISH" = true ] || [[ $MESSAGE == *'[release]'* ]]; then publish=true; fi
+          if [ "$STABLE" = true ] || [[ $MESSAGE == *'[stable]'* ]]; then stable=true; fi
           {
             echo "version=$version"
-            # 3.0 and later: above every Aniko 2 build's code, whichever
-            # branch has more commits (Android installs a higher code only).
-            echo "code=$(( count + 100000 ))"
-            echo "tag=android-${next}v$version"
-            echo "apk=Aniko-$version-android.apk"
+            echo "publish=$publish"
+            echo "stable=$stable"
+            echo "code=$code"
           } >> "$GITHUB_OUTPUT"
-          echo "Building Aniko $version for Android"
-
-      - name: Set up Go
-        uses: actions/setup-go@v7
-        with:
-          go-version-file: server/go.mod
-          cache-dependency-path: server/go.sum
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: lts/*
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-
-      - name: Build the web UI
-        working-directory: web
-        run: |
-          npm ci --no-audit --no-fund
-          npm run build
-
-      # Same as the Makefile's "embed" target.
-      - name: Embed the web UI into the server
-        run: |
-          dist=server/internal/webui/dist
-          rm -rf "$dist"
-          mkdir -p "$dist"
-          cp -R web/dist/. "$dist/"
-          touch "$dist/.keep"
-
-      # With the NDK (cgo): Go needs it for 32-bit ARM, and it makes the
-      # server use Android's own DNS and SQLite built with Android's C
-      # library (see server/internal/db/driver_android.go). The app ships it
-      # as its "native library" libaniko.so, for each kind of device.
-      - name: Build the server for Android
-        working-directory: server
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          # Go 1.26.0 tried 64-bit time system calls first on 32-bit ARM,
-          # which Android 8 to 10 (a Fire TV's Android 9) kills a program
-          # for, before it prints anything. The toolchain in go.mod
-          # (1.26.9) checks the kernel instead (golang.org/issue/77621).
-          go version
-          if ! grep -q configure64bitsTimeOn32BitsArchitectures "$(go env GOROOT)/src/runtime/os_linux32.go"; then
-            echo "::error::$(go version) makes system calls Android 8-10 forbids on 32-bit ARM; build with Go 1.26.9 or newer (server/go.mod)"
+          if [ $publish = true ] && [ "$HAS_KEY" = false ]; then
+            echo "::error::The repository's secrets have no key to sign it with: run packaging/android/new-signing-key.sh once"
             exit 1
           fi
-          ndk="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-}}"
-          if [ ! -d "$ndk" ]; then
-            ndk=$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)
-          fi
-          echo "NDK: $ndk"
-          tc="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          config=github.com/v0-0x/Aniko/server/internal/config
-          libs=../android/app/src/main/jniLibs
-          build() {
-            local abi=$1 goarch=$2 cc=$3 goarm=${4:-}
-            mkdir -p "$libs/$abi"
-            CGO_ENABLED=1 GOOS=android GOARCH=$goarch GOARM=$goarm CC="$tc/$cc" \
-              go build -trimpath -ldflags "-s -w -X $config.AppVersion=$VERSION -X $config.Commit=$GITHUB_SHA" -o "$libs/$abi/libaniko.so" ./cmd/aniko
-          }
-          build armeabi-v7a arm armv7a-linux-androideabi21-clang 7
-          build arm64-v8a arm64 aarch64-linux-android21-clang
-          file "$libs"/*/libaniko.so
-          ls -la "$libs"/*/
 
-      - name: Set up Gradle and the Android SDK
-        run: |
-          curl -fsSL -o "$RUNNER_TEMP/gradle.zip" https://services.gradle.org/distributions/gradle-8.11.1-bin.zip
-          unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP/gradle-8.11.1/bin" >> "$GITHUB_PATH"
-          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          yes | "$sdkmanager" --licenses > /dev/null || true
-          "$sdkmanager" "platforms;android-35" "build-tools;34.0.0" > /dev/null
-
-      # Signed with the first key (build.gradle); "Sign the APK" signs it
-      # again, with Aniko's.
-      - name: Build the APK
-        env:
-          ANIKO_VERSION: ${{ steps.version.outputs.version }}
-          ANIKO_VERSION_CODE: ${{ steps.version.outputs.code }}
-          APK: ${{ steps.version.outputs.apk }}
-        run: |
-          export JAVA_HOME="${JAVA_HOME_17_X64:-$JAVA_HOME}"
-          gradle --no-daemon -p android assembleRelease
-          mkdir -p dist/android
-          cp android/app/build/outputs/apk/release/app-release.apk "dist/android/$APK"
-
-      # Aniko's key (the secrets) signs the APK for Android 9 and newer, with
-      # the proof (a "lineage") made with the first key, which is public,
-      # that the new key replaces it: an Aniko installed with the first key
-      # updates to it, and from then on refuses an APK only the first key
-      # signs (it may not roll back), nor does it share anything with apps
-      # the first key signs. Older Android versions check the first key, as
-      # before. The same is done first with a throwaway key, and checked,
-      # every time.
-      - name: Sign the APK
-        env:
-          APK: ${{ steps.version.outputs.apk }}
-          PUBLISH: ${{ github.event_name == 'push' || inputs.publish }}
-          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          set -o pipefail
-          bt=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          apk="dist/android/$APK"
-          unsigned="$RUNNER_TEMP/unsigned.apk"
-          cp "$apk" "$unsigned"
-          first=(--ks packaging/android/kumo.jks --ks-key-alias kumo --ks-pass pass:kumo-android --key-pass pass:kumo-android)
-          firstDigest=$(keytool -list -v -keystore packaging/android/kumo.jks -storepass kumo-android -alias kumo | sed -n 's/^.*SHA256: //p' | tr -d ':' | tr 'A-F' 'a-f')
-          # sign <keystore> <alias> <store password variable> <key password variable> <signed APK>
-          sign() {
-            "$bt/apksigner" rotate --out "$RUNNER_TEMP/lineage" \
-              --old-signer "${first[@]}" \
-              --set-installed-data true --set-shared-uid false --set-permission false --set-rollback false --set-auth false \
-              --new-signer --ks "$1" --ks-key-alias "$2" --ks-pass "env:$3" --key-pass "env:$4"
-            "$bt/apksigner" sign --lineage "$RUNNER_TEMP/lineage" --rotation-min-sdk-version 28 \
-              "${first[@]}" --next-signer --ks "$1" --ks-key-alias "$2" --ks-pass "env:$3" --key-pass "env:$4" \
-              --out "$5" "$unsigned"
-            local digest
-            digest=$(keytool -list -v -keystore "$1" -storepass "${!3}" -alias "$2" | sed -n 's/^.*SHA256: //p' | tr -d ':' | tr 'A-F' 'a-f')
-            "$bt/apksigner" verify --verbose --print-certs "$5" | tee "$RUNNER_TEMP/verify.txt"
-            "$bt/apksigner" lineage --in "$5" --print-certs | tee "$RUNNER_TEMP/lineage.txt"
-            grep -q "Verified using v3 scheme (APK Signature Scheme v3): true" "$RUNNER_TEMP/verify.txt" || { echo "::error::no v3 signature"; return 1; }
-            grep -qi "$digest" "$RUNNER_TEMP/verify.txt" || { echo "::error::the APK isn't signed with the new key"; return 1; }
-            grep -qiE "Signer #1 .*SHA-256 digest: *$firstDigest" "$RUNNER_TEMP/lineage.txt" || { echo "::error::the lineage doesn't start with the first key"; return 1; }
-            grep -qiE "Signer #2 .*SHA-256 digest: *$digest" "$RUNNER_TEMP/lineage.txt" || { echo "::error::the lineage doesn't end with the new key"; return 1; }
-            grep -qiE "rollback capability *: *true" "$RUNNER_TEMP/lineage.txt" && { echo "::error::the first key may roll back"; return 1; }
-            return 0
-          }
-
-          # A throwaway key (made like Aniko's): the signing and its checks work.
-          # (ANIKO_NO_GH: never into the secrets.)
-          XDG_DATA_HOME="$RUNNER_TEMP/throwaway" ANIKO_NO_GH=1 bash packaging/android/new-signing-key.sh > /dev/null
-          tk="$RUNNER_TEMP/throwaway/kumo-android-key"
-          export TEST_PASS; TEST_PASS=$(cat "$tk/password")
-          sign "$tk/kumo-release.p12" kumo TEST_PASS TEST_PASS "$RUNNER_TEMP/throwaway.apk"
-          rm -rf "$RUNNER_TEMP/throwaway" "$RUNNER_TEMP/throwaway.apk"
-
-          if [ -z "$KEYSTORE_BASE64" ]; then
-            if [ "$PUBLISH" = true ]; then
-              echo "::error::Aniko's Android key isn't in the repository's secrets: run packaging/android/new-signing-key.sh (android/README.md). Releases aren't signed with the first key alone any more: it's public."
-              exit 1
-            fi
-            echo "::warning::No key in the secrets: this build, not published, stays signed with the first (public) key."
-            exit 0
-          fi
-          ks="$RUNNER_TEMP/aniko-release.keystore"
-          echo "$KEYSTORE_BASE64" | base64 -d > "$ks"
-          export STORE_PASS KEY_PASS
-          [ -n "$KEY_PASS" ] || KEY_PASS=$STORE_PASS
-          sign "$ks" "${KEY_ALIAS:-kumo}" STORE_PASS KEY_PASS "$RUNNER_TEMP/signed.apk"
-          rm -f "$ks"
-          mv "$RUNNER_TEMP/signed.apk" "$apk"
-
-      # The server must be in it, stored so that Android extracts it, and
-      # the APK signed.
-      - name: Check the APK
-        env:
-          APK: ${{ steps.version.outputs.apk }}
-        run: |
-          apk="dist/android/$APK"
-          unzip -lv "$apk" | grep -E "lib/(armeabi-v7a|arm64-v8a)/libaniko.so"
-          for abi in armeabi-v7a arm64-v8a; do
-            unzip -lv "$apk" "lib/$abi/libaniko.so" | grep -q " Defl:N \| Stored " || { echo "::error::lib/$abi/libaniko.so is missing"; exit 1; }
-          done
-          bt=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          "$bt/apksigner" verify --print-certs "$apk"
-          "$bt/aapt2" dump badging "$apk" | grep -E "^(package|sdkVersion|targetSdkVersion|leanback|native-code|application-label)"
-          ls -la "$apk"
-
-      - name: Upload the APK (workflow artifact)
-        uses: actions/upload-artifact@v7
+  # One computer for each kind of processor, as making it small takes long.
+  program:
+    needs: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { abi: x86_64, target: x86_64-linux-android }
+          - { abi: arm64-v8a, target: aarch64-linux-android }
+          - { abi: armeabi-v7a, target: armv7-linux-androideabi }
+    env:
+      CARGO_TERM_COLOR: never
+      CARGO_INCREMENTAL: 0
+      ANIKO_VERSION: ${{ needs.version.outputs.version }}
+      ANIKO_COMMIT: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
         with:
-          path: dist/android/${{ steps.version.outputs.apk }}
-          archive: false
-          overwrite: true
-          if-no-files-found: error
+          persist-credentials: false
 
-      # Creates the release (and its tag, on this commit, when it doesn't
-      # exist yet), or updates it. It isn't marked as the repository's latest
-      # release, which stays the Windows one.
-      - name: Publish the GitHub Release
-        if: github.event_name == 'push' || inputs.publish
+      # Only for others to download, it's worth the time.
+      - name: Leave it large
+        if: needs.version.outputs.publish != 'true'
+        run: |
+          {
+            echo "CARGO_PROFILE_RELEASE_LTO=off"
+            echo "CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16"
+          } >> "$GITHUB_ENV"
+
+      - name: Set up Rust and the tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq nasm > /dev/null
+          rustup toolchain install stable --profile minimal --target ${{ matrix.target }}
+          rustup default stable
+
+      # The version Aniko was tried with: GitHub's computers have others.
+      - name: Set up the NDK
+        run: |
+          ndk=28.2.13676358
+          (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$ndk" > /dev/null
+          test -d "$ANDROID_HOME/ndk/$ndk/toolchains/llvm"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ndk" >> "$GITHUB_ENV"
+
+      - uses: actions/cache/restore@v4
+        id: cache
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: android-${{ matrix.abi }}-${{ needs.version.outputs.publish }}-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
+          restore-keys: |
+            android-${{ matrix.abi }}-${{ needs.version.outputs.publish }}-${{ hashFiles('Cargo.lock') }}-
+            android-${{ matrix.abi }}-${{ needs.version.outputs.publish }}-
+
+      # What went wrong is also said where it can be read without the log.
+      - name: Build
         env:
-          CHANNEL: ${{ steps.channel.outputs.channel }}
+          ABI: ${{ matrix.abi }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          if ! packaging/android/cargo.sh "$ABI" build --release --locked > build.txt 2>&1; then
+            tail -60 build.txt
+            grep -E "^error|undefined symbol|unable to find" -A6 build.txt | head -24 | cut -c1-300 | sed "s/^/::error::$ABI: /"
+            exit 1
+          fi
+          mkdir -p "programs/$ABI"
+          cp "target/$TARGET/release/aniko-android" "programs/$ABI/libaniko.so"
+          ls -l programs/*
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: program-${{ matrix.abi }}
+          path: programs
+          retention-days: 1
+
+      # Also after an error, for the next time.
+      - uses: actions/cache/save@v4
+        if: always() && steps.cache.outcome == 'success'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+  android:
+    needs: [version, program]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: program-*
+          merge-multiple: true
+          path: programs
+
+      - name: Make the app
+        env:
+          ANIKO_VERSION: ${{ needs.version.outputs.version }}
+          CODE: ${{ needs.version.outputs.code }}
+          PUBLISH: ${{ needs.version.outputs.publish }}
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS || 'kumo' }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD || secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          export KEYSTORE="$RUNNER_TEMP/aniko.p12"
+          trap 'rm -f "$KEYSTORE"' EXIT
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            base64 -d <<< "$KEYSTORE_BASE64" > "$KEYSTORE"
+          elif [ "$PUBLISH" = true ]; then
+            echo "::error::The repository's secrets have no key to sign it with: run packaging/android/new-signing-key.sh once"
+            exit 1
+          else
+            export KEYSTORE_PASSWORD=$(openssl rand -hex 24) KEY_ALIAS=trial
+            export KEY_PASSWORD=$KEYSTORE_PASSWORD
+            keytool -genkeypair -keystore "$KEYSTORE" -storetype PKCS12 -storepass "$KEYSTORE_PASSWORD" \
+              -alias $KEY_ALIAS -keyalg RSA -keysize 2048 -validity 30 -dname "CN=Aniko trial" 2> /dev/null
+          fi
+          APK=dist/Aniko-$ANIKO_VERSION-android.apk
+          mkdir -p dist
+          if ! packaging/android/build-apk.sh programs "$ANIKO_VERSION" "$CODE" "$APK" > apk.txt 2>&1; then
+            cat apk.txt
+            tail -12 apk.txt | cut -c1-300 | sed 's/^/::error::/'
+            exit 1
+          fi
+          tail -1 apk.txt
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs "$APK" | head -3
+
+      # Only what's published has the key for it.
+      - name: See whether it can replace the Aniko of before
+        if: needs.version.outputs.publish == 'true'
+        run: |
+          before=Aniko-3.0.69-android.apk
+          curl -fsSLO --retry 3 "https://github.com/v0-0x/Aniko/releases/download/android-v3.0.69/$before"
+          packaging/android/can-update.sh "$before" dist/Aniko-*.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Aniko-${{ needs.version.outputs.version }}-android
+          path: dist/Aniko-*.apk
+          compression-level: 0
+
+  # On a computer of its own: the emulator's systems wouldn't fit next to what
+  # was compiled.
+  try:
+    needs: android
+    if: ${{ !cancelled() && (needs.android.result == 'success' || inputs.run) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Aniko-*-android
+          merge-multiple: true
+          path: dist
+          run-id: ${{ inputs.run || github.run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Set up the emulator
+        run: |
+          echo "APK=$(ls dist/Aniko-*.apk)" >> "$GITHUB_ENV"
+          # A device takes 7 GB. GitHub's computer, which is only for this, comes
+          # with more than it needs here.
+          sudo rm -rf /usr/local/lib/android/sdk/ndk /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+          df -h --output=avail . | tail -1
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg > /dev/null
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          # The tools don't agree on where devices are, unless they're told.
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          echo "$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$tools" | tr : '\n' >> "$GITHUB_PATH"
+          (yes || true) | "$tools/sdkmanager" --licenses > /dev/null
+          "$tools/sdkmanager" emulator platform-tools \
+            "system-images;android-34;default;x86_64" "system-images;android-22;default;x86_64" > /dev/null
+          for version in 22 34; do
+            echo no | "$tools/avdmanager" create avd -n android$version -d pixel -k "system-images;android-$version;default;x86_64"
+          done
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -x android34
+
+      - name: Try it
+        timeout-minutes: 15
+        run: |
+          printf '1\n00:00:00,500 --> 00:01:30,000\nSubtitles are here\n' > subtitles.srt
+          ffmpeg -v error -y -f lavfi -i testsrc2=size=1280x720:rate=24 -f lavfi -i sine=440 -f lavfi -i sine=880 -i subtitles.srt \
+            -t 90 -map 0 -map 1 -map 2 -map 3 -c:v libx264 -pix_fmt yuv420p -c:a aac -c:s srt \
+            -metadata:s:a:0 language=jpn -metadata:s:a:1 language=eng -metadata:s:s:0 language=eng video.mkv
+          packaging/android/emulator.sh android34 node packaging/android/try.mjs "$APK" video.mkv pictures
+
+      # The oldest it's for. The page needs a newer browser than this one's,
+      # which real devices got since: only the program is started.
+      - name: Try the program on Android 5.1
+        timeout-minutes: 6
+        run: packaging/android/emulator.sh android22 packaging/android/try-program.sh "$APK"
+
+      # Small ones, for who can only read the log.
+      - name: Show the pictures
+        if: always()
+        run: |
+          shopt -s nullglob
+          for picture in pictures/*.png; do
+            echo "::group::$picture"
+            ffmpeg -v error -i "$picture" -vf "scale='min(900,iw)':-2" -q:v 6 -f mjpeg - | base64 -w 200
+            echo "::endgroup::"
+          done
+          if [ -f pictures/log.txt ]; then
+            echo "::group::log"
+            cat pictures/log.txt
+            echo "::endgroup::"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-pictures
+          path: pictures
+          if-no-files-found: ignore
+
+  publish:
+    needs: [version, android, try]
+    if: needs.version.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Aniko-*-android
+          merge-multiple: true
+          path: dist
+
+      - name: Publish it
+        env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          VERSION: ${{ steps.version.outputs.version }}
-          TAG: ${{ steps.version.outputs.tag }}
-          APK: ${{ steps.version.outputs.apk }}
+          ANIKO_VERSION: ${{ needs.version.outputs.version }}
+          STABLE: ${{ needs.version.outputs.stable }}
         run: |
-          repo="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
-          url="$repo/releases/download/$TAG/$APK"
-          notes="$RUNNER_TEMP/release-notes.md"
-          cat > "$notes" <<EOF
-          **Aniko $VERSION for Android**, made for TVs (Fire TV Stick, Android TV) and working on phones and tablets too: it plays the libraries the computers at home share, driven by the remote.
+          APK=dist/Aniko-$ANIKO_VERSION-android.apk
+          tag="android-v$ANIKO_VERSION" title="Aniko $ANIKO_VERSION for Android" beta=()
+          if [ "$STABLE" = false ]; then
+            title="Aniko $ANIKO_VERSION beta for Android" beta=(--prerelease)
+          fi
+          cat > notes.md <<EOF
+          For Android and Fire TVs, phones and tablets with Android 5.1 or newer.
 
-          **On a Fire TV:** install the **Downloader** app, allow it in **Settings › My Fire TV › Developer options › Install unknown apps**, and open this address in it:
+          Open **${APK##*/}** on the device, and allow it to install apps when it asks. On a Fire TV, the Downloader app gets it there; see android/README.md. Aniko updates itself after that.
 
-          \`$url\`
-
-          Then open Aniko, and on a computer with Aniko turn on **Settings › Other devices**: the TV shows up there. Turn on **Share my library** for it, and if you like **Share my AniList account** (the TV uses it) and **Let it download here** (its downloads and torrents go to that computer).
-
-          Aniko finds newer releases by itself and updates from its Home page (**Update**); Android asks before installing.
-
-          Built from $GITHUB_SHA by [workflow run $GITHUB_RUN_NUMBER]($repo/actions/runs/$GITHUB_RUN_ID).
+          It plays what your computers at home share: turn on **Library sharing** in Aniko there, under Settings › Devices.
           EOF
-          if [ "$CHANNEL" = beta ]; then
-            pre=true title="Aniko $VERSION beta for Android"
-            { printf '%s\n\n' "> **Beta.** This version is a pre-release: Aniko offers it only to copies with **Settings › Updates & about › Beta updates** on. It may have rough edges; the stable releases are the ones without this note."; cat "$notes"; } > "$notes.new" && mv "$notes.new" "$notes"
-          else
-            pre=false title="Aniko $VERSION for Android"
-          fi
-          # Aniko was called Nyakuro for one beta (3.0.59): Nyakuro's updater (the 3.0.59 beta)
-          # looks for the APK by its old name, so a copy has it, until a
-          # few stable releases after the rename. (Until 2.0.53 a Kumo-named
-          # copy went with it the same way, for Kumo 2.0.36 and older; a Kumo
-          # copy now installs Aniko by hand.)
-          old="dist/android/Nyakuro-$VERSION-android.apk"
-          cp "dist/android/$APK" "$old"
-          files=("dist/android/$APK" "$old")
-          if gh release view "$TAG" --json tagName > /dev/null 2>&1; then
-            echo "Updating the release $TAG"
-            gh release edit "$TAG" --title "$title" --notes-file "$notes" --prerelease="$pre" --latest=false
-            gh release upload "$TAG" "${files[@]}" --clobber
-          else
-            echo "Creating the release $TAG"
-            gh release create "$TAG" "${files[@]}" --target "$GITHUB_SHA" --title "$title" --notes-file "$notes" --prerelease="$pre" --latest=false
-          fi
-
-      # Keep the newest 10 stable Android releases and the newest 10 betas,
-      # by version (numbers compared as numbers), and delete the older ones
-      # with their tags: betas never push out the stable releases.
-      - name: Delete old releases
-        if: github.event_name == 'push' || inputs.publish
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          # The 3.0 previews are counted apart (their own tags).
-          next=""
-          if [ "$GITHUB_REF_NAME" = 3.0 ]; then next="next-"; fi
-          list=$(gh release list --limit 1000 --json tagName,isPrerelease --jq '.[] | "\(.isPrerelease) \(.tagName)"')
-          old=$(for pre in true false; do
-            printf '%s\n' "$list" | awk -v pre="$pre" '$1 == pre { print $2 }' |
-              { grep -E "^android-${next}v[0-9]+(\.[0-9]+)*\$" || true; } | sort -V -r | tail -n +11
-          done)
-          if [ -z "$old" ]; then
-            echo "No old releases to delete"
-            exit 0
-          fi
-          for tag in $old; do
-            echo "Deleting the release $tag and its tag"
-            gh release delete "$tag" --cleanup-tag --yes
+          gh release create "$tag" "$APK" --target "$GITHUB_SHA" --title "$title" --notes-file notes.md --latest=false "${beta[@]}"
+          for is_beta in true false; do
+            gh release list --limit 200 --json tagName,isPrerelease \
+              --jq ".[] | select(.isPrerelease == $is_beta) | .tagName | select(startswith(\"android-v\"))" |
+              sort -V -r | tail -n +11 | while read -r old; do
+                gh release delete "$old" --cleanup-tag --yes
+              done
           done

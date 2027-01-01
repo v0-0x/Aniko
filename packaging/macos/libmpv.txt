@@ -1,0 +1,32 @@
+# The libraries libmpv.sh makes the app's libmpv.2.dylib of: static ones for
+# both kinds of Mac, built by https://github.com/mpvkit.
+# name version license sha256 address (below https://github.com/mpvkit/)
+Libmpv 0.42.0 LGPL-2.1-or-later 260b538f948e077afc1516b44ae3a4849651ceb4ee501392c54108b748398305 MPVKit/releases/download/1.1.1/Libmpv.xcframework.zip
+Libavcodec 9.1 LGPL-3.0-or-later e597b100ea857e45dacad62672009a6370b0964ce1c39d0af79863708934b985 MPVKit/releases/download/1.1.1/Libavcodec.xcframework.zip
+Libavdevice 9.1 LGPL-3.0-or-later dacf84b1f6f7254ed73913b7d5db6f4ee6bfae3a8f6b0c49480cd76db47749eb MPVKit/releases/download/1.1.1/Libavdevice.xcframework.zip
+Libavfilter 9.1 LGPL-3.0-or-later aebc37aa113344c4f153614e6f54ca605343b936f56dde4caaa4179be21a5091 MPVKit/releases/download/1.1.1/Libavfilter.xcframework.zip
+Libavformat 9.1 LGPL-3.0-or-later 1cfb7753d4b22a6e16ad25e575a3ad1d6c8198bd853d5b91e41e356bd35551f9 MPVKit/releases/download/1.1.1/Libavformat.xcframework.zip
+Libavutil 9.1 LGPL-3.0-or-later 116a9a04bd6b5ff806bf81bfbf9522d9574a22fe734f79b9091afc1ae3c41e36 MPVKit/releases/download/1.1.1/Libavutil.xcframework.zip
+Libswresample 9.1 LGPL-3.0-or-later 5bce241b231e006c31abb3023082b7b7474f8201bb126dfa93fc929ddf3aaef4 MPVKit/releases/download/1.1.1/Libswresample.xcframework.zip
+Libswscale 9.1 LGPL-3.0-or-later d81d4604a1020d4748e348d5316b4ab94efa04dced90a20fdd82a31ec99cd197 MPVKit/releases/download/1.1.1/Libswscale.xcframework.zip
+Libass 0.17.5 ISC 3f4c576d2818ceb4544aa2a20e1f55846511c5e706fd19adc3ea9fd842270498 libass-build/releases/download/0.17.5/Libass.xcframework.zip
+Libfreetype - FTL 496ca62488530e14b1e4624d20ee2b237c0bd675cd70c19da578a5768302d02d libass-build/releases/download/0.17.5/Libfreetype.xcframework.zip
+Libfribidi - LGPL-2.1-or-later bc15e097b892f2f90424e4a27ba287070cc2f98a74a4da10e6d2481d15cf5ff9 libass-build/releases/download/0.17.5/Libfribidi.xcframework.zip
+Libharfbuzz - MIT aa8e0b9ca0387dac74e3e93c86e34d11982bb013b28022d0e6966a8427a35b2e libass-build/releases/download/0.17.5/Libharfbuzz.xcframework.zip
+Libunibreak - Zlib 940d9833cf4477d0a260d9f2b4066125bc0ff7bbc111ac3c90e774765b77a559 libass-build/releases/download/0.17.5/Libunibreak.xcframework.zip
+Libplacebo 7.387.0 LGPL-2.1-or-later 91ac15e77a4c26e69234c0f5e6c727a900c157fdcb62504eb8ec2f800dde627f libplacebo-build/releases/download/7.387.0/Libplacebo.xcframework.zip
+Libdovi 3.3.2 MIT e693e239808350868e79c5448ef9f02e2716bc822dd8632a41a368a1eae5ca7d libdovi-build/releases/download/3.3.2/Libdovi.xcframework.zip
+Libshaderc_combined 2025.5 Apache-2.0 758047b615708575b580eb960a2d083f760a29dc462d6eaa360416c946ce433b libshaderc-build/releases/download/2025.5.0/Libshaderc_combined.xcframework.zip
+MoltenVK 1.4.2 Apache-2.0 aee189c54ad7c62bf734a3dc51eb4cfad5685d1d63b0ec519ecd1b437c332418 moltenvk-build/releases/download/1.4.2/MoltenVK.xcframework.zip
+lcms2 2.17.0 MIT dc0dce0606f6ab6841a8ec5a6bd4448e2f3ef00661a050460f806c9393dc6982 lcms2-build/releases/download/2.17.0/lcms2.xcframework.zip
+Libdav1d 1.5.3 BSD-2-Clause d1a32ae6a1f0193e9f05c44c9176844af7f6d2a58cb33843f6f1b8dfd9224083 libdav1d-build/releases/download/1.5.3/Libdav1d.xcframework.zip
+Libuavs3d 1.2.1 BSD-3-Clause bd5256081486d16c51c868d755bf70266c424b54c895269580de44ec6707f789 libuavs3d-build/releases/download/1.2.1-fix/Libuavs3d.xcframework.zip
+Libuchardet 0.0.8 MPL-1.1/GPL-2.0-or-later/LGPL-2.1-or-later ea4f548a230a755e059144657cc9e2ff563c1cdeae03974c38f8b6e1a40303fb libuchardet-build/releases/download/0.0.8/Libuchardet.xcframework.zip
+Libluajit 2.1.0 MIT 3a171ef1627fb88260893dc452f989bd93dd8510814771ba3aff7753470d3f3e libluajit-build/releases/download/2.1.0-fix/Libluajit.xcframework.zip
+Libbluray 1.4.0 LGPL-2.1-or-later bc037d34e2b0b5ab7f202fb371f5fb298136cc66fdf406c2172185d06f53f18d libbluray-build/releases/download/1.4.0/Libbluray.xcframework.zip
+Libssl 3.3.5 Apache-2.0 ff5ffd43d015d7285fd37e4a3145b25cbd8d2842740bd629a711c299a20e226a openssl-build/releases/download/3.3.5/Libssl.xcframework.zip
+Libcrypto 3.3.5 Apache-2.0 593283be2a90f7fd66f6e6ed331b2f099cf403e0926fe3b4ac09a7062b793965 openssl-build/releases/download/3.3.5/Libcrypto.xcframework.zip
+gnutls 3.8.11 LGPL-2.1-or-later 3dbec5809339189bf9679e218c6cff387ebf8fb72745927835afc2678f5c9f4d gnutls-build/releases/download/3.8.11/gnutls.xcframework.zip
+nettle - LGPL-3.0-or-later/GPL-2.0-or-later 0fdf3ebf8bd7b8bc8eee837cf27261cb4c52ae520b6576a2f468656aa1691e02 gnutls-build/releases/download/3.8.11/nettle.xcframework.zip
+hogweed - LGPL-3.0-or-later/GPL-2.0-or-later 25727c9fa67287fa0a4f4722f88bb8be669b23cd7e837e2d00870eb8a25d3f27 gnutls-build/releases/download/3.8.11/hogweed.xcframework.zip
+gmp - LGPL-3.0-or-later/GPL-2.0-or-later ad33c7a08f4cdcb9924c8f0e6d9a054dad33d7794b97667bf8b6fb2b236ae585 gnutls-build/releases/download/3.8.11/gmp.xcframework.zip

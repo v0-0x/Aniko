@@ -1,0 +1,255 @@
+# Builds Aniko's Arch package, tests it, and tries it on a fresh Arch.
+#
+# It runs for commits whose message has [build] in it (or [build arch], for
+# this alone), or by hand. One with [release] in it also publishes the package
+# as a beta, tagged arch-v3.0.<number>; with [stable] in it too, for everyone.
+# Aniko's updates on Arch are these. The newest 10 of each are kept.
+name: Arch
+
+on:
+  push:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish it as a release
+        type: boolean
+        default: false
+      stable:
+        description: For everyone, not only for those who want betas
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# A push that doesn't build anything has a queue of its own, as it would take
+# the place of a build that waits.
+concurrency:
+  group: >-
+    arch-${{ (github.event_name == 'workflow_dispatch'
+    || contains(github.event.head_commit.message, '[build]')
+    || contains(github.event.head_commit.message, '[build arch]')
+    || contains(github.event.head_commit.message, '[release]')) && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  TOOLS: git cargo clang cmake nasm mpv libglvnd hicolor-icon-theme xdg-utils
+
+jobs:
+  package:
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      || contains(github.event.head_commit.message, '[build]')
+      || contains(github.event.head_commit.message, '[build arch]')
+      || contains(github.event.head_commit.message, '[release]')
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    timeout-minutes: 75
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      publish: ${{ steps.version.outputs.publish }}
+      stable: ${{ steps.version.outputs.stable }}
+    steps:
+      # makepkg doesn't run as root. What Aniko needs to run is only there when
+      # it's tried.
+      - name: Set up the tools
+        run: |
+          pacman -Syu --noconfirm --needed $TOOLS > pacman.txt 2>&1 || { tail -20 pacman.txt; exit 1; }
+          useradd -m builder
+
+      # The version counts the commits.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Pick the version
+        id: version
+        env:
+          MESSAGE: ${{ github.event.head_commit.message }}
+          PUBLISH: ${{ inputs.publish }}
+          STABLE: ${{ inputs.stable }}
+        shell: bash
+        run: |
+          git config --global --add safe.directory "$PWD"
+          version="$(packaging/version.sh)"
+          publish=false stable=false
+          if [ "$PUBLISH" = true ] || [[ $MESSAGE == *'[release]'* ]]; then publish=true; fi
+          if [ "$STABLE" = true ] || [[ $MESSAGE == *'[stable]'* ]]; then stable=true; fi
+          {
+            echo "version=$version"
+            echo "publish=$publish"
+            echo "stable=$stable"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "ANIKO_VERSION=$version"
+            echo "ANIKO_COMMIT=$GITHUB_SHA"
+          } >> "$GITHUB_ENV"
+          # Making it smaller takes long: only for others to download.
+          if [ $publish = false ]; then
+            {
+              echo "CARGO_PROFILE_RELEASE_LTO=off"
+              echo "CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16"
+            } >> "$GITHUB_ENV"
+          fi
+
+      - uses: actions/cache/restore@v4
+        id: cache
+        with:
+          path: |
+            /home/builder/.cargo
+            packaging/arch/src/target
+          key: arch-${{ steps.version.outputs.publish }}-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
+          restore-keys: |
+            arch-${{ steps.version.outputs.publish }}-${{ hashFiles('Cargo.lock') }}-
+            arch-${{ steps.version.outputs.publish }}-
+
+      # What went wrong is also said where it can be read without the log.
+      - name: Make the package
+        shell: bash
+        run: |
+          chown -R builder: . /home/builder
+          cd packaging/arch
+          if ! runuser -u builder -- env HOME=/home/builder makepkg -f --noconfirm --nocheck --nodeps > build.txt 2>&1; then
+            tail -60 build.txt
+            grep -E "^error|^==> ERROR|undefined symbol" -A6 build.txt | head -24 | cut -c1-300 | sed 's/^/::error::/'
+            exit 1
+          fi
+          ls -l ./*.pkg.tar.zst
+          pacman -Qip ./*.pkg.tar.zst
+
+      # Also after an error, for the next time.
+      - uses: actions/cache/save@v4
+        if: always() && steps.cache.outcome == 'success'
+        with:
+          path: |
+            /home/builder/.cargo
+            packaging/arch/src/target
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Aniko-${{ steps.version.outputs.version }}-arch
+          path: packaging/arch/*.pkg.tar.zst
+          compression-level: 0
+
+  test:
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      || contains(github.event.head_commit.message, '[build]')
+      || contains(github.event.head_commit.message, '[build arch]')
+      || contains(github.event.head_commit.message, '[release]')
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    timeout-minutes: 45
+    steps:
+      - name: Set up the tools
+        run: pacman -Syu --noconfirm --needed $TOOLS > pacman.txt 2>&1 || { tail -20 pacman.txt; exit 1; }
+
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: arch-test-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
+          restore-keys: |
+            arch-test-${{ hashFiles('Cargo.lock') }}-
+            arch-test-
+
+      - name: Test
+        shell: bash
+        run: |
+          if ! cargo test --locked --no-fail-fast > test.txt 2>&1; then
+            tail -80 test.txt
+            grep -E -A2 "^error|panicked at|^test .* FAILED|^test result: F" test.txt |
+              head -40 | cut -c1-300 | sed 's/^/::error::/'
+            exit 1
+          fi
+          grep "^test result" test.txt | sed 's/^/::notice::/'
+
+  # Where nothing it needs is there yet but what the package asks for.
+  try:
+    needs: package
+    runs-on: ubuntu-latest
+    container: archlinux:base
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Aniko-*-arch
+          merge-multiple: true
+          path: dist
+
+      - name: Try it
+        run: packaging/arch/try.sh dist/*.pkg.tar.zst pictures
+
+      # Small ones, for those who can read the log but not download files.
+      - name: Put its pictures in the log
+        if: always()
+        shell: bash
+        run: |
+          shopt -s nullglob
+          for picture in pictures/*.png; do
+            echo "::group::$picture"
+            magick "$picture" -resize '1000x>' -quality 45 jpg:- | base64 -w 200
+            echo "::endgroup::"
+          done
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: arch-pictures
+          path: pictures
+          if-no-files-found: ignore
+
+  publish:
+    needs: [package, test, try]
+    if: needs.package.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Aniko-*-arch
+          merge-multiple: true
+          path: dist
+
+      - name: Publish it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ANIKO_VERSION: ${{ needs.package.outputs.version }}
+          STABLE: ${{ needs.package.outputs.stable }}
+        run: |
+          package=$(ls dist/*.pkg.tar.zst)
+          tag="arch-v$ANIKO_VERSION" title="Aniko $ANIKO_VERSION for Arch Linux" beta=()
+          if [ "$STABLE" = false ]; then
+            title="Aniko $ANIKO_VERSION beta for Arch Linux" beta=(--prerelease)
+          fi
+          cat > notes.md <<EOF
+          For Arch Linux on x86_64, up to date.
+
+          Download the package and run \`sudo pacman -U ${package##*/}\`. Aniko updates itself after that.
+          EOF
+          gh release create "$tag" "$package" --target "$GITHUB_SHA" --title "$title" --notes-file notes.md --latest=false "${beta[@]}"
+          for is_beta in true false; do
+            gh release list --limit 200 --json tagName,isPrerelease \
+              --jq ".[] | select(.isPrerelease == $is_beta) | .tagName | select(startswith(\"arch-v\"))" |
+              sort -V -r | tail -n +11 | while read -r old; do
+                gh release delete "$old" --cleanup-tag --yes
+              done
+          done

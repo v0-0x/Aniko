@@ -1,0 +1,484 @@
+/* The holiday themes: what's behind the page, on its bar and in its air. And
+   where themes are chosen. */
+
+/* --- behind the page ------------------------------------------------------------ */
+
+.backdrop {
+  position: fixed;
+  z-index: -1;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.backdrop > * {
+  position: absolute;
+}
+
+.backdrop > i {
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 60vh;
+  background: linear-gradient(var(--accent), transparent);
+  opacity: 0.12;
+}
+
+.backdrop .moon {
+  top: 112px;
+  right: -20px;
+  width: 460px;
+}
+
+.backdrop .branch {
+  top: 96px;
+  right: 0;
+  width: 360px;
+  opacity: 0.55;
+}
+
+.backdrop .upper {
+  top: 110px;
+  right: 0;
+  width: 260px;
+}
+
+.backdrop .lower {
+  bottom: 0;
+  left: 0;
+  width: 260px;
+}
+
+.backdrop .stars {
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 38%;
+}
+
+.backdrop .snow {
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 64px;
+}
+
+/* --- on the bar -------------------------------------------------------------------- */
+
+.garland {
+  position: fixed;
+  z-index: 9;
+  top: var(--bar);
+  left: 0;
+  pointer-events: none;
+}
+
+/* Its lights don't hang into the title. */
+.hung .content:not(.over):not(.on-art) {
+  padding-top: calc(var(--bar) + 48px);
+}
+
+.garland svg {
+  display: block;
+}
+
+.holiday-icon {
+  width: 18px;
+  height: 18px;
+  vertical-align: middle;
+}
+
+/* What the cat wears: on its head, or at its side. */
+.brand .holiday-icon {
+  position: absolute;
+}
+
+.brand .christmas {
+  top: -9px;
+  right: -7px;
+  width: 19px;
+  height: 19px;
+  transform: rotate(18deg);
+}
+
+.brand .halloween {
+  right: -6px;
+  bottom: -5px;
+  width: 15px;
+  height: 15px;
+}
+
+.brand .valentine {
+  top: -5px;
+  right: -5px;
+  width: 13px;
+  height: 13px;
+}
+
+.brand .sakura {
+  top: -5px;
+  right: -5px;
+  width: 14px;
+  height: 14px;
+}
+
+.brand .newyear {
+  top: -6px;
+  right: -6px;
+  width: 15px;
+  height: 15px;
+}
+
+.brand .summer {
+  top: -7px;
+  right: -4px;
+  width: 13px;
+  height: 13px;
+}
+
+.air {
+  position: fixed;
+  z-index: 30;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.full .air,
+.full ~ .garland,
+.full .garland,
+.full .backdrop {
+  display: none;
+}
+
+.bulb,
+.lantern {
+  animation: none;
+}
+
+.moving .bulb {
+  animation: glow 2.4s ease-in-out infinite;
+}
+
+.moving .lantern {
+  animation: sway 3.6s ease-in-out infinite;
+}
+
+@keyframes glow {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@keyframes sway {
+  from,
+  to {
+    transform: rotate(-4deg);
+  }
+
+  50% {
+    transform: rotate(4deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .moving .bulb,
+  .moving .lantern {
+    animation: none;
+  }
+}
+
+/* --- choosing one ------------------------------------------------------------------------ */
+
+.looks {
+  width: 326px;
+  max-width: 100%;
+  padding: 4px;
+}
+
+.looks > header {
+  display: flex;
+  align-items: center;
+  padding: 4px 6px 6px;
+}
+
+.looks > header .small-window {
+  flex: none;
+  width: 44px;
+  height: 32px;
+  margin-right: 12px;
+}
+
+.looks > header strong {
+  display: block;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 22px;
+}
+
+.looks > header em {
+  display: block;
+  color: var(--faint);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.looks > small {
+  display: block;
+  padding: 8px 6px 6px;
+  color: var(--faint);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+}
+
+.themes {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-gap: 4px;
+}
+
+.theme {
+  position: relative;
+  padding: 6px;
+  border-radius: 10px;
+}
+
+.theme:hover {
+  background: rgba(var(--veil), 0.06);
+}
+
+.theme > span:last-child {
+  display: block;
+  margin-top: 6px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 17px;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.theme.on > span:last-child,
+.holiday.on > span,
+.mode.on > span {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.theme > .icon {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  display: none;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--text);
+  color: var(--background);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.theme.on > .icon {
+  display: block;
+}
+
+/* A theme in small: its ground, a title and lines in its inks, the accent. */
+.small-window {
+  position: relative;
+  display: block;
+  height: 36px;
+  overflow: hidden;
+  border-radius: 8px;
+  box-shadow: 0 0 0 1px var(--strong);
+}
+
+.theme.on .small-window {
+  box-shadow: 0 0 0 2px var(--panel), 0 0 0 3.5px var(--text);
+}
+
+.small-window > * {
+  position: absolute;
+  left: 12%;
+}
+
+.small-window > b {
+  top: 22%;
+  width: 34%;
+  height: 14%;
+}
+
+.small-window > i {
+  top: 50%;
+  width: 52%;
+  height: 7%;
+}
+
+.small-window > i + i {
+  top: 66%;
+  width: 40%;
+}
+
+.small-window > u {
+  right: 12%;
+  bottom: 20%;
+  left: auto;
+  width: 14%;
+  height: 22%;
+}
+
+.modes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-gap: 4px;
+  margin-bottom: 4px;
+}
+
+.mode,
+.holiday {
+  border-radius: 10px;
+  background: rgba(var(--veil), 0.025);
+  color: var(--muted);
+}
+
+.mode:hover,
+.holiday:hover {
+  background: rgba(var(--veil), 0.07);
+}
+
+.mode.on,
+.holiday.on {
+  background: rgba(var(--hue), 0.14);
+  box-shadow: inset 0 0 0 1px rgba(var(--hue), 0.45);
+}
+
+.mode {
+  display: flex;
+  align-items: center;
+  height: 44px;
+  padding: 0 10px;
+}
+
+.mode > :first-child {
+  flex: none;
+  margin-right: 10px;
+}
+
+.mode > .none {
+  width: 16px;
+  height: 16px;
+  border: 1px dashed rgba(var(--veil), 0.3);
+  border-radius: 50%;
+}
+
+.mode > span {
+  min-width: 0;
+  font-size: 12.5px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.mode em {
+  display: block;
+  overflow: hidden;
+  color: var(--faint);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 14px;
+  text-overflow: ellipsis;
+}
+
+.holidays {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-gap: 4px;
+}
+
+.holiday {
+  height: 48px;
+  padding: 0 4px;
+  text-align: center;
+}
+
+.holiday .holiday-icon {
+  display: block;
+  width: 18px;
+  height: 18px;
+  margin: 0 auto 4px;
+}
+
+.holiday > span {
+  display: block;
+  overflow: hidden;
+  font-size: 11.5px;
+  line-height: 17px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.moves,
+.to-settings {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+.moves {
+  margin-top: 13px;
+  cursor: pointer;
+}
+
+.moves::before {
+  content: "";
+  position: absolute;
+  right: 8px;
+  left: 8px;
+  height: 1px;
+  margin-top: -46px;
+  background: var(--thin);
+}
+
+.moves.off > :not(.switch) {
+  opacity: 0.45;
+}
+
+.moves > .icon,
+.to-settings > .icon {
+  color: var(--muted);
+  font-family: Fine, Icons;
+}
+
+.moves > span,
+.to-settings > span {
+  flex: 1;
+  margin: 0 10px;
+}
+
+.to-settings {
+  margin-top: 4px;
+  color: var(--muted);
+}
+
+.to-settings > .icon:last-child {
+  color: var(--faint);
+  font-size: 14px;
+}
+
+.moves:hover,
+.to-settings:hover {
+  background: rgba(var(--veil), 0.09);
+}
+
+.to-settings:hover {
+  color: var(--text);
+}

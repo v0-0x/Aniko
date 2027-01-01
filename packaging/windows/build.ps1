@@ -1,139 +1,100 @@
-<#
-.SYNOPSIS
-    Builds the Aniko installer and portable zip for Windows.
+# Builds Aniko for Windows: the installer and the portable zip, in -Out.
+# Needs Rust, a C++ compiler with CMake, NASM, 7-Zip and NSIS.
+# -Symbols has a debugger say what the functions are called.
+param([string]$Out = "$PSScriptRoot\..\..\target\windows", [switch]$Symbols)
 
-.DESCRIPTION
-    Does on your own PC what the "Windows release" GitHub workflow does:
-    builds the web UI, embeds it into the server, runs go vet and go test,
-    builds aniko.exe, then packages the desktop app with electron-builder.
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
+$root = Resolve-Path "$PSScriptRoot\..\.."
 
-    Needs Go 1.21 or newer (it fetches the version server\go.mod asks for)
-    and Node.js LTS with npm, both on the PATH:
-        winget install GoLang.Go
-        winget install OpenJS.NodeJS.LTS
+# mpv's own releases have no library for Windows; these builds are what its
+# page leads to. Newer ones: change all three.
+$mpvName = 'mpv-dev-x86_64-20261210-git-afd386480c.7z'
+$mpvUrl = "https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/20261210/$mpvName"
+$mpvSum = '9f7cb0c52e4e1297aa5ab2e33fe59273b81646a8d93b9361042d8d4c875d3af5'
+# They only start with vulkan-1.dll, which comes with the drivers of most
+# graphics cards but not of all: it's in mpv's own release.
+$vulkanName = 'mpv-v0.42.0-x86_64-pc-windows-msvc.zip'
+$vulkanUrl = "https://github.com/mpv-player/mpv/releases/download/v0.42.0/$vulkanName"
+$vulkanSum = '8dd69cbab079086765fa5d873c09513b2834b85d146c1301718a757e8c0595ef'
 
-    The results land in dist\windows\release:
-        Aniko-Setup-<version>-windows-x64.exe      the installer
-        Aniko-<version>-windows-x64-portable.zip   the portable build
+function Find-Program([string]$name, [string[]]$places) {
+    $found = Get-Command $name -ErrorAction SilentlyContinue
+    if ($found) { return $found.Source }
+    $found = Get-Item $places -ErrorAction SilentlyContinue | Sort-Object FullName | Select-Object -Last 1
+    if (-not $found) { throw "$name isn't installed" }
+    $found.FullName
+}
 
-.PARAMETER SkipTests
-    Don't run go vet and go test.
-
-.EXAMPLE
-    powershell -ExecutionPolicy Bypass -File packaging\windows\build.ps1
-#>
-[CmdletBinding()]
-param(
-    [switch]$SkipTests
-)
-
-$ErrorActionPreference = "Stop"
-Set-StrictMode -Version 3.0
-
-$Root = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
-
-# Stops the build when the program that just ran failed: $ErrorActionPreference
-# only covers PowerShell's own commands, not programs like npm and go. (npm and
-# npx are called directly, not through a helper, because their PowerShell
-# shims re-read the command line they were called with.)
-function Assert-Success([string]$What, [string]$Hint = "") {
-    if ($LASTEXITCODE -ne 0) {
-        throw "$What failed (exit code $LASTEXITCODE).$Hint"
+# Downloads it into the work folder, once, and gives its path.
+function Get-Archive([string]$name, [string]$url, [string]$sum) {
+    $archive = "$work\$name"
+    if (-not (Test-Path $archive)) {
+        curl.exe --fail --location --silent --show-error --retry 3 --output $archive $url
     }
-}
-
-function Write-Step([string]$Text) {
-    Write-Host ""
-    Write-Host "==> $Text" -ForegroundColor Cyan
-}
-
-$tools = @(
-    @{ Name = "go"; Install = "winget install GoLang.Go" },
-    @{ Name = "npm"; Install = "winget install OpenJS.NodeJS.LTS" }
-)
-foreach ($tool in $tools) {
-    if (-not (Get-Command $tool.Name -ErrorAction SilentlyContinue)) {
-        throw "$($tool.Name) wasn't found. Install it ($($tool.Install)), then open a new terminal and try again."
+    $real = (Get-FileHash -Algorithm SHA256 $archive).Hash
+    if ($real -ne $sum) {
+        Remove-Item $archive
+        throw "$name has another checksum: $real"
     }
+    $archive
 }
 
-$version = (Get-Content (Join-Path $Root "desktop\package.json") -Raw | ConvertFrom-Json).version
-Write-Host "Building Aniko $version for Windows (x64) in $Root"
+$kits = "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\rc.exe"
+$rc = Find-Program 'rc.exe' $kits
+$nsis = Find-Program 'makensis.exe' "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+$zip = Find-Program '7z.exe' "$env:ProgramFiles\7-Zip\7z.exe"
 
-Write-Step "Web UI"
-Push-Location (Join-Path $Root "web")
-try {
-    npm ci --no-audit --no-fund
-    Assert-Success "npm ci (web)"
-    npm run build
-    Assert-Success "npm run build (web)"
-} finally {
-    Pop-Location
-}
+$env:ANIKO_COMMIT = git -C $root rev-parse HEAD
+$env:ANIKO_VERSION = "3.0.$([int](git -C $root rev-list --count HEAD) - 222)"
+$version = $env:ANIKO_VERSION
+Write-Host "Aniko $version ($env:ANIKO_COMMIT)"
 
-# Same as the Makefile's "embed" target.
-Write-Step "Embedding the web UI into the server"
-$embed = Join-Path $Root "server\internal\webui\dist"
-if (Test-Path $embed) {
-    Remove-Item $embed -Recurse -Force
-}
-New-Item -ItemType Directory -Path $embed | Out-Null
-Copy-Item -Path (Join-Path $Root "web\dist\*") -Destination $embed -Recurse -Force
-New-Item -ItemType File -Path (Join-Path $embed ".keep") -Force | Out-Null
+New-Item -ItemType Directory -Force $Out | Out-Null
+$Out = Resolve-Path $Out
+# Those of other versions
+Remove-Item "$Out\Aniko-*"
+$work = "$Out\work"
+$files = "$work\files"
+Remove-Item -Recurse -Force $files -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force "$files\licenses" | Out-Null
 
-# The Go settings are only for this build: put the old values back after.
-$savedEnv = @{}
-foreach ($name in @("CGO_ENABLED", "GOOS", "GOARCH")) {
-    $savedEnv[$name] = [Environment]::GetEnvironmentVariable($name, "Process")
-}
-Push-Location (Join-Path $Root "server")
-try {
-    $env:CGO_ENABLED = "0"
-    if ($SkipTests) {
-        Write-Host ""
-        Write-Host "Skipping go vet and go test (-SkipTests)." -ForegroundColor Yellow
-    } else {
-        Write-Step "go vet and go test"
-        go vet ./...
-        Assert-Success "go vet"
-        go test ./...
-        Assert-Success "go test" " Add -SkipTests to build without running the tests."
-    }
-
-    Write-Step "Server: dist\windows\aniko.exe"
-    $env:GOOS = "windows"
-    $env:GOARCH = "amd64"
-    New-Item -ItemType Directory -Path (Join-Path $Root "dist\windows") -Force | Out-Null
-    go build -trimpath -ldflags "-s -w" -o ..\dist\windows\aniko.exe ./cmd/aniko
-    Assert-Success "go build"
-} finally {
-    Pop-Location
-    foreach ($name in $savedEnv.Keys) {
-        [Environment]::SetEnvironmentVariable($name, $savedEnv[$name], "Process")
-    }
+# libmpv
+& $zip e -y -bso0 "-o$files" (Get-Archive $mpvName $mpvUrl $mpvSum) libmpv-2.dll
+& $zip e -y -bso0 "-o$files" (Get-Archive $vulkanName $vulkanUrl $vulkanSum) vulkan-1.dll
+foreach ($name in 'libmpv-2.dll', 'vulkan-1.dll') {
+    if (-not (Test-Path "$files\$name")) { throw "There's no $name in what was downloaded" }
 }
 
-Write-Step "Desktop app: installer and portable zip (desktop\electron-builder.yml)"
-$release = Join-Path $Root "dist\windows\release"
-if (Test-Path $release) {
-    Remove-Item $release -Recurse -Force
-}
-Push-Location (Join-Path $Root "desktop")
-try {
-    npm ci --no-audit --no-fund
-    Assert-Success "npm ci (desktop)"
-    npx electron-builder --win --x64 --publish never
-    Assert-Success "electron-builder"
-} finally {
-    Pop-Location
+# Aniko, with its icon and version
+$parts = "$($version.Replace('.', ',')),0"
+Set-Content "$work\version.h" "#define VERSION `"$version`"`n#define PARTS $parts"
+$resources = "$work\aniko.res"
+$sdk = Split-Path (Split-Path $rc)
+$include = $sdk -replace '\\bin\\', '\Include\'
+& $rc /nologo /i $work /i "$include\um" /i "$include\shared" /fo $resources "$PSScriptRoot\aniko.rc"
+Push-Location $root
+$strip = if ($Symbols) { 'none' } else { 'symbols' }
+cargo rustc --release --locked --bin aniko -- -C "link-arg=$resources" -C "strip=$strip"
+Pop-Location
+$target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { "$root\target" }
+Copy-Item "$target\release\aniko.exe" "$files\Aniko.exe"
+
+# Microsoft's runtime, for computers without it
+$studio = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
+$runtime = Get-Item "$studio\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT" | Sort-Object FullName | Select-Object -Last 1
+foreach ($name in 'vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll') {
+    Copy-Item "$runtime\$name" $files
 }
 
-Write-Host ""
-Write-Host "Done:" -ForegroundColor Green
-foreach ($name in @("Aniko-Setup-$version-windows-x64.exe", "Aniko-$version-windows-x64-portable.zip")) {
-    $file = Join-Path $release $name
-    if (-not (Test-Path $file)) {
-        throw "$file is missing: check electron-builder's output above."
-    }
-    Write-Host "  $file"
-}
+Copy-Item "$root\LICENSE" "$files\licenses\Aniko.txt"
+Copy-Item "$root\assets\fonts\*.txt" "$files\licenses"
+Copy-Item "$PSScriptRoot\libmpv.txt" "$files\licenses"
+
+$portable = "$Out\Aniko-$version-windows-x64-portable.zip"
+& $zip a -tzip -mx=9 -bso0 $portable "$files\*"
+$setup = "$Out\Aniko-Setup-$version-windows-x64.exe"
+Push-Location $PSScriptRoot
+& $nsis /V2 "/DVERSION=$version" "/DPARTS=$version.0" "/DFILES=$files" "/DOUT=$setup" installer.nsi
+Pop-Location
+Get-Item $portable, $setup | ForEach-Object { Write-Host "$($_.Name): $([math]::Round($_.Length / 1MB)) MB" }

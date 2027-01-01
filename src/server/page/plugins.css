@@ -1,0 +1,236 @@
+/* What plugins add to the page. */
+
+/* --- in the bar --------------------------------------------------------------------- */
+
+.plugin-icons {
+  display: flex;
+  align-items: center;
+}
+
+.plugin-icon,
+.tray > header .icon {
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  object-fit: contain;
+}
+
+.plugin-icons b {
+  position: absolute;
+  top: 0;
+  right: 0;
+  min-width: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 16px;
+}
+
+.bar .all-plugins {
+  display: none;
+}
+
+@media (max-width: 900px) {
+  .plugin-icons {
+    display: none;
+  }
+
+  .bar .all-plugins {
+    display: inline-flex;
+  }
+}
+
+.tray {
+  max-width: 100%;
+  padding: 10px 12px 12px;
+  box-sizing: border-box;
+}
+
+.tray > header {
+  display: flex;
+  align-items: center;
+  margin-bottom: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--thin);
+}
+
+.tray > header strong {
+  margin-left: 8px;
+  font-weight: 600;
+}
+
+/* --- what plugins draw ----------------------------------------------------------------- */
+
+.across {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-width: 0;
+}
+
+.below {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.plugin-tree {
+  overflow-wrap: break-word;
+}
+
+.plugin-tree * {
+  box-sizing: border-box;
+  max-width: 100%;
+}
+
+.plugin-tree hr {
+  width: 100%;
+  height: 1px;
+  margin: 4px 0;
+  border: 0;
+  background: var(--thin);
+}
+
+.plugin-tree .words {
+  line-height: 1.625;
+  white-space: pre-wrap;
+}
+
+.plugin-tree .faint {
+  color: var(--muted);
+}
+
+.plugin-tree .pressed {
+  cursor: pointer;
+}
+
+.plugin-tree .field {
+  width: 100%;
+}
+
+.plugin-tree .link {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.plugin-tree img {
+  border-radius: 8px;
+}
+
+/* What opens in a row doesn't move what's next to it. */
+.across > .below {
+  align-self: flex-start;
+}
+
+.across > .of-field {
+  flex: 1;
+  min-width: 128px;
+}
+
+.plugin-tree .of-field > small {
+  margin-bottom: 6px;
+  color: var(--muted);
+}
+
+.plugin-tree label.across > span {
+  margin-left: 10px;
+}
+
+.plugin-tree .tab {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.plugin-tree .tab.on {
+  color: var(--text);
+}
+
+.plugin-tree .opened {
+  margin-top: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--strong);
+  border-radius: 10px;
+}
+
+.plugin-tree .badge {
+  flex: none;
+}
+
+.plugin-tree .said {
+  padding: 12px 16px;
+  border: 1px solid;
+  border-radius: 12px;
+}
+
+.plugin-tree .said strong {
+  display: block;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.plugin-tree .said p {
+  margin: 2px 0 0;
+  color: var(--muted);
+}
+
+.plugin-tree .is-good {
+  color: var(--good);
+}
+
+.plugin-tree .is-warning {
+  color: var(--warning);
+}
+
+.plugin-tree .is-info {
+  color: var(--info);
+}
+
+.plugin-tree .is-bad {
+  color: var(--bad);
+}
+
+.plugin-page {
+  display: block;
+  width: 100%;
+  border: 1px solid var(--thin);
+  border-radius: 12px;
+  background: var(--background);
+  /* As the pages have it, or else they're white. */
+  color-scheme: light;
+}
+
+/* They're made for Seanime, which is always dark. */
+.light .plugin-page {
+  background: #121212;
+}
+
+.plugin-page.white {
+  background: #fff;
+}
+
+.plugin-slot > .plugin-page {
+  margin: 16px 0;
+}
+
+.plugin-full .plugin-page {
+  width: calc(100% - 32px);
+  height: calc(100vh - var(--bar) - 24px);
+  margin: calc(var(--bar) + 8px) auto 0;
+}
+
+.tv .plugin-full .plugin-page {
+  height: calc(100vh / 1.35 - var(--bar) - 24px);
+}
+
+@media (max-width: 640px) {
+  .plugin-full .plugin-page {
+    height: calc(100vh - var(--bar) - 80px);
+  }
+}
+
+.plugin-buttons:empty {
+  display: none;
+}

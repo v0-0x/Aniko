@@ -1,0 +1,739 @@
+/* The numbers: stats, a year in review, and the server's. */
+
+.figures > section,
+.figures > .halves {
+  margin-top: 40px;
+}
+
+.figures.of-year > section,
+.figures.of-year > .halves {
+  margin-top: 48px;
+}
+
+.figures h2 {
+  margin: 0 0 16px;
+  line-height: 28px;
+}
+
+.figures h2 > small {
+  margin-left: 8px;
+}
+
+.figures.of-year h2 {
+  align-items: flex-end;
+  line-height: 25px;
+}
+
+.figures.of-year h2 > small {
+  margin: 0 0 4px 16px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+}
+
+.figures.of-year h2 > hr {
+  margin-left: 16px;
+}
+
+.figures > .halves {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-gap: 40px;
+}
+
+.figures .none {
+  padding: 40px 0;
+  color: var(--muted);
+}
+
+.figures > .unwatched {
+  margin-top: 16px;
+  color: var(--muted);
+}
+
+.figures > .fine {
+  margin-top: 48px;
+  color: var(--faint);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-gap: 12px;
+}
+
+.tiles > .card {
+  padding: 16px 20px;
+}
+
+.tiles > .card > * {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tiles strong {
+  font-size: 36px;
+  font-weight: 600;
+  line-height: 40px;
+  letter-spacing: -0.022em;
+}
+
+.tiles b {
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+}
+
+.tiles small {
+  color: var(--faint);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+/* --- charts ----------------------------------------------------------------------- */
+
+.months {
+  display: flex;
+  margin-top: 56px;
+}
+
+.months > :last-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.steps-of-it {
+  position: relative;
+  flex: none;
+  width: 32px;
+  height: 192px;
+  margin-right: 12px;
+  color: var(--faint);
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.steps-of-it > span {
+  position: absolute;
+  right: 0;
+  transform: translateY(50%);
+}
+
+.columns {
+  display: flex;
+  position: relative;
+  height: 192px;
+}
+
+.columns.of-year {
+  padding-top: 56px;
+  border-bottom: 1px solid var(--strong);
+}
+
+.columns > hr {
+  position: absolute;
+  right: 0;
+  left: 0;
+  height: 1px;
+  margin: 0;
+  border: 0;
+  background: rgba(var(--veil), 0.06);
+}
+
+.columns > hr:first-child {
+  background: rgba(var(--veil), 0.2);
+}
+
+.columns > button {
+  display: flex;
+  position: relative;
+  flex: 1;
+  align-items: flex-end;
+  justify-content: center;
+  min-width: 0;
+  height: 100%;
+  cursor: default;
+}
+
+.columns > button:focus-visible {
+  outline: 0;
+  background: rgba(var(--veil), 0.06);
+}
+
+.columns i {
+  width: 100%;
+  max-width: 24px;
+  background: var(--accent);
+  transition: opacity 0.15s;
+}
+
+.columns.of-year i {
+  width: 50%;
+  max-width: 20px;
+}
+
+.columns:hover > button:not(:hover) i {
+  opacity: 0.6;
+}
+
+.columns em {
+  position: absolute;
+  left: 50%;
+  margin-bottom: 6px;
+  color: var(--text);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+
+.columns:hover em,
+.columns > button:focus em {
+  display: none;
+}
+
+/* What the column under the pointer says. */
+.columns > button > span {
+  display: none;
+  position: absolute;
+  z-index: 10;
+  left: 50%;
+  margin-bottom: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--strong);
+  background: var(--background);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+  text-align: left;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+
+.columns > button:hover > span,
+.columns > button:focus > span {
+  display: block;
+}
+
+.columns > button > .at-start,
+.columns > button > .at-end {
+  left: 0;
+  transform: none;
+}
+
+.columns > button > .at-end {
+  right: 0;
+  left: auto;
+}
+
+.columns > button > span > b {
+  display: block;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.under {
+  display: flex;
+  margin-top: 8px;
+  color: var(--faint);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.under.of-year {
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.under > span {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.bars > * {
+  display: flex;
+  align-items: center;
+  padding-left: 116px;
+  position: relative;
+}
+
+.bars > * + * {
+  margin-top: 10px;
+}
+
+.thin-bars .bars > * + * {
+  margin-top: 12px;
+}
+
+.bars span {
+  position: absolute;
+  left: 0;
+  width: 104px;
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bars i {
+  height: 16px;
+  background: var(--accent);
+}
+
+.thin-bars .bars i {
+  height: 8px;
+}
+
+.bars em {
+  margin-left: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.parts {
+  display: flex;
+  height: 24px;
+}
+
+.parts > i {
+  flex: 1 1 0;
+  min-width: 3px;
+  transition: opacity 0.15s;
+}
+
+.parts > i + i {
+  margin-left: 2px;
+}
+
+.parts:hover > i:not(:hover) {
+  opacity: 0.5;
+}
+
+.names {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-gap: 8px 24px;
+  margin: 20px 0 0;
+  padding: 0;
+  color: var(--muted);
+  list-style: none;
+}
+
+.names > li {
+  display: flex;
+  align-items: center;
+  transition: opacity 0.15s;
+}
+
+.names > .off {
+  opacity: 0.5;
+}
+
+.names i {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  margin-right: 8px;
+  border-radius: 2px;
+}
+
+.names b {
+  margin-left: auto;
+  color: var(--text);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+th,
+td {
+  padding: 6px 0;
+  font-weight: 400;
+  text-align: right;
+}
+
+tr + tr > td {
+  border-top: 1px solid var(--thin);
+}
+
+th {
+  padding: 0 0 8px;
+  color: var(--faint);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+th:first-child,
+td:first-child {
+  text-align: left;
+}
+
+td:nth-child(3) {
+  color: var(--muted);
+}
+
+/* --- a year ----------------------------------------------------------------------- */
+
+.back-to {
+  height: 28px;
+  margin: 0 0 12px -10px;
+  padding: 0 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.back-to:hover {
+  color: var(--text);
+}
+
+.title > small {
+  color: var(--faint);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.busiest {
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 32px;
+  letter-spacing: -0.022em;
+}
+
+.busiest + p {
+  margin-top: 4px;
+  color: var(--muted);
+}
+
+.busiest ~ .ranked {
+  margin-top: 16px;
+  border-top: 1px solid var(--thin);
+}
+
+h2 + .ranked {
+  margin-top: -8px;
+}
+
+.ranked > a {
+  display: flex;
+  align-items: center;
+  padding: 8px 0;
+}
+
+.ranked > a + a {
+  border-top: 1px solid var(--thin);
+}
+
+.ranked > a:hover {
+  background: rgba(var(--veil), 0.05);
+}
+
+.ranked em {
+  flex: none;
+  width: 20px;
+  margin-right: 12px;
+  color: var(--faint);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.ranked .picture {
+  flex: none;
+  width: 40px;
+  height: 56px;
+  margin-right: 12px;
+  border-radius: 4px;
+}
+
+.ranked a > span:not(.picture) {
+  flex: 1;
+  min-width: 0;
+}
+
+.ranked strong,
+.ranked span > small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ranked strong {
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+.ranked small {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.ranked a > small {
+  flex: none;
+  padding: 0 4px 0 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.year-ends {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-gap: 40px;
+}
+
+.year-end {
+  display: flex;
+  align-items: center;
+}
+
+.year-end > .picture {
+  flex: none;
+  width: 112px;
+  height: 168px;
+  margin-right: 16px;
+  border-radius: 4px;
+}
+
+.year-end span > * {
+  display: block;
+}
+
+.year-end small {
+  color: var(--faint);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+}
+
+.year-end strong {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 6px 0 4px;
+  color: rgba(var(--ink), 0.9);
+  font-size: 17px;
+  font-weight: 500;
+  line-height: 23px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.year-end:hover strong {
+  color: var(--text);
+}
+
+.year-end em {
+  color: var(--muted);
+}
+
+.year-end em + em {
+  color: var(--faint);
+}
+
+/* --- the server --------------------------------------------------------------------- */
+
+h1.over-text {
+  margin-bottom: 0;
+}
+
+.under-title + .empty {
+  margin-top: 32px;
+}
+
+.under-title {
+  margin-top: 4px;
+  color: var(--muted);
+}
+
+.hub {
+  margin-top: 32px;
+}
+
+.hub > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 0 0 16px;
+  color: var(--muted);
+}
+
+.hub > header > * {
+  margin: 0 12px 0 0;
+}
+
+.hub > header > h2 {
+  color: var(--text);
+  line-height: 28px;
+}
+
+.hub > header > small {
+  color: var(--faint);
+  font-size: 14px;
+}
+
+.hub > p {
+  color: var(--muted);
+}
+
+.of-hub > .card {
+  display: flex;
+  flex-direction: column;
+  padding: 16px;
+}
+
+.of-hub b {
+  margin: 0;
+}
+
+.of-hub .icon {
+  margin-right: 8px;
+  font-size: 16px;
+  vertical-align: -3px;
+}
+
+.of-hub strong {
+  margin-top: 8px;
+  font-size: 24px;
+  line-height: 32px;
+}
+
+.of-hub small {
+  margin: 4px 0;
+  white-space: normal;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 19px;
+}
+
+.of-hub .warning {
+  color: var(--warning);
+}
+
+.of-hub .meter,
+.storage .meter {
+  height: 6px;
+  margin: auto 0 4px;
+}
+
+.storage .meter {
+  margin: 0;
+}
+
+.storage {
+  margin-top: 16px;
+  padding: 16px;
+}
+
+.storage h3 {
+  margin-bottom: 12px;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  letter-spacing: 0;
+}
+
+.storage h3 .icon {
+  margin-right: 8px;
+  color: var(--muted);
+  font-size: 16px;
+  vertical-align: -3px;
+}
+
+.storage p {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.storage .meter + p {
+  margin-top: 16px;
+}
+
+.storage p > span {
+  overflow: hidden;
+  margin-right: 12px;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.storage p > b {
+  flex: none;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.storage small {
+  color: var(--faint);
+  font-size: 14px;
+}
+
+@media (max-width: 1023px) {
+  .tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .figures > .halves {
+    display: block;
+  }
+
+  .halves > section + section {
+    margin-top: 40px;
+  }
+
+  .of-year > .halves > section + section {
+    margin-top: 48px;
+  }
+}
+
+@media (max-width: 639px) {
+  .tiles > .card {
+    padding: 16px;
+  }
+
+  .tiles:not(.of-hub) strong {
+    font-size: 30px;
+    line-height: 36px;
+  }
+
+  .steps-of-it {
+    width: 24px;
+    margin-right: 8px;
+  }
+
+  .months .under > :nth-child(even) {
+    visibility: hidden;
+  }
+
+  .names {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .year-ends {
+    grid-template-columns: minmax(0, 1fr);
+    grid-gap: 24px;
+  }
+
+  .year-end > .picture {
+    width: 96px;
+    height: 144px;
+  }
+}

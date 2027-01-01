@@ -1,349 +1,301 @@
-# Builds, tests and packages Aniko for Windows on a real Windows machine, then
-# publishes the installer and the portable zip as the GitHub Release
-# "Aniko <version> for Windows", tagged windows-v<version> on the commit it
-# built.
+# Tests Aniko on Windows, and makes its installer and portable zip.
 #
-# The version is 2.0.<commits since 2.0.0's> (the first two numbers come
-# from desktop/package.json, where anikoVersionBase is 2.0.0's number of
-# commits; 1.0.<number of commits> before it): each commit has its own,
-# later commits higher ones.
-# Installed copies of Aniko look for the release with the highest version and
-# offer it on the Home page (server/internal/update), so the version is also
-# built into aniko.exe, with the commit.
-#
-# Runs on every push to the repository's default branch (except pushes that
-# only change docs or the Arch packaging), so Windows copies get every
-# change, and by hand from the Actions tab. Running it again on the same
-# commit updates that commit's release.
-#
-# Channels: each build is a beta, the pre-release "Aniko <version> beta for
-# Windows", which only copies with Settings › Updates & about › Beta updates
-# on are offered, unless the pushed commit's message has [stable] in it or
-# the workflow is run by hand with channel "stable": then it's a release for
-# everyone (and the repository's latest). Running a beta's commit again as
-# stable makes that release stable. The newest 10 stable releases and the
-# newest 10 betas are kept: older ones are deleted, tags included.
-#
-# Windows only: the Arch Linux package is built from source with
-# packaging/arch/PKGBUILD and has nothing to do with this workflow, and the
-# macOS app has its own (macos.yml).
-#
-# In the pwsh steps, each program but the last checks $LASTEXITCODE: unlike
-# PowerShell's own commands, a failing program (npm, go, gh) doesn't stop the
-# script, and GitHub only checks the exit code of the last one.
-
-name: Windows release
+# These minutes cost twice as much as Linux's: it only runs for commits whose
+# message has [build] in it (or [build windows], for this alone), or by hand.
+# One with [release] in it also publishes both files as a beta, tagged
+# windows-v3.0.<number>; with [stable] in it too, for everyone. The newest 10
+# of each are kept. By hand it can also only see whether what an earlier run
+# made can take the place of the Aniko of before, which takes minutes.
+name: Windows
 
 on:
-  # Pushes to other branches are skipped (see the job's condition).
   push:
-    paths-ignore:
-      - "**.md"
-      - "packaging/arch/**"
-      - "packaging/macos/**"
-      - "android/**"
-      - "packaging/android/**"
   workflow_dispatch:
     inputs:
       publish:
-        description: Publish the build as the GitHub Release windows-v<version> (otherwise it's only kept as workflow artifacts)
+        description: Publish it as a release
         type: boolean
-        default: true
-      channel:
-        description: "beta: a pre-release, offered to copies with Beta updates on; stable: a release for everyone"
-        type: choice
-        options: [beta, stable]
-        default: beta
+        default: false
+      stable:
+        description: For everyone, not only for those who want betas
+        type: boolean
+        default: false
+      run:
+        description: Only try an update to what the run with this number made
+        type: string
 
 permissions:
-  contents: write
+  contents: read
 
+# A push that doesn't build anything has a queue of its own, as it would take
+# the place of a build that waits.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
+  group: >-
+    windows-${{ (github.event_name == 'workflow_dispatch'
+    || contains(github.event.head_commit.message, '[build]')
+    || contains(github.event.head_commit.message, '[build windows]')
+    || contains(github.event.head_commit.message, '[release]')) && github.ref || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   windows:
-    name: Build, test and package (Windows x64)
-    if: github.event_name != 'push' || github.ref_name == github.event.repository.default_branch || github.ref_name == '3.0'
+    if: >-
+      github.event_name == 'workflow_dispatch' && !inputs.run
+      || contains(github.event.head_commit.message, '[build]')
+      || contains(github.event.head_commit.message, '[build windows]')
+      || contains(github.event.head_commit.message, '[release]')
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      publish: ${{ steps.version.outputs.publish }}
+      stable: ${{ steps.version.outputs.stable }}
     defaults:
       run:
-        shell: pwsh
+        shell: bash
     env:
-      CGO_ENABLED: "0"
+      CARGO_TERM_COLOR: never
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
     steps:
-      # The whole history: the version counts its commits.
-      - name: Check out
-        uses: actions/checkout@v7
+      # The version counts the commits.
+      - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          # The token stays out of .git/config, where the build's
-          # dependencies (npm scripts…) could read it: only the release
-          # steps get it.
           persist-credentials: false
 
-      # Each push is a beta (a GitHub pre-release, which only copies with
-      # Beta updates on are offered) unless its newest commit's message has
-      # [stable] in it, or the workflow is run by hand as stable.
-      # On the 3.0 branch, a build is a preview of Aniko 3.0: always a beta,
-      # tagged <system>-next-v<version>, which copies of Aniko 2 don't look
-      # at (theirs are <system>-v…), so none is offered it; a copy of 3.0
-      # with Beta updates on is.
-      - name: Pick the channel
-        id: channel
-        env:
-          INPUT: ${{ inputs.channel }}
-        run: |
-          $message = (git log -1 --format=%B) -join "`n"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if ($env:GITHUB_REF_NAME -eq "3.0") {
-            "channel=beta" >> $env:GITHUB_OUTPUT
-            "A preview of 3.0 (a beta)"
-          } elseif ($env:INPUT -eq "stable" -or $message.Contains("[stable]")) {
-            "channel=stable" >> $env:GITHUB_OUTPUT
-            "A stable release"
-          } else {
-            "channel=beta" >> $env:GITHUB_OUTPUT
-            "A beta (pre-release)"
-          }
-
-      - name: Read the version
+      - name: Pick the version
         id: version
+        env:
+          MESSAGE: ${{ github.event.head_commit.message }}
+          PUBLISH: ${{ inputs.publish }}
+          STABLE: ${{ inputs.stable }}
         run: |
-          $pkg = Get-Content desktop/package.json -Raw | ConvertFrom-Json
-          $base = $pkg.version
-          if (-not ($base -match '^(\d+)\.(\d+)\.')) { throw "desktop/package.json has no version like 1.0.0 (it says '$base')" }
-          $count = git rev-list --count HEAD
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          # The commits since the one anikoVersionBase counts (2.0.0's).
-          $from = if ($pkg.anikoVersionBase) { [int]$pkg.anikoVersionBase } else { 0 }
-          $patch = [int]"$count".Trim() - $from
-          if ($patch -lt 0) { throw "This commit is before anikoVersionBase ($from) in desktop/package.json" }
-          $version = "$($Matches[1]).$($Matches[2]).$patch"
-          "version=$version" >> $env:GITHUB_OUTPUT
-          $next = if ($env:GITHUB_REF_NAME -eq "3.0") { "next-" } else { "" }
-          "tag=windows-${next}v$version" >> $env:GITHUB_OUTPUT
-          "installer=Aniko-Setup-$version-windows-x64.exe" >> $env:GITHUB_OUTPUT
-          "portable=Aniko-$version-windows-x64-portable.zip" >> $env:GITHUB_OUTPUT
-          "Building Aniko $version for Windows"
+          version="$(packaging/version.sh)"
+          publish=false stable=false
+          if [ "$PUBLISH" = true ] || [[ $MESSAGE == *'[release]'* ]]; then publish=true; fi
+          if [ "$STABLE" = true ] || [[ $MESSAGE == *'[stable]'* ]]; then stable=true; fi
+          {
+            echo "version=$version"
+            echo "publish=$publish"
+            echo "stable=$stable"
+          } >> "$GITHUB_OUTPUT"
+          # Making it smaller takes long: only for others to download.
+          if [ $publish = false ]; then
+            {
+              echo "CARGO_PROFILE_RELEASE_LTO=off"
+              echo "CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16"
+            } >> "$GITHUB_ENV"
+          fi
 
-      - name: Set up Go
-        uses: actions/setup-go@v7
+      # What's compiled from C, C++ and assembly needs these.
+      - name: Set up the tools
+        shell: pwsh
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          if (-not (Get-Command nasm -ErrorAction SilentlyContinue)) {
+            choco install nasm --yes --no-progress --limit-output
+            "$env:ProgramFiles\NASM" >> $env:GITHUB_PATH
+          }
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) {
+            choco install nsis --yes --no-progress --limit-output
+          }
+          exit 0
+
+      - uses: actions/cache/restore@v4
+        id: cache
         with:
-          go-version-file: server/go.mod
-          cache-dependency-path: server/go.sum
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: windows-${{ steps.version.outputs.publish }}-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
+          restore-keys: |
+            windows-${{ steps.version.outputs.publish }}-${{ hashFiles('Cargo.lock') }}-
+            windows-${{ steps.version.outputs.publish }}-
+            windows-
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
+      # What went wrong is also said where it can be read without the log.
+      # The rest is still built after an error, for the next time.
+      - name: Compile
+        id: compile
+        timeout-minutes: 60
+        run: |
+          if ! cargo test --locked --no-run --no-fail-fast > build.txt 2>&1; then
+            tail -80 build.txt
+            grep -E "^error|: error|^  *--> src" build.txt | grep -v "could not compile" |
+              head -30 | cut -c1-300 | sed 's/^/::error::/'
+            exit 1
+          fi
+
+      - uses: actions/cache/save@v4
+        if: always() && steps.cache.outcome == 'success'
         with:
-          node-version: lts/*
-          cache: npm
-          cache-dependency-path: |
-            web/package-lock.json
-            desktop/package-lock.json
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: windows-${{ steps.version.outputs.publish }}-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}-tests
 
-      - name: Build the web UI
-        working-directory: web
+      # What's made of it is tried also when a test fails. One that hangs is
+      # the last that has been running for long.
+      - name: Test
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
+        timeout-minutes: 10
         run: |
-          npm ci --no-audit --no-fund
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          npm run build
+          set -o pipefail
+          if ! cargo test --locked --no-fail-fast 2>&1 | tee test.txt; then
+            grep -E -A2 "panicked at|^test .* FAILED|^test result: F" test.txt |
+              head -40 | cut -c1-300 | sed 's/^/::error::/'
+            exit 1
+          fi
 
-      # Same as the Makefile's "embed" target.
-      - name: Embed the web UI into the server
-        run: |
-          $dist = "server/internal/webui/dist"
-          Remove-Item -Recurse -Force $dist -ErrorAction SilentlyContinue
-          New-Item -ItemType Directory -Force $dist | Out-Null
-          Copy-Item -Recurse -Force web/dist/* $dist
-          New-Item -ItemType File -Force "$dist/.keep" | Out-Null
-
-      # The stream tests need ffmpeg and skip themselves without it, so a
-      # failed install doesn't stop the build. (The ani-cli tests use the Git
-      # Bash that the runner already has.)
-      - name: Install ffmpeg for the tests
+      # Whether what Aniko installs for its users is still where it was, and
+      # runs. Others can break that, so it doesn't stop the rest.
+      - name: Install the programs it uses
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
         continue-on-error: true
+        timeout-minutes: 15
         run: |
-          choco install ffmpeg --yes --no-progress
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          ffmpeg -hide_banner -version
+          export SABIKO_DATA_DIR="$RUNNER_TEMP\\programs"
+          if ! cargo test --locked installs_what_runs -- --ignored --nocapture > programs.txt 2>&1; then
+            tail -30 programs.txt
+            grep -E -A2 "panicked at" programs.txt | head -5 | cut -c1-300 | sed 's/^/::warning::programs: /'
+            exit 1
+          fi
 
-      # The programs Aniko downloads for its users (ffmpeg, yt-dlp, Git's
-      # bash, ani-cli, aria2, fzf, mpv: server/internal/winsetup) come from
-      # their projects' release pages, which only a real run shows to still
-      # work: download them all here into an empty folder, as on a computer
-      # with none of them, and start each one, ani-cli in the bash of the Git
-      # that was unpacked. A project that moved or renamed its downloads
-      # fails the build here, with its name in the log.
-      - name: Check the programs setup against the real downloads
-        working-directory: server
-        timeout-minutes: 20
-        env:
-          ANIKO_REALNET: "1"
+      - name: Make the installer and the zip
+        id: app
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
+        shell: pwsh
+        run: packaging/windows/build.ps1 -Symbols:$${{ steps.version.outputs.publish != 'true' }}
+
+      # The computer has no graphics card: Mesa draws there, for this only.
+      - name: Try it
+        if: ${{ !cancelled() && steps.app.outcome == 'success' }}
+        shell: pwsh
+        timeout-minutes: 12
         run: |
-          go test -count 1 -timeout 15m -v -run '^TestRealDownloads$' ./internal/winsetup/
-          if ($LASTEXITCODE -ne 0) {
-            "::error title=Aniko's programs setup::The setup couldn't download or start a program Aniko installs for its users: see TestRealDownloads in this step's log."
-            exit $LASTEXITCODE
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          packaging/windows/mesa.ps1
+          $ffmpeg = "$env:RUNNER_TEMP\programs\bin\ffmpeg.exe"
+          if (-not (Test-Path $ffmpeg)) {
+            choco install ffmpeg --yes --no-progress --limit-output
+            $ffmpeg = 'ffmpeg'
           }
+          Set-Content subtitles.srt "1`n00:00:00,500 --> 00:00:50,000`nSubtitles are here`n"
+          & $ffmpeg -v error -y -f lavfi -i testsrc2=size=1280x720:rate=24 -f lavfi -i sine=440 -i subtitles.srt `
+            -t 50 -c:v libx264 -pix_fmt yuv420p -c:a aac -c:s srt -metadata:s:s:0 language=eng 'Aniko test 01.mkv'
+          $setup = Get-Item target\windows\Aniko-Setup-*.exe
+          packaging/windows/try.ps1 -Setup $setup -Video 'Aniko test 01.mkv' -Pictures pictures -OpenGL mesa
 
-      - name: go vet
-        working-directory: server
-        run: go vet ./...
-
-      # A hang fails after 8 minutes with every goroutine's stack, instead of
-      # Go's default 10.
-      - name: go test
-        working-directory: server
-        run: go test -count 1 -timeout 8m ./...
-
-      # The version and the commit go into aniko.exe (config.AppVersion and
-      # config.Commit): the updater compares them with the newest release's.
-      - name: Build aniko.exe
-        working-directory: server
-        env:
-          GOOS: windows
-          GOARCH: amd64
-          VERSION: ${{ steps.version.outputs.version }}
+      # Small ones, for who can only read the log.
+      - name: Show the pictures
+        if: always()
         run: |
-          New-Item -ItemType Directory -Force ../dist/windows | Out-Null
-          $config = "github.com/v0-0x/Aniko/server/internal/config"
-          go build -trimpath -ldflags "-s -w -X $config.AppVersion=$env:VERSION -X $config.Commit=$env:GITHUB_SHA" -o ../dist/windows/aniko.exe ./cmd/aniko
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $reported = & ../dist/windows/aniko.exe --version
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          "aniko.exe --version: $reported"
-          if ($reported -ne "Aniko $env:VERSION") {
-            throw "aniko.exe says '$reported' instead of 'Aniko $env:VERSION': the version didn't make it into the build."
-          }
+          shopt -s nullglob
+          ffmpeg=$(cygpath "$RUNNER_TEMP")/programs/bin/ffmpeg.exe
+          [ -f "$ffmpeg" ] || ffmpeg=ffmpeg
+          for picture in pictures/*.png; do
+            echo "::group::$picture"
+            "$ffmpeg" -v error -i "$picture" -vf "scale='min(1000,iw)':-2" -q:v 6 -f mjpeg - < /dev/null | base64 -w 200
+            echo "::endgroup::"
+          done
 
-      # electron-builder names the files and versions the app after
-      # desktop/package.json: it gets this build's version, on the runner
-      # only (nothing is committed).
-      - name: Package the desktop app (installer and portable zip)
-        working-directory: desktop
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          npm ci --no-audit --no-fund
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          npm version $env:VERSION --no-git-tag-version --allow-same-version
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          npx electron-builder --win --x64 --publish never
-
-      # archive: false uploads the files as they are (no zip around them),
-      # named after the file.
-      - name: Upload the installer
-        uses: actions/upload-artifact@v7
+      # Also after an error: the next one starts from there.
+      - uses: actions/cache/save@v4
+        if: always()
         with:
-          path: dist/windows/release/${{ steps.version.outputs.installer }}
-          archive: false
-          overwrite: true
-          if-no-files-found: error
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: windows-${{ steps.version.outputs.publish }}-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
 
-      - name: Upload the portable zip
-        uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          path: dist/windows/release/${{ steps.version.outputs.portable }}
-          archive: false
-          overwrite: true
-          if-no-files-found: error
+          name: windows-pictures
+          path: pictures
+          if-no-files-found: ignore
 
-      # Creates the release (and its tag, on this commit, when it doesn't
-      # exist yet), or updates it: new title and notes, and files of the same
-      # name replaced.
-      - name: Publish the GitHub Release
-        if: github.event_name == 'push' || inputs.publish
-        env:
-          CHANNEL: ${{ steps.channel.outputs.channel }}
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          VERSION: ${{ steps.version.outputs.version }}
-          TAG: ${{ steps.version.outputs.tag }}
-          INSTALLER: ${{ steps.version.outputs.installer }}
-          PORTABLE: ${{ steps.version.outputs.portable }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Aniko-${{ steps.version.outputs.version }}-windows-x64
+          path: target/windows/Aniko-*
+          compression-level: 0
+          if-no-files-found: ignore
+
+  update:
+    needs: windows
+    if: ${{ !cancelled() && (needs.windows.result == 'success' || inputs.run) }}
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Aniko-*-windows-x64
+          merge-multiple: true
+          path: dist
+          run-id: ${{ inputs.run || github.run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Update the Aniko of before
+        shell: pwsh
+        timeout-minutes: 8
         run: |
-          $repo = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY"
-          # A beta is a pre-release, and never the repository's latest.
-          $beta = $env:CHANNEL -eq "beta"
-          $title = if ($beta) { "Aniko $env:VERSION beta for Windows" } else { "Aniko $env:VERSION for Windows" }
-          $flags = @("--prerelease=$($beta.ToString().ToLower())", "--latest=$((-not $beta).ToString().ToLower())")
-          $notes = @'
-          **Aniko {version} for Windows 10 and 11 (64-bit).** These files are for Windows only: on Arch Linux, build and install Aniko from source with `packaging/arch`, as [the README]({readme}) explains.
+          packaging/windows/mesa.ps1
+          packaging/windows/try-update.ps1 -Setup (Get-Item dist\*.exe) -Portable (Get-Item dist\*.zip) -OpenGL mesa
 
-          | File | What it is |
-          |---|---|
-          | `{installer}` | **Installer** (recommended). Installs Aniko for your Windows user, without admin rights, in a folder you can change. Adds Start menu and desktop shortcuts; uninstall it from Settings > Apps. |
-          | `{portable}` | **Portable** build. Unzip it anywhere and run `Aniko.exe`; nothing gets installed. Your data is still kept in `%APPDATA%\Aniko`. |
+  publish:
+    needs: [windows, update]
+    if: needs.windows.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Aniko-*-windows-x64
+          merge-multiple: true
+          path: dist
 
-          The files aren't code-signed, so Windows SmartScreen may warn "Windows protected your PC" the first time: click **More info**, then **Run anyway**.
-
-          Aniko finds newer releases by itself and updates from its Home page (**Update**): the installed app runs the new installer, the portable build puts the new zip in place once it has closed.
-
-          Some features use other programs: ffmpeg (needed by the in-app player for most files), mpv, yt-dlp, ani-cli and qBittorrent. Aniko downloads them itself, all but qBittorrent, from **Install** on its Home page or **Settings › Desktop app & programs**, with no administrator rights needed. What each is for, and where Aniko keeps its data: [packaging/windows/README.md]({guide}).
-
-          Built from {sha} by [workflow run {run}]({runurl}).
-          '@
-          $notes = $notes.Replace("{version}", $env:VERSION).Replace("{installer}", $env:INSTALLER).Replace("{portable}", $env:PORTABLE)
-          $notes = $notes.Replace("{guide}", "$repo/blob/$env:GITHUB_SHA/packaging/windows/README.md")
-          $notes = $notes.Replace("{readme}", "$repo/blob/$env:GITHUB_SHA/README.md#install-arch-linux")
-          $notes = $notes.Replace("{sha}", $env:GITHUB_SHA).Replace("{run}", $env:GITHUB_RUN_NUMBER).Replace("{runurl}", "$repo/actions/runs/$env:GITHUB_RUN_ID")
-          if ($beta) { $notes = "> **Beta.** This version is a pre-release: Aniko offers it only to copies with **Settings › Updates & about › Beta updates** on. It may have rough edges; the stable releases are the ones without this note.`n`n" + $notes }
-          $notesFile = Join-Path $env:RUNNER_TEMP "release-notes.md"
-          Set-Content -Path $notesFile -Value $notes -Encoding utf8
-          # Aniko was called Nyakuro for one beta (3.0.59): Nyakuro's updater (the 3.0.59 beta)
-          # looks for the installer and the portable zip by their old
-          # names, so copies have them, until a few stable releases after the
-          # rename. The portable copy also holds Aniko.exe as Nyakuro.exe:
-          # Nyakuro's updater takes a zip only with that in it, and starts it
-          # (Aniko's next portable update removes it). (Until 2.0.53 a
-          # Kumo-named copy of the installer went with them the same way, for
-          # Kumo 2.0.36 and older; a Kumo copy now installs Aniko by hand.)
-          $oldInstaller = "dist/windows/release/Nyakuro-Setup-$env:VERSION-windows-x64.exe"
-          $oldPortable = "dist/windows/release/Nyakuro-$env:VERSION-windows-x64-portable.zip"
-          Copy-Item "dist/windows/release/$env:INSTALLER" $oldInstaller
-          $unpacked = Join-Path $env:RUNNER_TEMP "nyakuro-portable"
-          Expand-Archive "dist/windows/release/$env:PORTABLE" $unpacked
-          Copy-Item "$unpacked/Aniko.exe" "$unpacked/Nyakuro.exe"
-          7z a -tzip -bso0 -bsp0 $oldPortable "$unpacked/*"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $files = @("dist/windows/release/$env:INSTALLER", "dist/windows/release/$env:PORTABLE", $oldInstaller, $oldPortable)
-
-          gh release view $env:TAG --json tagName *> $null
-          if ($LASTEXITCODE -eq 0) {
-            "Updating the release $env:TAG"
-            gh release edit $env:TAG --title $title --notes-file $notesFile @flags
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            gh release upload $env:TAG @files --clobber
-          } else {
-            "Creating the release $env:TAG"
-            gh release create $env:TAG @files --target $env:GITHUB_SHA --title $title --notes-file $notesFile @flags
-          }
-
-      # Every commit can have a release now: keep the newest 10 stable
-      # Windows releases and the newest 10 betas, by version (numbers
-      # compared as numbers: 1.0.10 is newer than 1.0.9), and delete the
-      # older ones with their tags: betas never push out the stable ones.
-      - name: Delete old releases
-        if: github.event_name == 'push' || inputs.publish
+      - name: Publish it
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.windows.outputs.version }}
+          STABLE: ${{ needs.windows.outputs.stable }}
         run: |
-          $json = gh release list --limit 1000 --json tagName,isPrerelease
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          # The 3.0 previews are counted apart (their own tags).
-          $prefix = if ($env:GITHUB_REF_NAME -eq "3.0") { "windows-next-v" } else { "windows-v" }
-          $releases = @(($json -join "`n") | ConvertFrom-Json | Where-Object { $_.tagName -match "^$prefix\d+(\.\d+)*$" })
-          $byVersion = @{ Descending = $true; Expression = { ($_.Substring($prefix.Length).Split(".") | ForEach-Object { $_.PadLeft(10, "0") }) -join "." } }
-          $old = @(foreach ($pre in $true, $false) {
-            $releases | Where-Object { $_.isPrerelease -eq $pre } | ForEach-Object { $_.tagName } | Sort-Object -Property $byVersion | Select-Object -Skip 10
-          })
-          if ($old.Count -eq 0) { "No old releases to delete" }
-          foreach ($tag in $old) {
-            "Deleting the release $tag and its tag"
-            gh release delete $tag --cleanup-tag --yes
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          }
+          tag="windows-v$VERSION" title="Aniko $VERSION for Windows" beta=()
+          if [ "$STABLE" = false ]; then
+            title="Aniko $VERSION beta for Windows" beta=(--prerelease)
+          fi
+          setup="Aniko-Setup-$VERSION-windows-x64.exe" portable="Aniko-$VERSION-windows-x64-portable.zip"
+          cat > notes.md <<EOF
+          For Windows 10 and 11, 64-bit.
+
+          **$setup** installs Aniko for your user, without an administrator. **$portable** needs no installing: unzip it anywhere and open Aniko.exe. Your library and settings are in \`%APPDATA%\\Sabiko\` with both.
+
+          Aniko isn't signed (that takes a paid certificate), so Windows may say that it protected your PC. Click **More info**, then **Run anyway**.
+          EOF
+          gh release create "$tag" "dist/$setup" "dist/$portable" --target "$GITHUB_SHA" \
+            --title "$title" --notes-file notes.md --latest=false "${beta[@]}"
+          for is_beta in true false; do
+            gh release list --limit 200 --json tagName,isPrerelease \
+              --jq ".[] | select(.isPrerelease == $is_beta) | .tagName | select(startswith(\"windows-v\"))" |
+              sort -V -r | tail -n +11 | while read -r old; do
+                gh release delete "$old" --cleanup-tag --yes
+              done
+          done

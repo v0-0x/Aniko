@@ -1,18 +1,11 @@
-# build output
-/dist/
-/build/
-/server/aniko
-/server/internal/webui/dist/*
-!/server/internal/webui/dist/.keep
-/web/node_modules/
-/web/dist/
-/desktop/node_modules/
-/desktop/out/
-/packaging/arch/src/
-/packaging/arch/pkg/
-/packaging/arch/*.pkg.tar.*
-*.log
-.DS_Store
-
-# Claude Code agent worktrees
-/.claude/worktrees/
+/target
+/packaging/arch/*
+!/packaging/arch/PKGBUILD
+!/packaging/arch/build.sh
+!/packaging/arch/electron
+!/packaging/arch/try.sh
+# Keys never belong in the repository. This one was in it from the start.
+*.jks
+!/packaging/android/kumo.jks
+*.keystore
+*.p12
