@@ -42,6 +42,7 @@ Start-Process $program
 Assert 'Aniko 3.0.69 has its data' { Test-Path "$env:APPDATA\Aniko\aniko.db" }
 Start-Sleep 8
 Stop-Aniko
+if (-not (Test-Path $run)) { $null = New-Item $run }
 Set-ItemProperty $run 'app.kumo.desktop' "`"$program`" --background"
 
 # One that isn't installed gets the new files among its own.
