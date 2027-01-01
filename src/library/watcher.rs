@@ -33,11 +33,14 @@ struct Pace {
     /// About one that's only written to. A download does so for hours, with
     /// pauses, and there's little to see of it.
     written: Duration,
+    /// What's due this soon after something else goes along with it.
+    together: Duration,
 }
 
 const PACE: Pace = Pace {
     new: Duration::from_secs(4),
     written: Duration::from_secs(60),
+    together: Duration::from_millis(500),
 };
 
 /// Watches the library's folders until it's dropped.
@@ -266,8 +269,6 @@ fn report(
     folders: &Mutex<Folders>,
     changed: impl Fn(Scope),
 ) {
-    /// What's about as old goes along.
-    const TOGETHER: Duration = Duration::from_millis(500);
     let mut due: HashMap<PathBuf, Due> = HashMap::new();
     let mut lost: Option<Instant> = None;
     loop {
@@ -299,7 +300,7 @@ fn report(
             scope.check = roots.to_vec();
         }
         due.retain(|path, due| {
-            if due.at > now + TOGETHER {
+            if due.at > now + pace.together {
                 return true;
             }
             if due.size != size(path) {
@@ -339,6 +340,7 @@ mod tests {
     const QUICK: Pace = Pace {
         new: Duration::from_millis(500),
         written: Duration::from_millis(900),
+        together: Duration::from_millis(50),
     };
 
     struct Library {
@@ -423,25 +425,34 @@ mod tests {
 
     #[test]
     fn waits_until_a_video_is_written() {
-        let library = Library::new();
-        let write = |name: &str| {
-            let started = Instant::now();
+        let mut library = Library::new();
+        fs::create_dir(library.path("New")).unwrap();
+        library.follow();
+        // Each in a folder of its own: macOS and Windows may tell late of what
+        // was done to another one.
+        for (folder, name) in [("New", "2.mkv"), ("Show", "1.mkv")] {
+            let folder = library.path(folder);
             let mut file = File::options()
                 .append(true)
                 .create(true)
-                .open(library.path(name))
+                .open(folder.join(name))
                 .unwrap();
+            let started = Instant::now();
             while started.elapsed() < Duration::from_millis(1500) {
                 file.write_all(b"x").unwrap();
+                let written = Instant::now();
                 thread::sleep(Duration::from_millis(20));
-                assert!(library.changes.try_recv().is_err());
+                let told = library.changes.try_recv();
+                // A busy computer may sleep for longer than that.
+                let was_quiet = written.elapsed() >= QUICK.new;
+                assert!(was_quiet || !told.is_ok_and(|scope| scope.changed.contains(&folder)));
             }
-        };
-        for name in ["Show/2.mkv", "Show/1.mkv"] {
-            write(name);
-            assert_eq!(library.changed(), Some(vec![library.path("Show")]));
+            drop(file);
+            let mut told = std::iter::from_fn(|| library.changed());
+            assert!(told.any(|folders| folders.contains(&folder)));
         }
-        assert_eq!(library.changed(), None);
+        let more = std::iter::from_fn(|| library.changed()).take(2).count();
+        assert!(more <= usize::from(IS_WHOLE));
     }
 
     #[test]
