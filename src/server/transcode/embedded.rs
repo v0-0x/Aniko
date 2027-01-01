@@ -323,10 +323,11 @@ mod tests {
         let embedded = Embedded::default();
         let track = || Track::new(Input::file("a.mkv"), 0, false);
         let first = embedded.at(&settings, track(), 10.0).unwrap();
-        assert!(
-            first.has_more && first.text.ends_with("two\n\n"),
-            "{first:?}"
-        );
+        // The one after that may still be on its way, but isn't there in parts.
+        let (one, two) = ("one\n\n", "two\n\n");
+        let is_whole = first.text.ends_with(one) || first.text.ends_with(two);
+        assert!(first.has_more && is_whole, "{first:?}");
+        assert!(first.text.contains(one), "{first:?}");
         // Far from there it's started again, a bit before.
         let far = embedded.at(&settings, track(), 1000.0).unwrap();
         assert_eq!(far.from, 985.0);

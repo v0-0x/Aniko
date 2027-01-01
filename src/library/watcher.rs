@@ -256,7 +256,7 @@ impl Due {
 
 fn size(path: &Path) -> Option<u64> {
     let about = path.metadata().ok()?;
-    about.is_file().then(|| about.len())
+    about.is_file().then_some(about.len())
 }
 
 fn report(
