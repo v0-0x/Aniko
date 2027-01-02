@@ -4,7 +4,7 @@
 #
 # It only runs for commits whose message has [build] in it (or [build
 # android], for this alone), or by hand. One with [release] in it also
-# publishes the app as a beta, tagged android-v3.0.<number>; with [stable] in
+# publishes the app as a beta, tagged android-v4.0.<number>; with [stable] in
 # it too, for everyone. The newest 10 of each are kept.
 #
 # Published apps are signed with the key in the repository's secrets
@@ -360,6 +360,10 @@ jobs:
 
           It plays what your computers at home share: turn on **Library sharing** in Aniko there, under Settings › Devices.
           EOF
+          if [ "$STABLE" = true ]; then
+            echo >> notes.md
+            gh api "repos/$GH_REPO/contents/docs/whats-new.md?ref=$GITHUB_SHA" -H "Accept: application/vnd.github.raw+json" >> notes.md
+          fi
           gh release create "$tag" "$APK" --target "$GITHUB_SHA" --title "$title" --notes-file notes.md --latest=false "${beta[@]}"
           for is_beta in true false; do
             gh release list --limit 200 --json tagName,isPrerelease \

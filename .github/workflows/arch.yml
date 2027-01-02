@@ -2,7 +2,7 @@
 #
 # It runs for commits whose message has [build] in it (or [build arch], for
 # this alone), or by hand. One with [release] in it also publishes the package
-# as a beta, tagged arch-v3.0.<number>; with [stable] in it too, for everyone.
+# as a beta, tagged arch-v4.0.<number>; with [stable] in it too, for everyone.
 # Aniko's updates on Arch are these. The newest 10 of each are kept.
 name: Arch
 
@@ -214,8 +214,43 @@ jobs:
           path: pictures
           if-no-files-found: ignore
 
+  # An Aniko of before 3.0.70 has makepkg build its update, from a source without
+  # .git and with the programs that one needed. What it gets is the newest
+  # package that's out.
+  update:
+    needs: package
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Update the Aniko of before
+        shell: bash
+        run: |
+          useradd -m builder
+          version=$(curl -fsSL 'https://api.github.com/repos/v0-0x/Aniko/releases?per_page=100' |
+            grep -oP '"tag_name": "arch-v\K[0-9.]+' | sort -V | tail -1)
+          rm -rf .git
+          install -d -o builder /tmp/source /tmp/package
+          cp -r . /tmp/source
+          chown -R builder /tmp/source
+          cd /tmp/source/packaging/arch
+          runuser -u builder -- env HOME=/home/builder ANIKO_COMMIT=test "ANIKO_VERSION=$version" \
+            PKGDEST=/tmp/package LC_ALL=C makepkg -f --noconfirm --nocheck 2>&1 | tail -30
+          ls -l /tmp/package
+          pacman -Syu --noconfirm > /dev/null 2>&1
+          pacman -U --noconfirm --ask=4 /tmp/package/aniko-*.pkg.tar.zst > pacman.txt 2>&1 || { tail -20 pacman.txt; exit 1; }
+          pacman -Q aniko mpv
+          test "$(pacman -Q aniko)" = "aniko $version-1"
+          test -f /usr/lib/aniko/app/main.js
+          if ldd /usr/bin/aniko | grep "not found"; then exit 1; fi
+          echo "::notice::an Aniko of before gets $version"
+
   publish:
-    needs: [package, test, try]
+    needs: [package, test, try, update]
     if: needs.package.outputs.publish == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -245,6 +280,10 @@ jobs:
 
           Download the package and run \`sudo pacman -U ${package##*/}\`. Aniko updates itself after that.
           EOF
+          if [ "$STABLE" = true ]; then
+            echo >> notes.md
+            gh api "repos/$GH_REPO/contents/docs/whats-new.md?ref=$GITHUB_SHA" -H "Accept: application/vnd.github.raw+json" >> notes.md
+          fi
           gh release create "$tag" "$package" --target "$GITHUB_SHA" --title "$title" --notes-file notes.md --latest=false "${beta[@]}"
           for is_beta in true false; do
             gh release list --limit 200 --json tagName,isPrerelease \

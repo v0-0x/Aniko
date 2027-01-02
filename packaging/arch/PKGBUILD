@@ -1,7 +1,7 @@
 # Aniko, built from the checkout this file is in:
 #     cd packaging/arch && makepkg -si
 pkgname=aniko
-pkgver=3.0.0
+pkgver=4.0.0
 pkgrel=1
 pkgdesc="Anime library with AniList, a built-in mpv player, online sources, torrents and manga"
 arch=('x86_64' 'aarch64')
@@ -35,18 +35,30 @@ _root="$(realpath "${startdir}/../..")"
 _commit="${ANIKO_COMMIT:-$(git -C "${_root}" rev-parse HEAD 2>/dev/null)}"
 _version="${ANIKO_VERSION:-$("${_root}/packaging/version.sh")}"
 
+# An Aniko of before 3.0.70 updates by having this built, and can't say that it
+# takes other programs than it used to: it gets the finished package. What's
+# missing to run it comes when that's installed. Its betas count on from 3.0.
+_depends=("${depends[@]}")
+if [[ -n "${ANIKO_COMMIT}" && ! -e "${_root}/.git" && "${CARCH}" == x86_64 ]]; then
+    depends=() makedepends=()
+    if [[ "${_version}" == 3.0.* ]]; then
+        _version="$("${_root}/packaging/version.sh" $((${_version##*.} + 222)))"
+    fi
+    _finished="${url}/releases/download/arch-v${_version}/${pkgname}-${_version}-${pkgrel}-${CARCH}.pkg.tar.zst"
+fi
+
 pkgver() {
     printf '%s' "${_version}"
 }
 
 build() {
+    if [[ -n "${_finished}" ]]; then
+        curl -fsSL --retry 3 -o "${srcdir}/finished.pkg.tar.zst" "${_finished}" && return
+        error "Aniko ${_version} isn't there for Arch yet. Try again later, or get it from ${url}/releases"
+        return 1
+    fi
     cd "${_root}"
     export ANIKO_COMMIT="${_commit}" ANIKO_VERSION="${_version}"
-    # An Aniko of before 3.0.70 builds its update itself, on the user's
-    # computer: that takes long enough without the last bit of speed.
-    if [[ ! -e .git ]]; then
-        export CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
-    fi
     cargo build --release --locked --target-dir "${srcdir}/target"
 }
 
@@ -57,10 +69,16 @@ check() {
 
 package() {
     cd "${_root}"
+    local program="${srcdir}/target/release/aniko"
+    if [[ -n "${_finished}" ]]; then
+        bsdtar -xf "${srcdir}/finished.pkg.tar.zst" -C "${pkgdir}" usr
+        program="${pkgdir}/usr/bin/aniko"
+    fi
     # It doesn't start with an older one than it was built with.
-    depends+=("glibc>=$(objdump -T "${srcdir}/target/release/aniko" |
+    depends=("${_depends[@]}" "glibc>=$(objdump -T "${program}" |
         grep -oP 'GLIBC_\K[0-9.]+' | sort -Vu | tail -1)")
-    install -Dm755 "${srcdir}/target/release/aniko" "${pkgdir}/usr/bin/aniko"
+    [[ -z "${_finished}" ]] || return 0
+    install -Dm755 "${program}" "${pkgdir}/usr/bin/aniko"
     install -Dm644 packaging/aniko.desktop -t "${pkgdir}/usr/share/applications"
     install -Dm644 packaging/icons/aniko.svg -t "${pkgdir}/usr/share/icons/hicolor/scalable/apps"
     local size

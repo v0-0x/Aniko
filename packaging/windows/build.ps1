@@ -46,7 +46,7 @@ $nsis = Find-Program 'makensis.exe' "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
 $zip = Find-Program '7z.exe' "$env:ProgramFiles\7-Zip\7z.exe"
 
 $env:ANIKO_COMMIT = git -C $root rev-parse HEAD
-$env:ANIKO_VERSION = "3.0.$([int](git -C $root rev-list --count HEAD) - 222)"
+$env:ANIKO_VERSION = "4.0.$([int](git -C $root rev-list --count HEAD) - 636)"
 $version = $env:ANIKO_VERSION
 Write-Host "Aniko $version ($env:ANIKO_COMMIT)"
 

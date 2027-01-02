@@ -3,7 +3,7 @@
 # These minutes cost twice as much as Linux's: it only runs for commits whose
 # message has [build] in it (or [build windows], for this alone), or by hand.
 # One with [release] in it also publishes both files as a beta, tagged
-# windows-v3.0.<number>; with [stable] in it too, for everyone. The newest 10
+# windows-v4.0.<number>; with [stable] in it too, for everyone. The newest 10
 # of each are kept. By hand it can also only see whether what an earlier run
 # made can take the place of the Aniko of before, which takes minutes.
 name: Windows
@@ -278,9 +278,9 @@ jobs:
           VERSION: ${{ needs.windows.outputs.version }}
           STABLE: ${{ needs.windows.outputs.stable }}
         run: |
-          tag="windows-v$VERSION" title="Aniko $VERSION for Windows" beta=()
+          tag="windows-v$VERSION" title="Aniko $VERSION for Windows" kind=(--latest)
           if [ "$STABLE" = false ]; then
-            title="Aniko $VERSION beta for Windows" beta=(--prerelease)
+            title="Aniko $VERSION beta for Windows" kind=(--prerelease --latest=false)
           fi
           setup="Aniko-Setup-$VERSION-windows-x64.exe" portable="Aniko-$VERSION-windows-x64-portable.zip"
           cat > notes.md <<EOF
@@ -290,8 +290,12 @@ jobs:
 
           Aniko isn't signed (that takes a paid certificate), so Windows may say that it protected your PC. Click **More info**, then **Run anyway**.
           EOF
+          if [ "$STABLE" = true ]; then
+            echo >> notes.md
+            gh api "repos/$GH_REPO/contents/docs/whats-new.md?ref=$GITHUB_SHA" -H "Accept: application/vnd.github.raw+json" >> notes.md
+          fi
           gh release create "$tag" "dist/$setup" "dist/$portable" --target "$GITHUB_SHA" \
-            --title "$title" --notes-file notes.md --latest=false "${beta[@]}"
+            --title "$title" --notes-file notes.md "${kind[@]}"
           for is_beta in true false; do
             gh release list --limit 200 --json tagName,isPrerelease \
               --jq ".[] | select(.isPrerelease == $is_beta) | .tagName | select(startswith(\"windows-v\"))" |
