@@ -47,17 +47,12 @@ torrents and manga. It's one native program in Rust: the interface is drawn with
 - **Home, search, discover and schedule**, with eight themes, any accent color, and a look for
   each of six holidays.
 
-### From an Aniko before 3.0.70
+### From an Aniko before 4.0
 
 Aniko ran in Electron until then. Older copies find this one as any update, and it copies what they
 have when it first starts: folders, matches, history, lists, login, settings, extensions, and the
-devices you share with. What they kept is only read, and stays where it was.
-
-On Arch Linux the old one builds the update itself, which needs other programs than before:
-
-```bash
-sudo pacman -S --needed base-devel cargo clang cmake nasm
-```
+devices you share with. What they kept is only read, and stays where it was. What's new is
+[on a page of its own](docs/whats-new.md).
 
 It can't be opened in a browser any more, and `aniko-server` is gone. For a computer that's always on
 there's [mediaserver](https://github.com/v0-0x/mediaserver), which shares with this Aniko as before.

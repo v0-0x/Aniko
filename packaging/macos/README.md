@@ -57,7 +57,7 @@ With Rust, `nasm` and Xcode's command line tools:
 ```sh
 packaging/macos/libmpv.sh libmpv
 cargo build --release
-packaging/macos/app.sh 3.0.0 libmpv/libmpv.2.dylib . target/release/aniko
+packaging/macos/app.sh 4.0.0 libmpv/libmpv.2.dylib . target/release/aniko
 ```
 
 `libmpv.sh` makes one libmpv for both kinds of Mac of
